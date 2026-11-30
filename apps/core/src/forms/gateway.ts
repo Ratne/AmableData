@@ -149,6 +149,9 @@ async function address(ctx: GatewayContext, input: unknown): Promise<Output<'for
   });
 }
 
+const SUSPECT_ERROR =
+  'Suspected bot: the hidden anti-spam field was filled (often by browser autofill). Reprocess it if this is a real person.';
+
 function successOf(definition: FormDefinition, submissionId: string): SubmitResult {
   return {
     ok: true,
@@ -172,8 +175,10 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   const definition = form.definition;
   const submissionId = ulid(runtime.now());
 
-  // Bots filling the honeypot get a normal answer and nothing is stored.
-  if (payload.hp !== '') return successOf(definition, submissionId);
+  // A filled honeypot is a suspected bot, but browser autofill or a password
+  // manager can fill it for a real person: the submission is stored as failed
+  // (not queued, no contact, no deliveries) and "reprocess" turns it into a lead.
+  const suspect = payload.hp !== '';
 
   if (ctx.client.ip !== null) {
     const limit = await runtime.limiter.consume(SUBMIT_RATE, `${ctx.tenant.id}:${ctx.client.ip}`);
@@ -196,7 +201,7 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
       Object.entries(validation.errors).map(([path, message]) => ({ path, message })),
     );
   }
-  const appErrors = await blockingValidationErrors(ctx.env, ctx.tenant.id, definition, validation.values);
+  const appErrors = suspect ? [] : await blockingValidationErrors(ctx.env, ctx.tenant.id, definition, validation.values);
   if (appErrors.length > 0) throw new GatewayError(422, 'validation_failed', 'some fields are not valid', appErrors);
 
   const tracking: Record<string, string> = {};
@@ -234,6 +239,10 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
       page_id: nullable(meta.page_id),
     },
   });
+  if (suspect) {
+    await ctx.crm('forms.failSubmission', { id: submissionId, error: SUSPECT_ERROR });
+    return successOf(definition, submissionId);
+  }
   await enqueueSubmission(ctx.env, ctx.executionCtx, { tenantId: ctx.tenant.id, submissionId });
   return successOf(definition, submissionId);
 }

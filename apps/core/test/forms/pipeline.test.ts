@@ -68,7 +68,7 @@ async function addConnection(type: string, config: Record<string, unknown>, secr
 }
 
 function submissionRow(id: string) {
-  return db.db.all<{ ciphertext: string; status: string; contact_id: string | null; utm_source: string | null }>(
+  return db.db.all<{ ciphertext: string; status: string; contact_id: string | null; utm_source: string | null; error: string | null }>(
     `SELECT * FROM form_submissions WHERE id = ?`,
     id,
   )[0];
@@ -144,7 +144,7 @@ describe('public submit', () => {
     expect(submissionRow(ok.submission_id)?.status).toBe('processed');
   });
 
-  it('answers field errors with 422 details, enforces allowed domains and swallows honeypot posts', async () => {
+  it('answers field errors with 422 details and enforces allowed domains', async () => {
     const invalid = await submit({ email: 'nope' }).catch((e: unknown) => e);
     expect(invalid).toMatchObject({
       status: 422,
@@ -166,10 +166,27 @@ describe('public submit', () => {
     );
     expect(fromSubdomain.submission_id).toBeTruthy();
 
-    const before = db.db.all(`SELECT id FROM form_submissions`).length;
-    const bot = await submit({ first_name: 'Bot', email: 'bot@example.org' }, { hp: 'http://spam', meta: { page_url: 'https://example.org/' } });
-    expect(bot.submission_id).toBeTruthy();
-    expect(db.db.all(`SELECT id FROM form_submissions`)).toHaveLength(before);
+  });
+
+  it('keeps a honeypot post as a failed suspect that reprocess turns into a lead', async () => {
+    const sent: unknown[] = [];
+    h.env.FORM_SUBMISSIONS = { send: (body: unknown) => Promise.resolve(void sent.push(body)) } as unknown as Queue<unknown>;
+    // Browser autofill can fill the hidden field for a real person: same answer as a normal submit.
+    const bot = (await submit({ first_name: 'Ada', email: 'ada@example.com' }, { hp: 'https://acme.example' })) as {
+      submission_id: string;
+      ok: boolean;
+    };
+    expect(bot.ok).toBe(true);
+    expect(sent).toEqual([]);
+    const row = submissionRow(bot.submission_id);
+    expect(row?.status).toBe('failed');
+    expect(row?.error).toMatch(/suspected bot/i);
+    expect(row?.contact_id).toBeNull();
+
+    await processSubmission(h.env, TENANT.id, bot.submission_id, { attempt: 1, final: true });
+    const released = submissionRow(bot.submission_id);
+    expect(released?.status).toBe('processed');
+    expect(released?.contact_id).toBeTruthy();
   });
 
   it('puts the submission on the queue when the binding exists', async () => {

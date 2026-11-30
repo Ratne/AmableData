@@ -13,6 +13,10 @@ describe('edge form routes', () => {
       turnstile_token: 'tok',
       meta: { page_url: 'https://www.example.com/contact' },
     });
+    // Current honeypot name: read as hp, never stored as a field value.
+    const filled = payloadFromForm(new URLSearchParams('first_name=Ada&af_hp_x=spam'), null);
+    expect(filled.hp).toBe('spam');
+    expect(filled.values).toEqual({ first_name: 'Ada' });
   });
 
   it('serves the widget and rejects malformed form references without calling core', async () => {

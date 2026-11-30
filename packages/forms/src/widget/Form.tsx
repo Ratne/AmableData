@@ -238,12 +238,14 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
         {lastStep && config.turnstile_site_key !== null && !preview ? (
           <div class="af-turnstile" ref={turnstileBox} />
         ) : null}
+        {/* Meaningless name: "company_website" was filled by browser autofill. */}
         <input
           ref={hpRef}
+          type="text"
           class="af-hp"
           tabIndex={-1}
           autoComplete="off"
-          name="company_website"
+          name="af_hp_x"
           aria-hidden="true"
         />
         {alert ? (

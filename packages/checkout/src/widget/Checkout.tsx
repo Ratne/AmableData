@@ -976,10 +976,12 @@ export function Checkout({
           )}
           <input
             ref={hp}
+            type="text"
             class="af-hp"
             tabIndex={-1}
             autoComplete="off"
-            name="company_website"
+            // Meaningless name: "company_website" was filled by browser autofill.
+            name="af_hp_x"
             aria-hidden="true"
           />
           {alert !== '' ? (

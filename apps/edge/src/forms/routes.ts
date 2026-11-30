@@ -183,7 +183,8 @@ formsEdgeRoutes.get('/f/:slug/:formId', async (c) => {
 
 // --------------------------------------------------------------------- submit
 
-const RESERVED_FIELDS = new Set(['company_website', '_hp', 'cf-turnstile-response']);
+// af_hp_x is the honeypot; company_website and _hp are its older names (cached pages).
+const RESERVED_FIELDS = new Set(['af_hp_x', 'company_website', '_hp', 'cf-turnstile-response']);
 
 /** A plain HTML form post: field names are field keys; repeated names become lists. */
 export function payloadFromForm(params: URLSearchParams, referer: string | null): SubmitPayloadInput {
@@ -195,7 +196,7 @@ export function payloadFromForm(params: URLSearchParams, referer: string | null)
   }
   return {
     values,
-    hp: params.get('company_website') ?? params.get('_hp') ?? '',
+    hp: params.get('af_hp_x') ?? params.get('company_website') ?? params.get('_hp') ?? '',
     turnstile_token: params.get('cf-turnstile-response') ?? '',
     meta: { page_url: referer ?? '' },
   };

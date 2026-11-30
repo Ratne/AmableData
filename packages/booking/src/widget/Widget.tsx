@@ -504,7 +504,7 @@ export function BookingWidget({
               <QuestionInput question={q} value={values[`q_${q.key}`]} onChange={(v) => set(`q_${q.key}`, v)} strings={strings} />
             </Field>
           ))}
-          <input type="text" name="company_website" tabIndex={-1} autoComplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px" value={String(values['hp'] ?? '')} onInput={(e) => set('hp', (e.target as HTMLInputElement).value)} />
+          <input type="text" name="af_hp_x" tabIndex={-1} autoComplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px" value={String(values['hp'] ?? '')} onInput={(e) => set('hp', (e.target as HTMLInputElement).value)} />
           <slot name="turnstile" />
           <div class="ab-actions">
             <button type="button" class="ab-ghost" onClick={() => setSlot(null)}>
