@@ -1,22 +1,23 @@
 import { createD1MigrationStore, installationMigrations, runMigrations } from '@amable/db';
 
-let migrated: Promise<number> | null = null;
+let schemaVersion: number | null = null;
 
 /**
- * Applies pending installation migrations exactly once per isolate, at the first
- * request after boot — this is what makes fleet updates "deploy and forget".
- * Later requests reuse the memoized promise. On failure the memo resets, so the
- * next request retries instead of serving a broken schema forever.
+ * Applies pending installation migrations at the first requests after boot,
+ * which is what makes fleet updates "deploy and forget". Only the finished
+ * result is memoized per isolate: a pending run is never shared, because a
+ * promise created by one request can never settle in another once the first
+ * has ended (Workers I/O is bound to its request). Requests arriving while
+ * migrations run each call the runner, whose D1 lock lets one apply them while
+ * the others wait and re-read. A failure memoizes nothing, so the next request
+ * retries.
  */
-export function ensureInstallationMigrated(db: D1Database): Promise<number> {
-  if (migrated === null) {
-    migrated = runMigrations(
-      createD1MigrationStore(db, { metaTable: 'installation_meta' }),
-      installationMigrations,
-    ).catch((error: unknown) => {
-      migrated = null;
-      throw error;
-    });
-  }
-  return migrated;
+export async function ensureInstallationMigrated(db: D1Database): Promise<number> {
+  if (schemaVersion !== null) return schemaVersion;
+  const version = await runMigrations(
+    createD1MigrationStore(db, { metaTable: 'installation_meta' }),
+    installationMigrations,
+  );
+  schemaVersion = version;
+  return version;
 }
