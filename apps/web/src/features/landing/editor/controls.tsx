@@ -583,7 +583,15 @@ function RepeaterField(props: FieldProps) {
         variant="outline"
         size="sm"
         disabled={disabled}
-        onClick={() => onChange([...rows, {}])}
+        // A new row starts with the fields' defaults (e.g. the "check" icon in the icon list).
+        onClick={() =>
+          onChange([
+            ...rows,
+            Object.fromEntries(
+              fields.filter((f) => f.default !== undefined).map((f) => [f.key, f.default]),
+            ),
+          ])
+        }
       >
         <Plus className="size-3.5" /> {t('landing.editor.addRow', { label: label(def.label) })}
       </Button>

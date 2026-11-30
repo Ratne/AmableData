@@ -274,14 +274,16 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     const items = arr(s.items)
       .map((it) => {
         // An uploaded image (PNG/SVG from media) replaces the library icon;
-        // icon="none" = item without icon (text only, aligned).
+        // an empty icon or "none" = item without icon (text only).
+        // New items start with "check" (field default in the catalog).
         const imgUrl = ctx.media(it.image);
-        const noIcon = str(it.icon) === "none" && !imgUrl;
+        const name = str(it.icon).trim();
+        const noIcon = !name || name.toLowerCase() === "none";
         const visual = imgUrl
           ? `<img src="${esc(imgUrl)}" alt="" loading="lazy"/>`
           : noIcon
             ? ""
-            : icon(it.icon) || icon("check");
+            : icon(name);
         // Per-item color: inline on the span (library icons use currentColor);
         // wins over the general color set in Style.
         const itemColor = str(it.color).trim();

@@ -925,7 +925,7 @@ const iconList: WidgetDef = {
         "Items",
         [
           text("text", "Text"),
-          iconControl("icon", "Icon"),
+          iconControl("icon", "Icon", { default: "check" }),
           {
             key: "color",
             type: "color",
@@ -944,6 +944,21 @@ const iconList: WidgetDef = {
     style("iconlist_style", "Style", [
       color("iconColor", "Icons color", "{{WRAPPER}} .b-iconlist__icon", "color"),
       color("textColor", "Text color", "{{WRAPPER}} .b-iconlist__text", "color"),
+      choose(
+        "iconAlign",
+        "Icon position",
+        [
+          { value: "flex-start", label: "Top", icon: "align-start-horizontal" },
+          { value: "center", label: "Center", icon: "align-center-horizontal" },
+          { value: "flex-end", label: "Bottom", icon: "align-end-horizontal" },
+        ],
+        {
+          group: "style",
+          selector: "{{WRAPPER}} .b-iconlist__item, {{WRAPPER}} .b-iconlist__item a",
+          cssTemplate: "align-items: {{VALUE}}",
+          responsive: true,
+        },
+      ),
       slider("iconSize", "Icon/image size", "{{WRAPPER}} .b-iconlist__icon svg, {{WRAPPER}} .b-iconlist__icon img", "width", {
         max: 96,
         cssTemplate: "width:{{SIZE}}{{UNIT}};height:{{SIZE}}{{UNIT}}",
