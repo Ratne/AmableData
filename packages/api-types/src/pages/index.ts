@@ -238,6 +238,9 @@ export type CreateClipboardItemInput = z.infer<typeof createClipboardItemSchema>
 
 export const MEDIA_CONTENT_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'] as const;
 export const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
+/** Videos (container backgrounds, Video widget): streamed to R2, never buffered. */
+export const MEDIA_VIDEO_TYPES = ['video/mp4', 'video/webm'] as const;
+export const MEDIA_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 
 export const mediaFileSchema = z.object({
   id: idSchema,

@@ -38,4 +38,26 @@ describe('icon-list', () => {
       /\.b-l \.b-iconlist__item, \.b-l \.b-iconlist__item a\{align-items: ?flex-end\}/,
     );
   });
+
+  const css = (props: Record<string, unknown>) =>
+    buildNodeCss({
+      id: 'l',
+      type: 'icon-list',
+      settings: {},
+      styles: [{ breakpoint: 'desktop', state: 'normal', props }],
+      children: [],
+      locked: false,
+    } as unknown as ElementNode);
+
+  it('text alignment centers the item and its text, links included', () => {
+    expect(css({ textAlign: 'center' })).toMatch(
+      /\.b-l \.b-iconlist__item, \.b-l \.b-iconlist__item a\{justify-content: ?center; ?text-align: ?center\}/,
+    );
+  });
+
+  it('icon spacing sets the gap between icon and text, links included', () => {
+    expect(css({ iconGap: { size: 20, unit: 'px' } })).toMatch(
+      /\.b-l \.b-iconlist__item, \.b-l \.b-iconlist__item a\{gap: ?20px\}/,
+    );
+  });
 });

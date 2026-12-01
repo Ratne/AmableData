@@ -9,8 +9,10 @@ import {
   shapeDividerById,
   sanitizeSvgShape,
   canonicalFontFamily,
+  BREAKPOINT_MAXWIDTH,
+  collectPageMenu,
 } from "./schema";
-import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, safeUrl } from "./css";
+import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, mediaUrl, safeUrl } from "./css";
 import { renderWidgetInner, type EmbedKind, type WidgetContext } from "./widgets";
 
 /** "Hamburger" rules of the nav menu below the chosen collapse breakpoint. */
@@ -55,6 +57,16 @@ h1,h2,h3,h4,h5,h6{font-family:var(--b-font-heading,Poppins),system-ui,sans-serif
    stays possible. :where() = zero specificity, per-node styles win. */
 .b-has-overlay::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit}
 :where(.b-has-overlay)>*{position:relative}
+/* background video: below the overlay (::before z-index 0) and the content,
+   above the section background colour/image (isolation keeps z-index -1
+   inside the section). Specificity 0,1,0 beats :where(.b-has-overlay)>*. */
+.b-has-bgvideo{position:relative;isolation:isolate}
+.b-bgvideo{position:absolute;inset:0;overflow:hidden;z-index:-1;pointer-events:none;border-radius:inherit}
+.b-bgvideo video{width:100%;height:100%;object-fit:cover;object-position:center center;display:block;opacity:0;transition:opacity .4s}
+/* visible only while playing: when autoplay is blocked (iOS Low Power Mode)
+   the background image stays, without Safari's play button. */
+.b-bgvideo video.is-playing{opacity:1}
+.b-bgvideo video::-webkit-media-controls-start-playback-button{display:none!important;-webkit-appearance:none}
 /* shape divider */
 .b-has-shape{position:relative;isolation:isolate}
 .b-shape{position:absolute;left:0;right:0;overflow:hidden;line-height:0;pointer-events:none;z-index:-1}
@@ -208,8 +220,21 @@ picture{display:contents}
 .b-nav.is-open .b-nav__burger-close{display:inline}
 ${navCollapsedCss("mobile", 767)}
 ${navCollapsedCss("tablet", 1024)}
+/* page menu: items from the page sections, a scrollable strip on narrow screens */
+.b-pmenu{display:flex;align-items:center;gap:24px;width:100%}
+.b-pmenu__items{display:flex;align-items:center;gap:28px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
+.b-pmenu__items::-webkit-scrollbar{display:none}
+.b-pmenu--center .b-pmenu__items{justify-content:center}
+.b-pmenu--end .b-pmenu__items{justify-content:flex-end}
+.b-pmenu__item{text-decoration:none;color:inherit;font-weight:500;white-space:nowrap;padding:14px 0;border-bottom:2px solid transparent;flex:none}
+.b-pmenu__item:hover{color:var(--b-color-primary)}
+.b-pmenu__item.is-active{color:var(--b-color-primary);border-bottom-color:currentColor}
+.b-pmenu__cta{display:inline-flex;align-items:center;flex:none;text-decoration:none;font-weight:600;background:var(--b-color-primary);color:#fff;padding:10px 22px;border-radius:var(--b-radius);white-space:nowrap}
+.b-pmenu__empty{color:#94a3b8;font:13px/1.4 system-ui;padding:14px 0}
+/* jumping to a section stops below the sticky menu (--b-sticky-h from the runtime) */
+.b-el[id]{scroll-margin-top:calc(var(--b-sticky-h,0px) + 16px)}
 /* anchor (invisible on public pages) */
-.b-anchor{display:block;height:0;scroll-margin-top:80px}
+.b-anchor{display:block;height:0;scroll-margin-top:max(80px,calc(var(--b-sticky-h,0px) + 16px))}
 /* popup */
 .b-popup{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px}
 .b-popup[hidden]{display:none}
@@ -307,6 +332,98 @@ export const RUNTIME_JS = `
     var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){animate(e.target);io.unobserve(e.target)}})});
     document.querySelectorAll(".b-counter__num").forEach(function(n){io.observe(n)});
   } else { document.querySelectorAll(".b-counter__num").forEach(animate); }
+  // Container background videos (see bgVideoHtml). Re-runnable: the editor
+  // calls it again after replacing the body.
+  function bgVideos(){
+    var reduce=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+    document.querySelectorAll(".b-bgvideo video[data-src]:not([data-on])").forEach(function(v){
+      v.setAttribute("data-on","1");
+      var nm=v.getAttribute("data-nomobile");
+      if(reduce||(nm&&matchMedia("(max-width: "+nm+"px)").matches))return;
+      var st=parseFloat(v.getAttribute("data-start"))||0,en=parseFloat(v.getAttribute("data-end"))||0;
+      var loop=v.hasAttribute("data-loop"),sp=parseFloat(v.getAttribute("data-speed"))||1,on=false,seen=false,done=false;
+      v.muted=true;
+      // Native loop (no gap) when there is no start/end segment.
+      if(loop&&!st&&!en)v.loop=true;
+      v.addEventListener("playing",function(){v.classList.add("is-playing")});
+      v.addEventListener("loadedmetadata",function(){if(st>=v.duration)st=0;if(st)v.currentTime=st;v.playbackRate=sp});
+      v.addEventListener("timeupdate",function(){if(en&&v.currentTime>=en){if(loop)v.currentTime=st;else{done=true;v.pause()}}});
+      v.addEventListener("ended",function(){if(loop){v.currentTime=st;v.play().catch(function(){})}else done=true});
+      function play(){if(done)return;if(!on){on=true;v.src=v.getAttribute("data-src");v.playbackRate=sp}var p=v.play();if(p&&p.catch)p.catch(function(){})}
+      if(!("IntersectionObserver" in window)){play();return}
+      var io=new IntersectionObserver(function(es){es.forEach(function(e){
+        if(e.isIntersecting){seen=true;play()}
+        else if(seen&&v.hasAttribute("data-pause"))v.pause();
+        if(e.isIntersecting&&!v.hasAttribute("data-pause"))io.disconnect();
+      })},{rootMargin:"200px 0px"});
+      io.observe(v.parentNode);
+    });
+  }
+  bgVideos();
+  window.__bBgVideos=bgVideos;
+  // Height of the sticky top menu (--b-sticky-h): jumps to sections stop below
+  // it (scroll-margin-top). Active item: for "#id" links of the Page menu and
+  // the Nav menu, the section being read is highlighted.
+  (function(){
+    var root=document.documentElement,links=[],raf=0,sh=0,t=0;
+    // Only top bars (menus): a side form sticky to the "Whole page" is not a
+    // menu and must not move the jumps.
+    function stickyH(){
+      var h=0;
+      document.querySelectorAll('[data-b-sticky="top"]').forEach(function(el){
+        var cs=getComputedStyle(el);
+        if(cs.display==="none"||cs.position==="static")return;
+        if(el.offsetWidth<innerWidth*0.6||el.offsetHeight>innerHeight*0.4)return;
+        h=Math.max(h,(parseFloat(cs.top)||0)+el.offsetHeight);
+      });
+      return h;
+    }
+    function shown(el){return el.getClientRects().length>0}
+    function scan(){
+      sh=stickyH();
+      root.style.setProperty("--b-sticky-h",sh+"px");
+      links=[];
+      document.querySelectorAll('.b-pmenu__item[href^="#"],.b-nav__item[href^="#"]').forEach(function(a){
+        var raw=a.getAttribute("href").slice(1),id=raw;
+        try{id=decodeURIComponent(raw)}catch(e){}
+        var t=id&&document.getElementById(id);
+        if(!t)return;
+        // Section hidden on this device: no item in the page menu.
+        if(a.classList.contains("b-pmenu__item"))a.hidden=!shown(t);
+        links.push({a:a,t:t});
+      });
+      spy();
+    }
+    function spy(){
+      var line=sh+Math.min(160,innerHeight*0.25);
+      var end=scrollY>0&&innerHeight+scrollY>=root.scrollHeight-2,cur=null,best=-Infinity,last=null,lastTop=-Infinity;
+      links.forEach(function(l){
+        if(!shown(l.t))return;
+        var top=l.t.getBoundingClientRect().top;
+        if(top<=line&&top>best){best=top;cur=l.t}
+        if(top>lastTop){lastTop=top;last=l.t}
+      });
+      if(end&&last)cur=last;
+      links.forEach(function(l){
+        var on=l.t===cur;
+        if(on===l.a.classList.contains("is-active"))return;
+        l.a.classList.toggle("is-active",on);
+        if(on){
+          l.a.setAttribute("aria-current","location");
+          var box=l.a.closest(".b-pmenu__items");
+          if(box&&box.scrollWidth>box.clientWidth)box.scrollTo({left:l.a.offsetLeft-box.offsetLeft-16,behavior:"smooth"});
+        }else l.a.removeAttribute("aria-current");
+      });
+    }
+    // After the sticky runtime rescan (120ms), so the measures are the new ones.
+    function later(){clearTimeout(t);t=setTimeout(scan,200)}
+    window.addEventListener("scroll",function(){if(!raf)raf=requestAnimationFrame(function(){raf=0;spy()})},{passive:true});
+    window.addEventListener("resize",later);
+    window.addEventListener("load",later);
+    if(document.fonts&&document.fonts.ready)document.fonts.ready.then(later);
+    scan();
+    window.__bPageMenu=scan;
+  })();
   // Carousel autoplay
   document.querySelectorAll('.b-carousel[data-autoplay="1"]').forEach(function(c){
     setInterval(function(){
@@ -739,6 +856,8 @@ const EDIT_OVERLAY_JS = `<script>
         var sel=document.querySelector('[data-b-id="'+lastSelected+'"]');
         if(sel)sel.setAttribute("data-b-selected","1");
       }
+      if(window.__bBgVideos)window.__bBgVideos();
+      if(window.__bPageMenu)window.__bPageMenu();
       positionHandle();
       renderLocks();
       renderSpacing();
@@ -770,6 +889,41 @@ function hasOverlay(node: ElementNode): boolean {
   });
 }
 
+/** Container background video URL (http(s) or a root-relative path only). */
+function bgVideoSrc(s: Record<string, unknown>, media: (v: unknown) => string): string {
+  const u = media(s._bgVideo).trim();
+  // https only: http would be blocked as mixed content / by the page CSP (media-src https:).
+  return /^(https:\/\/|\/(?!\/))/i.test(u) ? u : "";
+}
+
+const num = (v: unknown): number | null => {
+  const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+
+/**
+ * Container background video. The src sits in data-src: the runtime sets it
+ * when the section gets near the viewport (and when allowed on mobile / with
+ * "reduce motion"), so the page does not download the video up front.
+ */
+function bgVideoHtml(s: Record<string, unknown>, media: (v: unknown) => string): string {
+  const src = bgVideoSrc(s, media);
+  if (!src) return "";
+  const off = (v: unknown) => v === "" || v === "no" || v === false;
+  const attrs = [`data-src="${esc(src)}"`];
+  if (!off(s._bgVideoLoop)) attrs.push('data-loop="1"');
+  const start = num(s._bgVideoStart);
+  const end = num(s._bgVideoEnd);
+  if (start) attrs.push(`data-start="${start}"`);
+  if (end !== null && end > (start ?? 0)) attrs.push(`data-end="${end}"`);
+  // Browsers accept playbackRate ~0.0625-16: outside it play() would throw.
+  const speed = num(s._bgVideoSpeed);
+  if (speed && speed !== 1) attrs.push(`data-speed="${Math.min(4, Math.max(0.25, speed))}"`);
+  if (off(s._bgVideoMobile)) attrs.push(`data-nomobile="${BREAKPOINT_MAXWIDTH.mobile}"`);
+  if (!off(s._bgVideoPause)) attrs.push('data-pause="1"');
+  return `<div class="b-bgvideo" aria-hidden="true"><video muted playsinline preload="none" tabindex="-1" ${attrs.join(" ")}></video></div>`;
+}
+
 function nodeClasses(node: ElementNode): string {
   const cls = ["b-el", wrapperClass(node.id), `b-widget-${node.type}`];
   if (node.type === "container") {
@@ -778,6 +932,7 @@ function nodeClasses(node: ElementNode): string {
     cls.push(node.settings.contentWidth === "full" ? "b-container--full" : "b-container--boxed");
     if (node.settings._shapeTopType || node.settings._shapeBottomType) cls.push("b-has-shape");
     if (hasOverlay(node)) cls.push("b-has-overlay");
+    if (bgVideoSrc(node.settings, mediaUrl)) cls.push("b-has-bgvideo");
   }
   const extra = typeof node.settings._cssClasses === "string" ? node.settings._cssClasses.trim() : "";
   if (extra) cls.push(esc(extra));
@@ -911,14 +1066,42 @@ const LIVE_EMBED_RE = /<(script|iframe|video)\b/i;
  * threshold. The "section" scope keeps plain CSS.
  */
 function stickyPageAttr(node: ElementNode): string {
-  let sticky = false;
+  let side = "";
   let sectionOnly = false;
   for (const v of node.styles) {
     const p = v.props;
-    if (p._sticky === "top" || p._sticky === "bottom") sticky = true;
+    if (!side && (p._sticky === "top" || p._sticky === "bottom")) side = p._sticky;
     if (p._stickyScope === "section") sectionOnly = true;
   }
-  return sticky && !sectionOnly ? " data-b-sticky" : "";
+  // The value (top/bottom) tells the runtime which bars make up the top menu
+  // height: the computed top of a bottom fixed bar is not "auto".
+  return side && !sectionOnly ? ` data-b-sticky="${side}"` : "";
+}
+
+/**
+ * Page menu: containers with "Show in the page menu" get the link id (unless
+ * they already have a CSS id) and page-menu widgets get the items in
+ * `__items`. Ids are assigned in the SAME order as collectPageMenu (pre-order,
+ * popups excluded), not by node.id, so items and sections always pair up one
+ * to one. Only the touched nodes are copied: the document is not changed.
+ */
+function withPageMenu(body: ElementNode[]): ElementNode[] {
+  const menu = collectPageMenu(body);
+  const items = menu.map(({ id, label }) => ({ id, label }));
+  let next = 0;
+  const isOn = (v: unknown) => v === "yes" || v === true;
+  const walk = (list: ElementNode[], inPopup: boolean): ElementNode[] =>
+    list.map((n) => {
+      let settings = n.settings;
+      if (n.type === "page-menu") settings = { ...settings, __items: items };
+      else if (!inPopup && n.type === "container" && isOn(settings._menuShow)) {
+        const m = menu[next++];
+        if (m && !(typeof settings._cssId === "string" && settings._cssId.trim())) settings = { ...settings, _cssId: m.id };
+      }
+      const children = n.children.length ? walk(n.children, inPopup || n.type === "popup") : n.children;
+      return settings === n.settings && children === n.children ? n : { ...n, settings, children };
+    });
+  return walk(body, false);
 }
 
 function renderNode(node: ElementNode, pass: RenderPass): string {
@@ -940,6 +1123,7 @@ function renderNode(node: ElementNode, pass: RenderPass): string {
     const t = String(node.settings.htmlTag ?? "div");
     tag = /^(div|section|header|footer|main|article)$/.test(t) ? t : "div";
     inner =
+      bgVideoHtml(node.settings, pass.widgets.media) +
       shapeDividerHtml(node.settings, "Top") +
       node.children.map((c) => renderNode(c, pass)).join("") +
       shapeDividerHtml(node.settings, "Bottom");
@@ -1071,7 +1255,9 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
       preview: opts.preview ?? false,
     },
   };
-  const body = doc.body.map((n) => renderNode(n, pass)).join("\n");
+  const body = withPageMenu(doc.body)
+    .map((n) => renderNode(n, pass))
+    .join("\n");
   const fonts = collectFonts(doc);
   const meta = opts.meta ?? {};
   const origin = opts.scriptOrigin ?? "";

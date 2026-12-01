@@ -297,9 +297,90 @@ const container: WidgetDef = {
         },
       ),
     ]),
+    // MP4/WebM video behind the content (below the overlay: the dark shade is
+    // the "Background overlay" section). The Background image stays as the
+    // fallback: shown until the video plays, on mobile when off, and with
+    // "reduce motion".
+    style("container_bgvideo", "Background video", [
+      media("_bgVideo", "Video (MP4/WebM)", {
+        mediaKind: "video",
+        description:
+          "Upload an MP4 (max 50 MB, H.264 encoding to play in every browser) or paste the URL of an external MP4. It plays muted. The Background image (Advanced > Background) stays as the fallback.",
+      }),
+      switcher("_bgVideoLoop", "Loop", { default: "yes", condition: { "_bgVideo!": "" } }),
+      {
+        key: "_bgVideoStart",
+        type: "number",
+        label: "Start (seconds)",
+        group: "content",
+        placeholder: "0",
+        condition: { "_bgVideo!": "" },
+      },
+      {
+        key: "_bgVideoEnd",
+        type: "number",
+        label: "End (seconds)",
+        group: "content",
+        placeholder: "end of the video",
+        condition: { "_bgVideo!": "" },
+      },
+      select(
+        "_bgVideoSpeed",
+        "Speed",
+        [
+          { value: "0.5", label: "0.5x" },
+          { value: "0.75", label: "0.75x" },
+          { value: "1", label: "1x" },
+          { value: "1.25", label: "1.25x" },
+          { value: "1.5", label: "1.5x" },
+          { value: "2", label: "2x" },
+        ],
+        { default: "1", condition: { "_bgVideo!": "" } },
+      ),
+      select(
+        "_bgVideoPos",
+        "Frame position",
+        [
+          { value: "center center", label: "Center" },
+          { value: "center top", label: "Top" },
+          { value: "center bottom", label: "Bottom" },
+          { value: "left center", label: "Left" },
+          { value: "right center", label: "Right" },
+        ],
+        {
+          group: "style",
+          selector: "{{WRAPPER}} > .b-bgvideo video",
+          cssTemplate: "object-position: {{VALUE}}",
+          responsive: true,
+          condition: { "_bgVideo!": "" },
+          description: "Which part of the video stays visible when it is cropped.",
+        },
+      ),
+      switcher("_bgVideoMobile", "Play on mobile", {
+        default: "yes",
+        condition: { "_bgVideo!": "" },
+        description: "Off: phones show the Background image (saves data).",
+      }),
+      switcher("_bgVideoPause", "Pause off screen", {
+        default: "yes",
+        condition: { "_bgVideo!": "" },
+        description: "Stops the video while the section is not visible.",
+      }),
+    ]),
     style("container_shape", "Shape divider", [
       shapeDivider("_shapeTop", "Top"),
       shapeDivider("_shapeBottom", "Bottom"),
+    ]),
+    content("container_pagemenu", "Page menu", [
+      switcher("_menuShow", "Show in the page menu", {
+        description: "The section becomes an item of the \"Page menu\" widget, which updates by itself.",
+      }),
+      text("_menuLabel", "Label in the menu", {
+        placeholder: "e.g. What you'll learn",
+        condition: { _menuShow: "yes" },
+        description:
+          "The link is built from the label: renaming it changes it. For a fixed link (e.g. from emails or ads) set the CSS ID in Advanced, which wins.",
+      }),
     ]),
   ],
 };
@@ -502,6 +583,57 @@ const navMenu: WidgetDef = {
       color("burgerColor", "Hamburger color", "{{WRAPPER}} .b-nav__burger", "color"),
       color("panelBg", "Mobile panel background", "{{WRAPPER}} .b-nav__items", "background-color"),
       slider("itemsGap", "Space between items", "{{WRAPPER}} .b-nav__items", "gap", { max: 80 }),
+      color("activeColor", "Active item color", "{{WRAPPER}} .b-nav__item.is-active", "color", {
+        description: "For items linking to a section of the page (#...): the one being read gets this color.",
+      }),
+    ]),
+  ],
+};
+
+// --- Page menu ----------------------------------------------------------------
+
+/**
+ * Page menu: items are NOT typed here, they come from the containers with
+ * "Show in the page menu" (see collectPageMenu). Born sticky at the top for the
+ * whole page, it highlights the section being read.
+ */
+const pageMenu: WidgetDef = {
+  type: "page-menu",
+  title: "Page menu",
+  icon: "panel-top",
+  category: "layout",
+  defaults: {
+    settings: { align: "start" },
+    styles: [{ breakpoint: "desktop", state: "normal", props: { _sticky: "top", _bgColor: "#ffffff" } }],
+  },
+  sections: [
+    content("pmenu_content", "Page menu", [
+      select(
+        "align",
+        "Items alignment",
+        [
+          { value: "start", label: "Left" },
+          { value: "center", label: "Center" },
+          { value: "end", label: "Right" },
+        ],
+        {
+          description:
+            "The items are the sections with \"Show in the page menu\" on (container > Page menu), in page order.",
+        },
+      ),
+      text("ctaText", "Button text (optional)", { placeholder: "Reserve your spot" }),
+      url("ctaLink", "Button link"),
+    ]),
+    style("pmenu_style", "Style", [
+      color("itemColor", "Items color", "{{WRAPPER}} .b-pmenu__item", "color", { states: ["normal", "hover"] }),
+      color("activeColor", "Active item color", "{{WRAPPER}} .b-pmenu__item.is-active", "color"),
+      color("lineColor", "Active item line color", "{{WRAPPER}} .b-pmenu__item.is-active", "border-bottom-color"),
+      slider("lineWidth", "Line thickness", "{{WRAPPER}} .b-pmenu__item", "border-bottom-width", { max: 8, units: ["px"] }),
+      typography("{{WRAPPER}} .b-pmenu__item"),
+      slider("itemsGap", "Space between items", "{{WRAPPER}} .b-pmenu__items", "gap", { max: 80 }),
+      dimensions("itemPadding", "Items padding", "{{WRAPPER}} .b-pmenu__item", "padding"),
+      color("ctaBg", "Button background", "{{WRAPPER}} .b-pmenu__cta", "background-color"),
+      color("ctaColor", "Button color", "{{WRAPPER}} .b-pmenu__cta", "color"),
     ]),
   ],
 };
@@ -817,7 +949,7 @@ const video: WidgetDef = {
         { value: "hosted", label: "File (MP4)" },
       ]),
       text("url", "URL", { condition: { videoType: ["youtube", "vimeo"] } }),
-      media("videoFile", "MP4 file (upload)", { condition: { videoType: "hosted" } }),
+      media("videoFile", "MP4 file (upload)", { condition: { videoType: "hosted" }, mediaKind: "video" }),
       select("aspectRatio", "Aspect ratio", [
         { value: "169", label: "16:9" },
         { value: "43", label: "4:3" },
@@ -958,6 +1090,28 @@ const iconList: WidgetDef = {
           cssTemplate: "align-items: {{VALUE}}",
           responsive: true,
         },
+      ),
+      choose(
+        "textAlign",
+        "Text alignment",
+        [
+          { value: "start", label: "Left", icon: "align-left" },
+          { value: "center", label: "Center", icon: "align-center" },
+          { value: "end", label: "Right", icon: "align-right" },
+        ],
+        {
+          group: "style",
+          selector: "{{WRAPPER}} .b-iconlist__item, {{WRAPPER}} .b-iconlist__item a",
+          cssTemplate: "justify-content: {{VALUE}}; text-align: {{VALUE}}",
+          responsive: true,
+        },
+      ),
+      slider(
+        "iconGap",
+        "Icon-text spacing",
+        "{{WRAPPER}} .b-iconlist__item, {{WRAPPER}} .b-iconlist__item a",
+        "gap",
+        { max: 60, units: ["px", "em"] },
       ),
       slider("iconSize", "Icon/image size", "{{WRAPPER}} .b-iconlist__icon svg, {{WRAPPER}} .b-iconlist__icon img", "width", {
         max: 96,
@@ -1437,6 +1591,7 @@ export const WIDGET_LIST: WidgetDef[] = [
   container,
   popup,
   navMenu,
+  pageMenu,
   anchor,
   heading,
   textEditor,

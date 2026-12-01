@@ -260,9 +260,19 @@ pagesEdgeRoutes.get('/m/:slug/:file', async (c) => {
   const file = c.req.param('file');
   if (!SLUG_RE.test(slug) || !FILE_RE.test(file)) return c.text('Not found', 404);
   try {
-    const res = await callCoreRaw(c.env, 'pages.media', { slug }, clientInfo(c), { file });
+    const range = c.req.header('range');
+    const res = await callCoreRaw(
+      c.env,
+      'pages.media',
+      { slug },
+      clientInfo(c),
+      range ? { file, range } : { file },
+    );
+    if (res.status === 416)
+      return new Response(null, { status: 416, headers: new Headers(res.headers) });
     if (!res.ok) return c.text('Not found', res.status === 404 ? 404 : 502);
-    return new Response(res.body, { status: 200, headers: new Headers(res.headers) });
+    // 206 for a Range request (video seeking), 200 otherwise.
+    return new Response(res.body, { status: res.status, headers: new Headers(res.headers) });
   } catch (error) {
     return unavailable(error);
   }

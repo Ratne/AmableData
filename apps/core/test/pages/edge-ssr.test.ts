@@ -202,4 +202,33 @@ describe('publish → edge SSR', () => {
     expect((await edge('https://shop.example/m/acme/01HXMISSING000000000000000.png')).status).toBe(404);
     expect((await edge('https://shop.example/m/acme/..%2Fsecret')).status).toBe(404);
   });
+
+  it('answers Range requests with 206 so Safari can play and seek videos', async () => {
+    const url = 'https://shop.example/m/acme/01HXMEDIA00000000000000000.png';
+    const part = await edge(url, { headers: { range: 'bytes=1-2' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 1-2/4');
+    expect(part.headers.get('content-length')).toBe('2');
+    expect(part.headers.get('accept-ranges')).toBe('bytes');
+    expect([...new Uint8Array(await part.arrayBuffer())]).toEqual([0x50, 0x4e]);
+    const tail = await edge(url, { headers: { range: 'bytes=-1' } });
+    expect(tail.status).toBe(206);
+    expect(tail.headers.get('content-range')).toBe('bytes 3-3/4');
+    const open = await edge(url, { headers: { range: 'bytes=2-' } });
+    expect(open.headers.get('content-range')).toBe('bytes 2-3/4');
+    // An end past the file is clamped to the real size: headers match the bytes.
+    const long = await edge(url, { headers: { range: 'bytes=1-999999999' } });
+    expect(long.headers.get('content-range')).toBe('bytes 1-3/4');
+    expect(long.headers.get('content-length')).toBe('3');
+    expect([...new Uint8Array(await long.arrayBuffer())]).toEqual([0x50, 0x4e, 0x47]);
+    files.gets.length = 0;
+    const past = await edge(url, { headers: { range: 'bytes=10-20' } });
+    expect(past.status).toBe(416);
+    expect(past.headers.get('content-range')).toBe('bytes */4');
+    expect(files.gets).toHaveLength(0);
+    // Multi or malformed ranges are ignored: whole file, 200.
+    const multi = await edge(url, { headers: { range: 'bytes=0-1,2-3' } });
+    expect(multi.status).toBe(200);
+    expect(multi.headers.get('content-length')).toBe('4');
+  });
 });

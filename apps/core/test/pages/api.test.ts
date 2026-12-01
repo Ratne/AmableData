@@ -20,6 +20,25 @@ const BASE = '/api/v2/t/acme';
 const READERS: readonly Role[] = ['owner', 'admin', 'marketer', 'analyst', 'viewer'];
 const WRITERS: readonly Role[] = ['owner', 'admin', 'marketer'];
 
+// Workers-only API used by the video upload: a faithful stand-in that fails when
+// the streamed byte count differs from the declared length, like the runtime.
+if (!('FixedLengthStream' in globalThis)) {
+  (globalThis as Record<string, unknown>)['FixedLengthStream'] = class extends TransformStream<Uint8Array, Uint8Array> {
+    constructor(expected: number) {
+      let seen = 0;
+      super({
+        transform(chunk, ctrl) {
+          seen += chunk.byteLength;
+          if (seen > expected) throw new Error('more bytes than declared');
+          ctrl.enqueue(chunk);
+        },
+        flush() {
+          if (seen !== expected) throw new Error('fewer bytes than declared');
+        },
+      });
+    }
+  };
+}
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 
 let h: Harness;
@@ -246,5 +265,52 @@ describe('pages REST v2', () => {
     expect(new Uint8Array(await content.arrayBuffer())[0]).toBe(0xff);
     expect((await clients.viewer.delete(`${BASE}/media/${media.id}`)).status).toBe(403);
     expect((await clients.owner.delete(`${BASE}/media/${media.id}`)).status).toBe(200);
+  });
+
+  it('accepts MP4/WebM videos up to 50 MB, streamed to storage with the declared length', async () => {
+    const mp4 = new Uint8Array(64);
+    mp4.set([0, 0, 0, 0x20, ...new TextEncoder().encode('ftypisom')]);
+    const len = (b: Uint8Array) => ({ 'content-length': String(b.byteLength), 'content-type': 'video/mp4' });
+
+    const ok = await raw(clients.owner, 'PUT', `${BASE}/media?filename=clip.mp4`, mp4, len(mp4));
+    expect(ok.status).toBe(201);
+    const video = (await ok.json()) as { id: string; content_type: string; size: number; url: string };
+    expect(video).toMatchObject({ content_type: 'video/mp4', size: 64 });
+    expect(video.url).toMatch(/\/m\/acme\/[0-9A-Z]{26}\.mp4$/);
+    const stored = [...(h.env.FILES as unknown as { objects: Map<string, Uint8Array> }).objects.entries()].find(([k]) =>
+      k.endsWith(video.url.split('/').pop()!),
+    );
+    expect(stored?.[1]).toEqual(mp4);
+
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3, 4, 5, 6, 7, 8]);
+    const okWebm = await raw(clients.owner, 'PUT', `${BASE}/media?filename=clip.webm`, webm, len(webm));
+    expect(((await okWebm.json()) as { content_type: string }).content_type).toBe('video/webm');
+
+    // AVIF shares the ftyp box: still an image, not a video.
+    const avif = new Uint8Array([0, 0, 0, 0x1c, ...new TextEncoder().encode('ftypavif'), 0, 0, 0, 0]);
+    const okAvif = await raw(clients.owner, 'PUT', `${BASE}/media?filename=a.avif`, avif, { 'content-length': String(avif.byteLength) });
+    expect(((await okAvif.json()) as { content_type: string }).content_type).toBe('image/avif');
+
+    const noLength = await raw(clients.owner, 'PUT', `${BASE}/media?filename=clip.mp4`, mp4, { 'content-type': 'video/mp4' });
+    expect(noLength.status).toBe(411);
+    const tooBig = await raw(clients.owner, 'PUT', `${BASE}/media?filename=big.mp4`, mp4, { 'content-length': String(50 * 1024 * 1024 + 1) });
+    expect(tooBig.status).toBe(413);
+    // An image over 10 MB is still refused even though videos may be larger.
+    const bigPng = new Uint8Array(10 * 1024 * 1024 + 1);
+    bigPng.set(PNG);
+    expect((await raw(clients.owner, 'PUT', `${BASE}/media?filename=big.png`, bigPng, { 'content-length': String(bigPng.byteLength) })).status).toBe(413);
+    const fake = await raw(clients.owner, 'PUT', `${BASE}/media?filename=fake.mp4`, new TextEncoder().encode('<html>ftypisom</html>'), {
+      'content-type': 'video/mp4',
+    });
+    expect(fake.status).toBe(415);
+    // No body at all: refused right away (it used to hang waiting for bytes).
+    expect((await raw(clients.owner, 'PUT', `${BASE}/media?filename=x.png`)).status).toBe(415);
+    // Fewer bytes than declared: the streamed put fails, nothing is stored.
+    const before = (h.env.FILES as unknown as { objects: Map<string, Uint8Array> }).objects.size;
+    const cut = await raw(clients.owner, 'PUT', `${BASE}/media?filename=cut.mp4`, mp4, {
+      'content-length': String(mp4.byteLength + 100),
+    });
+    expect(cut.status).toBe(400);
+    expect((h.env.FILES as unknown as { objects: Map<string, Uint8Array> }).objects.size).toBe(before);
   });
 });

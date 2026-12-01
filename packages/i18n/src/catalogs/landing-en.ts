@@ -105,6 +105,8 @@ export const landingEn = {
   'landing.media.deleted': 'File deleted',
   'landing.media.onlyImages': 'Only PNG, JPEG, GIF, WebP or AVIF images can be uploaded.',
   'landing.media.tooLarge': 'Images can be up to 10 MB.',
+  'landing.media.onlyVideos': 'Only MP4 or WebM videos can be uploaded here.',
+  'landing.media.videoTooLarge': 'Videos can be up to 50 MB.',
   'landing.media.urlPlaceholder': 'Image URL or pick from the library',
 
   'landing.device.desktop': 'Desktop',

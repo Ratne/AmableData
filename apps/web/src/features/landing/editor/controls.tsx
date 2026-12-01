@@ -716,7 +716,14 @@ export function ControlField(props: FieldProps) {
             : typeof rec(value)['url'] === 'string'
               ? String(rec(value)['url'])
               : '';
-        return <MediaInput value={url} disabled={disabled} onChange={onChange} />;
+        return (
+          <MediaInput
+            value={url}
+            disabled={disabled}
+            onChange={onChange}
+            video={def.mediaKind === 'video'}
+          />
+        );
       }
       case 'url':
         return <UrlField {...props} />;

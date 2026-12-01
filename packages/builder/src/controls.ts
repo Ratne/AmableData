@@ -54,6 +54,8 @@ export interface ControlDef {
   default?: unknown;
   description?: string;
   placeholder?: string;
+  /** Only for `media`: "video" = the field takes MP4/WebM and previews a video. */
+  mediaKind?: "video";
   /** select / choose options. */
   options?: ControlOption[];
   /** slider / dimensions unit choices (first = default). */

@@ -15,7 +15,11 @@ const hostSchema = z.string().trim().toLowerCase().max(253).nullable();
 
 const resolveInput = z.strictObject({ host: hostSchema, path: z.string().max(2000) });
 const sitemapInput = z.strictObject({ host: hostSchema });
-const mediaInput = z.strictObject({ file: z.string().regex(/^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/) });
+const mediaInput = z.strictObject({
+  file: z.string().regex(/^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/),
+  /** Client `Range` header forwarded by the edge (video seeking; Safari/iOS need 206). */
+  range: z.string().max(200).optional(),
+});
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const result = schema.safeParse(input);
@@ -52,23 +56,42 @@ function decodePath(path: string): string {
 }
 
 export const pagesGatewayRawHandlers: GatewayRawHandlers = {
-  /** Media file from R2; long-cached (file names are immutable ids). */
+  /**
+   * Media file from R2; long-cached (file names are immutable ids). Honours a
+   * single `Range` (206), parsed here rather than delegated to R2 so the
+   * headers always match the bytes; malformed or multi ranges get the whole file.
+   */
   async 'pages.media'(ctx, input) {
-    const { file } = parse(mediaInput, input);
+    const { file, range } = parse(mediaInput, input);
     const row = await ctx.crm('pages.mediaByFile', { file });
     if (row === null) return new Response('Not found', { status: 404 });
+    const total = row.size;
+    const headers: Record<string, string> = {
+      'content-type': row.content_type,
+      'accept-ranges': 'bytes',
+      'cache-control': 'public, max-age=31536000, immutable',
+      'x-content-type-options': 'nosniff',
+      'content-security-policy': "default-src 'none'; sandbox",
+      etag: `"${row.sha256 ?? row.id}"`,
+    };
+    const m = /^bytes=(\d*)-(\d*)$/.exec(range?.trim() ?? '');
+    if (m && (m[1] || m[2])) {
+      const start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2]));
+      const end = m[1] && m[2] ? Math.min(Number(m[2]), total - 1) : total - 1;
+      if (start >= total || start > end) {
+        return new Response(null, { status: 416, headers: { 'content-range': `bytes */${String(total)}` } });
+      }
+      const length = end - start + 1;
+      const object = await ctx.env.FILES.get(row.r2_key, { range: { offset: start, length } });
+      if (object === null) return new Response('Not found', { status: 404 });
+      return new Response(object.body, {
+        status: 206,
+        headers: { ...headers, 'content-length': String(length), 'content-range': `bytes ${String(start)}-${String(end)}/${String(total)}` },
+      });
+    }
     const object = await ctx.env.FILES.get(row.r2_key);
     if (object === null) return new Response('Not found', { status: 404 });
-    return new Response(object.body, {
-      headers: {
-        'content-type': row.content_type,
-        'content-length': String(row.size),
-        'cache-control': 'public, max-age=31536000, immutable',
-        'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'none'; sandbox",
-        etag: `"${row.sha256 ?? row.id}"`,
-      },
-    });
+    return new Response(object.body, { headers: { ...headers, 'content-length': String(total) } });
   },
 };
 

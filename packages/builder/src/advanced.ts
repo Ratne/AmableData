@@ -145,7 +145,7 @@ export const ADVANCED_SECTIONS: ControlSection[] = [
         "Scope",
         [
           { value: "", label: "Whole page" },
-          { value: "section", label: "Only within its section" },
+          { value: "section", label: "Only within its container (e.g. side column)" },
         ],
         {
           group: "style",
@@ -154,7 +154,7 @@ export const ADVANCED_SECTIONS: ControlSection[] = [
           // (position:fixed past the threshold), the "section" scope is native
           // CSS sticky, already emitted by the _sticky control.
           description:
-            "With \"Whole page\" the element stays fixed even after its section has scrolled away. With \"Only within its section\" it stays fixed while the section is on screen, then scrolls away with it.",
+            "With \"Whole page\" the element stays fixed even after its section has scrolled away. With \"Only within its container\" it stays fixed while the container holding it is on screen, then scrolls away with it: e.g. a form in a side column that follows the content of the column next to it.",
         },
       ),
       slider("_stickyTop", "Offset from top", "{{WRAPPER}}", "top", {

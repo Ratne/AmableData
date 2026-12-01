@@ -141,7 +141,7 @@ export function listMedia(ctx: CrmContext, input: ListMediaQuery): { rows: Media
 /** Metadata of a file the worker already wrote to R2. */
 export function createMedia(
   ctx: CrmContext,
-  input: { id: string; r2_key: string; file: string; filename: string; content_type: string; size: number; sha256: string },
+  input: { id: string; r2_key: string; file: string; filename: string; content_type: string; size: number; sha256: string | null },
 ): MediaRow {
   ctx.db.run(
     `INSERT INTO media_files (id, r2_key, file, filename, content_type, size, sha256, created_by, created_at)

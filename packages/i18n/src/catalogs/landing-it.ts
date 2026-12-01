@@ -110,6 +110,8 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.media.deleted': 'File eliminato',
   'landing.media.onlyImages': 'Puoi caricare solo immagini PNG, JPEG, GIF, WebP o AVIF.',
   'landing.media.tooLarge': 'Le immagini possono pesare al massimo 10 MB.',
+  'landing.media.onlyVideos': 'Qui puoi caricare solo video MP4 o WebM.',
+  'landing.media.videoTooLarge': 'I video possono pesare al massimo 50 MB.',
   'landing.media.urlPlaceholder': 'URL immagine o scegli dalla libreria',
 
   'landing.device.desktop': 'Desktop',

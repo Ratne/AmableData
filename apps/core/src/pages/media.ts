@@ -1,13 +1,16 @@
-import { MEDIA_CONTENT_TYPES } from '@amable/api-types';
+import { MEDIA_CONTENT_TYPES, MEDIA_VIDEO_TYPES } from '@amable/api-types';
 
 export type MediaContentType = (typeof MEDIA_CONTENT_TYPES)[number];
+export type MediaVideoType = (typeof MEDIA_VIDEO_TYPES)[number];
 
-const EXTENSION: Record<MediaContentType, string> = {
+const EXTENSION: Record<MediaContentType | MediaVideoType, string> = {
   'image/png': 'png',
   'image/jpeg': 'jpg',
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/avif': 'avif',
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
 };
 
 const ascii = (bytes: Uint8Array, from: number, to: number): string =>
@@ -35,7 +38,59 @@ export function sniffImageType(bytes: Uint8Array): MediaContentType | null {
   return null;
 }
 
-export function mediaExtension(type: MediaContentType): string {
+/**
+ * Real type of an uploaded video from its magic bytes. MP4/MOV carry the `ftyp`
+ * box at offset 4 (image brands such as AVIF/HEIF share it and are refused
+ * here); WebM/Matroska start with the EBML header 1A 45 DF A3.
+ */
+export function sniffVideoType(bytes: Uint8Array): MediaVideoType | null {
+  if (bytes.length >= 4 && bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+    return 'video/webm';
+  }
+  if (bytes.length < 12 || ascii(bytes, 4, 8) !== 'ftyp') return null;
+  // Image (AVIF/HEIF), audio-only (M4A/M4B/M4P) and camera RAW (CR3) brands are not videos.
+  return /^(avi|hei|hev|mif|msf|m4a|m4b|m4p|crx)/.test(ascii(bytes, 8, 12).toLowerCase()) ? null : 'video/mp4';
+}
+
+/** First bytes of a stream (for sniffing) plus a stream equal to the original, without buffering it. */
+export async function peekStream(
+  body: ReadableStream<Uint8Array>,
+  min: number,
+): Promise<{ head: Uint8Array; stream: ReadableStream<Uint8Array> }> {
+  const reader = body.getReader();
+  const parts: Uint8Array[] = [];
+  let got = 0;
+  while (got < min) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    parts.push(value);
+    got += value.byteLength;
+  }
+  const head = new Uint8Array(got);
+  let at = 0;
+  for (const p of parts) {
+    head.set(p, at);
+    at += p.byteLength;
+  }
+  let first = true;
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(ctrl) {
+      if (first) {
+        first = false;
+        if (head.byteLength > 0) return ctrl.enqueue(head);
+      }
+      const { done, value } = await reader.read();
+      if (done) ctrl.close();
+      else ctrl.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+  return { head, stream };
+}
+
+export function mediaExtension(type: MediaContentType | MediaVideoType): string {
   return EXTENSION[type];
 }
 

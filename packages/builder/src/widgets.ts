@@ -158,6 +158,26 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     return `<nav class="b-nav b-nav--collapse-${collapse}">${logo}<div class="b-nav__items">${items}${cta}</div>${burger}</nav>`;
   },
 
+  /**
+   * Items injected by the document renderer in `__items` (collectPageMenu):
+   * the widget has no items of its own, it takes the page's sections.
+   */
+  "page-menu"(s, ctx) {
+    const items = arr(s.__items).filter((it) => str(it.id) && str(it.label));
+    const align = ["center", "end"].includes(str(s.align)) ? str(s.align) : "start";
+    const links = items
+      .map((it) => `<a class="b-pmenu__item" href="#${esc(str(it.id))}">${esc(str(it.label))}</a>`)
+      .join("");
+    const empty =
+      ctx.editable && !links
+        ? '<span class="b-pmenu__empty">No sections in the menu: select a container and turn on \u201cShow in the page menu\u201d.</span>'
+        : "";
+    const cta = str(s.ctaText)
+      ? `<a class="b-pmenu__cta" ${hasLink(s.ctaLink) ? linkAttrs(s.ctaLink) : 'href="#"'}>${sanitizeInlineHtml(str(s.ctaText))}</a>`
+      : "";
+    return `<nav class="b-pmenu b-pmenu--${align}" aria-label="Page menu"><div class="b-pmenu__items">${links}${empty}</div>${cta}</nav>`;
+  },
+
   anchor(s) {
     const id = str(s.anchorId).trim().replace(/^#/, "");
     return `<span class="b-anchor"${id ? ` id="${esc(id)}"` : ""} data-b-anchor="${esc(id)}"></span>`;

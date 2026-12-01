@@ -1,4 +1,4 @@
-import { MEDIA_CONTENT_TYPES, MEDIA_MAX_BYTES } from '@amable/api-types';
+import { MEDIA_CONTENT_TYPES, MEDIA_MAX_BYTES, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_TYPES } from '@amable/api-types';
 import { cn, toast } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@amable/ui/ui/dialog';
@@ -13,20 +13,26 @@ import type { MediaFile } from '../api/types';
 import { useCursorQuery } from '../../../lib/feature-hooks';
 
 const ACCEPT = MEDIA_CONTENT_TYPES.join(',');
+const ACCEPT_VIDEO = MEDIA_VIDEO_TYPES.join(',');
+const isVideo = (type: string) => (MEDIA_VIDEO_TYPES as readonly string[]).includes(type);
 
-/** Upload shared by the library dialog and the inline "upload" buttons. */
-function useMediaUpload(): { upload: (file: File) => Promise<MediaFile | null>; uploading: boolean } {
+/**
+ * Upload shared by the library dialog and the inline "upload" buttons.
+ * `kind`: what the field takes (videos never land in image fields and vice versa).
+ */
+function useMediaUpload(kind: 'image' | 'video'): { upload: (file: File) => Promise<MediaFile | null>; uploading: boolean } {
   const { t } = useI18n();
   const { slug, api } = useLanding();
   const queryClient = useQueryClient();
   const [uploading, setUploading] = useState(false);
   const upload = async (file: File): Promise<MediaFile | null> => {
-    if (!(MEDIA_CONTENT_TYPES as readonly string[]).includes(file.type)) {
-      toast.error(t('landing.media.onlyImages'));
+    const video = isVideo(file.type);
+    if (kind === 'video' ? !video : !(MEDIA_CONTENT_TYPES as readonly string[]).includes(file.type)) {
+      toast.error(t(kind === 'video' ? 'landing.media.onlyVideos' : 'landing.media.onlyImages'));
       return null;
     }
-    if (file.size > MEDIA_MAX_BYTES) {
-      toast.error(t('landing.media.tooLarge'));
+    if (file.size > (video ? MEDIA_VIDEO_MAX_BYTES : MEDIA_MAX_BYTES)) {
+      toast.error(t(video ? 'landing.media.videoTooLarge' : 'landing.media.tooLarge'));
       return null;
     }
     setUploading(true);
@@ -50,21 +56,31 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Tenant media library: upload (PUT /media), pick, delete. */
-function MediaLibraryDialog({ onClose, onSelect }: { onClose: () => void; onSelect: (file: MediaFile) => void }) {
+/** Tenant media library: upload (PUT /media), pick, delete. Shows only the `kind` the field takes. */
+function MediaLibraryDialog({
+  onClose,
+  onSelect,
+  kind,
+}: {
+  onClose: () => void;
+  onSelect: (file: MediaFile) => void;
+  kind: 'image' | 'video';
+}) {
   const { t } = useI18n();
   const { slug, api } = useLanding();
   const { can } = usePermissions();
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const { upload, uploading } = useMediaUpload();
+  const { upload, uploading } = useMediaUpload(kind);
   const [filter, setFilter] = useState('');
   const media = useCursorQuery({
     queryKey: landingKeys.media(slug),
     queryFn: ({ pageParam }) => api.media.list(pageParam),
   });
-  const items = (media.data?.pages.flatMap((p) => p.data) ?? []).filter((m) =>
-    filter.trim() === '' ? true : m.filename.toLowerCase().includes(filter.trim().toLowerCase()),
+  const items = (media.data?.pages.flatMap((p) => p.data) ?? []).filter(
+    (m) =>
+      isVideo(m.content_type) === (kind === 'video') &&
+      (filter.trim() === '' ? true : m.filename.toLowerCase().includes(filter.trim().toLowerCase())),
   );
   const writable = can('pages:write');
 
@@ -101,7 +117,7 @@ function MediaLibraryDialog({ onClose, onSelect }: { onClose: () => void; onSele
               <input
                 ref={fileRef}
                 type="file"
-                accept={ACCEPT}
+                accept={kind === 'video' ? ACCEPT_VIDEO : ACCEPT}
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -141,6 +157,8 @@ function MediaLibraryDialog({ onClose, onSelect }: { onClose: () => void; onSele
                     <div className="flex aspect-[4/3] items-center justify-center bg-muted">
                       {file.content_type.startsWith('image/') ? (
                         <img src={file.preview_url ?? file.url} alt="" loading="lazy" className="h-full w-full object-cover" />
+                      ) : isVideo(file.content_type) ? (
+                        <video src={`${file.url}#t=0.1`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
                       ) : (
                         <ImageIcon aria-hidden className="size-6 text-muted-foreground" />
                       )}
@@ -185,16 +203,19 @@ export function MediaInput({
   value,
   onChange,
   disabled,
+  video,
 }: {
   id?: string;
   value: string;
   onChange: (url: string) => void;
   disabled?: boolean;
+  /** The field takes an MP4/WebM video (background video, Video widget file). */
+  video?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const { upload, uploading } = useMediaUpload();
+  const { upload, uploading } = useMediaUpload(video ? 'video' : 'image');
   return (
     <div className="grid gap-1.5">
       <div className="flex items-center gap-1.5">
@@ -223,7 +244,7 @@ export function MediaInput({
         <input
           ref={fileRef}
           type="file"
-          accept={ACCEPT}
+          accept={video ? ACCEPT_VIDEO : ACCEPT}
           className="hidden"
           onChange={(e) => {
             const file = e.target.files?.[0];
@@ -232,9 +253,16 @@ export function MediaInput({
           }}
         />
       </div>
-      {value ? <img src={value} alt="" className="h-16 w-full rounded border object-cover" /> : null}
+      {value ? (
+        video ? (
+          <video src={value} muted playsInline preload="metadata" className="h-16 w-full rounded border object-cover" />
+        ) : (
+          <img src={value} alt="" className="h-16 w-full rounded border object-cover" />
+        )
+      ) : null}
       {open ? (
         <MediaLibraryDialog
+          kind={video ? 'video' : 'image'}
           onClose={() => setOpen(false)}
           onSelect={(file) => {
             onChange(file.url);

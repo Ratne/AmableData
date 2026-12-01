@@ -229,6 +229,67 @@ export function listAnchors(nodes: ElementNode[]): AnchorRef[] {
     }
   };
   walk(nodes);
+  for (const m of collectPageMenu(nodes)) push(m.id, `Section "${m.label}" (page menu)`);
+  return out;
+}
+
+/** Item of the "Page menu" widget: label and id of the section it scrolls to. */
+export interface PageMenuItem {
+  nodeId: string;
+  id: string;
+  label: string;
+}
+
+const on = (v: unknown) => v === "yes" || v === true;
+
+function slugId(label: string): string {
+  const s = label
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 60);
+  return s || "section";
+}
+
+/**
+ * Containers with "Show in the page menu" on, in page order. The link id is the
+ * container's CSS id when set, otherwise derived from the label and unique
+ * against every id already on the page. Used by the renderer (widget items +
+ * ids on the containers) and by the editor (anchor list), so both always agree.
+ */
+export function collectPageMenu(nodes: ElementNode[]): PageMenuItem[] {
+  // "top" is the classic back-to-top link: a section must not take it.
+  const taken = new Set<string>(["top"]);
+  const walkIds = (list: ElementNode[]) => {
+    for (const n of list) {
+      if (n.type === "anchor" && typeof n.settings.anchorId === "string") taken.add(n.settings.anchorId.trim().replace(/^#/, ""));
+      if (typeof n.settings._cssId === "string" && n.settings._cssId.trim()) taken.add(n.settings._cssId.trim());
+      if (n.children.length) walkIds(n.children);
+    }
+  };
+  walkIds(nodes);
+  const out: PageMenuItem[] = [];
+  const walk = (list: ElementNode[]) => {
+    for (const n of list) {
+      if (n.type === "popup") continue;
+      if (n.type === "container" && on(n.settings._menuShow)) {
+        const label = typeof n.settings._menuLabel === "string" && n.settings._menuLabel.trim() ? n.settings._menuLabel.trim() : "Section";
+        const own = typeof n.settings._cssId === "string" ? n.settings._cssId.trim() : "";
+        let id = own;
+        if (!id) {
+          const base = slugId(label);
+          id = base;
+          for (let i = 2; taken.has(id); i++) id = `${base}-${i}`;
+          taken.add(id);
+        }
+        out.push({ nodeId: n.id, id, label });
+      }
+      if (n.children.length) walk(n.children);
+    }
+  };
+  walk(nodes);
   return out;
 }
 
