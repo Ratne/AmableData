@@ -177,6 +177,9 @@ describe('edge → core booking', () => {
     );
     const secondId = ((await second.json()) as { booking_id: string }).booking_id;
     await waits.flush();
+    // Direct ops run on the test tenant's fixed clock (2026-10-15): align it to the
+    // real date the slots above are computed from, or the 60-day horizon expires.
+    db.clock.now = Date.now();
     const staffMoved = db.op('booking.reschedule', { id: secondId, start: Date.parse(start), externalBusy: {}, by: 'staff' });
     expect(staffMoved.booking.starts_at).toBe(start);
     expect(db.op('booking.cancel', { id: secondId, by: 'staff' }).booking.status).toBe('cancelled');
