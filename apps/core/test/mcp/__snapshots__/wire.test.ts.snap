@@ -54,7 +54,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Landing page document reference",
     },
-    "inputSchemaSha256": "be5fda12616fa5b3b64195d5a40aac4c33660516cd00173609ca820ad859908b",
+    "inputSchemaSha256": "d6a6e6834e13fb85323113d5d1f8056ef26a585a6ddef7fbdc8fb703ed06d5d6",
     "name": "describe_page_builder",
   },
   {

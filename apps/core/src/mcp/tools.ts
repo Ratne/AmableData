@@ -1,7 +1,7 @@
 import { ROLES, type Permission } from '@amable/core';
 import { z } from 'zod';
 import type { AuthContext, TenantContext } from '../middleware';
-import { builderOverview, widgetReference, widgetTypes } from './builder-reference';
+import { PAGE_BUILDER_TOPICS, builderOverview, builderTopic, widgetReference, widgetTypes } from './reference/page-builder';
 import { searchOperations, type Catalog, type CatalogOperation, type JsonObject } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
 import type { McpCallDetails } from './log';
@@ -965,7 +965,7 @@ const pageBuilderTool: McpTool = {
     name: 'describe_page_builder',
     title: 'Landing page document reference',
     description:
-      'How to write the document of a landing page. Without widget: the two document kinds (canvas widgets, or a raw HTML page served as-is), the snippets that embed CRM forms, bookings and checkouts (needed for automations and integrations), the widget index, breakpoints, tokens, an example and the workflow. With widget: every control of that widget type (settings and style keys, value formats, options, defaults).',
+      'Reference for canvas and HTML pages. With no arguments, returns the document shapes, widget index, topic index and workflow. Set widget for its controls or topic for shared controls, layout, page settings, raw HTML, embeds, menus, fonts, icons or shapes.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -973,6 +973,11 @@ const pageBuilderTool: McpTool = {
           type: 'string',
           maxLength: 64,
           description: 'Widget type, e.g. heading, button, container, form.',
+        },
+        topic: {
+          type: 'string',
+          maxLength: 64,
+          description: 'Reference topic, such as advanced, layout, page, html, or embeds. See the overview for the full list.',
         },
       },
       additionalProperties: false,
@@ -987,21 +992,23 @@ const pageBuilderTool: McpTool = {
   },
   operation: null,
   visibleTo: (granted) => PAGE_PERMISSIONS.some((p) => granted.has(p)),
-  run: (args, ctx) => {
+  run: async (args, ctx) => {
     requireCaller(ctx);
     const widget = stringArg(args, 'widget');
-    if (widget === undefined) {
-      return Promise.resolve(
-        text(builderOverview({ slug: ctx.target.slug, edgeOrigin: ctx.edgeOrigin })),
-      );
+    const topic = stringArg(args, 'topic');
+    if (topic !== undefined) {
+      if (widget !== undefined) return text({ error: 'validation_failed', message: 'Supply widget or topic.' }, true);
+      const reference = await builderTopic(topic, { slug: ctx.target.slug, edgeOrigin: ctx.edgeOrigin });
+      return reference === null
+        ? text({ error: 'unknown_topic', topic, topics: PAGE_BUILDER_TOPICS }, true)
+        : text(reference);
     }
+    if (widget === undefined) return text(builderOverview());
     const reference = widgetReference(widget);
     if (reference === null) {
-      return Promise.resolve(
-        text({ error: 'unknown_widget', widget, widgets: widgetTypes() }, true),
-      );
+      return text({ error: 'unknown_widget', widget, widgets: widgetTypes() }, true);
     }
-    return Promise.resolve(text(reference));
+    return text(reference);
   },
 };
 

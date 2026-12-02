@@ -672,15 +672,17 @@ describe('MCP endpoint', () => {
     const overview = await callTool(fullKey, 'describe_page_builder');
     expect(overview.isError).toBe(false);
     expect(Object.keys(overview.data['document_kinds'] as object)).toEqual(['canvas', 'html']);
-    const embeds = overview.data['crm_embeds'] as Record<string, { snippet: string }>;
+    expect(overview.data['topics']).toEqual(expect.arrayContaining(['advanced', 'embeds', 'layout']));
+    const embedsResult = await callTool(fullKey, 'describe_page_builder', { topic: 'embeds' });
+    expect(embedsResult.isError).toBe(false);
+    const embeds = embedsResult.data as Record<string, { snippet: string }>;
     expect(embeds['form']?.snippet).toBe(
       '<div data-amable-form="<formId>" data-amable-tenant="acme" data-amable-page="<pageId>"></div>\n<script async src="http://localhost:8788/forms.js"></script>',
     );
     expect(embeds['booking']?.snippet).toContain('data-amable-booking="<eventTypeSlug>"');
     expect(embeds['checkout']?.snippet).toContain('http://localhost:8788/checkout.js');
-    const canvasRef = overview.data['canvas'] as { widgets: Record<string, Array<{ type: string }>>; example: unknown };
+    const canvasRef = overview.data['canvas'] as { widgets: Record<string, Array<{ type: string }>> };
     expect(canvasRef.widgets['basic']?.map((w) => w.type)).toContain('heading');
-    expect(validateBuilderDocument(canvasRef.example).ok).toBe(true);
 
     const heading = await callTool(fullKey, 'describe_page_builder', { widget: 'heading' });
     expect(heading.data).toMatchObject({ type: 'heading', container: false });
@@ -688,7 +690,17 @@ describe('MCP endpoint', () => {
       (s) => s.controls,
     );
     expect(controls).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'title', stored_in: 'settings' })]));
-    expect(heading.data['advanced']).toBeDefined();
+    expect(heading.data['advanced']).toBeUndefined();
+    const container = await callTool(fullKey, 'describe_page_builder', { widget: 'container' });
+    expect(container.isError).toBe(false);
+    expect(JSON.stringify(container.data)).toContain('"key":"_direction"');
+    const advanced = await callTool(fullKey, 'describe_page_builder', { topic: 'advanced' });
+    expect(advanced.isError).toBe(false);
+    expect(JSON.stringify(advanced.data)).toContain('"key":"_padding"');
+    const examples = await callTool(fullKey, 'describe_page_builder', { topic: 'examples' });
+    expect(examples.isError).toBe(false);
+    const recipes = examples.data['recipes'] as { hero: unknown };
+    expect(validateBuilderDocument(recipes.hero).ok).toBe(true);
 
     const unknown = await callTool(fullKey, 'describe_page_builder', { widget: 'carousel3d' });
     expect(unknown.isError).toBe(true);

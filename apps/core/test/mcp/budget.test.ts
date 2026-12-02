@@ -1,7 +1,7 @@
 import { ROLE_PERMISSIONS } from '@amable/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../src/app';
-import { widgetTypes } from '../../src/mcp/builder-reference';
+import { PAGE_BUILDER_TOPICS, widgetTypes } from '../../src/mcp/reference/page-builder';
 import {
   addMember,
   createHarness,
@@ -82,6 +82,11 @@ describe('MCP payload budgets', () => {
   it.each(widgetTypes())('caps the page builder detail for %s', async (widget) => {
     const detail = await builderText({ widget });
     expect(JSON.parse(detail)).toHaveProperty('type', widget);
-    expect(bytes(detail), `${widget} detail bytes`).toBeLessThanOrEqual(18_000);
+    expect(bytes(detail), `${widget} detail bytes`).toBeLessThanOrEqual(12_000);
+  });
+
+  it.each(PAGE_BUILDER_TOPICS)('caps the page builder topic %s', async (topic) => {
+    const detail = await builderText({ topic });
+    expect(bytes(detail), `${topic} details`).toBeLessThanOrEqual(12_000);
   });
 });
