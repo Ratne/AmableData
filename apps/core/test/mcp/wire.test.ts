@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
 import { ROLE_PERMISSIONS } from '@amable/core';
+import { Hono } from 'hono';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../src/app';
 import { issueTokens } from '../../src/apps/tokens';
 import { RATE_RULES } from '../../src/auth/rate-limit';
+import { mountMcpServer } from '../../src/mcp/server';
+import type { AppEnv } from '../../src/middleware';
 import {
   addMember,
   createHarness,
@@ -106,6 +109,141 @@ describe('MCP wire contract', () => {
     });
   });
 
+  it('accepts minimal initialize and batches containing initialize without advertising empty surfaces', async () => {
+    const initialize = rpc('initialize', { protocolVersion: '2025-06-18' }, 'init');
+    const single = await h.client().post(MCP, initialize, bearer(fullKey));
+    expect(single.status).toBe(200);
+    expect(single.body).toEqual({
+      jsonrpc: '2.0',
+      id: 'init',
+      result: {
+        protocolVersion: '2025-06-18',
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: { name: 'amabledata', title: 'amabledata', version: '1.0.0' },
+        instructions: expect.any(String),
+      },
+    });
+    const batch = await h.client().post(MCP, [initialize, rpc('ping')], bearer(fullKey));
+    expect(batch.status).toBe(200);
+    expect(batch.body).toEqual([single.body, { jsonrpc: '2.0', id: 'request', result: {} }]);
+  });
+
+  it('ignores malformed legacy metadata and unused list parameters as before', async () => {
+    const initialize = await h
+      .client()
+      .post(
+        MCP,
+        rpc('initialize', { protocolVersion: '2025-03-26', clientInfo: { name: 'test' } }),
+        bearer(fullKey),
+      );
+    expect(initialize.status).toBe(200);
+    expect(initialize.body).toMatchObject({
+      result: { protocolVersion: '2025-03-26', capabilities: { tools: { listChanged: false } } },
+    });
+
+    const baseline = await h.client().post(MCP, rpc('tools/list'), bearer(readKey));
+    const withCursor = await h
+      .client()
+      .post(MCP, rpc('tools/list', { cursor: 1 }), bearer(readKey));
+    expect(withCursor.status).toBe(200);
+    expect(withCursor.body).toEqual(baseline.body);
+  });
+
+  it('keeps the legacy protocol error text for non-object tool arguments', async () => {
+    const response = await h
+      .client()
+      .post(MCP, rpc('tools/call', { name: 'whoami', arguments: [] }), bearer(fullKey));
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      jsonrpc: '2.0',
+      id: 'request',
+      error: { code: -32602, message: 'arguments must be an object' },
+    });
+  });
+
+  it.each([null, 1.5, Number.MAX_SAFE_INTEGER + 1])(
+    'echoes legacy id %s and preserves the array shape of a single-result batch',
+    async (id) => {
+      const message = { ...rpc('ping'), id };
+      const expected = { jsonrpc: '2.0', id, result: {} };
+      const single = await h.client().post(MCP, message, bearer(fullKey));
+      expect(single.status).toBe(200);
+      expect(single.body).toEqual(expected);
+      const batch = await h.client().post(MCP, [message], bearer(fullKey));
+      expect(batch.status).toBe(200);
+      expect(batch.body).toEqual([expected]);
+    },
+  );
+
+  it('ignores unknown protocol headers on legacy calls and requires an envelope for 2026', async () => {
+    const legacy = await h.client().post(MCP, rpc('ping'), {
+      ...bearer(fullKey),
+      'mcp-protocol-version': '2099-01-01',
+    });
+    expect(legacy.status).toBe(200);
+    expect(legacy.body).toEqual({ jsonrpc: '2.0', id: 'request', result: {} });
+
+    const modern = await h.client().post(MCP, rpc('ping'), {
+      ...bearer(fullKey),
+      'mcp-protocol-version': '2026-07-28',
+    });
+    expect(modern.status).toBe(400);
+    expect(modern.body).toMatchObject({ error: { code: -32602 } });
+  });
+
+  it('rejects batches sent with the explicit 2026 protocol header', async () => {
+    const response = await h.client().post(MCP, [rpc('ping')], {
+      ...bearer(fullKey),
+      'mcp-protocol-version': '2026-07-28',
+    });
+    expect(response.status).toBe(400);
+    expect(response.body).toMatchObject({ error: { code: -32600 } });
+  });
+
+  it.each(['unknown/method', 'prompts/get'])(
+    'preserves the legacy method-not-found message for %s',
+    async (method) => {
+      const response = await h.client().post(MCP, rpc(method), bearer(fullKey));
+      expect(response.status).toBe(200);
+      expect(response.body).toEqual({
+        jsonrpc: '2.0',
+        id: 'request',
+        error: { code: -32601, message: `Method not found: ${method}` },
+      });
+    },
+  );
+
+  it('dispatches batches in sequence and stops at the first REST 401', async () => {
+    const fixture = new Hono<AppEnv>();
+    const calls: string[] = [];
+    mountMcpServer(fixture, () => async (request) => {
+      const id = new URL(request.url).pathname.split('/').at(-1);
+      calls.push(`start:${id}`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      calls.push(`end:${id}`);
+      return id === 'second'
+        ? Response.json({ error: 'unauthenticated' }, { status: 401 })
+        : Response.json({ id });
+    });
+    const response = await fixture.request(
+      `${ORIGIN}/mcp/t/acme`,
+      {
+        method: 'POST',
+        headers: { ...bearer(fullKey), 'content-type': 'application/json' },
+        body: JSON.stringify(
+          ['first', 'second', 'third'].map((id) =>
+            rpc('tools/call', { name: 'get_contact', arguments: { id } }, id),
+          ),
+        ),
+      },
+      h.env,
+    );
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
+    expect(await response.json()).toEqual({ error: 'unauthenticated' });
+    expect(calls).toEqual(['start:first', 'end:first', 'start:second', 'end:second']);
+  });
+
   it('lists owner and read-only tools in wire order', async () => {
     async function list(key: string) {
       const res = await h.client().post(MCP, rpc('tools/list'), bearer(key));
@@ -117,6 +255,12 @@ describe('MCP wire contract', () => {
 
     const full = await list(fullKey);
     expect(full).toHaveLength(62);
+    expect(
+      full.every(
+        (tool) =>
+          Object.keys(tool).sort().join(',') === 'annotations,description,inputSchema,name,title',
+      ),
+    ).toBe(true);
     expect(
       full.map(({ name, annotations, inputSchema }) => ({
         name,
