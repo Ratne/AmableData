@@ -785,6 +785,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       await owner.get(`${base}/forms/${formId}/submissions/${submitted.submission_id}`),
     ).toMatchObject({ status: 200, body: { values: { notes: formSensitive } } });
     const { key, hash, prefix } = await generateApiKey('agent');
+    const authorized = await generateApiKey('agent');
     const sentinels = {
       sensitive,
       formSensitive,
@@ -809,6 +810,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       funnelToken,
       funnelHeader,
       agentKey: key,
+      authorizedKey: authorized.key,
     };
     for (const [label, sentinel] of Object.entries(sentinels)) {
       expect(sentinel, label).toEqual(expect.stringMatching(/.{11,}/));
@@ -1005,6 +1007,55 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         });
       }
     }
+
+    const authorizedKeyId = await insertApiKey(h.env.DB, {
+      tenantId: tenant.id,
+      name: 'Webhook delivery detail fixture',
+      prefix: authorized.prefix,
+      hash: authorized.hash,
+      kind: 'agent',
+      policy: '{}',
+      scopes: ['webhooks:manage', 'contacts:read_sensitive'],
+      createdBy: user.id,
+      now: h.clock.now,
+    });
+    for (const [id, pathParams, expected] of [
+      [
+        'webhooks.get_webhooks_deliveries_delivery_id',
+        { deliveryId },
+        {
+          id: deliveryId,
+          payload: { notes: formSensitive },
+          last_error: formSensitive,
+          last_response: formSensitive,
+        },
+      ],
+      [
+        'webhooks.get_webhooks_id_deliveries',
+        { id: webhookId },
+        { data: [{ id: deliveryId, last_error: formSensitive }] },
+      ],
+    ] as const) {
+      const response = await client.post(
+        '/api/mcp/t/acme',
+        {
+          jsonrpc: '2.0',
+          id,
+          method: 'tools/call',
+          params: { name: 'call_operation', arguments: { id, path_params: pathParams } },
+        },
+        { authorization: `Bearer ${authorized.key}` },
+      );
+      expect(response.status, id).toBe(200);
+      const result = response.body.result as { isError: boolean; content: [{ text: string }] };
+      expect(result.isError, id).toBe(false);
+      expect(JSON.parse(result.content[0].text), id).toMatchObject(expected);
+    }
+    const authorizedLog = await h.env.DB.prepare('SELECT * FROM mcp_calls WHERE api_key_id = ?')
+      .bind(authorizedKeyId)
+      .all();
+    expect(authorizedLog.results).toHaveLength(2);
+    assertClean(authorizedLog.results, 'authorized MCP call log');
 
     const callLog = await h.env.DB.prepare('SELECT * FROM mcp_calls WHERE api_key_id = ?')
       .bind(keyId)
