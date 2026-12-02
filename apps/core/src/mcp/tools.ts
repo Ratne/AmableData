@@ -65,7 +65,7 @@ export class UnauthorizedError extends Error {
   }
 }
 
-function text(value: unknown, isError = false): ToolResult {
+export function text(value: unknown, isError = false): ToolResult {
   const serialized = typeof value === 'string' ? value : JSON.stringify(value);
   if (serialized.length <= MAX_RESULT_CHARS)
     return { content: [{ type: 'text', text: serialized }], isError };

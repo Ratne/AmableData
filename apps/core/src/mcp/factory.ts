@@ -1,4 +1,5 @@
-import { McpServer } from '@modelcontextprotocol/server';
+import { fromJsonSchema, McpServer, type JsonSchemaValidator } from '@modelcontextprotocol/server';
+import { text, UnauthorizedError, type McpTool, type ToolContext } from './tools';
 
 const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
 
@@ -16,4 +17,55 @@ export function buildServer(): McpServer {
     capabilities: { tools: { listChanged: false } },
     instructions: INSTRUCTIONS,
   });
+}
+
+const schemas = new WeakMap<McpTool, ReturnType<typeof fromJsonSchema<Record<string, unknown>>>>();
+
+export function prepareToolSchemas(tools: readonly McpTool[]): void {
+  for (const tool of tools) {
+    if (schemas.has(tool)) continue;
+    // The existing tool and its REST route own validation and its error contract.
+    schemas.set(
+      tool,
+      fromJsonSchema(tool.definition.inputSchema, {
+        getValidator<T>(): JsonSchemaValidator<T> {
+          return (input) => ({ valid: true, data: input as T, errorMessage: undefined });
+        },
+      }),
+    );
+  }
+}
+
+export function registerTools(
+  server: McpServer,
+  tools: readonly McpTool[],
+  ctx: ToolContext,
+  requestedTool?: unknown,
+  onUnauthorized?: (error: UnauthorizedError) => void,
+): void {
+  const permissions = ctx.caller?.tenant.permissions;
+  for (const tool of tools) {
+    const { name, title, description, annotations } = tool.definition;
+    const visible = permissions === undefined || tool.visibleTo(permissions);
+    if (!visible && requestedTool !== name) continue;
+    const inputSchema = schemas.get(tool);
+    if (inputSchema === undefined) throw new Error(`Missing SDK schema for ${name}`);
+    server.registerTool(name, { title, description, inputSchema, annotations }, async (args) => {
+      if (!visible) {
+        return {
+          ...text(
+            { error: 'forbidden', hint: 'This API key lacks the permission this tool needs.' },
+            true,
+          ),
+        };
+      }
+      try {
+        return { ...(await tool.run(args, ctx)) };
+      } catch (error) {
+        if (error instanceof UnauthorizedError) onUnauthorized?.(error);
+        else console.error('[mcp] tool failed', name);
+        return { ...text({ error: 'internal_error' }, true) };
+      }
+    });
+  }
 }
