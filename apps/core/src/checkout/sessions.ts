@@ -1,11 +1,9 @@
 import {
   CHECKOUT_STRINGS,
-  RESERVED_FIELD_KEYS,
   paymentMethodTypesFor,
   resolveCheckoutLocale,
   selectionSchema,
   sessionPayloadSchema,
-  type CheckoutContact,
   type CheckoutDefinition,
   type CheckoutLocale,
   type CompleteResult,
@@ -19,11 +17,10 @@ import {
 } from '@amable/checkout';
 import {
   formDefinitionSchema,
-  formFieldSchema,
   TRACKING_PARAMS,
   validateSubmission,
   type FormField,
-  type FormFieldInput,
+  type FormDefinition,
   type SubmissionValues,
 } from '@amable/forms';
 import type { CrmContext } from '../crm/context';
@@ -44,6 +41,7 @@ import { bankAccountById } from '../commerce/bank-accounts';
 import type { CheckoutLine } from '../commerce/stripe/client';
 import { readStripeAccount, settledPaymentDomains } from '../commerce/stripe/account';
 import { applyToContact } from '../forms/mapping';
+import { buyerFields, customFields } from './buyer-fields';
 import { bankSnapshot, bankTransferDetails, scheduleSummary } from './bank-transfer';
 import { convertLead, linkLeadSession } from './leads';
 import { tagBuyer } from './paid-hooks';
@@ -62,6 +60,8 @@ import {
   type Cart,
   type PricedCart,
 } from './pricing';
+
+export { buyerFields } from './buyer-fields';
 
 /** Unpaid sessions can be resumed for this long. */
 export const OPEN_SESSION_TTL_MS = 2 * 3_600_000;
@@ -183,124 +183,6 @@ export function localeOf(d: CheckoutDefinition, browserLocale: string | null): C
     d.settings.locale,
     browserLocale === null || browserLocale === '' ? [] : [browserLocale],
   );
-}
-
-// --------------------------------------------------------------- buyer fields
-
-const ADDRESS_TARGETS = {
-  address_line1: 'address.line1',
-  address_line2: 'address.line2',
-  address_city: 'address.locality',
-  address_postal_code: 'address.postal_code',
-  address_region: 'address.region',
-  address_country: 'address.country_code',
-} as const;
-
-/** Built-in buyer fields as form fields: one validator and one contact mapping for everything. */
-export function buyerFields(contact: CheckoutContact, locale: CheckoutLocale): FormField[] {
-  const s = CHECKOUT_STRINGS[locale];
-  const out: FormFieldInput[] = [
-    { id: 'b_email', kind: 'email', key: 'email', label: s.email, required: true, map_to: 'email' },
-  ];
-  const add = (mode: CheckoutContact['name'], field: FormFieldInput): void => {
-    if (mode !== 'hidden') out.push({ ...field, required: mode === 'required' });
-  };
-  add(contact.name, {
-    id: 'b_given',
-    kind: 'text',
-    key: 'given_name',
-    label: s.firstName,
-    map_to: 'given_name',
-    max_length: 100,
-  });
-  add(contact.name, {
-    id: 'b_family',
-    kind: 'text',
-    key: 'family_name',
-    label: s.lastName,
-    map_to: 'family_name',
-    max_length: 100,
-  });
-  add(contact.phone, {
-    id: 'b_phone',
-    kind: 'phone',
-    key: 'phone',
-    label: s.phone,
-    map_to: 'phone',
-  });
-  add(contact.company, {
-    id: 'b_company',
-    kind: 'text',
-    key: 'company_name',
-    label: s.company,
-    map_to: 'company_name',
-    max_length: 200,
-  });
-  if (contact.address !== 'hidden') {
-    const required = contact.address === 'required';
-    out.push(
-      {
-        id: 'b_line1',
-        kind: 'text',
-        key: 'address_line1',
-        label: s.addressLine1,
-        required,
-        map_to: ADDRESS_TARGETS.address_line1,
-      },
-      {
-        id: 'b_line2',
-        kind: 'text',
-        key: 'address_line2',
-        label: s.addressLine2,
-        map_to: ADDRESS_TARGETS.address_line2,
-      },
-      {
-        id: 'b_city',
-        kind: 'text',
-        key: 'address_city',
-        label: s.city,
-        required,
-        map_to: ADDRESS_TARGETS.address_city,
-      },
-      {
-        id: 'b_zip',
-        kind: 'text',
-        key: 'address_postal_code',
-        label: s.postalCode,
-        required,
-        map_to: ADDRESS_TARGETS.address_postal_code,
-        max_length: 20,
-      },
-      {
-        id: 'b_region',
-        kind: 'text',
-        key: 'address_region',
-        label: s.region,
-        map_to: ADDRESS_TARGETS.address_region,
-      },
-      {
-        id: 'b_country',
-        kind: 'text',
-        key: 'address_country',
-        label: s.country,
-        required,
-        map_to: ADDRESS_TARGETS.address_country,
-        max_length: 2,
-      },
-    );
-  }
-  return out.map((f) => formFieldSchema.parse(f));
-}
-
-/** Custom fields may not write the attributes the buyer fields already write. */
-function customFields(d: CheckoutDefinition, builtins: FormField[]): FormField[] {
-  const taken = new Set(
-    builtins.map((f) => f.map_to).filter((t): t is NonNullable<typeof t> => t !== null),
-  );
-  const reserved = new Set<string>(RESERVED_FIELD_KEYS);
-  return d.fields
-    .filter((f) => !reserved.has(f.key))
-    .map((f) => (f.map_to !== null && taken.has(f.map_to) ? { ...f, map_to: null } : f));
 }
 
 // --------------------------------------------------------------- public config
@@ -501,14 +383,8 @@ export function trackingFrom(raw: Record<string, string>): Record<string, string
   return out;
 }
 
-export function upsertBuyer(
-  ctx: CrmContext,
-  d: CheckoutDefinition,
-  fields: FormField[],
-  values: SubmissionValues,
-  tracking: Record<string, string>,
-): string {
-  const definition = formDefinitionSchema.parse({
+function buyerForm(d: CheckoutDefinition, fields: FormField[]): FormDefinition {
+  const result = formDefinitionSchema.safeParse({
     fields,
     crm: {
       create_contacts: true,
@@ -519,6 +395,16 @@ export function upsertBuyer(
       update_policy: d.crm.update_policy,
     },
   });
+  if (!result.success) throw new CrmError('conflict', 'this checkout is not configured correctly');
+  return result.data;
+}
+
+function applyBuyer(
+  ctx: CrmContext,
+  definition: FormDefinition,
+  values: SubmissionValues,
+  tracking: Record<string, string>,
+): string {
   const result = applyToContact(ctx, definition, values, tracking);
   if (result.contactId === null) {
     throw invalidMany([{ path: 'buyer.email', message: 'the email is required' }]);
@@ -527,6 +413,16 @@ export function upsertBuyer(
     ctx.db.run(`UPDATE crm_contacts SET source_type = 'checkout' WHERE id = ?`, result.contactId);
   }
   return result.contactId;
+}
+
+export function upsertBuyer(
+  ctx: CrmContext,
+  d: CheckoutDefinition,
+  fields: FormField[],
+  values: SubmissionValues,
+  tracking: Record<string, string>,
+): string {
+  return applyBuyer(ctx, buyerForm(d, fields), values, tracking);
 }
 
 /**
@@ -583,7 +479,7 @@ export function prepareCheckoutSession(
   }
 
   const builtins = buyerFields(d.contact, locale);
-  const fields = [...builtins, ...customFields(d, builtins)];
+  const form = buyerForm(d, [...builtins, ...customFields(d, builtins)]);
   const b = payload.buyer;
   const raw: Record<string, unknown> = {
     ...tidyValues(payload.values),
@@ -599,7 +495,7 @@ export function prepareCheckoutSession(
     address_region: b.address.region,
     address_country: b.address.country,
   };
-  const checked = validateSubmission({ fields }, raw);
+  const checked = validateSubmission(form, raw);
   const issues = checked.ok
     ? []
     : Object.entries(checked.errors).map(([key, code]) => ({
@@ -622,7 +518,7 @@ export function prepareCheckoutSession(
   if (recurring && managed) {
     throw new CrmError('conflict', 'subscriptions cannot be sold with Stripe Managed Payments');
   }
-  const contactId = upsertBuyer(ctx, d, fields, checked.values, tracking);
+  const contactId = applyBuyer(ctx, form, checked.values, tracking);
   const promoCode = d.settings.promo_codes ? payload.promo_code : '';
   const priced = priceCart(ctx, {
     cart,

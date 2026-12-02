@@ -19,6 +19,7 @@ import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
 import { assertRef } from '../crm/refs';
 import { assertTags } from '../crm/tags';
 import { decodeCursor, paginate, parseJson, toIso } from '../crm/util';
+import { checkoutFieldIssues } from './buyer-fields';
 
 export interface CheckoutRow {
   id: string;
@@ -43,6 +44,8 @@ function parseCheckoutDefinition(input: unknown): CheckoutDefinition {
       })),
     );
   }
+  const issues = checkoutFieldIssues(result.data);
+  if (issues.length > 0) throw invalidMany(issues);
   return result.data;
 }
 
