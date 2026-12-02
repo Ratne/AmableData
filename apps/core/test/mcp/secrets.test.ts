@@ -873,6 +873,11 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         template: '{{ contact.custom.reference }}',
         contact_id: contactId,
       },
+      'email.post_email_preview': {
+        subject: '{{ contact.custom.reference }}',
+        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Fixture' }] }] },
+        contact_id: contactId,
+      },
       'reports.post_reports_run': {
         definition: {
           source: 'orders',
@@ -947,7 +952,9 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
             args:
               input === undefined
                 ? metaArgs
-                : { ...input.path_params, ...input.query, ...input.body },
+                : definition.name === 'preview_email'
+                  ? { body: input.body }
+                  : { ...input.path_params, ...input.query, ...input.body },
           };
         }),
     ];
@@ -984,6 +991,13 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           permissions: expect.arrayContaining(['contacts:read', 'forms:submissions_read']),
         });
         expect(identity.permissions).not.toContain('contacts:read_sensitive');
+      }
+      if (call.label === 'preview_email' || call.label === 'email.post_email_preview') {
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          ok: true,
+          subject: expect.stringMatching(/^\*+ence$/),
+        });
       }
       if (call.label === 'webhooks.get_webhooks_deliveries_delivery_id') {
         expect(result.isError).toBe(false);

@@ -48,7 +48,10 @@ const mailOps = {
   'messages.sendSingle': queueSingleEmail,
   // settings
   'settings.get': (deps: MailDeps, _input: Record<string, never>) => settings.readSettings(deps),
-  'settings.timezone': (deps: MailDeps, _input: Record<string, never>) => ({ timezone: settings.tenantTimeZone(deps) }),
+  'settings.timezone': (deps: MailDeps, _input: Record<string, never>) => ({
+    timezone: settings.tenantTimeZone(deps),
+    footerAddress: settings.getSetting(deps, 'physical_address'),
+  }),
   'settings.update': settings.updateSettings,
   'settings.resume': async (deps: MailDeps, _input: Record<string, never>) => {
     settings.resumeSending(deps);

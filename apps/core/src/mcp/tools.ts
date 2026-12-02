@@ -13,7 +13,7 @@ import {
   botBreakdownFilterError,
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
-import { emailReferenceTool } from './tools/email';
+import { emailReferenceTool, previewEmailSpec } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
@@ -514,6 +514,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     hint: 'Returns url: use it in media controls ({ url }) or in <img src> of HTML pages. The MCP request limit is 4 MiB. A 3 MiB file already fills it in base64 before JSON overhead.',
   },
   listMembersSpec,
+  previewEmailSpec,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {

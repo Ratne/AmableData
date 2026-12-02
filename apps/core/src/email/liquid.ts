@@ -216,6 +216,18 @@ function isKnown(path: string, schemaPaths: readonly string[]): boolean {
   );
 }
 
+export function analyzeLiquidVariables(
+  variables: readonly string[],
+  schemaPaths: readonly string[],
+  context: Record<string, unknown>,
+) {
+  const unknown = variables.filter((path) => !isKnown(path, schemaPaths));
+  const missing = variables.filter(
+    (path) => !unknown.includes(path) && isBlank(lookup(context, path)),
+  );
+  return { unknown, missing };
+}
+
 /** Renders a template for a preview: output, positioned errors, used / missing / unknown variables. */
 export async function renderLiquidPreview(input: {
   readonly template: string;
@@ -234,10 +246,7 @@ export async function renderLiquidPreview(input: {
     return { ok: false, output: '', errors: [liquidIssue(error)], ...empty };
   }
   const context = await input.contextFor(variables);
-  const unknown = variables.filter((path) => !isKnown(path, input.schemaPaths));
-  const missing = variables.filter(
-    (path) => !unknown.includes(path) && isBlank(lookup(context, path)),
-  );
+  const { unknown, missing } = analyzeLiquidVariables(variables, input.schemaPaths, context);
   const engine = createSandboxedLiquid({ escapeHtml: input.format === 'html', timezone: input.timezone });
   try {
     const rendered: unknown = await engine.parseAndRender(input.template, context);

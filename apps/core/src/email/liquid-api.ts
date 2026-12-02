@@ -1,9 +1,13 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
+  emailPreviewInputSchema,
+  emailPreviewSchema,
   liquidPreviewInputSchema,
   liquidPreviewSchema,
   liquidSchemaSchema,
+  type EmailPreviewInput,
 } from '@amable/api-types';
+import { sanitizeEmailHtml, stripExternalEmailResources } from '@amable/email-render';
 import type { Context } from 'hono';
 import { enforceLimit } from '../auth/helpers';
 import { RATE_RULES } from '../auth/rate-limit';
@@ -12,6 +16,8 @@ import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
 import { getAuth, getTenant, HttpError, type AppEnv } from '../middleware';
 import { callMail } from './http';
 import { liquidContextSchema, previewContextFor, renderLiquidPreview } from './liquid';
+import { renderEmailPreview, type PreviewDocument } from './preview';
+import { workspaceEmailAsset } from './preview-assets';
 import { userDirectory } from './runtime';
 
 async function schemaFor(c: Context<AppEnv>) {
@@ -44,7 +50,7 @@ async function previewInputs(c: Context<AppEnv>, contactId: string | null) {
     data = found;
   }
   const ownerId = data?.contact.owner_id ?? null;
-  const [{ schema, snippets }, owners, { timezone }] = await Promise.all([
+  const [{ schema, snippets }, owners, { timezone, footerAddress }] = await Promise.all([
     schemaFor(c),
     ownerId === null ? Promise.resolve([]) : userDirectory(c.env, tenant.tenant.id).users([ownerId]),
     callMail(c, 'settings.timezone', {}),
@@ -53,6 +59,7 @@ async function previewInputs(c: Context<AppEnv>, contactId: string | null) {
   return {
     schema,
     timezone,
+    footerAddress,
     contextFor: (variables: readonly string[] | 'all') =>
       previewContextFor({
         data,
@@ -63,6 +70,46 @@ async function previewInputs(c: Context<AppEnv>, contactId: string | null) {
         timezone,
       }),
   };
+}
+
+async function previewDocument(c: Context<AppEnv>, input: EmailPreviewInput): Promise<PreviewDocument> {
+  if ('body' in input) {
+    if (JSON.stringify(input.body).length > 512 * 1024) {
+      throw new HttpError(413, 'payload_too_large');
+    }
+    return { body: input.body, subject: input.subject };
+  }
+  if ('template_id' in input) {
+    const template = await callMail(c, 'templates.get', { id: input.template_id });
+    return { body: template.body, subject: template.subject };
+  }
+  const broadcast = await callMail(c, 'broadcasts.get', { id: input.broadcast_id });
+  if (broadcast.body !== null) return { body: broadcast.body, subject: broadcast.subject };
+  if (broadcast.template_id === null) return { body: { type: 'doc' }, subject: broadcast.subject };
+  const template = await callMail(c, 'templates.get', { id: broadcast.template_id });
+  return { body: template.body, subject: broadcast.subject === '' ? template.subject : broadcast.subject };
+}
+
+export async function previewEmail(c: Context<AppEnv>, input: EmailPreviewInput) {
+  const contactId = input.contact_id ?? null;
+  const tenant = getTenant(c);
+  if (contactId !== null && !tenant.can('contacts:read')) {
+    throw new HttpError(403, 'forbidden', { missing: ['contacts:read'] });
+  }
+  const [document, data] = await Promise.all([
+    previewDocument(c, input),
+    previewInputs(c, contactId),
+  ]);
+  return renderEmailPreview(document, {
+    contactId,
+    parts: input.parts,
+    schemaPaths: data.schema.fields.map((field) => field.path),
+    timezone: data.timezone,
+    footerAddress: data.footerAddress,
+    contextFor: data.contextFor,
+    restrictResources: c.get('suppressOutbound') === true,
+    isWorkspaceAsset: workspaceEmailAsset(c),
+  });
 }
 
 /** `GET /email/previewContext`: the whole render context of a contact (every snippet), for the email preview. */
@@ -116,7 +163,31 @@ export function registerLiquidRoutes(app: OpenAPIHono<AppEnv>): void {
         timezone: inputs.timezone,
         contextFor: inputs.contextFor,
       });
+      if (result.ok && input.format === 'html' && c.get('suppressOutbound') === true) {
+        return c.json({
+          ...result,
+          output: stripExternalEmailResources(sanitizeEmailHtml(result.output), workspaceEmailAsset(c)),
+        }, 200);
+      }
       return c.json(result, 200);
+    },
+  );
+  app.openapi(
+    crmRoute('broadcasts:read', {
+      method: 'post',
+      path: '/email/preview',
+      tags: ['Email previews'],
+      summary: 'Validate and render an email without saving or sending',
+      description:
+        'Pass a saved template, a saved broadcast, or an inline subject and document. A contact_id also requires contacts:read. Otherwise sample data is used. Expect positioned Liquid diagnostics and document issues, plus rendered text and optional HTML.',
+      request: { body: jsonBody(emailPreviewInputSchema) },
+      responses: { 200: json(emailPreviewSchema, 'Rendered email parts, issues, variables and links') },
+    }),
+    async (c) => {
+      const { tenant } = getTenant(c);
+      const { user } = getAuth(c);
+      await enforceLimit(c.get('services').limiter, RATE_RULES.liquidPreview, `${tenant.id}:${user.id}`);
+      return c.json(await previewEmail(c, c.req.valid('json')), 200);
     },
   );
 }

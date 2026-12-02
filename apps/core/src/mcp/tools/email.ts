@@ -58,3 +58,10 @@ export const emailReferenceTool: McpTool = {
     return { ...text(reference), structuredContent: reference };
   },
 };
+
+export const previewEmailSpec = {
+  name: 'preview_email',
+  operation: 'POST /email/preview',
+  title: 'Preview an email',
+  hint: 'Use before saving or sending a draft. Request text by default and HTML when needed. For an agent without outbound permission, embedded resources outside the workspace are removed.',
+};

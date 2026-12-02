@@ -14,6 +14,7 @@ import { DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
 export * from './schema';
 export { EMAIL_DOCUMENT_REFERENCE } from './reference';
 export { lintEmailDocument, type EmailDocumentIssue } from './lint';
+export { stripExternalEmailResources } from './resources';
 export * from './liquid-syntax';
 export * from './liquid-builders';
 export * from './liquid-analysis';

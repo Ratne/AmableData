@@ -235,6 +235,11 @@ function decodeAttr(value: string): string {
 
 const HREF_RE = /href="(https?:\/\/[^"]+)"/gi;
 
+/** HTTP(S) destinations in canonical rendered HTML, before tracking rewrites. */
+export function emailLinks(html: string): string[] {
+  return [...new Set([...html.matchAll(HREF_RE)].map((match) => decodeAttr(match[1] ?? '')))];
+}
+
 /**
  * Rewrites every http(s) link of the HTML body to `<origin>/r/<signed token>`;
  * links already pointing at the tracking origin (unsubscribe) are left alone.

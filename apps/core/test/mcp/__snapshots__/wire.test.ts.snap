@@ -712,6 +712,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "Preview an email",
+    },
+    "inputSchemaSha256": "f5b13852844f916c4ecf42d1ac2c01b57a4aed5d893779e5c6bb570e61bb3530",
+    "name": "preview_email",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "CRM search reference",
     },
     "inputSchemaSha256": "125129a46f5b6aa1405c83dbd1d51b542e215e506c98b1d69a44f3860af63297",
