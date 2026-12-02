@@ -54,7 +54,15 @@ describe('nonAdditiveStatements', () => {
   });
 
   it('keeps every installation and tenant migration additive', () => {
-    expect(nonAdditiveStatements(installationMigrations)).toEqual([]);
+    expect(
+      nonAdditiveStatements(installationMigrations, [
+        {
+          id: 20,
+          reason:
+            'rebuilds `domains` with the same columns and rows, only to relax a unique constraint',
+        },
+      ]),
+    ).toEqual([]);
     expect(nonAdditiveStatements(tenantMigrations)).toEqual([]);
   });
 });

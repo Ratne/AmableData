@@ -1,7 +1,7 @@
 import type { Migration } from '../types';
 
-export const m0018McpCalls: Migration = {
-  id: 18,
+export const m0022McpCalls: Migration = {
+  id: 22,
   name: 'mcp_calls',
   statements: [
     `CREATE TABLE mcp_calls (

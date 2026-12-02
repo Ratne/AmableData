@@ -62,12 +62,19 @@ function countingD1() {
 }
 
 describe('ensureInstallationMigrated', () => {
-  it('migrates existing API key and audit rows from schema 16', async () => {
+  it.each([16, 20])('preserves installation data upgrading schema %i to 23', async (version) => {
     const { db } = createShimD1();
     const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
-    expect(await runMigrations(store, installationMigrations.filter((m) => m.id <= 16))).toBe(16);
+    expect(
+      await runMigrations(
+        store,
+        installationMigrations.filter((m) => m.id <= version),
+      ),
+    ).toBe(version);
     await db
-      .prepare("INSERT INTO tenants (id, slug, name, created_at) VALUES ('tenant', 'acme', 'Acme', 1)")
+      .prepare(
+        "INSERT INTO tenants (id, slug, name, created_at) VALUES ('tenant', 'acme', 'Acme', 1)",
+      )
       .run();
     await db
       .prepare(
@@ -82,22 +89,65 @@ describe('ensureInstallationMigrated', () => {
       )
       .run();
 
-    expect(await ensureInstallationMigrated(db)).toBeGreaterThanOrEqual(17);
+    const addDomain = (id: string, kind: string) =>
+      db
+        .prepare(
+          'INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at, zone_id) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        )
+        .bind(id, 'tenant', 'preview.example.test', kind, 'verified', 1, 'fixture-zone')
+        .run();
+    await addDomain('sending-domain', 'sending');
+    if (version === 20) await addDomain('site-domain', 'app');
+    const readDomains = async () =>
+      (await db.prepare("SELECT * FROM domains WHERE tenant_id = 'tenant' ORDER BY id").all())
+        .results;
+    const savedDomains = await readDomains();
+
+    expect(await ensureInstallationMigrated(db)).toBe(23);
+    expect(
+      await db
+        .prepare("SELECT value FROM installation_meta WHERE key = 'schema_version'")
+        .first('value'),
+    ).toBe('23');
+    expect([...(await store.appliedIds())].filter((id) => id > 16).sort((a, b) => a - b)).toEqual([
+      20, 21, 22, 23,
+    ]);
+    expect(await readDomains()).toEqual(savedDomains);
+    expect(
+      await db.prepare("SELECT mcp_disabled_at FROM tenants WHERE id = 'tenant'").first(),
+    ).toEqual({ mcp_disabled_at: null });
+    expect(await db.prepare('SELECT COUNT(*) AS count FROM mcp_calls').first('count')).toBe(0);
     const key = await db
       .prepare(
-        `SELECT kind, description, expires_at, revoked_by, agent_policy FROM api_keys
+        `SELECT id, tenant_id, name, prefix, key_hash, created_at, kind, description, expires_at, revoked_by, agent_policy FROM api_keys
          WHERE id = 'legacy'`,
       )
       .first();
     expect(key).toEqual({
+      id: 'legacy',
+      tenant_id: 'tenant',
+      name: 'Legacy',
+      prefix: 'fixture-prefix',
+      key_hash: 'fixture-hash',
+      created_at: 1,
       kind: 'api',
       description: null,
       expires_at: null,
       revoked_by: null,
       agent_policy: null,
     });
-    const audit = await db.prepare("SELECT actor_key_id FROM audit_log WHERE id = 'audit'").first();
-    expect(audit).toEqual({ actor_key_id: null });
+    const audit = await db
+      .prepare(
+        "SELECT id, tenant_id, action, created_at, actor_key_id FROM audit_log WHERE id = 'audit'",
+      )
+      .first();
+    expect(audit).toEqual({
+      id: 'audit',
+      tenant_id: 'tenant',
+      action: 'fixture.created',
+      created_at: 1,
+      actor_key_id: null,
+    });
   });
 
   it('does not make a request wait on another request still migrating', async () => {

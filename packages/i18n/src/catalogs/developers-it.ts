@@ -125,6 +125,14 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
     "Lascia vuoto per servire l'intero hostname. Con dei percorsi (es. /offerte) solo quei percorsi del sito esistente vanno al worker edge, più /m/* (media), /b/* (prenotazioni) e /health.",
   'dev.domains.add': 'Aggiungi',
   'dev.domains.added': 'Dominio aggiunto',
+  'dev.domains.www': 'Voglio anche il www',
+  'dev.domains.addWww': 'Aggiungi www',
+  'dev.domains.wwwAdded': 'www aggiunto e DNS creati: ora verificalo',
+  'dev.domains.wwwAddedManual': 'www aggiunto: crea i record DNS indicati, poi verificalo',
+  'dev.domains.wwwFailed':
+    '{host} non è stato collegato: riprova da "Aggiungi www" sul dominio',
+  'dev.domains.hostnameTaken':
+    'Questo hostname è già collegato per una funzione non compatibile, oppure da un altro workspace',
   'dev.domains.empty': 'Nessun dominio collegato.',
   'dev.domains.apply': 'Crea su Cloudflare',
   'dev.domains.reapply': 'Applica di nuovo',

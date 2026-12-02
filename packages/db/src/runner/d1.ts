@@ -7,8 +7,8 @@ export interface D1MigrationStoreOptions {
   /** Single-row table used as advisory lock. Default: "d1_migrations_lock". */
   readonly lockTable?: string;
   /**
-   * Optional key/value meta table that receives a `schema_version` upsert in the
-   * same transaction as each applied migration (e.g. "installation_meta").
+   * Optional key/value meta table that receives a `schema_version` upsert (highest
+   * applied id) in the same transaction as each applied migration (e.g. "installation_meta").
    * The table itself must be created by one of the migrations.
    */
   readonly metaTable?: string;
@@ -69,7 +69,8 @@ export function createD1MigrationStore(
           db
             .prepare(
               `INSERT INTO ${metaTable} (key, value) VALUES ('schema_version', ?1)
-               ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+               ON CONFLICT(key) DO UPDATE SET value = excluded.value
+               WHERE CAST(excluded.value AS INTEGER) > CAST(value AS INTEGER)`,
             )
             .bind(String(migration.id)),
         );

@@ -1,12 +1,13 @@
-import { PageBody, usePageChrome } from '@amable/ui';
+import { PageBody, toast, usePageChrome } from '@amable/ui';
 import { Alert, AlertDescription, AlertTitle } from '@amable/ui/ui/alert';
 import { Button } from '@amable/ui/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@amable/ui/ui/card';
+import { Checkbox } from '@amable/ui/ui/checkbox';
 import { Input } from '@amable/ui/ui/input';
 import { Label } from '@amable/ui/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@amable/ui/ui/table';
-import { useQuery } from '@tanstack/react-query';
-import { CheckCircle2, Circle, Cloud, Globe, Link2, Mail, ShieldCheck, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircle2, Circle, Cloud, Globe, Link2, Mail, Plus, ShieldCheck, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { apiErrorCode, devKeys, useDevelopersApi, useDevMutation, useTenantAccess, type DomainKind, type TenantDomain } from '../api';
@@ -25,7 +26,33 @@ function Step({ done, label }: { done: boolean; label: string }) {
   );
 }
 
-function DomainCard({ domain, automation }: { domain: TenantDomain; automation: 'cloudflare' | 'fake' | 'manual' }) {
+const isWww = (hostname: string) => /^(https?:\/\/)?www\./i.test(hostname.trim());
+
+/** Shared error path of the mutations that connect a hostname: some of them may already be there, so the list reloads. */
+function useConnectError() {
+  const { t } = useI18n();
+  const { slug } = useDevelopersApi();
+  const client = useQueryClient();
+  const { guard } = useStepUp();
+  return (error: unknown): boolean => {
+    void client.invalidateQueries({ queryKey: devKeys.domains(slug) });
+    if (guard(error, () => undefined)) return true;
+    if (apiErrorCode(error) !== 'hostname_taken') return false;
+    toast.error(t('dev.domains.hostnameTaken'));
+    return true;
+  };
+}
+
+function DomainCard({
+  domain,
+  automation,
+  canAddWww,
+}: {
+  domain: TenantDomain;
+  automation: 'cloudflare' | 'fake' | 'manual';
+  /** Site without its `www.` twin. */
+  canAddWww: boolean;
+}) {
   const { t, locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const invalidate = [devKeys.domains(slug), devKeys.sending(slug), ['email']];
@@ -42,6 +69,16 @@ function DomainCard({ domain, automation }: { domain: TenantDomain; automation: 
     invalidate,
     success: t('dev.domains.removed'),
     onError: (error) => guard(error, () => remove.mutate(undefined)),
+  });
+  const connectError = useConnectError();
+  const addWww = useDevMutation({
+    mutationFn: async () => {
+      const www = await api.domains.add({ kind: 'app', hostname: `www.${domain.hostname}`, paths: domain.paths });
+      return automation === 'manual' ? www : api.domains.applyDns(www.id);
+    },
+    invalidate,
+    success: t(automation === 'manual' ? 'dev.domains.wwwAddedManual' : 'dev.domains.wwwAdded'),
+    onError: connectError,
   });
   const Icon = KIND_ICON[domain.kind];
   const verified = domain.status === 'verified';
@@ -61,6 +98,12 @@ function DomainCard({ domain, automation }: { domain: TenantDomain; automation: 
             {dnsChanged ? <Pill tone="warning">{t('dev.domains.dnsChanged.pill')}</Pill> : null}
           </span>
           <span className="flex flex-wrap gap-2">
+            {canAddWww ? (
+              <Button size="sm" variant="outline" disabled={addWww.isPending} onClick={() => addWww.mutate(undefined)}>
+                <Plus className="size-4" />
+                {t('dev.domains.addWww')}
+              </Button>
+            ) : null}
             {automation !== 'manual' ? (
               <Button size="sm" variant="outline" disabled={apply.isPending} onClick={() => apply.mutate(undefined)}>
                 <Cloud className="size-4" />
@@ -163,21 +206,28 @@ export function DomainsPage() {
   const [kind, setKind] = useState<DomainKind>('sending');
   const [hostname, setHostname] = useState('');
   const [paths, setPaths] = useState('');
-  const { guard, dialog: stepUpDialog } = useStepUp();
+  const [www, setWww] = useState(false);
+  const connectError = useConnectError();
+  const hasSite = (host: string) => (domains.data?.data ?? []).some((d) => d.kind === 'app' && d.hostname === host);
   const add = useDevMutation({
-    mutationFn: () =>
-      api.domains.add({
-        kind,
-        hostname: hostname.trim(),
-        ...(kind === 'app' ? { paths: paths.split(/[\s,]+/).filter((p) => p !== '') } : {}),
-      }),
+    mutationFn: async () => {
+      const site = kind === 'app' ? { paths: paths.split(/[\s,]+/).filter((p) => p !== '') } : {};
+      const domain = await api.domains.add({ kind, hostname: hostname.trim(), ...site });
+      const twin = `www.${domain.hostname}`;
+      if (kind === 'app' && www && !isWww(domain.hostname) && !hasSite(twin)) {
+        // The site itself is connected: the card offers www again.
+        await api.domains.add({ kind, hostname: twin, ...site }).catch(() => toast.error(t('dev.domains.wwwFailed', { host: twin })));
+      }
+      return domain;
+    },
     invalidate: [devKeys.domains(slug), devKeys.sending(slug)],
     success: t('dev.domains.added'),
     onSuccess: () => {
       setHostname('');
       setPaths('');
+      setWww(false);
     },
-    onError: (error) => guard(error, () => add.mutate(undefined)),
+    onError: connectError,
   });
 
   if (access.ready && !allowed) return <PageBody className="pt-4 text-sm">{t('dev.noAccess')}</PageBody>;
@@ -251,14 +301,24 @@ export function DomainsPage() {
               {t('dev.domains.add')}
             </Button>
           </form>
+          {kind === 'app' && !isWww(hostname) ? (
+            <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
+              <Checkbox checked={www} onCheckedChange={(checked) => setWww(checked === true)} />
+              {t('dev.domains.www')}
+            </label>
+          ) : null}
           {kind === 'app' ? <p className="text-xs text-(--obsidian-dashboard-shell-text-subtle)">{t('dev.domains.pathsHelp')}</p> : null}
         </CardContent>
       </Card>
       {(list?.data ?? []).map((domain) => (
-        <DomainCard key={domain.id} domain={domain} automation={automation} />
+        <DomainCard
+          key={domain.id}
+          domain={domain}
+          automation={automation}
+          canAddWww={domain.kind === 'app' && !isWww(domain.hostname) && !hasSite(`www.${domain.hostname}`)}
+        />
       ))}
       {list?.data.length === 0 ? <p className="text-sm">{t('dev.domains.empty')}</p> : null}
-      {stepUpDialog}
     </PageBody>
   );
 }

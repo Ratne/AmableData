@@ -2,7 +2,7 @@ import { AUTH_POLICY } from '@amable/auth';
 import type { Role } from '@amable/core';
 import { createD1MigrationStore, installationMigrations, runMigrations } from '@amable/db';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { m0019McpAccess } from '../../../../packages/db/src/migrations/installation/0019_mcp_access';
+import { m0023McpAccess } from '../../../../packages/db/src/migrations/installation/0023_mcp_access';
 import { issueTokens } from '../../src/apps/tokens';
 import { RATE_RULES } from '../../src/auth/rate-limit';
 import { createTenantBackup, restoreTenantBackup } from '../../src/backup/service';
@@ -205,7 +205,7 @@ describe('workspace MCP access', () => {
 it('adds an enabled-by-default flag and keeps its disabled timestamp when restoring a local backup', async () => {
   const { db } = createShimD1();
   const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
-  const before = installationMigrations.filter(({ id }) => id < m0019McpAccess.id);
+  const before = installationMigrations.filter(({ id }) => id < m0023McpAccess.id);
   await runMigrations(store, before);
   const tenant = { id: 'tenant_acme', slug: 'acme' };
   await db
@@ -213,7 +213,7 @@ it('adds an enabled-by-default flag and keeps its disabled timestamp when restor
     .bind(tenant.id, tenant.slug, 'Acme', START)
     .run();
 
-  expect(await runMigrations(store, [...before, m0019McpAccess])).toBe(19);
+  expect(await runMigrations(store, [...before, m0023McpAccess])).toBe(23);
   const readFlag = () =>
     db.prepare('SELECT mcp_disabled_at FROM tenants WHERE id = ?').bind(tenant.id).first();
   expect(await readFlag()).toEqual({ mcp_disabled_at: null });

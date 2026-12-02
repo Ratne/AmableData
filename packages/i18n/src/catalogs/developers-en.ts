@@ -122,6 +122,14 @@ export const developersEn = {
     'Leave empty to serve the whole hostname. With paths (e.g. /offers) only those paths of your existing site are routed to the edge worker, plus /m/* (media), /b/* (booking) and /health.',
   'dev.domains.add': 'Add',
   'dev.domains.added': 'Domain added',
+  'dev.domains.www': 'I also want www',
+  'dev.domains.addWww': 'Add www',
+  'dev.domains.wwwAdded': 'www added and DNS created: now verify it',
+  'dev.domains.wwwAddedManual': 'www added: create the DNS records shown, then verify it',
+  'dev.domains.wwwFailed':
+    '{host} was not connected: try again with "Add www" on the domain',
+  'dev.domains.hostnameTaken':
+    'This hostname is already connected for a function that cannot share it, or by another workspace',
   'dev.domains.empty': 'No domains connected yet.',
   'dev.domains.apply': 'Create on Cloudflare',
   'dev.domains.reapply': 'Apply again',

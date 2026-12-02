@@ -363,12 +363,13 @@ export async function runScheduledTrackingDomains(
   return { removed, checked };
 }
 
-async function hostnameTaken(env: Env, hostname: string): Promise<boolean> {
+/** Connected elsewhere, or already serving something; sending email from it in the same workspace is fine. */
+async function hostnameTaken(env: Env, tenantId: string, hostname: string): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 AS taken FROM tracking_domains WHERE hostname = ?
-     UNION ALL SELECT 1 AS taken FROM domains WHERE hostname = ? LIMIT 1`,
+     UNION ALL SELECT 1 AS taken FROM domains WHERE hostname = ? AND NOT (kind = 'sending' AND tenant_id = ?) LIMIT 1`,
   )
-    .bind(hostname, hostname)
+    .bind(hostname, hostname, tenantId)
     .first<{ taken: number }>();
   return row !== null;
 }
@@ -454,9 +455,9 @@ export function registerTrackingDomainRoutes(api: OpenAPIHono<AppEnv>): void {
           [{ path: 'hostname', message: 'reserved hostname' }],
         );
       }
-      if (await hostnameTaken(c.env, hostname))
-        throw new CrmError('conflict', 'hostname already connected');
       const tenantId = getTenant(c).tenant.id;
+      if (await hostnameTaken(c.env, tenantId, hostname))
+        throw new CrmError('conflict', 'hostname already connected');
       const id = `td_${nextId().toLowerCase()}`;
       try {
         await c.env.DB.prepare(

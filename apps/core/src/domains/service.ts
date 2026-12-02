@@ -88,6 +88,14 @@ export function siteRoutes(hostname: string, paths: readonly string[]): string[]
   return [...new Set([...own, ...edge])];
 }
 
+/** Functions of one hostname that cannot live together; email sending never touches the web side. */
+function functionsConflict(a: { kind: DomainKind; paths: readonly string[] }, b: { kind: DomainKind; paths: readonly string[] }): boolean {
+  if (a.kind === b.kind) return true;
+  if (a.kind === 'sending' || b.kind === 'sending') return false;
+  // Short links answer every path; a site on some paths leaves the rest of the host to the customer's own site.
+  return a.kind === 'shortlink' || b.kind === 'shortlink' || a.paths.length > 0 || b.paths.length > 0;
+}
+
 export class DomainService {
   constructor(private readonly deps: DomainDeps) {}
 
@@ -175,14 +183,21 @@ export class DomainService {
       }
       if (paths.length > MAX_SITE_PATHS) throw new DomainError(422, 'invalid_path', 'too many paths');
     }
-    const taken = await this.deps.db
+    const taken = new DomainError(409, 'hostname_taken', 'hostname already connected');
+    const { results: connected } = await this.deps.db
       .prepare(
-        `SELECT tenant_id FROM domains WHERE hostname = ?
-         UNION ALL SELECT tenant_id FROM tracking_domains WHERE hostname = ? LIMIT 1`,
+        `SELECT tenant_id, kind, paths FROM domains WHERE hostname = ?
+         UNION ALL SELECT tenant_id, 'analytics' AS kind, '[]' AS paths FROM tracking_domains WHERE hostname = ?`,
       )
       .bind(hostname, hostname)
-      .first<{ tenant_id: string }>();
-    if (taken !== null) throw new DomainError(409, 'hostname_taken', 'hostname already connected');
+      .all<{ tenant_id: string; kind: DomainKind | 'analytics'; paths: string }>();
+    for (const other of connected) {
+      if (other.tenant_id !== tenantId) throw taken;
+      // The link hostname of an analytics site only leaves room for email sending.
+      if (other.kind === 'analytics' ? input.kind !== 'sending' : functionsConflict({ kind: input.kind, paths }, { kind: other.kind, paths: parseList(other.paths) })) {
+        throw taken;
+      }
+    }
 
     let records: DnsRecord[];
     let status: DomainStatus = 'pending';
@@ -196,14 +211,17 @@ export class DomainService {
     }
     const id = this.deps.newId();
     const now = this.deps.now();
-    await this.deps.db
+    // A hostname belongs to one workspace: checked again in the insert, two workspaces may add it at once.
+    const inserted = await this.deps.db
       .prepare(
         `INSERT INTO domains (id, tenant_id, hostname, kind, status, records, paths, verified_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
+          WHERE NOT EXISTS (SELECT 1 FROM domains WHERE hostname = ?3 AND tenant_id <> ?2)`,
       )
       .bind(id, tenantId, hostname, input.kind, status, JSON.stringify(records), JSON.stringify(paths),
         status === 'verified' ? now : null, now)
       .run();
+    if (inserted.meta.changes === 0) throw taken;
     return this.toDomain(await this.row(tenantId, id));
   }
 

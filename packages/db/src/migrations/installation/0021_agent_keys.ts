@@ -1,7 +1,7 @@
 import type { Migration } from '../types';
 
-export const m0017AgentKeys: Migration = {
-  id: 17,
+export const m0021AgentKeys: Migration = {
+  id: 21,
   name: 'agent_keys',
   statements: [
     `ALTER TABLE api_keys ADD COLUMN kind TEXT NOT NULL DEFAULT 'api'`,

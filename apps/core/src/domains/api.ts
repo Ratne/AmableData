@@ -114,7 +114,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       tags,
       summary: 'Connect a domain',
       description:
-        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect.',
+        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect. A hostname belongs to one workspace and can have more functions: `sending` together with any other, `app` (whole host) together with `tracking`; otherwise 409 `hostname_taken`.',
       request: { body: jsonBody(createSchema) },
       responses: { 201: json(domainSchema, 'The connected domain') },
     }, { stepUp: true }),
