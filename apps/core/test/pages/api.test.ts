@@ -50,6 +50,7 @@ const sessions = fakeEditSessions();
 const locks = sessions.locks;
 const forwarded = sessions.forwarded;
 let pageId = '';
+let tenantId = '';
 
 async function forEachRole(fn: (client: TestClient, role: Role) => Promise<number>): Promise<Record<Role, number>> {
   const out = {} as Record<Role, number>;
@@ -85,6 +86,7 @@ beforeAll(async () => {
   h.env.FILES = fakeR2();
   h.env.EDIT_SESSION = sessions.namespace;
   const acme = await seedTenant(h, 'acme');
+  tenantId = acme.id;
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
     users[role] = user.id;
@@ -195,6 +197,48 @@ describe('pages REST v2', () => {
       origin: 'https://evil.example',
     });
     expect(evil.status).toBe(403);
+  });
+
+  it('rejects all six guarded writes from a key belonging to the lock holder', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, { title: 'Locked page', path: '/locked-page' });
+    expect(created.status).toBe(201);
+    const id = String(created.body['id']);
+    const path = `${BASE}/pages/${id}`;
+    const published = await owner.post(`${path}/publish`, {});
+    expect(published.status).toBe(200);
+    const versionId = String((published.body['version'] as { id: string }).id);
+    const before = await owner.get(path);
+    const draft = { document: { editorKind: 'canvas', body: [] }, base_revision: before.body['draft_revision'] };
+    await stepUp(h, owner);
+    const issued = await owner.post('/api/t/acme/api-keys', {
+      name: 'Page lock fixture',
+      scopes: ['pages:read', 'pages:write', 'pages:publish'],
+    });
+    expect(issued.status).toBe(201);
+    const headers = { authorization: `Bearer ${String(issued.body['key'])}` };
+    const lockName = `${tenantId}:${id}`;
+    sessions.hold(lockName, users.owner, 'Page editor');
+    try {
+      for (const [method, target, body] of [
+        ['PUT', `${path}/draft`, draft],
+        ['PATCH', path, { title: 'Changed' }],
+        ['DELETE', path, undefined],
+        ['POST', `${path}/publish`, {}],
+        ['POST', `${path}/unpublish`, undefined],
+        ['POST', `${path}/versions/${versionId}/restore`, {}],
+      ] as const) {
+        expect(await h.client().request(method, target, body, headers), `${method} ${target}`).toMatchObject({
+          status: 423,
+          body: { error: 'locked', holder: { user_name: 'Page editor' } },
+        });
+      }
+      const after = await owner.get(path);
+      expect(after.body).toEqual(before.body);
+      expect(await owner.request('PUT', `${path}/draft`, draft)).toMatchObject({ status: 200 });
+    } finally {
+      sessions.release(lockName);
+    }
   });
 
   it('renders the preview as the public page', async () => {
