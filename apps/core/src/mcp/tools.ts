@@ -14,6 +14,7 @@ import {
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 import {
+  broadcastDeliverySpecs,
   emailBroadcastSpecs,
   emailReferenceTool,
   emailTemplateSpecs,
@@ -576,6 +577,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   ...emailTemplateSpecs,
   ...emailBroadcastSpecs,
   validateBroadcastSpec,
+  ...broadcastDeliverySpecs,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {

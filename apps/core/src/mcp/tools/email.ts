@@ -79,6 +79,27 @@ export const validateBroadcastSpec = {
   hint: 'Check the eligible audience, exclusions, quota, all blockers and content warnings before sending. If the diagnostic list exceeds the output budget, checks_omitted reports how many entries were left out. This tool does not queue or deliver email.',
 };
 
+export const broadcastDeliverySpecs = [
+  {
+    name: 'schedule_broadcast',
+    operation: 'POST /broadcasts/{id}/schedule',
+    title: 'Schedule a broadcast',
+    hint: 'Call validate_broadcast and send a test first. Requires outbound. The schedule can start now, at an absolute time, or in each recipient timezone. A past time starts now. Once scheduled, the broadcast cannot return to draft. Use an idempotency_key for safe retries.',
+  },
+  {
+    name: 'pause_broadcast',
+    operation: 'POST /broadcasts/{id}/pause',
+    title: 'Pause a broadcast',
+    hint: 'Pause a scheduled or sending broadcast. Resume through email.post_broadcasts_id_resume, which requires outbound.',
+  },
+  {
+    name: 'cancel_broadcast',
+    operation: 'POST /broadcasts/{id}/cancel',
+    title: 'Cancel a broadcast permanently',
+    hint: 'Stop the remaining deliveries. Cancellation is final and requires the irreversible class.',
+  },
+] as const;
+
 const editWarning =
   'Edits can change messages in active automations or scheduled broadcasts. On HTTP 423, stop and tell the user who holds the edit lock.';
 const compiledWarning =

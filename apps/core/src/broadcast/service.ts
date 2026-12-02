@@ -428,6 +428,20 @@ export async function scheduleBroadcast(
     throw new MailError('conflict', 409, `only draft broadcasts can be scheduled (status: ${row.status})`);
   }
   const ready = await readiness(deps, row);
+  const current = getBroadcastRow(deps, row.id);
+  if (current.status !== 'draft') {
+    throw new MailError('conflict', 409, `only draft broadcasts can be scheduled (status: ${current.status})`);
+  }
+  if (
+    current.segment !== row.segment ||
+    current.template_id !== row.template_id ||
+    current.subject !== row.subject ||
+    current.body !== row.body ||
+    current.from_name !== row.from_name ||
+    current.reply_to !== row.reply_to
+  ) {
+    throw new MailError('conflict', 409, 'the draft changed during validation; re-read it before scheduling');
+  }
   const block = ready.estimate.block_reason;
   if (block !== null || ready.audience === null) {
     const reason = block ?? 'no_segment';
@@ -483,6 +497,8 @@ export async function resumeBroadcast(deps: MailDeps, input: { id: string }): Pr
   const row = getBroadcastRow(deps, input.id);
   if (row.status !== 'paused') throw new MailError('conflict', 409, `cannot resume a ${row.status} broadcast`);
   const gate = sendGate(deps, await deps.sending());
+  const current = getBroadcastRow(deps, row.id);
+  if (current.status !== 'paused') throw new MailError('conflict', 409, `cannot resume a ${current.status} broadcast`);
   if (!gate.canSend) {
     throw new MailError(gate.blockReason ?? 'blocked', 409, BLOCK_MESSAGES[gate.blockReason ?? ''] ?? 'sending is blocked');
   }
@@ -494,7 +510,7 @@ export async function resumeBroadcast(deps: MailDeps, input: { id: string }): Pr
   const nextAt = next === null || next === undefined ? now : Math.max(next, now);
   deps.db.run(
     `UPDATE mail_broadcasts SET status = ?, next_send_at = ?, updated_at = ? WHERE id = ?`,
-    row.started_at === null ? 'scheduled' : 'sending',
+    current.started_at === null ? 'scheduled' : 'sending',
     nextAt,
     now,
     row.id,
@@ -568,6 +584,12 @@ export async function broadcastTick(deps: MailDeps): Promise<{ enqueued: number;
 }
 
 async function tickOne(deps: MailDeps, b: BroadcastRow, now: number): Promise<number> {
+  const running = () => deps.db.all<Pick<BroadcastRow, 'started_at'>>(
+    `SELECT started_at FROM mail_broadcasts
+      WHERE id = ? AND status IN ('scheduled', 'sending') AND deleted_at IS NULL`,
+    b.id,
+  )[0];
+  if (running() === undefined) return 0;
   const allowance =
     b.throttle_per_hour === null ? UNTHROTTLED_PER_TICK : Math.max(1, Math.floor(b.throttle_per_hour / 60));
   const due = deps.db.all<{ contact_id: string; request_id: string }>(
@@ -579,7 +601,9 @@ async function tickOne(deps: MailDeps, b: BroadcastRow, now: number): Promise<nu
     allowance,
   );
   const requestedAt = toIso(now);
+  let enqueued = 0;
   for (let i = 0; i < due.length; i += QUEUE_BATCH) {
+    if (i > 0 && running() === undefined) return enqueued;
     const chunk = due.slice(i, i + QUEUE_BATCH);
     const requests: EmailSendRequest[] = chunk.map((r) => ({
       kind: 'email.send',
@@ -593,11 +617,12 @@ async function tickOne(deps: MailDeps, b: BroadcastRow, now: number): Promise<nu
       notAfter: null,
     }));
     await deps.queue.send(requests);
+    enqueued += requests.length;
     deps.db.transaction(() => {
       for (const ids of chunks(chunk.map((r) => r.contact_id))) {
         deps.db.run(
           `UPDATE mail_broadcast_recipients SET status = 'enqueued'
-            WHERE broadcast_id = ? AND contact_id IN (${placeholders(ids.length)})`,
+            WHERE broadcast_id = ? AND status = 'pending' AND contact_id IN (${placeholders(ids.length)})`,
           b.id,
           ...ids,
         );
@@ -609,8 +634,8 @@ async function tickOne(deps: MailDeps, b: BroadcastRow, now: number): Promise<nu
       WHERE broadcast_id = ? AND status = 'pending'`,
     b.id,
   )[0] ?? { pending: 0, next: null };
-  const current = getBroadcastRow(deps, b.id);
-  if (current.status !== 'scheduled' && current.status !== 'sending') return due.length;
+  const current = running();
+  if (current === undefined) return enqueued;
   if (rest.pending === 0) {
     deps.db.run(
       `UPDATE mail_broadcasts SET status = 'sent', next_send_at = NULL, started_at = COALESCE(started_at, ?),
@@ -634,7 +659,7 @@ async function tickOne(deps: MailDeps, b: BroadcastRow, now: number): Promise<nu
       b.id,
     );
   }
-  return due.length;
+  return enqueued;
 }
 
 // ------------------------------------------------------------------ stats

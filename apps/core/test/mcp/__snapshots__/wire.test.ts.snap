@@ -808,6 +808,39 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Schedule a broadcast",
+    },
+    "inputSchemaSha256": "b6d20a4b4ee52624eeedb087a6a1f813221fdb4dc59c883f909f5f3b084fd6ff",
+    "name": "schedule_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Pause a broadcast",
+    },
+    "inputSchemaSha256": "e8ed07831f7e0c0348939f39c7799c19cac332c96968484f751ad5fabe1c0c95",
+    "name": "pause_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Cancel a broadcast permanently",
+    },
+    "inputSchemaSha256": "e8ed07831f7e0c0348939f39c7799c19cac332c96968484f751ad5fabe1c0c95",
+    "name": "cancel_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,

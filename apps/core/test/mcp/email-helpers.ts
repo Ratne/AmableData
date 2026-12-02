@@ -7,6 +7,8 @@ import { inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, seedTenant, seedUser } from '../helpers/harness';
 
+type TestPolicy = Partial<Record<'outbound' | 'irreversible', 'allow' | 'deny' | 'confirm'>>;
+
 export async function createEmailMcpHarness() {
   const h = await createHarness();
   const tenants = inspectableTenantDb();
@@ -25,7 +27,7 @@ export async function createEmailMcpHarness() {
   world.members.push({ id: creator.id, email: creator.email, name: 'Key creator' });
   await configureSender(world);
 
-  async function connect(scopes: readonly Permission[], outbound = false) {
+  async function connect(scopes: readonly Permission[], policy: boolean | TestPolicy = false) {
     const { key, hash, prefix } = await generateApiKey('agent');
     await insertApiKey(h.env.DB, {
       tenantId: tenant.id,
@@ -36,7 +38,9 @@ export async function createEmailMcpHarness() {
       createdBy: creator.id,
       now: h.clock.now,
       kind: 'agent',
-      policy: JSON.stringify({ outbound: outbound ? 'allow' : 'deny' }),
+      policy: JSON.stringify(
+        typeof policy === 'boolean' ? { outbound: policy ? 'allow' : 'deny' } : policy,
+      ),
     });
     const client = h.client();
     return async (name: string, args: Record<string, unknown> = {}) => {
