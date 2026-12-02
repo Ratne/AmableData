@@ -42,6 +42,22 @@ custom-field definitions predate the submission with no recorded edits.
 Values with ambiguous or missing classification, including archived values,
 stay withheld. Authorized users can still consult the original data in the web app.
 
+## Sensitive form values in the CRM
+
+A form field marked sensitive can be mapped only to a contact custom field that
+is also marked sensitive, where CRM permissions mask it. Saving or duplicating a
+form with any other destination is refused. A mapping saved before this rule does
+not block unrelated edits to the form.
+
+Processing and reprocessing apply the same rule with the classification saved at
+acceptance and the current one. A value that was sensitive in either is not
+written to an ordinary field, used to find a contact, sent to validation apps or
+copied to the `form.submitted` event. The submission is kept, existing CRM values
+stay as they are, the other fields are saved, and a warning names the field without
+its value. Submissions without a saved classification use the current one.
+
+Values written to ordinary CRM fields before this rule are not changed.
+
 ## Hardening checklist for self-hosted installations
 
 - Keep `PASSWORD_PEPPER`, `AUTH_ENCRYPTION_KEY`, `EMAIL_TOKEN_SECRET` and
