@@ -1,4 +1,5 @@
 import { fromJsonSchema, McpServer, type JsonSchemaValidator } from '@modelcontextprotocol/server';
+import { agentPolicy } from './risk';
 import { text, type McpTool, type ToolContext } from './tools';
 
 const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
@@ -48,9 +49,10 @@ export function registerTools(
   requestedTool?: unknown,
 ): void {
   const permissions = ctx.caller?.tenant.permissions;
+  const policy = agentPolicy(ctx.caller?.auth);
   for (const tool of tools) {
     const { name, title, description, annotations } = tool.definition;
-    const visible = permissions === undefined || tool.visibleTo(permissions);
+    const visible = permissions === undefined || tool.visibleTo(permissions, policy);
     if (!visible && requestedTool !== name) continue;
     const inputSchema = schemas.get(tool);
     if (inputSchema === undefined) throw new Error(`Missing SDK schema for ${name}`);

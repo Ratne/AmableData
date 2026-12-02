@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { catalog } from '../../src/mcp/catalog';
-import { maskCachedMcpResponse, registerMcpCacheMask } from '../../src/mcp/result';
+import { maskCachedMcpResponse, maskSecretOutput, registerMcpCacheMask } from '../../src/mcp/result';
+import { riskOf } from '../../src/mcp/risk';
 import { buildTools, type ToolContext } from '../../src/mcp/tools';
 import { fakeEngineNamespace } from '../automation/helpers';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
@@ -178,7 +179,17 @@ describe('MCP secret handling', () => {
       { url: HIDDEN },
     ],
   ] as const)('masks sensitive fields at the output of %s', async (id, input, expected) => {
-    const { ctx } = context(input);
+    const { ctx, fetcher } = context(input);
+    const risk = riskOf(id)!;
+    if (risk.class === 'secret') {
+      expect(maskSecretOutput(input, risk.secretOutput ?? [])).toEqual(expected);
+      expect(await operation(id, ctx)).toMatchObject({
+        isError: true,
+        data: { error: 'secret_operation_not_allowed', class: 'secret' },
+      });
+      expect(fetcher).not.toHaveBeenCalled();
+      return;
+    }
     expect(await operation(id, ctx)).toEqual({ data: expected, isError: false });
   });
 
@@ -352,7 +363,7 @@ describe('MCP secret handling', () => {
     expect(saved).toEqual({ id: output.endpoint.id });
   });
 
-  it('masks the stored automation signing secret through the real MCP endpoint', async () => {
+  it('denies access to the stored automation signing secret through the real MCP endpoint', async () => {
     const h = await createHarness();
     h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
     const tenant = await seedTenant(h, 'acme');
@@ -385,8 +396,12 @@ describe('MCP secret handling', () => {
     );
     expect(response.status).toBe(200);
     const result = response.body.result as { isError: boolean; content: [{ text: string }] };
-    expect(result.isError).toBe(false);
-    expect(JSON.parse(result.content[0].text).secret === HIDDEN).toBe(true);
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'secret_operation_not_allowed',
+      class: 'secret',
+    });
+    expect(Object.hasOwn(JSON.parse(result.content[0].text), 'secret')).toBe(false);
   });
 
   it('caches the MCP rotation masked for an idempotent REST replay and preserves ordinary REST', async () => {

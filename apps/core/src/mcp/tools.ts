@@ -1,17 +1,10 @@
 import type { Permission } from '@amable/core';
 import type { AuthContext, TenantContext } from '../middleware';
 import { builderOverview, widgetReference, widgetTypes } from './builder-reference';
-import {
-  isAvailable,
-  missingPermissions,
-  searchOperations,
-  type Catalog,
-  type CatalogOperation,
-  type JsonObject,
-} from './catalog';
+import { searchOperations, type Catalog, type CatalogOperation, type JsonObject } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
 import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
-import { riskAnnotations, riskOf } from './risk';
+import { agentPolicy, operationDenial, riskAnnotations, riskClassFor, riskOf } from './risk';
 import {
   analyticsFilterQuery,
   analyticsFiltersProperty,
@@ -58,7 +51,7 @@ export interface McpTool {
   readonly definition: ToolDefinition;
   /** The REST operation a curated tool runs. */
   readonly operation: CatalogOperation | null;
-  visibleTo(granted: ReadonlySet<Permission>): boolean;
+  visibleTo(granted: ReadonlySet<Permission>, policy?: ReturnType<typeof agentPolicy>): boolean;
   run(args: Record<string, unknown>, ctx: ToolContext): Promise<ToolResult>;
 }
 
@@ -110,7 +103,8 @@ async function runOperation(
     return text({ error: 'operation_unavailable', id: op.id }, true);
   }
   const agentCredential =
-    ctx.caller?.auth.apiKey?.kind === 'agent' || /^Bearer\s+amb_agent_/i.test(ctx.target.authorization);
+    ctx.caller?.auth.apiKey?.kind === 'agent' ||
+    /^Bearer\s+amb_agent_/i.test(ctx.target.authorization);
   if (agentCredential) {
     const field = secretInputField(input.body, risk.secretInput ?? []);
     if (field !== undefined) {
@@ -124,6 +118,14 @@ async function runOperation(
       );
     }
   }
+  const denied = operationDenial(
+    op,
+    risk,
+    ctx.caller?.tenant.permissions,
+    agentPolicy(ctx.caller?.auth),
+    riskClassFor(risk, input.body),
+  );
+  if (denied !== null) return text({ status: 403, ...denied }, true);
   let result;
   try {
     result = await dispatch(ctx.target, op, input, risk.secretOutput);
@@ -134,9 +136,7 @@ async function runOperation(
   }
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) return text(data ?? { ok: true, status: result.status });
-  const body = (
-    typeof data === 'object' && data !== null ? data : { message: data }
-  ) as JsonObject;
+  const body = (typeof data === 'object' && data !== null ? data : { message: data }) as JsonObject;
   const code = typeof body['error'] === 'string' ? body['error'] : null;
   const missing = Array.isArray(body['missing']) ? body['missing'].map(String) : null;
   return text(
@@ -516,7 +516,7 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
       },
     },
     operation: op,
-    visibleTo: (granted) => risk !== undefined && isAvailable(op, granted),
+    visibleTo: (granted, policy = null) => operationDenial(op, risk, granted, policy) === null,
     run: async (args, ctx) => {
       const unknown = Object.keys(args).filter((name) => !Object.hasOwn(properties, name));
       if (unknown.length > 0) {
@@ -545,10 +545,9 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
 
 // --- meta tools ----------------------------------------------------------------------------
 
-function summaryOf(op: CatalogOperation, granted: ReadonlySet<Permission>, registry: Catalog) {
-  const missing = missingPermissions(op, granted);
+function summaryOf(op: CatalogOperation, caller: Caller, registry: Catalog) {
   const risk = riskOf(op.id, registry);
-  const classified = risk !== undefined;
+  const denied = operationDenial(op, risk, caller.tenant.permissions, agentPolicy(caller.auth));
   return {
     id: op.id,
     method: op.method,
@@ -556,9 +555,9 @@ function summaryOf(op: CatalogOperation, granted: ReadonlySet<Permission>, regis
     summary: op.summary,
     permission: op.permission,
     ...(op.permissionAny === null ? {} : { permission_any: op.permissionAny }),
-    available: classified && missing.length === 0,
-    ...(classified ? {} : { reason: 'Operation has no risk classification.' }),
-    ...(missing.length === 0 ? {} : { missing }),
+    available: denied === null,
+    ...(denied === null ? {} : { reason: denied.hint }),
+    ...(denied?.missing === undefined ? {} : { missing: denied.missing }),
     read_only: op.readOnly || risk?.class === 'read',
     destructive: op.destructive,
     ...(op.transport === 'json' ? {} : { transport: op.transport }),
@@ -624,10 +623,10 @@ const searchTool: McpTool = {
   operation: null,
   visibleTo: () => true,
   run: (args, ctx) => {
-    const { tenant } = requireCaller(ctx);
-    const granted = tenant.permissions;
+    const caller = requireCaller(ctx);
+    const policy = agentPolicy(caller.auth);
     const available = (op: CatalogOperation) =>
-      riskOf(op.id, ctx.catalog) !== undefined && isAvailable(op, granted);
+      operationDenial(op, riskOf(op.id, ctx.catalog), caller.tenant.permissions, policy) === null;
     const query = stringArg(args, 'query') ?? '';
     const module = stringArg(args, 'module');
     const includeUnavailable = args['include_unavailable'] === true;
@@ -658,7 +657,7 @@ const searchTool: McpTool = {
     return Promise.resolve(
       text({
         total: visible.length,
-        operations: visible.slice(0, limit).map((o) => summaryOf(o, granted, ctx.catalog)),
+        operations: visible.slice(0, limit).map((o) => summaryOf(o, caller, ctx.catalog)),
         ...(hidden > 0 ? { hidden_without_permission: hidden } : {}),
       }),
     );
@@ -690,7 +689,7 @@ const describeTool: McpTool = {
   operation: null,
   visibleTo: () => true,
   run: (args, ctx) => {
-    const { tenant } = requireCaller(ctx);
+    const caller = requireCaller(ctx);
     const id = stringArg(args, 'id') ?? '';
     const op = ctx.catalog.byId.get(id);
     if (op === undefined) {
@@ -702,7 +701,7 @@ const describeTool: McpTool = {
     const layout = argumentLayout(op);
     return Promise.resolve(
       text({
-        ...summaryOf(op, tenant.permissions, ctx.catalog),
+        ...summaryOf(op, caller, ctx.catalog),
         module: op.module,
         tags: op.tags,
         description: op.description,
@@ -832,7 +831,10 @@ const whoamiTool: McpTool = {
   run: (_args, ctx) => {
     const { auth, tenant } = requireCaller(ctx);
     const granted = tenant.permissions;
-    const available = ctx.catalog.operations.filter((o) => isAvailable(o, granted));
+    const policy = agentPolicy(auth);
+    const available = ctx.catalog.operations.filter(
+      (o) => operationDenial(o, riskOf(o.id, ctx.catalog), granted, policy) === null,
+    );
     return Promise.resolve(
       text({
         workspace: tenant.tenant,
@@ -843,7 +845,7 @@ const whoamiTool: McpTool = {
         permissions: [...granted].sort(),
         operations: { available: available.length, total: ctx.catalog.operations.length },
         tools: buildTools(ctx.catalog)
-          .filter((t) => t.visibleTo(granted))
+          .filter((t) => t.visibleTo(granted, policy))
           .map((t) => t.definition.name),
       }),
     );

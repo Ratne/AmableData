@@ -1,4 +1,6 @@
-import { catalog, type Catalog, type CatalogOperation } from './catalog';
+import type { Permission } from '@amable/core';
+import type { AuthContext } from '../middleware';
+import { catalog, missingPermissions, type Catalog, type CatalogOperation } from './catalog';
 
 export type RiskClass =
   'read' | 'write' | 'publish' | 'outbound' | 'irreversible' | 'money' | 'admin' | 'secret';
@@ -1101,6 +1103,91 @@ export function riskClassFor(entry: RiskEntry, body: unknown): RiskClass {
 
 function possibleRiskClasses(entry: RiskEntry): readonly RiskClass[] {
   return [entry.class, ...(entry.when ?? []).map((rule) => rule.class)];
+}
+
+const RESTRICTED_CLASSES = ['publish', 'outbound', 'irreversible', 'money', 'admin'] as const;
+type RestrictedClass = (typeof RESTRICTED_CLASSES)[number];
+type RiskMode = 'deny' | 'allow' | 'confirm';
+type AgentPolicy = Readonly<Partial<Record<RestrictedClass, RiskMode>>> | null;
+
+/** Null is the ordinary key policy. An empty agent policy denies all restricted classes. */
+export function agentPolicy(auth: AuthContext | undefined): AgentPolicy {
+  if (auth?.apiKey?.kind !== 'agent') return null;
+  try {
+    const raw: unknown = JSON.parse(auth.apiKey.policy ?? '{}');
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
+    for (const [key, value] of Object.entries(raw)) {
+      if (!RESTRICTED_CLASSES.some((candidate) => candidate === key)) return {};
+      if (value !== 'deny' && value !== 'allow' && value !== 'confirm') return {};
+    }
+    return raw as AgentPolicy;
+  } catch {
+    return {};
+  }
+}
+
+type RiskDenial = {
+  readonly error:
+    | 'operation_unavailable'
+    | 'forbidden'
+    | 'secret_operation_not_allowed'
+    | 'risk_class_disabled'
+    | 'confirmation_required';
+  readonly hint: string;
+  readonly class?: RiskClass;
+  readonly missing?: readonly Permission[];
+};
+
+function classDenial(
+  riskClass: RiskClass,
+  policy: AgentPolicy,
+  execution: boolean,
+): RiskDenial | null {
+  if (riskClass === 'secret')
+    return {
+      error: 'secret_operation_not_allowed',
+      class: riskClass,
+      hint: 'Use the web app for this operation. MCP cannot access secrets.',
+    };
+  if (policy === null || riskClass === 'read' || riskClass === 'write') return null;
+  const mode = policy[riskClass];
+  if (mode === 'allow' || (mode === 'confirm' && !execution)) return null;
+  if (mode === 'confirm')
+    return {
+      error: 'confirmation_required',
+      class: riskClass,
+      hint: `The ${riskClass} class requires confirmation before execution.`,
+    };
+  return {
+    error: 'risk_class_disabled',
+    class: riskClass,
+    hint: `The ${riskClass} class is disabled. A workspace admin can enable it in Settings → API keys.`,
+  };
+}
+
+export function operationDenial(
+  op: CatalogOperation,
+  entry: RiskEntry | undefined,
+  granted: ReadonlySet<Permission> | undefined,
+  policy: AgentPolicy,
+  selected?: RiskClass,
+): RiskDenial | null {
+  if (entry === undefined)
+    return { error: 'operation_unavailable', hint: 'Operation has no risk classification.' };
+  const missing = granted === undefined ? [] : missingPermissions(op, granted);
+  if (missing.length > 0) {
+    return {
+      error: 'forbidden',
+      missing,
+      hint: `The API key lacks the permission${missing.length > 1 ? 's' : ''} ${missing.join(', ')}. A workspace admin can create a key with these scopes (Settings → API keys); the key can never exceed its creator's role.`,
+    };
+  }
+  const classes = selected === undefined ? possibleRiskClasses(entry) : [selected];
+  const denials = classes.map((value) => classDenial(value, policy, selected !== undefined));
+  if (denials.every((denial) => denial !== null)) return denials[0]!;
+  if (entry.external === true && policy !== null)
+    return classDenial('outbound', policy, selected !== undefined);
+  return null;
 }
 
 /** Use conservative hints when arguments can select a more consequential class. */

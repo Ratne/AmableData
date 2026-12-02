@@ -1,7 +1,12 @@
 import { generateApiKey } from '@amable/auth';
+import type { Permission } from '@amable/core';
+import { Hono } from 'hono';
 import { describe, expect, it } from 'vitest';
 import { RATE_RULES } from '../../src/auth/rate-limit';
 import { insertApiKey } from '../../src/auth/store';
+import { catalog } from '../../src/mcp/catalog';
+import { mountMcpServer } from '../../src/mcp/server';
+import { authServices, type AppEnv } from '../../src/middleware';
 import { addMember, createHarness, seedTenant, seedUser } from '../helpers/harness';
 
 const MCP = '/api/mcp/t/acme';
@@ -12,7 +17,11 @@ const contactSearch = {
   params: { name: 'search_contacts' },
 };
 
-async function setup(kind: 'api' | 'agent' = 'agent', policy?: string) {
+async function setup(
+  kind: 'api' | 'agent' = 'agent',
+  policy?: string,
+  scopes: readonly Permission[] = ['contacts:read', 'tracking:ingest'],
+) {
   const h = await createHarness();
   const tenant = await seedTenant(h, 'acme');
   const creator = await seedUser(h, { email: 'mcp-creator@example.test' });
@@ -23,7 +32,7 @@ async function setup(kind: 'api' | 'agent' = 'agent', policy?: string) {
     name: 'MCP fixture',
     prefix,
     hash,
-    scopes: ['contacts:read', 'tracking:ingest'],
+    scopes,
     createdBy: creator.id,
     now: h.clock.now,
     kind,
@@ -85,4 +94,171 @@ describe('MCP agent credentials', () => {
     expect((await client.get('/api/t/acme/me', headers)).status).toBe(200);
     expect((await client.post('/api/v1/events', {}, headers)).status).toBe(422);
   });
+});
+
+async function policyFixture(
+  kind: 'api' | 'agent',
+  policy: string | undefined,
+  ids: readonly string[],
+) {
+  const scopes = ids.flatMap((id) => {
+    const op = catalog().byId.get(id)!;
+    return [...(op.permission === null ? [] : [op.permission]), ...(op.permissionAny ?? [])];
+  });
+  const { h, headers } = await setup(kind, policy, scopes);
+  const app = new Hono<AppEnv>();
+  const dispatched: string[] = [];
+  app.use('*', authServices());
+  mountMcpServer(app, () => async (request) => {
+    dispatched.push(new URL(request.url).pathname);
+    return Response.json({ accepted: true });
+  });
+  const rpc = async <T>(method: string, params = {}) => {
+    const response = await app.request(
+      'http://localhost/mcp/t/acme',
+      {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+      },
+      h.env,
+    );
+    expect(response.status).toBe(200);
+    return (await response.json<{ result: T }>()).result;
+  };
+  const names = async () => {
+    const result = await rpc<{ tools: { name: string }[] }>('tools/list');
+    return result.tools.map((tool) => tool.name);
+  };
+  const tool = async (name: string, args: object) => {
+    const result = await rpc<{ isError: boolean; content: [{ text: string }] }>('tools/call', {
+      name,
+      arguments: args,
+    });
+    return { isError: result.isError, data: JSON.parse(result.content[0].text) };
+  };
+  return { names, tool, dispatched };
+}
+
+describe('MCP agent policy', () => {
+  it.each([
+    ['publish', 'publishing.post_pages_id_publish', 'publish_page'],
+    ['outbound', 'email.post_contacts_id_emails', 'send_email'],
+    ['irreversible', 'crm.post_orders_id_payments', 'record_payment'],
+    ['money', 'crm.post_orders_id_refunds', 'refund_order'],
+    ['admin', 'crm.post_pipelines', null],
+  ] as const)('denies %s even with the required permission', async (riskClass, id, curated) => {
+    const { names, tool, dispatched } = await policyFixture('agent', '{}', [id]);
+    if (curated !== null) {
+      expect(await names()).not.toContain(curated);
+      expect(await tool(curated, { id: 'fixture' })).toMatchObject({
+        isError: true,
+        data: { error: 'risk_class_disabled', class: riskClass },
+      });
+    }
+    expect(await tool('call_operation', { id, path_params: { id: 'fixture' } })).toMatchObject({
+      isError: true,
+      data: {
+        error: 'risk_class_disabled',
+        class: riskClass,
+        hint: expect.stringContaining('API keys'),
+      },
+    });
+    expect(await tool('describe_operation', { id })).toMatchObject({
+      data: { available: false, reason: expect.stringContaining(riskClass) },
+    });
+    expect(await tool('search_operations', { query: id, include_unavailable: true })).toMatchObject(
+      {
+        data: {
+          operations: expect.arrayContaining([expect.objectContaining({ id, available: false })]),
+        },
+      },
+    );
+    expect(dispatched).toEqual([]);
+  });
+
+  it.each([
+    ['{}', true, 'admin'],
+    ['{"admin":"allow"}', true, 'outbound'],
+    ['{"outbound":"allow"}', true, 'admin'],
+    ['{"admin":"allow","outbound":"allow"}', false, null],
+    ['{"admin":"allow","outbound":"allow"}', true, null],
+  ] as const)(
+    'requires scope, admin and outbound for domain verification (%s, scope=%s)',
+    async (policy, scoped, disabled) => {
+      const id = 'domains.post_domains_id_verify';
+      const { tool, dispatched } = await policyFixture('agent', policy, scoped ? [id] : []);
+      const available = scoped && disabled === null;
+      expect(await tool('describe_operation', { id })).toMatchObject({ data: { available } });
+      const result = await tool('call_operation', { id, path_params: { id: 'fixture' } });
+      expect(result.isError).toBe(!available);
+      if (!scoped)
+        expect(result.data).toMatchObject({ error: 'forbidden', missing: ['domains:manage'] });
+      if (disabled !== null)
+        expect(result.data).toMatchObject({ error: 'risk_class_disabled', class: disabled });
+      expect(dispatched).toHaveLength(available ? 1 : 0);
+    },
+  );
+
+  it('keeps confirm visible and denies execution until confirmation is available', async () => {
+    const id = 'publishing.post_pages_id_publish';
+    const { names, tool, dispatched } = await policyFixture('agent', '{"publish":"confirm"}', [id]);
+    expect(await names()).toContain('publish_page');
+    expect(await tool('publish_page', { id: 'fixture' })).toMatchObject({
+      isError: true,
+      data: { error: 'confirmation_required', class: 'publish' },
+    });
+    expect(dispatched).toEqual([]);
+  });
+
+  it('list and dispatch agree for a tool whose arguments affect its risk', async () => {
+    const id = 'publishing.patch_pages_id';
+    const { names, tool, dispatched } = await policyFixture('agent', '{}', [id]);
+    expect(await names()).toContain('update_page');
+    expect(await tool('update_page', { id: 'fixture', title: 'Updated draft' })).toMatchObject({
+      isError: false,
+    });
+    expect(await tool('update_page', { id: 'fixture', path: '/draft' })).toMatchObject({
+      isError: true,
+      data: { error: 'risk_class_disabled', class: 'publish' },
+    });
+    expect(
+      await tool('call_operation', {
+        id,
+        path_params: { id: 'fixture' },
+        body: { path: '/draft' },
+      }),
+    ).toMatchObject({
+      isError: true,
+      data: { error: 'risk_class_disabled', class: 'publish' },
+    });
+    expect(dispatched).toHaveLength(1);
+  });
+
+  it.each(['{invalid', '{"publish":"allow","outbound":true}'])(
+    'fails closed on a malformed stored policy (%s)',
+    async (policy) => {
+      const id = 'publishing.post_pages_id_publish';
+      const { names, tool, dispatched } = await policyFixture('agent', policy, [id]);
+      expect(await names()).not.toContain('publish_page');
+      expect(await tool('publish_page', { id: 'fixture' })).toMatchObject({
+        isError: true,
+        data: { error: 'risk_class_disabled', class: 'publish' },
+      });
+      expect(dispatched).toEqual([]);
+    },
+  );
+
+  it.each(['api', 'agent'] as const)(
+    'denies secret operations to a key of kind %s',
+    async (kind) => {
+      const id = 'crm.get_automations_id_signing_secret';
+      const { tool, dispatched } = await policyFixture(kind, '{"admin":"allow"}', [id]);
+      expect(await tool('call_operation', { id, path_params: { id: 'fixture' } })).toMatchObject({
+        isError: true,
+        data: { error: 'secret_operation_not_allowed', class: 'secret' },
+      });
+      expect(dispatched).toEqual([]);
+    },
+  );
 });
