@@ -12,6 +12,7 @@ import { serializeText, tidyText } from './serialize-text';
 import { DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
 
 export * from './schema';
+export { EMAIL_DOCUMENT_REFERENCE } from './reference';
 export * from './liquid-syntax';
 export * from './liquid-builders';
 export * from './liquid-analysis';
