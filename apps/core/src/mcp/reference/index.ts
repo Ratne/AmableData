@@ -7,20 +7,28 @@ import {
   EMAIL_REFERENCE_URI,
 } from './email';
 
+import { canReadFormReference, registerFormResources } from './forms';
+
+export function canReadReferences(permissions: ReadonlySet<Permission>): boolean {
+  return canReadEmailReference(permissions) || canReadFormReference(permissions);
+}
+
 export function registerReferences(server: McpServer, permissions: ReadonlySet<Permission>): void {
-  if (!canReadEmailReference(permissions)) return;
-  server.registerResource(
-    'email',
-    EMAIL_REFERENCE_URI,
-    { title: EMAIL_REFERENCE_TITLE, mimeType: 'application/json' },
-    async () => ({
-      contents: [
-        {
-          uri: EMAIL_REFERENCE_URI,
-          mimeType: 'application/json',
-          text: JSON.stringify(emailReferenceOverview),
-        },
-      ],
-    }),
-  );
+  if (canReadEmailReference(permissions)) {
+    server.registerResource(
+      'email',
+      EMAIL_REFERENCE_URI,
+      { title: EMAIL_REFERENCE_TITLE, mimeType: 'application/json' },
+      async () => ({
+        contents: [
+          {
+            uri: EMAIL_REFERENCE_URI,
+            mimeType: 'application/json',
+            text: JSON.stringify(emailReferenceOverview),
+          },
+        ],
+      }),
+    );
+  }
+  registerFormResources(server, permissions);
 }

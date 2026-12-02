@@ -2,8 +2,7 @@ import type { Permission } from '@amable/core';
 import { fromJsonSchema, McpServer, type JsonSchemaValidator } from '@modelcontextprotocol/server';
 import type { McpCallDetails, RecordMcpCall } from './log';
 import { agentPolicy, riskOf } from './risk';
-import { canReadEmailReference } from './reference/email';
-import { registerReferences } from './reference';
+import { canReadReferences, registerReferences } from './reference';
 import { text, type McpTool, type ToolContext } from './tools';
 
 const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
@@ -20,7 +19,7 @@ const INSTRUCTIONS = [
 ].join(' ');
 
 export function buildServer(legacyMethod?: string, permissions?: ReadonlySet<Permission>): McpServer {
-  const references = permissions !== undefined && canReadEmailReference(permissions);
+  const references = permissions !== undefined && canReadReferences(permissions);
   const server = new McpServer(SERVER_INFO, {
     capabilities: {
       tools: { listChanged: false },

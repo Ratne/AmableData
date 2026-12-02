@@ -750,6 +750,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "584a97b557c138a5fa6db205bfe623d167d49b9bea8aa299168cb12881777318",
     "name": "describe_email_builder",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Form builder reference",
+    },
+    "inputSchemaSha256": "250805d04b01ec1e5231e10038e5d3705ba6baf25aff00cc29b81dfe535739db",
+    "name": "describe_form_builder",
+  },
 ]
 `;
 

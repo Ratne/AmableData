@@ -18,6 +18,7 @@ import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
+import { formBuilderTool } from './tools/form-builder';
 import { formSubmissionsHint } from './tools/forms';
 
 interface ToolAnnotations {
@@ -1019,6 +1020,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     searchReferenceTool,
     validateAutomationTool,
     emailReferenceTool,
+    formBuilderTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

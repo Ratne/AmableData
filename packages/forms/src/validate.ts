@@ -74,8 +74,8 @@ function ruleHolds(rule: VisibilityRule, value: unknown): boolean {
 }
 
 /**
- * Whether a field is shown. A field depending on a hidden field is hidden too
- * (rules see only the values of visible fields).
+ * Whether a field is shown. Rules see a hidden source as empty, so a rule such
+ * as `empty` can still show a field whose source is hidden.
  */
 export function visibleFieldKeys(fields: readonly FormField[], values: RawValues): Set<string> {
   const byKey = new Map(fields.map((f) => [f.key, f]));
