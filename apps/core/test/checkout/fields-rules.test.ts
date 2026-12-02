@@ -138,6 +138,36 @@ it.each(cases)('rejects $name on REST update without saving', async ({ fields, p
   });
 });
 
+it('rejects new and changed sensitive checkout mappings and duplication of a legacy mapping', async () => {
+  const field = { ...first, sensitive: true, map_to: 'job_title' } as const;
+  const rejected = {
+    status: 422,
+    body: { error: 'validation_failed', details: [{ path: 'definition.fields.0.map_to' }] },
+  };
+  expect(
+    await owner.post(BASE, { name: 'Unsafe checkout', definition: definition([field]) }),
+  ).toMatchObject(rejected);
+  const old = db.op('checkouts.create', { name: 'Legacy checkout', definition: definition() });
+  const url = `${BASE}/${old.id}`;
+  db.db.run(
+    'UPDATE crm_checkouts SET definition = ? WHERE id = ?',
+    JSON.stringify(definition([field])),
+    old.id,
+  );
+  expect(
+    await owner.patch(url, { definition: definition([{ ...field, map_to: 'website' }]) }),
+  ).toMatchObject(rejected);
+  expect(await owner.post(`${url}/duplicate`)).toMatchObject(rejected);
+  expect(await owner.patch(url, { name: 'Updated legacy checkout' })).toMatchObject({
+    status: 200,
+    body: { name: 'Updated legacy checkout', definition: definition([field]) },
+  });
+  const renamedField = { ...field, label: 'New field label' };
+  expect(
+    await owner.patch(url, { definition: definition([renamedField]) }),
+  ).toMatchObject({ status: 200, body: { definition: definition([renamedField]) } });
+});
+
 it.each(cases)('returns 409 to a buyer when $name was stored historically', async ({ fields }) => {
   const initial = db.op('checkouts.create', {
     name: 'Historical checkout',

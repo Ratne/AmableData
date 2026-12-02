@@ -128,6 +128,27 @@ describe('abandoned cart', () => {
     expect(sweep()).toMatchObject({ abandoned: 0 });
   });
 
+  it('keeps processing the built-in lead fields on a checkout with a historical sensitive mapping', async () => {
+    const { w, checkout, lead, sweep, leads } = setup();
+    w.t.db.run(
+      'UPDATE crm_checkouts SET definition = ? WHERE id = ?',
+      JSON.stringify({
+        ...checkout.definition,
+        fields: [{
+          id: 'b_email', kind: 'text', key: 'private_name', sensitive: true, map_to: 'given_name',
+        }],
+      }),
+      checkout.id,
+    );
+    await expect(lead()).resolves.toEqual({ ok: true });
+    w.t.clock.now += 2 * HOUR;
+    expect(sweep()).toMatchObject({ abandoned: 1 });
+    expect(leads()[0]?.status).toBe('abandoned');
+    const [event] = eventsOf(w.t, 'checkout.abandoned');
+    const contact = w.t.op('contacts.get', { id: String(event?.payload['contactId']) });
+    expect(contact).toMatchObject({ given_name: 'Mary', family_name: 'Shelley' });
+  });
+
   it('a purchase converts the cart: no event', async () => {
     const { w, call, checkout, lead, sweep, leads } = setup();
     await lead();

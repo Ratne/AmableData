@@ -88,7 +88,7 @@ export function unsafeMappings(
 }
 
 /** Rejects new or changed unsafe mappings; one already stored as is never blocks unrelated edits. */
-function assertSafeMappings(
+export function assertSafeMappings(
   ctx: CrmContext,
   fields: FormDefinition['fields'],
   stored: FormDefinition['fields'] = [],

@@ -19,6 +19,7 @@ import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
 import { assertRef } from '../crm/refs';
 import { assertTags } from '../crm/tags';
 import { decodeCursor, paginate, parseJson, toIso } from '../crm/util';
+import { assertSafeMappings } from '../forms/forms';
 import { checkoutFieldIssues } from './buyer-fields';
 
 export interface CheckoutRow {
@@ -203,6 +204,7 @@ export function createCheckout(ctx: CrmContext, input: CreateCheckoutInput): Che
   const definition =
     input.definition === undefined ? defaultCheckoutDefinition() : parseCheckoutDefinition(input.definition);
   assertRefs(ctx, definition);
+  assertSafeMappings(ctx, definition.fields);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
@@ -238,6 +240,7 @@ export function updateCheckout(ctx: CrmContext, input: { id: string; data: Updat
   if (d.definition !== undefined) {
     const definition = parseCheckoutDefinition(d.definition);
     assertRefs(ctx, definition);
+    assertSafeMappings(ctx, definition.fields, storedCheckoutDefinition(row).fields);
     sets.push('definition = ?');
     values.push(JSON.stringify(definition));
   }
@@ -259,6 +262,7 @@ export function deleteCheckout(ctx: CrmContext, input: { id: string }): { id: st
 
 export function duplicateCheckout(ctx: CrmContext, input: { id: string; name?: string }): Checkout {
   const row = getCheckoutRow(ctx, input.id);
+  assertSafeMappings(ctx, storedCheckoutDefinition(row).fields);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(

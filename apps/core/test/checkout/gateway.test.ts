@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { overrideAuthServices, type AuthServices } from '../../src/auth/services';
 import { checkoutGatewayHandlers } from '../../src/checkout/gateway';
 import type { StripePaymentIntent } from '../../src/commerce/stripe/client';
@@ -132,6 +132,81 @@ afterEach(() => {
 });
 
 describe('checkout gateway', () => {
+  it('settles a payment while ignoring a historical sensitive mapping to an ordinary CRM field', async () => {
+    const w = commerceWorld();
+    w.t.clock.now = Date.now();
+    const { stripe, call } = gateway(w);
+    for (const [key, sensitive] of [['vault', true], ['public_note', false], ['ordinary', false]] as const) {
+      w.t.op('customFields.create', {
+        entity: 'contact',
+        data: { key, label: key, type: 'TEXT', sensitive },
+      });
+    }
+    const contact = w.t.op('contacts.create', {
+      emails: [{ email: 'historical-buyer@example.test' }],
+      custom_fields: { public_note: 'Existing value' },
+    });
+    const supported = [
+      { id: 'f_vault', kind: 'text', key: 'vault', sensitive: true, map_to: 'custom.vault' },
+      { id: 'f_ordinary', kind: 'text', key: 'ordinary', map_to: 'custom.ordinary' },
+    ] as const;
+    const checkout = w.t.op('checkouts.create', {
+      name: 'Legacy mapping checkout',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+        crm: { update_policy: 'overwrite' },
+        fields: [...supported],
+      },
+    });
+    w.t.db.run(
+      'UPDATE crm_checkouts SET definition = ? WHERE id = ?',
+      JSON.stringify({
+        ...checkout.definition,
+        fields: [...supported, {
+          id: 'f_legacy', kind: 'text', key: 'legacy_note', sensitive: true, map_to: 'custom.public_note',
+        }],
+      }),
+      checkout.id,
+    );
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      const session = (await call('checkout.session', {
+        checkoutId: checkout.id,
+        payload: {
+          buyer: {
+            email: 'historical-buyer@example.test',
+            given_name: 'Synthetic',
+            family_name: 'Buyer',
+          },
+          values: { legacy_note: 'Synthetic skipped value', vault: 'Private fixture', ordinary: 'Ordinary fixture' },
+        },
+      })) as { session_token: string; intent: { kind: string } };
+      expect(session.intent.kind).toBe('payment');
+      expect(warned.mock.calls).toEqual([
+        ['[checkout] incompatible sensitive mappings skipped', { fields: ['legacy_note'] }],
+      ]);
+      const pi = stripe.intents.get('pi_1');
+      if (pi === undefined) throw new Error('intent missing');
+      const paid = { ...pi, status: 'succeeded' as const, amount_received: pi.amount, payment_method: 'pm_1' };
+      stripe.intents.set(pi.id, paid);
+      expect(await webhook(call, {
+        id: 'evt_paid_mapping', type: 'payment_intent.succeeded', data: { object: paid },
+      })).toEqual({ received: true });
+      expect(await call('checkout.complete', { token: session.session_token })).toMatchObject({ status: 'paid' });
+      expect(w.t.op('orders.list', { limit: 10 }).data).toEqual([
+        expect.objectContaining({ status: 'paid', contact_id: contact.id }),
+      ]);
+      expect(w.t.op('contacts.get', { id: contact.id }).custom_fields).toEqual({
+        public_note: 'Existing value',
+        vault: 'Private fixture',
+        ordinary: 'Ordinary fixture',
+      });
+    } finally {
+      warned.mockRestore();
+    }
+  });
+
   it('opens the intent, settles it from a signed webhook and charges an upsell with one click', async () => {
     const w = commerceWorld();
     w.t.clock.now = Date.now();

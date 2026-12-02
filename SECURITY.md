@@ -58,6 +58,16 @@ its value. Submissions without a saved classification use the current one.
 
 Values written to ordinary CRM fields before this rule are not changed.
 
+## Sensitive checkout values in the CRM
+
+Checkout configuration uses the same sensitive mapping rule as forms. New or
+changed incompatible mappings are rejected. Unrelated edits remain available
+for existing checkouts and incompatible mappings cannot be duplicated.
+
+Checkout processing uses the current field classification. A legacy mapping
+to an ordinary CRM field is skipped and reported with the field key only.
+The other fields and the payment are processed normally.
+
 ## Hardening checklist for self-hosted installations
 
 - Keep `PASSWORD_PEPPER`, `AUTH_ENCRYPTION_KEY`, `EMAIL_TOKEN_SECRET` and

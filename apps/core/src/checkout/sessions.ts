@@ -40,6 +40,7 @@ import { startCheckoutSubscription } from '../commerce/subscriptions';
 import { bankAccountById } from '../commerce/bank-accounts';
 import type { CheckoutLine } from '../commerce/stripe/client';
 import { readStripeAccount, settledPaymentDomains } from '../commerce/stripe/account';
+import { unsafeMappings } from '../forms/forms';
 import { applyToContact } from '../forms/mapping';
 import { buyerFields, customFields } from './buyer-fields';
 import { bankSnapshot, bankTransferDetails, scheduleSummary } from './bank-transfer';
@@ -401,11 +402,26 @@ function buyerForm(d: CheckoutDefinition, fields: FormField[]): FormDefinition {
 
 function applyBuyer(
   ctx: CrmContext,
+  checkout: CheckoutDefinition,
   definition: FormDefinition,
   values: SubmissionValues,
   tracking: Record<string, string>,
 ): string {
-  const result = applyToContact(ctx, definition, values, tracking);
+  const unsafe = unsafeMappings(ctx, checkout.fields);
+  const unsafeKeys = new Set(unsafe.map((field) => field.key));
+  const result = applyToContact(
+    ctx,
+    definition,
+    values,
+    tracking,
+    definition.fields.filter((field) => unsafeKeys.has(field.key)),
+  );
+  const skipped = unsafe.filter((field) => Object.hasOwn(values, field.key));
+  if (skipped.length > 0) {
+    console.warn('[checkout] incompatible sensitive mappings skipped', {
+      fields: skipped.map((field) => field.key),
+    });
+  }
   if (result.contactId === null) {
     throw invalidMany([{ path: 'buyer.email', message: 'the email is required' }]);
   }
@@ -422,7 +438,7 @@ export function upsertBuyer(
   values: SubmissionValues,
   tracking: Record<string, string>,
 ): string {
-  return applyBuyer(ctx, buyerForm(d, fields), values, tracking);
+  return applyBuyer(ctx, d, buyerForm(d, fields), values, tracking);
 }
 
 /**
@@ -518,7 +534,7 @@ export function prepareCheckoutSession(
   if (recurring && managed) {
     throw new CrmError('conflict', 'subscriptions cannot be sold with Stripe Managed Payments');
   }
-  const contactId = applyBuyer(ctx, form, checked.values, tracking);
+  const contactId = applyBuyer(ctx, d, form, checked.values, tracking);
   const promoCode = d.settings.promo_codes ? payload.promo_code : '';
   const priced = priceCart(ctx, {
     cart,
