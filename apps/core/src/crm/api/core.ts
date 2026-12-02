@@ -104,14 +104,17 @@ export function crmRoute<const R extends Omit<RouteConfig, 'middleware' | 'secur
   const { stepUp, anyOf } = options;
   const middleware: MiddlewareHandler<AppEnv>[] = [requirePermission(permission)];
   if (anyOf !== undefined) middleware.push(requireAnyPermission(anyOf));
-  if (stepUp !== undefined && stepUp !== false) {
-    middleware.push(stepUp === true ? requireStepUpForSession() : requireStepUpForSessionWhen(stepUp));
+  if (stepUp) {
+    middleware.push(
+      stepUp === true ? requireStepUpForSession() : requireStepUpForSessionWhen(stepUp),
+    );
   }
   const extra = {
     middleware: middleware.length === 1 ? middleware[0]! : middleware,
     security: [{ apiKey: [] }, { session: [] }] as Array<Record<string, string[]>>,
     'x-amable-permission': permission,
     ...(anyOf === undefined ? {} : { 'x-amable-permission-any': [...anyOf] }),
+    ...(stepUp ? { 'x-amable-step-up': stepUp === true ? true : 'conditional' } : {}),
   };
   const route: R & typeof extra = Object.assign({}, config, extra, {
     responses: { ...ERROR_RESPONSES, ...config.responses },

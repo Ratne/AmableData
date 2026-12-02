@@ -32,6 +32,8 @@ export interface CatalogOperation {
   readonly permission: Permission | null;
   /** Besides `permission`, at least one of these. */
   readonly permissionAny: readonly Permission[] | null;
+  /** Whether a session caller must confirm with a second factor. */
+  readonly stepUp: boolean | 'conditional';
   readonly pathParams: readonly OperationParam[];
   readonly queryParams: readonly OperationParam[];
   readonly bodySchema: JsonObject | null;
@@ -174,6 +176,7 @@ function buildOperation(
   const summary = typeof operation['summary'] === 'string' ? operation['summary'] : '';
   const description = typeof operation['description'] === 'string' ? operation['description'] : '';
   const anyRaw = operation['x-amable-permission-any'];
+  const stepUp = operation['x-amable-step-up'];
   const permissionAny = Array.isArray(anyRaw)
     ? anyRaw.map((p) => asPermission(p)).filter((p): p is Permission => p !== null)
     : null;
@@ -220,6 +223,7 @@ function buildOperation(
     description,
     permission: asPermission(operation['x-amable-permission']),
     permissionAny: permissionAny !== null && permissionAny.length > 0 ? permissionAny : null,
+    stepUp: stepUp === true || stepUp === 'conditional' ? stepUp : false,
     pathParams: params(operation, 'path', schemas),
     queryParams: params(operation, 'query', schemas),
     bodySchema,

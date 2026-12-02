@@ -656,6 +656,7 @@ const describeTool: McpTool = {
         module: op.module,
         tags: op.tags,
         description: op.description,
+        step_up: op.stepUp,
         idempotent: op.idempotent,
         path_params: op.pathParams,
         query_params: op.queryParams,

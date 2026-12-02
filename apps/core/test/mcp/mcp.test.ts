@@ -23,6 +23,27 @@ import { fakeTenantDbNamespace } from '../crm/helpers';
 
 const MCP = '/api/mcp/t/acme';
 
+const STEP_UP_OPERATIONS = {
+  'GET /automations/{id}/signing-secret': true,
+  'POST /automations/{id}/signing-secret/rotate': true,
+  'POST /webhooks': true,
+  'POST /webhooks/{id}/rotate-secret': true,
+  'POST /forms/{formId}/connections': true,
+  'PATCH /forms/{formId}/connections/{connectionId}': 'conditional',
+  'POST /forms/{formId}/connections/{connectionId}/rotateSecret': true,
+  'POST /checkouts/{id}/connections': true,
+  'PATCH /checkouts/{id}/connections/{connectionId}': 'conditional',
+  'POST /analytics/sites/{siteId}/secret': true,
+  'POST /analytics/sites/{siteId}/keys': true,
+  'POST /analytics/suppressions': true,
+  'POST /domains': true,
+  'POST /domains/{id}/apply-dns': true,
+  'DELETE /domains/{id}': true,
+  'PUT /commerce/stripe': true,
+  'DELETE /commerce/stripe': true,
+  'PATCH /settings/general': 'conditional',
+};
+
 interface Recorded {
   method: string;
   url: URL;
@@ -416,6 +437,39 @@ describe('MCP endpoint', () => {
     expect((future.body['result'] as Record<string, unknown>)['protocolVersion']).toBe(
       '2025-06-18',
     );
+  });
+
+  it('publishes the step-up requirements of exactly the documented operations', async () => {
+    const res = await h.client().get('/api/v2/openapi/all.json');
+    expect(res.status).toBe(200);
+    const documented = listOperations(res.body)
+      .filter(({ operation }) => Object.hasOwn(operation, 'x-amable-step-up'))
+      .map(({ method, path, operation }) => [
+        `${method.toUpperCase()} ${path}`,
+        operation['x-amable-step-up'],
+      ]);
+    expect(Object.fromEntries(documented)).toEqual(STEP_UP_OPERATIONS);
+
+    const catalogued = catalog()
+      .operations.filter((op) => op.stepUp !== false)
+      .map((op) => [`${op.method} ${op.path}`, op.stepUp]);
+    expect(Object.fromEntries(catalogued)).toEqual(STEP_UP_OPERATIONS);
+  });
+
+  it('describes mandatory, conditional and absent session step-up requirements', async () => {
+    const cases = [
+      ['webhooks.post_webhooks', true],
+      ['crm.patch_settings_general', 'conditional'],
+      ['crm.post_contacts', false],
+    ] as const;
+    for (const [id, stepUp] of cases) {
+      const described = await callTool(readKey, 'describe_operation', { id });
+      expect(described).toMatchObject({
+        status: 200,
+        isError: false,
+        data: { id, step_up: stepUp },
+      });
+    }
   });
 
   it('requires a valid Bearer API key', async () => {
