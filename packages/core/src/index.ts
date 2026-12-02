@@ -1,5 +1,13 @@
 export { PERMISSIONS, ROLES, ROLE_PERMISSIONS, roleHasPermission } from './permissions';
 export type { Permission, Role } from './permissions';
+export {
+  AGENT_FORBIDDEN_SCOPES,
+  AGENT_PRESETS,
+  AGENT_WARNING_SCOPES,
+  PERMISSION_GROUPS,
+  agentPresetPermissions,
+} from './permission-meta';
+export type { AgentPreset, PermissionGroup, PermissionKind } from './permission-meta';
 
 export { EVENT_TYPES, CRM_EVENT_TYPES, COMMERCE_EVENT_TYPES } from './events';
 export type {
