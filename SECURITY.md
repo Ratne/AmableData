@@ -31,6 +31,9 @@ created by restricted MCP calls are encrypted at rest so each channel can
 receive its own authorized view.
 MCP also withholds field copies in contact timeline events because those
 snapshots lack the submission's field classification.
+Webhook delivery logs expose only delivery metadata to MCP calls without
+`contacts:read_sensitive`. The payload, response snippet and free-form error
+are withheld. REST delivery logs keep their existing permissions.
 
 New submissions save the field classification in the encrypted payload and
 combine it with the current form and CRM settings when read. Older submissions

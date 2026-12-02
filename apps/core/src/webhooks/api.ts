@@ -77,6 +77,10 @@ function service(c: Context<AppEnv>) {
   return webhookService(c.env);
 }
 
+function restrictDeliveryDetails(c: Context<AppEnv>): boolean {
+  return c.get('mcpDispatch') === true && !getTenant(c).can('contacts:read_sensitive');
+}
+
 function registerWebhookRoutes(app: OpenAPIHono<AppEnv>): void {
   app.openapi(
     crmRoute('webhooks:manage', {
@@ -232,7 +236,14 @@ function registerWebhookRoutes(app: OpenAPIHono<AppEnv>): void {
         before: query.before === undefined ? null : Date.parse(query.before),
         ...(query.status === undefined ? {} : { status: query.status }),
       });
-      return c.json({ data }, 200);
+      return c.json(
+        {
+          data: restrictDeliveryDetails(c)
+            ? data.map((delivery) => ({ ...delivery, last_error: null }))
+            : data,
+        },
+        200,
+      );
     },
   );
 
@@ -245,11 +256,18 @@ function registerWebhookRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: deliveryParam },
       responses: { 200: json(deliveryDetailSchema, 'Delivery') },
     }),
-    async (c) =>
-      c.json(
-        await service(c).delivery(getTenant(c).tenant.id, c.req.valid('param').deliveryId),
+    async (c) => {
+      const delivery = await service(c).delivery(
+        getTenant(c).tenant.id,
+        c.req.valid('param').deliveryId,
+      );
+      return c.json(
+        restrictDeliveryDetails(c)
+          ? { ...delivery, payload: null, last_response: null, last_error: null }
+          : delivery,
         200,
-      ),
+      );
+    },
   );
 
   app.openapi(

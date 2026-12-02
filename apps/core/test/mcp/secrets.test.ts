@@ -581,6 +581,37 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     const contactId = String(contact.id);
     const automationId = String(automation.id);
     const webhookId = (webhook.endpoint as { id: string }).id;
+    const deliveryId = 'catalog-delivery';
+    const deliveryStatus = 'failed';
+    await h.env.DB.prepare(
+      `INSERT INTO webhook_deliveries
+        (id, tenant_id, endpoint_id, event_id, event_type, payload, status, attempts,
+         last_status, last_error, last_response, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    )
+      .bind(
+        deliveryId,
+        tenant.id,
+        webhookId,
+        'catalog-event',
+        'form.submitted',
+        JSON.stringify({ notes: formSensitive }),
+        deliveryStatus,
+        1,
+        422,
+        formSensitive,
+        formSensitive,
+        h.clock.now,
+      )
+      .run();
+    const restDelivery = await owner.get(`${base}/webhooks/deliveries/${deliveryId}`);
+    expect(restDelivery.status).toBe(200);
+    expect(restDelivery.body).toMatchObject({
+      id: deliveryId,
+      payload: { notes: formSensitive },
+      last_error: formSensitive,
+      last_response: formSensitive,
+    });
     const siteId = (site.site as { id: string }).id;
     const formId = String(form.id);
     const page = await create('/pages', { title: 'Catalog fixture page', path: '/catalog' });
@@ -801,6 +832,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       contacts: contactId,
       automations: automationId,
       webhooks: webhookId,
+      deliveries: deliveryId,
       forms: formId,
       sites: siteId,
       companies: String(company.id),
@@ -946,6 +978,24 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         });
         expect(identity.permissions).not.toContain('contacts:read_sensitive');
       }
+      if (call.label === 'webhooks.get_webhooks_deliveries_delivery_id') {
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          id: deliveryId,
+          status: deliveryStatus,
+          attempts: 1,
+          last_status: 422,
+          payload: null,
+          last_error: null,
+          last_response: null,
+        });
+      }
+      if (call.label === 'webhooks.get_webhooks_id_deliveries') {
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          data: [{ id: deliveryId, status: deliveryStatus, last_error: null }],
+        });
+      }
       if (call.label === 'get_contact' || call.label === 'crm.get_contacts_id') {
         expect(result.isError).toBe(false);
         expect(JSON.parse(result.content[0].text)).toMatchObject({
@@ -1033,7 +1083,6 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "publishing.get_esign_requests_request_id",
           "publishing.get_esign_requests_request_id_document",
           "publishing.get_shortlinks_id_stats",
-          "webhooks.get_webhooks_deliveries_delivery_id",
           "get_broadcast_stats",
           "check_availability",
         ],
