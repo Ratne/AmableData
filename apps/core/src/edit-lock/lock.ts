@@ -118,6 +118,12 @@ export class EditLock {
     return this.holder?.userId === userId;
   }
 
+  saveAccess(userId: string, viaKey: boolean) {
+    const { holder, role } = this.stateFor(null, userId, viaKey);
+    if (holder === null || role === 'holder') return { allowed: true } as const;
+    return { allowed: false, holder } as const;
+  }
+
   /** Earliest moment a member may expire (for the DO alarm); null when empty. */
   nextExpiry(): number | null {
     const all = [...(this.holder === null ? [] : [this.holder]), ...this.waiters];
@@ -126,8 +132,12 @@ export class EditLock {
   }
 
   /** State as seen by a connection (`connId` null: a user without a socket, via the status endpoint). */
-  stateFor(connId: string | null, userId?: string): EditLockState {
-    const isHolder = connId === null ? this.holder !== null && this.holder.userId === userId : this.holder?.connId === connId;
+  stateFor(connId: string | null, userId?: string, viaKey = false): EditLockState {
+    const isHolder =
+      !viaKey &&
+      (connId === null
+        ? userId !== undefined && this.holds(userId)
+        : this.holder?.connId === connId);
     return {
       type: 'state',
       holder:

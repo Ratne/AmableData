@@ -2,18 +2,25 @@ import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import { editLockStateSchema, errorResponseSchema, idSchema } from '@amable/api-types';
 import type { Permission } from '@amable/core';
 import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { crmRoute, json } from '../crm/api/core';
-import { getAuth, getTenant, HttpError, type AppEnv } from '../middleware';
+import { getAuth, getTenant, type AppEnv } from '../middleware';
 import { EDIT_SESSION_HEADERS, type EditLockKind } from './lock';
 import type { EditSession } from './session';
 
 type Ctx = Context<AppEnv>;
 
 const errorJson = (description: string) => json(errorResponseSchema, description);
+const emailSchema = z.email();
 
 /** OpenAPI entry of the 423 every lock-guarded write can return. */
 export const LOCKED_RESPONSE = {
-  423: errorJson('Another user holds the edit lock (`locked`)'),
+  423: json(
+    errorResponseSchema.extend({
+      holder: z.object({ user_name: z.string(), since: z.number().int() }),
+    }),
+    'An editor holds the edit lock (`locked`)',
+  ),
 } as const;
 
 const LOCKED_MESSAGES: Record<EditLockKind, string> = {
@@ -37,15 +44,27 @@ function lockStub(c: Ctx, kind: EditLockKind, id: string): DurableObjectStub<Edi
 }
 
 /**
- * Rejects a write with 423 `locked` while another user holds the edit lock.
- * Without a holder (nobody in the editor, API keys) writes go through; without
- * the binding the lock is not enforced at all.
+ * While the edit lock is held, only the holder's session may write.
  */
 export async function assertEditable(c: Ctx, kind: EditLockKind, id: string): Promise<void> {
   const stub = lockStub(c, kind, id);
-  if (stub !== null && !(await stub.canSave(getAuth(c).user.id))) {
-    throw new HttpError(423, 'locked', { message: LOCKED_MESSAGES[kind] });
-  }
+  if (stub === null) return;
+  const auth = getAuth(c);
+  const viaKey = auth.kind !== 'session';
+  const access = await stub.canSave(auth.user.id, viaKey);
+  if (access.allowed) return;
+  const { user_name, since } = access.holder;
+  // Existing lock snapshots can use the account email when no display name was set.
+  const holder = {
+    user_name: emailSchema.safeParse(user_name).success ? 'Workspace member' : user_name,
+    since,
+  };
+  const message = viaKey
+    ? `${LOCKED_MESSAGES[kind]}. Stop and try again later.`
+    : LOCKED_MESSAGES[kind];
+  throw new HTTPException(423, {
+    res: c.json({ error: 'locked', message, holder }, 423),
+  });
 }
 
 export interface EditLockRoutes {
@@ -132,7 +151,8 @@ export function registerEditLockRoutes(router: OpenAPIHono<AppEnv>, options: Edi
     async (c) => {
       const stub = lockStub(c, options.kind, idOf(c));
       if (stub === null) return lockUnavailable(c);
-      return c.json(await stub.status(getAuth(c).user.id), 200);
+      const auth = getAuth(c);
+      return c.json(await stub.status(auth.user.id, auth.kind !== 'session'), 200);
     },
   );
 }

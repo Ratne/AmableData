@@ -66,15 +66,15 @@ export class EditSession extends DurableObject<Env> {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  /** Writes are allowed to the holder, or to anyone while nobody is editing (API keys). */
-  async canSave(userId: string): Promise<boolean> {
+  /** While someone is editing, only the holder's session may save. */
+  async canSave(userId: string, viaKey: boolean) {
     if (this.lock.expire(Date.now())) await this.commit();
-    return this.lock.holder === null || this.lock.holds(userId);
+    return this.lock.saveAccess(userId, viaKey);
   }
 
-  async status(userId: string): Promise<EditLockState> {
+  async status(userId: string, viaKey: boolean): Promise<EditLockState> {
     if (this.lock.expire(Date.now())) await this.commit();
-    return this.lock.stateFor(null, userId);
+    return this.lock.stateFor(null, userId, viaKey);
   }
 
   override async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {

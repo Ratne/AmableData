@@ -20,8 +20,10 @@ export function fakeEditSessions() {
   const namespace = {
     idFromName: (name: string) => name,
     get: (name: string) => ({
-      canSave: (userId: string) => Promise.resolve(lockOf(name).holder === null || lockOf(name).holds(userId)),
-      status: (userId: string) => Promise.resolve(lockOf(name).stateFor(null, userId)),
+      canSave: (userId: string, viaKey: boolean) =>
+        Promise.resolve(lockOf(name).saveAccess(userId, viaKey)),
+      status: (userId: string, viaKey: boolean) =>
+        Promise.resolve(lockOf(name).stateFor(null, userId, viaKey)),
       fetch: (request: Request) => {
         forwarded.push(request.headers);
         return Promise.resolve(new Response('forwarded', { status: 200 }));
