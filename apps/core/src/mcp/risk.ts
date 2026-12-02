@@ -18,7 +18,7 @@ export interface RiskEntry {
   readonly when?: readonly RiskRule[];
   readonly secretInput?: readonly string[];
   readonly secretOutput?: readonly string[];
-  /** This operation contacts an external service even if it only reads data. */
+  /** This operation can contact an external service. Agent keys also need outbound. */
   readonly external?: true;
 }
 
@@ -305,6 +305,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'money',
     reason:
       'Record a full or partial refund (idempotent by transaction_id); `stripe: true` also refunds the card.',
+    external: true,
   },
   'crm.post_subscriptions': { class: 'money', reason: 'Start a subscription on a plan.' },
   'crm.post_subscriptions_id_cancel': {
@@ -481,6 +482,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'analytics.delete_analytics_sites_site_id': {
     class: 'irreversible',
     reason: 'Delete a site (ingest stops; raw data follows the retention).',
+    external: true,
   },
   'analytics.patch_analytics_sites_site_id': { class: 'admin', reason: 'Update a site.' },
   'analytics.patch_analytics_sites_site_id_identity_settings': {
@@ -688,19 +690,23 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'analytics.post_analytics_tracking_domains': {
     class: 'admin',
     reason: 'Connect a custom tracking hostname to a site.',
+    external: true,
   },
   'analytics.delete_analytics_tracking_domains_id': {
     class: 'irreversible',
     reason: 'Disconnect a tracking domain.',
+    external: true,
   },
   'analytics.post_analytics_tracking_domains_id_check': {
     class: 'admin',
     reason: 'Refresh the DNS / certificate status of a tracking domain.',
+    external: true,
   },
   'analytics.post_analytics_ads_connections_platform_connect': {
     class: 'admin',
     reason: 'Starts an external account connection and returns authorization state.',
     secretOutput: ['state', 'authorize_url'],
+    external: true,
   },
   'analytics.post_analytics_ads_connections_platform_callback': {
     class: 'admin',
@@ -711,14 +717,17 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'admin',
     reason:
       'Connect the ad accounts picked from a pending authorization, then run their first sync.',
+    external: true,
   },
   'analytics.post_analytics_ads_connections_platform_cancel': {
     class: 'admin',
     reason: 'Drop a pending authorization without connecting any ad account.',
+    external: true,
   },
   'analytics.delete_analytics_ads_connections_id': {
     class: 'admin',
     reason: 'Disconnect an ad account (synced spend and entities are kept).',
+    external: true,
   },
   'analytics.patch_analytics_ads_connections_id': {
     class: 'admin',
@@ -1064,17 +1073,26 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
 
   // Domains
-  'domains.post_domains': { class: 'admin', reason: 'Connect a domain.' },
+  'domains.post_domains': {
+    class: 'admin',
+    reason: 'Connects a domain and may register it with the email provider.',
+    external: true,
+  },
   'domains.post_domains_id_apply_dns': {
     class: 'admin',
     reason: 'Create the DNS records on the Cloudflare zone.',
+    external: true,
   },
   'domains.post_domains_id_verify': {
     class: 'admin',
     reason: 'Verifies the workspace domain through an external service.',
     external: true,
   },
-  'domains.delete_domains_id': { class: 'irreversible', reason: 'Disconnect a domain.' },
+  'domains.delete_domains_id': {
+    class: 'irreversible',
+    reason: 'Disconnects a domain and may remove it from the email provider.',
+    external: true,
+  },
 };
 
 /** Unclassified mutations and unknown operations have no class and cannot be exposed. */

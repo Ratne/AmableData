@@ -200,6 +200,77 @@ describe('MCP agent policy', () => {
     },
   );
 
+  const externalOperations = [
+    ['domains.post_domains', 'admin'],
+    ['domains.post_domains_id_apply_dns', 'admin'],
+    ['domains.delete_domains_id', 'irreversible'],
+    ['analytics.post_analytics_tracking_domains', 'admin'],
+    ['analytics.post_analytics_tracking_domains_id_check', 'admin'],
+    ['analytics.delete_analytics_tracking_domains_id', 'irreversible'],
+    ['analytics.delete_analytics_sites_site_id', 'irreversible'],
+    ['analytics.post_analytics_ads_connections_platform_connect', 'admin'],
+    ['analytics.post_analytics_ads_connections_platform_accounts', 'admin'],
+    ['analytics.post_analytics_ads_connections_platform_cancel', 'admin'],
+    ['analytics.delete_analytics_ads_connections_id', 'admin'],
+    ['crm.post_orders_id_refunds', 'money'],
+  ] as const;
+
+  function externalOperationInput(id: string) {
+    const operation = catalog().byId.get(id)!;
+    return {
+      id,
+      path_params: Object.fromEntries(
+        operation.pathParams.map(({ name }) => [name, name === 'platform' ? 'meta' : 'fixture']),
+      ),
+      ...(id === 'domains.post_domains'
+        ? { body: { kind: 'sending', hostname: 'sender.example.test' } }
+        : {}),
+      ...(id === 'crm.post_orders_id_refunds'
+        ? { body: { amount_minor: 100, stripe: false } }
+        : {}),
+    };
+  }
+
+  it.each(externalOperations)(
+    'requires outbound for %s in addition to its %s class',
+    async (id, riskClass) => {
+      const input = externalOperationInput(id);
+      const restricted = await policyFixture('agent', JSON.stringify({ [riskClass]: 'allow' }), [
+        id,
+      ]);
+      expect(await restricted.tool('describe_operation', { id })).toMatchObject({
+        data: { available: false },
+      });
+      expect(await restricted.tool('call_operation', input)).toMatchObject({
+        isError: true,
+        data: { error: 'risk_class_disabled', class: 'outbound' },
+      });
+      expect(restricted.dispatched).toEqual([]);
+
+      const permitted = await policyFixture(
+        'agent',
+        JSON.stringify({ [riskClass]: 'allow', outbound: 'allow' }),
+        [id],
+      );
+      expect(await permitted.tool('describe_operation', { id })).toMatchObject({
+        data: { available: true },
+      });
+      expect(await permitted.tool('call_operation', input)).toMatchObject({ isError: false });
+      expect(permitted.dispatched).toHaveLength(1);
+    },
+  );
+
+  it('keeps ordinary API key access to provider-capable operations with the required scopes', async () => {
+    const ids = externalOperations.map(([id]) => id);
+    const { tool, dispatched } = await policyFixture('api', undefined, ids);
+    for (const id of ids) {
+      expect(await tool('call_operation', externalOperationInput(id)), id).toMatchObject({
+        isError: false,
+      });
+    }
+    expect(dispatched).toHaveLength(ids.length);
+  });
+
   it('keeps confirm visible and denies execution until confirmation is available', async () => {
     const id = 'publishing.post_pages_id_publish';
     const { names, tool, dispatched } = await policyFixture('agent', '{"publish":"confirm"}', [id]);
