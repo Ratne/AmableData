@@ -11,6 +11,7 @@ import {
   importJobSchema,
   savedSearchSchema,
   searchEntitySchema,
+  searchFieldsResponseSchema,
   searchQuerySchema,
   searchResultSchema,
   updateSavedSearchSchema,
@@ -26,14 +27,6 @@ import { callCrm, crmRoute, json, jsonBody } from './core';
 const IMPORT_BATCH_ROWS = 250;
 const IMPORT_MAX_ROWS = 100_000;
 const IMPORT_MAX_BYTES = 50 * 1024 * 1024;
-
-const fieldDescriptionSchema = z.object({
-  field: z.string(),
-  kind: z.string(),
-  operators: z.array(z.string()),
-  sortable: z.boolean(),
-  selectable: z.boolean(),
-});
 
 export function registerSearchRoutes(app: OpenAPIHono<AppEnv>): void {
   const search = ['Search'];
@@ -80,7 +73,7 @@ export function registerSearchRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: search,
       summary: 'Filterable/selectable fields and their operators',
       request: { query: z.object({ entity: searchEntitySchema }) },
-      responses: { 200: json(z.object({ data: z.array(fieldDescriptionSchema) }), 'Fields') },
+      responses: { 200: json(searchFieldsResponseSchema, 'Fields') },
     }),
     async (c) => c.json({ data: await callCrm(c, 'search.fields', c.req.valid('query')) }, 200),
   );

@@ -4,6 +4,7 @@ import type {
   FilterGroup,
   FilterLeaf,
   SearchEntity,
+  SearchField,
   SearchQuery,
   SearchResult,
   TagCondition,
@@ -11,7 +12,7 @@ import type {
 import type { CrmContext } from '../context';
 import type { SqlValue } from '../db/sql';
 import { CrmError, invalid } from '../errors';
-import { loadFieldDefs } from '../custom-fields/repo';
+import { loadFieldDefs, type FieldDef } from '../custom-fields/repo';
 import { kindOfType, maskValue } from '../custom-fields/validate';
 import {
   MARKETABLE_STATUSES,
@@ -79,11 +80,12 @@ interface FieldSpec {
   /** For selectable non-scalar columns. */
   decode?: (value: SqlValue) => unknown;
   sensitive?: boolean;
+  custom?: FieldDef;
   /** Condition evaluated as EXISTS over a child table (any_email, any_phone). */
   exists?: { table: string; fk: string; column: string; transform?: (v: string) => string };
 }
 
-const OPERATORS_BY_KIND: Record<Kind, readonly FieldOperator[]> = {
+export const OPERATORS_BY_KIND: Readonly<Record<Kind, readonly FieldOperator[]>> = {
   text: [
     'equals',
     'not_equals',
@@ -373,6 +375,7 @@ function resolveFields(ctx: CrmContext, entity: SearchEntity): Map<string, Field
       sortable: kind !== 'multi',
       selectable: true,
       sensitive: def.sensitive,
+      custom: def,
       ...(kind === 'enum' && (def.type === 'DROPDOWN' || def.type === 'RADIO')
         ? { enumValues: def.options.map((o) => o.value) }
         : {}),
@@ -385,23 +388,26 @@ function resolveFields(ctx: CrmContext, entity: SearchEntity): Map<string, Field
 }
 
 /** Field names and kinds available for an entity (drives the UI filter builder). */
-export function describeFields(
-  ctx: CrmContext,
-  input: { entity: SearchEntity },
-): Array<{
-  field: string;
-  kind: Kind;
-  operators: FieldOperator[];
-  sortable: boolean;
-  selectable: boolean;
-}> {
-  return [...resolveFields(ctx, input.entity).entries()].map(([field, spec]) => ({
-    field,
-    kind: spec.kind,
-    operators: spec.filterable ? [...OPERATORS_BY_KIND[spec.kind]] : [],
-    sortable: spec.sortable,
-    selectable: spec.selectable,
-  }));
+export function describeFields(ctx: CrmContext, input: { entity: SearchEntity }): SearchField[] {
+  return [...resolveFields(ctx, input.entity)].map(([field, spec]) => {
+    const showOptions = !spec.sensitive || ctx.actor.canReadSensitive;
+    const options = spec.custom?.options;
+    const values =
+      spec.enumValues ??
+      (spec.custom?.type === 'LIST_BOX' ? options?.map(({ value }) => value) : undefined);
+    return {
+      field,
+      kind: spec.kind,
+      operators: spec.filterable ? [...OPERATORS_BY_KIND[spec.kind]] : [],
+      sortable: spec.sortable,
+      selectable: spec.selectable,
+      ...(showOptions && values !== undefined ? { values: [...values] } : {}),
+      ...(spec.custom === undefined
+        ? {}
+        : { label: spec.custom.label, custom_type: spec.custom.type }),
+      ...(showOptions && options !== undefined && options.length > 0 ? { options } : {}),
+    };
+  });
 }
 
 // ------------------------------------------------------------ value coercion

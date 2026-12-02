@@ -254,7 +254,7 @@ describe('MCP wire contract', () => {
     }
 
     const full = await list(fullKey);
-    expect(full).toHaveLength(63);
+    expect(full).toHaveLength(64);
     expect(
       full.every(
         (tool) =>

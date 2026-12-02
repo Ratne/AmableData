@@ -141,6 +141,43 @@ const where = (...conditions: FilterGroup['conditions']): FilterGroup => ({
 });
 
 describe('query builder -> SQL', () => {
+  it('describes native enum values and custom options without widening sensitive access', () => {
+    const { t } = fixture();
+    t.op('customFields.create', {
+      entity: 'contact',
+      data: {
+        key: 'restricted',
+        label: 'Restricted',
+        type: 'DROPDOWN',
+        sensitive: true,
+        options: [{ value: 'internal', label: 'Internal' }],
+      },
+    });
+    const input = { entity: 'contact' } as const;
+    const fields = t.op('search.fields', input);
+    expect(fields.find(({ field }) => field === 'marketable_status')).toMatchObject({
+      values: expect.arrayContaining(['double_opt_in']),
+    });
+    expect(fields.find(({ field }) => field === 'custom.plan')).toMatchObject({
+      label: 'Plan',
+      custom_type: 'DROPDOWN',
+      values: ['free', 'pro', 'team'],
+      options: [
+        { value: 'free', label: 'Free' },
+        { value: 'pro', label: 'Pro' },
+        { value: 'team', label: 'Team' },
+      ],
+    });
+    expect(fields.find(({ field }) => field === 'custom.restricted')).toMatchObject({
+      values: ['internal'],
+    });
+    const restricted = t
+      .op('search.fields', input, VIEWER_ACTOR)
+      .find(({ field }) => field === 'custom.restricted');
+    expect(restricted).not.toHaveProperty('values');
+    expect(restricted).not.toHaveProperty('options');
+  });
+
   it('compiles to parameterized SQL (no user values in the SQL text)', () => {
     const f = fixture();
     const compiled = compileSearchQuery(f.t.ctx(), {

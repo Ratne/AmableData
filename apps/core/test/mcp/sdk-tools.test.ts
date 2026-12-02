@@ -39,7 +39,7 @@ async function withClient(
   }
 }
 
-it('advertises all 63 tool definitions in their original order', async () => {
+it('advertises all 64 tool definitions in their original order', async () => {
   const ctx = context(async () => Response.json({ ok: true }));
   const durations: number[] = [];
   for (let i = 0; i < 100; i += 1) {
@@ -50,13 +50,13 @@ it('advertises all 63 tool definitions in their original order', async () => {
     await server.close();
   }
   durations.sort((a, b) => a - b);
-  console.info(`MCP factory median with 63 tools: ${durations[50]!.toFixed(3)} ms`);
+  console.info(`MCP factory median with 64 tools: ${durations[50]!.toFixed(3)} ms`);
 
   const server = buildServer();
   registerTools(server, tools, ctx);
   await withClient(server, async (client) => {
     const listed = (await client.listTools()).tools;
-    expect(listed).toHaveLength(63);
+    expect(listed).toHaveLength(64);
     expect(listed).toEqual(tools.map((tool) => tool.definition));
   });
 });

@@ -10,7 +10,7 @@ import {
   type JsonObject,
 } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
-import { listMembersSpec } from './tools/crm';
+import { listMembersSpec, searchReferenceTool } from './tools/crm';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -854,6 +854,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     callTool,
     pageBuilderTool,
     ...CURATED_TOOLS.map((spec) => curatedTool(spec, catalog)),
+    searchReferenceTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

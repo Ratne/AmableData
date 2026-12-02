@@ -69,6 +69,46 @@ describe('REST v2 access control', () => {
     });
   });
 
+  it('publishes the search field values and options in REST and OpenAPI', async () => {
+    const created = await owner.post(`${BASE}/customFields/orders`, {
+      key: 'warehouse',
+      type: 'DROPDOWN',
+      label: 'Warehouse',
+      options: [{ value: 'north', label: 'North' }],
+    });
+    expect(created.status).toBe(201);
+    const response = await viewer.get(`${BASE}/search/fields?entity=order`);
+    expect(response.status).toBe(200);
+    expect(response.body['data']).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'status', values: expect.arrayContaining(['paid']) }),
+        expect.objectContaining({
+          field: 'custom.warehouse',
+          options: [{ value: 'north', label: 'North' }],
+          values: ['north'],
+        }),
+      ]),
+    );
+    const { body } = await h.client().get('/api/v2/openapi.json');
+    expect(body['paths']).toMatchObject({
+      '/search/fields': {
+        get: {
+          responses: {
+            200: {
+              content: {
+                'application/json': {
+                  schema: {
+                    properties: { data: { items: { properties: { values: {}, options: {} } } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+  });
+
   it('requires authentication', async () => {
     const res = await h.client().get(`${BASE}/contacts`);
     expect(res.status).toBe(401);

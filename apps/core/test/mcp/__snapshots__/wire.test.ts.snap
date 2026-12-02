@@ -695,6 +695,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "83a6300ef679e11e0d7f1de12a09aa898eb406f09f8fe5b61bf48220955d0651",
     "name": "list_members",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "CRM search reference",
+    },
+    "inputSchemaSha256": "125129a46f5b6aa1405c83dbd1d51b542e215e506c98b1d69a44f3860af63297",
+    "name": "describe_search",
+  },
 ]
 `;
 
@@ -712,5 +723,6 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > rea
   "global_search",
   "list_tasks",
   "list_members",
+  "describe_search",
 ]
 `;

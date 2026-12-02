@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { idSchema, timestampSchema } from './common';
 import { sourceTypeSchema } from './contacts';
+import { customFieldOptionSchema, customFieldTypeSchema } from './custom-fields';
 
 /**
  * Query builder JSON. A query targets one entity, optionally combines free-text
@@ -32,6 +33,23 @@ export const FIELD_OPERATORS = [
 ] as const;
 export const fieldOperatorSchema = z.enum(FIELD_OPERATORS);
 export type FieldOperator = z.infer<typeof fieldOperatorSchema>;
+
+export const searchFieldSchema = z.object({
+  field: z.string(),
+  kind: z.string(),
+  operators: z.array(fieldOperatorSchema),
+  sortable: z.boolean(),
+  selectable: z.boolean(),
+  values: z
+    .array(z.string())
+    .optional()
+    .describe('Known values for a field with a fixed set of choices.'),
+  label: z.string().optional(),
+  custom_type: customFieldTypeSchema.optional(),
+  options: z.array(customFieldOptionSchema).optional(),
+});
+export type SearchField = z.infer<typeof searchFieldSchema>;
+export const searchFieldsResponseSchema = z.object({ data: z.array(searchFieldSchema) });
 
 const scalar = z.union([z.string().max(1000), z.number(), z.boolean()]);
 export const conditionValueSchema = z.union([scalar, z.array(scalar).max(500), z.null()]);
