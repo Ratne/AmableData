@@ -1,7 +1,8 @@
 import { generateApiKey, looksLikeApiKey } from '@amable/auth';
+import { agentPresetPermissions, ROLE_PERMISSIONS } from '@amable/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../src/auth/services';
-import { insertApiKey } from '../src/auth/store';
+import { findTenantApiKey, insertApiKey, updateApiKey } from '../src/auth/store';
 import {
   addMember,
   createHarness,
@@ -27,6 +28,262 @@ async function setup() {
 }
 
 describe('API keys', () => {
+  it('creates an agent key from the drafts preset and updates its restrictions in place', async () => {
+    const { h, acme, client } = await setup();
+    const payload = {
+      kind: 'agent',
+      name: 'Drafts',
+      description: 'Prepare email drafts',
+      scopes: agentPresetPermissions('drafts', ROLE_PERMISSIONS.admin),
+    };
+    expect((await client.get('/api/t/acme/api-keys')).body.error).toBe('step_up_required');
+    expect((await client.post('/api/t/acme/api-keys', payload)).body.error).toBe(
+      'step_up_required',
+    );
+    await stepUp(h, client);
+    const denied = await client.post('/api/t/acme/api-keys', {
+      ...payload,
+      scopes: ['contacts:read', 'api_keys:manage'],
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.body).toMatchObject({
+      error: 'scope_not_allowed_for_agent',
+      scopes: ['api_keys:manage'],
+    });
+
+    const created = await client.post('/api/t/acme/api-keys', payload);
+    expect(created.status).toBe(201);
+    expect(String(created.body.key).startsWith('amb_agent_')).toBe(true);
+    const id = created.body.id as string;
+    const path = `/api/t/acme/api-keys/${id}`;
+    const listed = await client.get('/api/t/acme/api-keys');
+    expect(listed.body).toMatchObject({
+      apiKeys: [
+        {
+          id,
+          kind: 'agent',
+          description: payload.description,
+          scopes: payload.scopes,
+          expiresAt: h.clock.now + 90 * 86_400_000,
+          policy: {},
+          status: 'active',
+        },
+      ],
+    });
+    expect(JSON.stringify(listed.body).includes(created.body.key as string)).toBe(false);
+
+    const updated = await client.request('PATCH', path, {
+      name: 'Drafts only',
+      description: null,
+      expires_in_days: null,
+      policy: { outbound: 'deny', publish: 'confirm' },
+      scopes: ['contacts:read'],
+    });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({
+      apiKey: {
+        id,
+        name: 'Drafts only',
+        description: null,
+        expiresAt: null,
+        policy: { outbound: 'deny', publish: 'confirm' },
+        scopes: ['contacts:read'],
+      },
+    });
+    expect(JSON.stringify(updated.body).includes(created.body.key as string)).toBe(false);
+    expect((await client.request('PATCH', path, { scopes: ['tenant:billing'] })).status).toBe(403);
+    expect((await client.request('PATCH', path, { policy: { read: 'allow' } })).status).toBe(422);
+    const audit = await h.env.DB.prepare(
+      'SELECT action, details FROM audit_log WHERE tenant_id = ? AND target = ?',
+    )
+      .bind(acme.id, id)
+      .all<{ action: string; details: string }>();
+    expect(audit.results.map((row) => [row.action, JSON.parse(row.details)])).toEqual([
+      [
+        'tenant.api_key_created',
+        { name: payload.name, kind: 'agent', scopes: payload.scopes.join(','), classes: '' },
+      ],
+      ['tenant.api_key_updated', { fields: 'name,description,scopes,expires_in_days,policy' }],
+    ]);
+  });
+
+  it('requires a stepped-up session to list and update keys', async () => {
+    const { h, client } = await setup();
+    await stepUp(h, client);
+    const created = await client.post('/api/t/acme/api-keys', {
+      name: 'Manager fixture',
+      scopes: ['api_keys:manage'],
+    });
+    expect(created.status).toBe(201);
+    const path = `/api/t/acme/api-keys/${created.body.id as string}`;
+    const deniedByRole = await client.request('PATCH', path, { scopes: ['tenant:billing'] });
+    expect(deniedByRole.status).toBe(403);
+    expect(deniedByRole.body).toMatchObject({
+      error: 'scope_exceeds_role',
+      scopes: ['tenant:billing'],
+    });
+    const headers = { authorization: `Bearer ${created.body.key as string}` };
+    const keyClient = h.client();
+    expect((await keyClient.get('/api/t/acme/api-keys', headers)).body.error).toBe(
+      'session_required',
+    );
+    expect((await keyClient.request('PATCH', path, { name: 'Changed' }, headers)).body.error).toBe(
+      'session_required',
+    );
+    h.clock.advance(10 * 60_000);
+    expect((await client.request('PATCH', path, { name: 'Changed' })).body.error).toBe(
+      'step_up_required',
+    );
+  });
+
+  it('lists active, expired, revoked and creator-inactive keys', async () => {
+    const { h, acme, admin, client } = await setup();
+    await stepUp(h, client);
+    const scopes = ['contacts:read'];
+    const expired = await client.post('/api/t/acme/api-keys', {
+      name: 'Short-lived fixture',
+      scopes,
+      expires_in_days: 30,
+    });
+    const revoked = await client.post('/api/t/acme/api-keys', { name: 'Revoked fixture', scopes });
+    const inactive = await client.post('/api/t/acme/api-keys', {
+      name: 'Inactive fixture',
+      scopes,
+    });
+    expect([expired.status, revoked.status, inactive.status]).toEqual([201, 201, 201]);
+    expect((await client.delete(`/api/t/acme/api-keys/${revoked.body.id as string}`)).status).toBe(
+      200,
+    );
+    await h.env.DB.prepare('DELETE FROM memberships WHERE user_id = ? AND tenant_id = ?')
+      .bind(admin.id, acme.id)
+      .run();
+
+    h.clock.advance(30 * 86_400_000);
+    const manager = await seedUser(h, { email: 'manager@acme.test' });
+    await addMember(h, manager.id, acme.id, 'admin');
+    const other = await login(h, manager.email);
+    await stepUp(h, other);
+    const active = await other.post('/api/t/acme/api-keys', { name: 'Active fixture', scopes });
+    expect(active.status).toBe(201);
+    const listed = await other.get('/api/t/acme/api-keys');
+    expect(listed.status).toBe(200);
+    const keys = listed.body.apiKeys as Array<{ id: string; status: string }>;
+    expect(Object.fromEntries(keys.map(({ id, status }) => [id, status]))).toEqual({
+      [active.body.id as string]: 'active',
+      [expired.body.id as string]: 'expired',
+      [revoked.body.id as string]: 'revoked',
+      [inactive.body.id as string]: 'creator_inactive',
+    });
+  });
+
+  it('requires the full resulting scope set when extending another creator’s expiry', async () => {
+    const { h, acme, client } = await setup();
+    const ownerUser = await seedUser(h, { email: 'tenant-owner@acme.test' });
+    await addMember(h, ownerUser.id, acme.id, 'owner');
+    const owner = await login(h, ownerUser.email);
+    await stepUp(h, owner);
+    await stepUp(h, client);
+    const created = await owner.post('/api/t/acme/api-keys', {
+      name: 'Owner fixture',
+      scopes: ['contacts:read', 'tenant:billing'],
+      expires_in_days: 30,
+    });
+    expect(created.status).toBe(201);
+    const path = `/api/t/acme/api-keys/${created.body.id as string}`;
+    const extension = await client.request('PATCH', path, { expires_in_days: null });
+    expect(extension.status).toBe(403);
+    expect(extension.body).toMatchObject({
+      error: 'scope_exceeds_role',
+      scopes: ['tenant:billing'],
+    });
+    const reduced = await client.request('PATCH', path, {
+      scopes: ['contacts:read'],
+      expires_in_days: null,
+    });
+    expect(reduced.status).toBe(200);
+  });
+
+  it('rolls back key changes when their audit write fails', async () => {
+    const { h, acme, client } = await setup();
+    await stepUp(h, client);
+    const existing = await client.post('/api/t/acme/api-keys', {
+      name: 'Existing fixture',
+      scopes: ['contacts:read'],
+    });
+    expect(existing.status).toBe(201);
+    await h.env.DB.prepare(
+      `CREATE TRIGGER fail_key_audit BEFORE INSERT ON audit_log
+       WHEN NEW.action IN ('tenant.api_key_created', 'tenant.api_key_updated')
+       BEGIN SELECT RAISE(ABORT, 'fixture audit rejection'); END`,
+    ).run();
+    const failed = await client.post('/api/t/acme/api-keys', {
+      name: 'Uncommitted fixture',
+      scopes: ['contacts:read'],
+    });
+    const update = await client.request('PATCH', `/api/t/acme/api-keys/${existing.body.id as string}`, {
+      name: 'Uncommitted update',
+    });
+    expect([failed.status, update.status]).toEqual([500, 500]);
+    const rows = await h.env.DB.prepare('SELECT id, name FROM api_keys WHERE tenant_id = ?')
+      .bind(acme.id)
+      .all();
+    expect(rows.results).toEqual([{ id: existing.body.id, name: 'Existing fixture' }]);
+  });
+
+  it('rejects a stale policy or expiry edit without writing an audit row', async () => {
+    const { h, acme, admin, client } = await setup();
+    await stepUp(h, client);
+    const created = await client.post('/api/t/acme/api-keys', {
+      kind: 'agent',
+      name: 'Concurrent fixture',
+      scopes: ['contacts:read'],
+      policy: { publish: 'allow' },
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.id as string;
+    const stale = await findTenantApiKey(h.env.DB, acme.id, id);
+    expect(stale).not.toBeNull();
+    const changed = await client.request('PATCH', `/api/t/acme/api-keys/${id}`, {
+      expires_in_days: 30,
+      policy: { publish: 'deny' },
+    });
+    expect(changed.status).toBe(200);
+    expect(
+      await updateApiKey(
+        h.env.DB,
+        stale!,
+        {
+          name: undefined,
+          description: undefined,
+          scopes: undefined,
+          expiresAt: null,
+          policy: JSON.stringify({ publish: 'allow' }),
+        },
+        {
+          tenantId: acme.id,
+          actorUserId: admin.id,
+          actorType: 'user',
+          action: 'tenant.api_key_updated',
+          target: null,
+          details: null,
+          ip: null,
+          now: h.clock.now,
+        },
+      ),
+    ).toBeNull();
+    const current = await findTenantApiKey(h.env.DB, acme.id, id);
+    expect(current).toMatchObject({
+      expiresAt: h.clock.now + 30 * 86_400_000,
+      policy: JSON.stringify({ publish: 'deny' }),
+    });
+    const audit = await h.env.DB.prepare(
+      "SELECT count(*) AS count FROM audit_log WHERE tenant_id = ? AND target = ? AND action = 'tenant.api_key_updated'",
+    )
+      .bind(acme.id, id)
+      .first();
+    expect(audit).toEqual({ count: 1 });
+  });
+
   it('recognizes distinct API and agent key prefixes', async () => {
     const api = await generateApiKey();
     const agent = await generateApiKey('agent');

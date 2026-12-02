@@ -1097,9 +1097,10 @@ export async function insertApiKey(
     expiresAt?: number | null;
     policy?: string | null;
   },
+  auditEntry?: AuditEntry,
 ) {
   const id = ulid(input.now);
-  await db
+  const insert = db
     .prepare(
       `INSERT INTO api_keys (id, tenant_id, name, prefix, key_hash, scopes, created_by, created_at,
          kind, description, expires_at, agent_policy)
@@ -1118,8 +1119,9 @@ export async function insertApiKey(
       input.description ?? null,
       input.expiresAt ?? null,
       input.policy ?? null,
-    )
-    .run();
+    );
+  if (auditEntry === undefined) await insert.run();
+  else await db.batch([insert, auditStatement(db, { ...auditEntry, target: id })]);
   return id;
 }
 
@@ -1136,10 +1138,73 @@ export async function findApiKeyByHash(db: D1Database, hash: string, now: number
 
 export async function listApiKeys(db: D1Database, tenantId: string) {
   const result = await db
-    .prepare(`SELECT * FROM api_keys WHERE tenant_id = ? ORDER BY created_at DESC`)
+    .prepare(
+      `SELECT k.*, (u.id IS NOT NULL AND u.disabled_at IS NULL AND m.user_id IS NOT NULL) AS creator_active
+       FROM api_keys k LEFT JOIN users u ON u.id = k.created_by
+       LEFT JOIN memberships m ON m.tenant_id = k.tenant_id AND m.user_id = k.created_by
+       WHERE k.tenant_id = ? ORDER BY k.created_at DESC`,
+    )
     .bind(tenantId)
-    .all<RawApiKey>();
-  return result.results.map(mapApiKey);
+    .all<RawApiKey & { creator_active: number }>();
+  return result.results.map((row) => ({
+    ...mapApiKey(row),
+    creatorActive: row.creator_active === 1,
+  }));
+}
+
+export async function findTenantApiKey(db: D1Database, tenantId: string, id: string) {
+  const raw = await db
+    .prepare(`SELECT * FROM api_keys WHERE tenant_id = ? AND id = ? AND revoked_at IS NULL`)
+    .bind(tenantId, id)
+    .first<RawApiKey>();
+  return raw === null ? null : { ...mapApiKey(raw), rawScopes: raw.scopes };
+}
+
+export async function updateApiKey(
+  db: D1Database,
+  key: Pick<ApiKeyRow, 'id' | 'tenantId' | 'policy' | 'expiresAt'> & { rawScopes: string },
+  patch: {
+    name: string | undefined;
+    description: string | null | undefined;
+    expiresAt: number | null | undefined;
+    policy: string | undefined;
+    scopes: readonly string[] | undefined;
+  },
+  auditEntry: AuditEntry,
+) {
+  const scopes = patch.scopes === undefined ? null : JSON.stringify(patch.scopes);
+  const update = db
+    .prepare(
+      `UPDATE api_keys SET
+         name = COALESCE(?, name),
+         description = CASE WHEN ? THEN ? ELSE description END,
+         expires_at = CASE WHEN ? THEN ? ELSE expires_at END,
+         agent_policy = COALESCE(?, agent_policy),
+         scopes = COALESCE(?, scopes)
+       WHERE tenant_id = ? AND id = ? AND revoked_at IS NULL
+         AND scopes = ? AND agent_policy IS ? AND expires_at IS ?
+       RETURNING *`,
+    )
+    .bind(
+      patch.name ?? null,
+      patch.description !== undefined ? 1 : 0,
+      patch.description ?? null,
+      patch.expiresAt !== undefined ? 1 : 0,
+      patch.expiresAt ?? null,
+      patch.policy ?? null,
+      scopes,
+      key.tenantId,
+      key.id,
+      key.rawScopes,
+      key.policy,
+      key.expiresAt,
+    );
+  const [result] = await db.batch<RawApiKey>([
+    update,
+    auditStatement(db, { ...auditEntry, target: key.id }, true),
+  ]);
+  const raw = result?.results[0];
+  return raw === undefined ? null : mapApiKey(raw);
 }
 
 export async function revokeApiKey(
@@ -1184,11 +1249,12 @@ export interface AuditEntry {
   now: number;
 }
 
-export async function insertAudit(db: D1Database, entry: AuditEntry) {
-  await db
+function auditStatement(db: D1Database, entry: AuditEntry, whenChanged = false) {
+  return db
     .prepare(
       `INSERT INTO audit_log (id, tenant_id, actor_user_id, actor_type, actor_app_id, actor_key_id, action,
-         target, details, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         target, details, ip, created_at)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${whenChanged ? ' WHERE changes() = 1' : ''}`,
     )
     .bind(
       ulid(entry.now),
@@ -1202,8 +1268,11 @@ export async function insertAudit(db: D1Database, entry: AuditEntry) {
       entry.details === null ? null : JSON.stringify(entry.details),
       entry.ip,
       entry.now,
-    )
-    .run();
+    );
+}
+
+export async function insertAudit(db: D1Database, entry: AuditEntry) {
+  await auditStatement(db, entry).run();
 }
 
 export async function listAudit(

@@ -37,8 +37,8 @@ afterEach(() => overrideAuthServices(null));
 const ADMIN_ROUTES: ReadonlyArray<{ path: string; permission: Permission }> = [
   { path: '/members', permission: 'users:manage' },
   { path: '/invites', permission: 'users:manage' },
-  { path: '/api-keys', permission: 'api_keys:manage' },
   { path: '/audit', permission: 'audit:read' },
+  { path: '/api-keys', permission: 'api_keys:manage' },
 ];
 
 interface World {
@@ -101,11 +101,21 @@ describe('role matrix', () => {
   });
 
   it('applies the matrix to the real admin routes', async () => {
-    const { clients } = await world();
+    const { h, clients } = await world();
     for (const role of ROLES) {
       for (const route of ADMIN_ROUTES) {
-        const res = await clients[role].get(`/api/t/acme${route.path}`);
         const expected = ROLE_PERMISSIONS[role].includes(route.permission) ? 200 : 403;
+        const path = `/api/t/acme${route.path}`;
+        if (route.path === '/api-keys') {
+          const before = await clients[role].get(path);
+          expect({ role, status: before.status, error: before.body.error }).toEqual({
+            role,
+            status: 403,
+            error: expected === 200 ? 'step_up_required' : 'forbidden',
+          });
+          await stepUp(h, clients[role]);
+        }
+        const res = await clients[role].get(path);
         expect({ role, path: route.path, status: res.status }).toEqual({
           role,
           path: route.path,

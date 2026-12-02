@@ -5,9 +5,9 @@ import {
   scopesExceedingRole,
   sha256Hex,
 } from '@amable/auth';
-import { PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Role } from '@amable/core';
+import { AGENT_FORBIDDEN_SCOPES, PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Role } from '@amable/core';
 import { resolveLocale, t } from '@amable/i18n';
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { z } from 'zod';
 import {
   getAuth,
@@ -22,7 +22,7 @@ import { callCrm } from '../../crm/api/core';
 import { audit } from '../../middleware/audit';
 import type { AppEnv } from '../../middleware/context';
 import { jsonError } from '../../middleware/errors';
-import { defer } from '../../middleware/request';
+import { clientIp, defer } from '../../middleware/request';
 import { appOrigin } from '../../middleware/security';
 import { parseJson } from '../../middleware/validate';
 import { sendSystemEmail } from '../emails';
@@ -30,6 +30,7 @@ import { enforceLimit } from '../helpers';
 import { RATE_RULES } from '../rate-limit';
 import {
   findMembership,
+  findTenantApiKey,
   findUserById,
   insertApiKey,
   insertInvite,
@@ -41,7 +42,10 @@ import {
   removeMembership,
   revokeApiKey,
   revokeInvite,
+  updateApiKey,
   updateMembershipRole,
+  type ApiKeyRow,
+  type AuditEntry,
 } from '../store';
 
 /**
@@ -220,55 +224,194 @@ tenantAdminRoutes.delete('/invites/:id', requirePermission('users:manage'), requ
 
 // --- API keys -----------------------------------------------------------------------------
 
-tenantAdminRoutes.get('/api-keys', requirePermission('api_keys:manage'), async (c) => {
-  const keys = await listApiKeys(c.env.DB, getTenant(c).tenant.id);
-  return c.json({
-    apiKeys: keys.map((k) => ({
-      id: k.id,
-      name: k.name,
-      prefix: k.prefix,
-      scopes: k.scopes,
-      createdBy: k.createdBy,
-      createdAt: k.createdAt,
-      lastUsedAt: k.lastUsedAt,
-      revokedAt: k.revokedAt,
-    })),
-  });
+const DAY_MS = 86_400_000;
+const DEFAULT_AGENT_EXPIRY_DAYS = 90;
+const classMode = z.enum(['deny', 'allow', 'confirm']).optional();
+const policySchema = z.strictObject({
+  publish: classMode,
+  outbound: classMode,
+  irreversible: classMode,
+  money: classMode,
+  admin: classMode,
 });
+const keyFields = z.strictObject({
+  name: z.string().trim().min(1).max(80),
+  description: z.string().trim().max(500).nullable().optional(),
+  scopes: z.array(z.enum(PERMISSIONS)).min(1).max(PERMISSIONS.length),
+  expires_in_days: z.union([z.literal(30), z.literal(90), z.literal(365), z.null()]).optional(),
+  policy: policySchema.optional(),
+});
+const createKeySchema = keyFields
+  .extend({ kind: z.enum(['api', 'agent']).default('api') })
+  .refine((body) => body.kind === 'agent' || body.policy === undefined, { path: ['policy'] });
+const updateKeySchema = keyFields.partial().refine((body) => Object.keys(body).length > 0);
+
+function storedPolicy(value: string | null) {
+  if (value === null) return null;
+  try {
+    return policySchema.safeParse(JSON.parse(value)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function keyView({ tenantId: _tenantId, policy, ...key }: ApiKeyRow) {
+  return { ...key, policy: storedPolicy(policy) };
+}
+
+function keyStatus(key: ApiKeyRow, creatorActive: boolean, now: number) {
+  if (key.revokedAt !== null) return 'revoked';
+  if (key.expiresAt !== null && key.expiresAt <= now) return 'expired';
+  return creatorActive ? 'active' : 'creator_inactive';
+}
+
+function keyAudit(
+  c: Context<AppEnv>,
+  action: string,
+  details: AuditEntry['details'],
+): AuditEntry {
+  return {
+    tenantId: getTenant(c).tenant.id,
+    actorUserId: getSessionAuth(c).user.id,
+    actorType: 'user',
+    action,
+    target: null,
+    details,
+    ip: clientIp(c),
+    now: c.get('services').now(),
+  };
+}
+
+const classRank = { deny: 0, confirm: 1, allow: 2 } as const;
+type KeyPolicy = z.infer<typeof policySchema>;
+
+function broadensPolicy(next: KeyPolicy | undefined, previous: KeyPolicy | null): boolean {
+  if (next === undefined) return false;
+  return (Object.keys(next) as Array<keyof KeyPolicy>).some(
+    (key) => classRank[next[key] ?? 'deny'] > classRank[previous?.[key] ?? 'deny'],
+  );
+}
+
+tenantAdminRoutes.get(
+  '/api-keys',
+  requirePermission('api_keys:manage'),
+  requireStepUp(),
+  async (c) => {
+    const keys = await listApiKeys(c.env.DB, getTenant(c).tenant.id);
+    const now = c.get('services').now();
+    return c.json({
+      apiKeys: keys.map(({ creatorActive, ...key }) => ({
+        ...keyView(key),
+        status: keyStatus(key, creatorActive, now),
+      })),
+    });
+  },
+);
 
 tenantAdminRoutes.post(
   '/api-keys',
   requirePermission('api_keys:manage'),
   requireStepUp(),
   async (c) => {
-    const body = await parseJson(
-      c,
-      z.strictObject({
-        name: z.string().trim().min(1).max(80),
-        scopes: z.array(z.enum(PERMISSIONS)).min(1).max(PERMISSIONS.length),
-      }),
-    );
+    const body = await parseJson(c, createKeySchema);
     const { tenant, permissions } = getTenant(c);
     const auth = getSessionAuth(c);
     const scopes = [...new Set(body.scopes)];
+    if (body.kind === 'agent') {
+      const forbidden = scopes.filter((scope) => AGENT_FORBIDDEN_SCOPES.includes(scope));
+      if (forbidden.length > 0)
+        return jsonError(c, 403, 'scope_not_allowed_for_agent', { scopes: forbidden });
+    }
     // A key can never be broader than the role of whoever creates it.
     const exceeding = scopesExceedingRole(scopes, permissions);
     if (exceeding.length > 0) {
       return jsonError(c, 403, 'scope_exceeds_role', { scopes: exceeding });
     }
-    const generated = await generateApiKey();
-    const id = await insertApiKey(c.env.DB, {
-      tenantId: tenant.id,
-      name: body.name,
-      prefix: generated.prefix,
-      hash: generated.hash,
-      scopes,
-      createdBy: auth.user.id,
-      now: c.get('services').now(),
-    });
-    await audit(c, 'tenant.api_key_created', { target: id, details: { scopes: scopes.length } });
+    const generated = await generateApiKey(body.kind);
+    const now = c.get('services').now();
+    const days =
+      body.expires_in_days === undefined && body.kind === 'agent'
+        ? DEFAULT_AGENT_EXPIRY_DAYS
+        : body.expires_in_days;
+    const policy = body.kind === 'agent' ? (body.policy ?? {}) : null;
+    const id = await insertApiKey(
+      c.env.DB,
+      {
+        tenantId: tenant.id,
+        name: body.name,
+        prefix: generated.prefix,
+        hash: generated.hash,
+        scopes,
+        createdBy: auth.user.id,
+        now,
+        kind: body.kind,
+        description: body.description ?? null,
+        expiresAt: days == null ? null : now + days * DAY_MS,
+        policy: policy === null ? null : JSON.stringify(policy),
+      },
+      keyAudit(c, 'tenant.api_key_created', {
+        name: body.name,
+        kind: body.kind,
+        scopes: scopes.join(','),
+        classes: Object.entries(policy ?? {})
+          .filter(([, mode]) => mode !== 'deny')
+          .map(([name, mode]) => `${name}:${mode}`)
+          .join(','),
+      }),
+    );
     // Shown exactly once.
     return c.json({ id, key: generated.key, prefix: generated.prefix, scopes }, 201);
+  },
+);
+
+tenantAdminRoutes.patch(
+  '/api-keys/:id',
+  requirePermission('api_keys:manage'),
+  requireStepUp(),
+  async (c) => {
+    const body = await parseJson(c, updateKeySchema);
+    const { tenant, permissions } = getTenant(c);
+    const key = await findTenantApiKey(c.env.DB, tenant.id, c.req.param('id'));
+    if (key === null) return jsonError(c, 404, 'api_key_not_found');
+    if (key.kind !== 'agent' && body.policy !== undefined)
+      return jsonError(c, 422, 'validation_failed', { fields: ['policy'] });
+
+    const scopes = body.scopes === undefined ? undefined : [...new Set(body.scopes)];
+    if (scopes !== undefined && key.kind === 'agent') {
+      const forbidden = scopes.filter((scope) => AGENT_FORBIDDEN_SCOPES.includes(scope));
+      if (forbidden.length > 0)
+        return jsonError(c, 403, 'scope_not_allowed_for_agent', { scopes: forbidden });
+    }
+    const days = body.expires_in_days;
+    const expiresAt = days == null ? days : c.get('services').now() + days * DAY_MS;
+    const extendsExpiry =
+      key.expiresAt !== null &&
+      expiresAt !== undefined &&
+      (expiresAt === null || expiresAt > key.expiresAt);
+    if (
+      extendsExpiry ||
+      broadensPolicy(body.policy, storedPolicy(key.policy)) ||
+      scopes?.some((scope) => !key.scopes.includes(scope)) === true
+    ) {
+      const exceeding = scopesExceedingRole(scopes ?? key.scopes, permissions);
+      if (exceeding.length > 0)
+        return jsonError(c, 403, 'scope_exceeds_role', { scopes: exceeding });
+    }
+
+    const updated = await updateApiKey(
+      c.env.DB,
+      key,
+      {
+        name: body.name,
+        description: body.description,
+        expiresAt,
+        policy: body.policy === undefined ? undefined : JSON.stringify(body.policy),
+        scopes,
+      },
+      keyAudit(c, 'tenant.api_key_updated', { fields: Object.keys(body).join(',') }),
+    );
+    if (updated === null) return jsonError(c, 409, 'api_key_changed');
+    return c.json({ apiKey: keyView(updated) });
   },
 );
 
