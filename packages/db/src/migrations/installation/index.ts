@@ -16,6 +16,7 @@ import { m0014AuditLogCreatedIndex } from './0014_audit_log_created_index';
 import { m0015D1LimitsIndexes } from './0015_d1_limits_indexes';
 import { m0016MfaReset } from './0016_mfa_reset';
 import { m0017AgentKeys } from './0017_agent_keys';
+import { m0018McpCalls } from './0018_mcp_calls';
 
 /**
  * Ordered list of installation D1 migrations.
@@ -39,4 +40,5 @@ export const installationMigrations: readonly Migration[] = [
   m0015D1LimitsIndexes,
   m0016MfaReset,
   m0017AgentKeys,
+  m0018McpCalls,
 ];

@@ -139,6 +139,7 @@ const TENANT_D1_EXCLUDE = [
   // Delivery logs, kept 30 days and never restored; no tenant index to page them by.
   'webhook_deliveries',
   'app_events',
+  'mcp_calls',
 ];
 const D1_PAGE = 500;
 const ROWID = '__backup_rowid';
@@ -163,6 +164,7 @@ async function d1Tables(db: D1Database): Promise<{ name: string; sql: string }[]
     .prepare(
       `SELECT name, sql FROM sqlite_master WHERE type = 'table'
          AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\' AND name NOT LIKE '\\_cf\\_%' ESCAPE '\\'
+         AND name <> 'mcp_calls'
        ORDER BY name`,
     )
     .all<{ name: string; sql: string | null }>();

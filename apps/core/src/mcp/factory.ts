@@ -1,5 +1,6 @@
 import { fromJsonSchema, McpServer, type JsonSchemaValidator } from '@modelcontextprotocol/server';
-import { agentPolicy } from './risk';
+import type { McpCallDetails, RecordMcpCall } from './log';
+import { agentPolicy, riskOf } from './risk';
 import { text, type McpTool, type ToolContext } from './tools';
 
 const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
@@ -47,6 +48,7 @@ export function registerTools(
   tools: readonly McpTool[],
   ctx: ToolContext,
   requestedTool?: unknown,
+  recordCall?: RecordMcpCall,
 ): void {
   const permissions = ctx.caller?.tenant.permissions;
   const policy = agentPolicy(ctx.caller?.auth);
@@ -57,19 +59,47 @@ export function registerTools(
     const inputSchema = schemas.get(tool);
     if (inputSchema === undefined) throw new Error(`Missing SDK schema for ${name}`);
     server.registerTool(name, { title, description, inputSchema, annotations }, async (args) => {
-      if (!visible && tool.operation === null) {
-        return {
-          ...text(
-            { error: 'forbidden', hint: 'This API key lacks the permission this tool needs.' },
-            true,
-          ),
-        };
-      }
+      const start = recordCall === undefined ? 0 : performance.now();
+      const operation = tool.operation;
+      const callDetails: McpCallDetails =
+        recordCall === undefined || operation === null
+          ? {}
+          : { operation: operation.id, riskClass: riskOf(operation.id, ctx.catalog)?.class ?? 'read' };
+      let failed = true;
       try {
-        return { ...(await tool.run(args, ctx)) };
+        if (!visible && tool.operation === null) {
+          callDetails.status = 403;
+          return {
+            ...text(
+              { error: 'forbidden', hint: 'This API key lacks the permission this tool needs.' },
+              true,
+            ),
+          };
+        }
+        const result = await tool.run(
+          args,
+          recordCall === undefined ? ctx : { ...ctx, callDetails },
+        );
+        failed = result.isError;
+        return { ...result };
       } catch {
+        callDetails.status = 500;
         console.error('[mcp] tool failed', name);
         return { ...text({ error: 'internal_error' }, true) };
+      } finally {
+        if (recordCall !== undefined) {
+          const status = callDetails.status ?? (failed ? 400 : 200);
+          await recordCall(
+            name,
+            {
+              operation: callDetails.operation ?? null,
+              riskClass: callDetails.riskClass ?? 'read',
+              status,
+              outcome: status === 403 ? 'denied' : failed ? 'error' : 'ok',
+            },
+            Math.round(performance.now() - start),
+          );
+        }
       }
     });
   }

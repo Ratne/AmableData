@@ -3,6 +3,7 @@ import type { AppEnv } from '../middleware';
 import { edgeOrigin } from '../env';
 import type { DispatchTarget } from './dispatch';
 import { buildServer, registerTools } from './factory';
+import type { RecordMcpCall } from './log';
 import type { VerifiedCaller } from './preauth';
 import type { McpTool, ToolContext } from './tools';
 
@@ -12,6 +13,7 @@ export type McpRequestContext = DispatchTarget &
     caller: VerifiedCaller;
     catalog: ToolContext['catalog'];
     tools: readonly McpTool[];
+    recordCall: RecordMcpCall | undefined;
     requestedTool: unknown;
   };
 
@@ -27,6 +29,7 @@ export function buildRequestServer(context: McpRequestContext, legacyMethod?: st
       edgeOrigin: edgeOrigin(context.env),
     },
     context.requestedTool,
+    context.recordCall,
   );
   return server;
 }

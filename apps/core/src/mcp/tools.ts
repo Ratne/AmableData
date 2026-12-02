@@ -3,6 +3,7 @@ import type { AuthContext, TenantContext } from '../middleware';
 import { builderOverview, widgetReference, widgetTypes } from './builder-reference';
 import { searchOperations, type Catalog, type CatalogOperation, type JsonObject } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
+import type { McpCallDetails } from './log';
 import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
 import { agentPolicy, operationDenial, riskAnnotations, riskClassFor, riskOf } from './risk';
 import {
@@ -43,6 +44,7 @@ export interface ToolContext {
   readonly catalog: Catalog;
   readonly target: DispatchTarget;
   readonly caller: Caller | null;
+  readonly callDetails?: McpCallDetails;
   /** Origin of the edge worker serving published pages and the embed scripts. */
   readonly edgeOrigin: string;
 }
@@ -99,15 +101,21 @@ async function runOperation(
   ctx: ToolContext,
 ): Promise<ToolResult> {
   const risk = riskOf(op.id, ctx.catalog);
+  const details = ctx.callDetails;
+  if (details !== undefined) details.operation = op.id;
   if (risk === undefined) {
+    if (details !== undefined) details.status = 403;
     return text({ error: 'operation_unavailable', id: op.id }, true);
   }
+  const riskClass = riskClassFor(risk, input.body);
+  if (details !== undefined) details.riskClass = riskClass;
   const agentCredential =
     ctx.caller?.auth.apiKey?.kind === 'agent' ||
     /^Bearer\s+amb_agent_/i.test(ctx.target.authorization);
   if (agentCredential) {
     const field = secretInputField(input.body, risk.secretInput ?? []);
     if (field !== undefined) {
+      if (details !== undefined) details.status = 403;
       return text(
         {
           error: 'secret_input_not_allowed',
@@ -123,9 +131,12 @@ async function runOperation(
     risk,
     ctx.caller?.tenant.permissions,
     agentPolicy(ctx.caller?.auth),
-    riskClassFor(risk, input.body),
+    riskClass,
   );
-  if (denied !== null) return text({ status: 403, ...denied }, true);
+  if (denied !== null) {
+    if (details !== undefined) details.status = 403;
+    return text({ status: 403, ...denied }, true);
+  }
   let result;
   try {
     result = await dispatch(ctx.target, op, input, risk.secretOutput);
@@ -134,6 +145,7 @@ async function runOperation(
       return text({ error: error.code, message: error.message }, true);
     throw error;
   }
+  if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) return text(data ?? { ok: true, status: result.status });
   const body = (typeof data === 'object' && data !== null ? data : { message: data }) as JsonObject;

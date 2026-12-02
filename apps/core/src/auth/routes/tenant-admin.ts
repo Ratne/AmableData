@@ -20,6 +20,7 @@ import {
   requireStepUpForSession,
 } from '../../middleware/access';
 import { callCrm } from '../../crm/api/core';
+import { listMcpCalls } from '../../mcp/log';
 import { audit } from '../../middleware/audit';
 import type { AppEnv } from '../../middleware/context';
 import { jsonError } from '../../middleware/errors';
@@ -431,6 +432,20 @@ tenantAdminRoutes.delete('/api-keys/:id', requirePermission('api_keys:manage'), 
   }
   await audit(c, 'tenant.api_key_revoked', { target: id });
   return c.json({ ok: true });
+});
+
+tenantAdminRoutes.get('/api-keys/:id/calls', requirePermission('api_keys:manage'), async (c) => {
+  const { tenant } = getTenant(c);
+  const id = c.req.param('id');
+  const cursor = c.req.query('cursor')?.toUpperCase() ?? null;
+  if (cursor !== null && (!isUlid(cursor) || cursor[0]! > '7'))
+    return jsonError(c, 422, 'invalid_cursor');
+  const key = await c.env.DB.prepare('SELECT 1 FROM api_keys WHERE tenant_id = ? AND id = ?')
+    .bind(tenant.id, id)
+    .first();
+  if (key === null) return jsonError(c, 404, 'api_key_not_found');
+  const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit'))) || 50, 1), 200);
+  return c.json(await listMcpCalls(c.env.DB, tenant.id, id, cursor, limit));
 });
 
 // --- audit log ------------------------------------------------------------------------------

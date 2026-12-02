@@ -13,6 +13,8 @@ import type { Fetcher } from './dispatch';
 import { buildTools } from './tools';
 import { buildRequestServer, sdkAuthInfo, type McpRequestContext } from './context';
 import { prepareToolSchemas } from './factory';
+import { callRecorder } from './log';
+import { riskOf } from './risk';
 
 /** Newest first; an unknown client version gets the newest one. */
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -186,6 +188,28 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
     const tools = buildTools(ops);
     prepareToolSchemas(tools);
     const caller = { auth: getAuth(c), tenant: getTenant(c) };
+    const requestId = crypto.randomUUID();
+    const record =
+      caller.auth.kind === 'api_key'
+        ? callRecorder(c, caller.tenant.tenant.id, caller.auth.apiKey.id, requestId)
+        : undefined;
+    let recorded = false;
+    const recordRejected = async (message: JsonRpcRequest, status: number, started: number) => {
+      if (record === undefined || recorded || message.method !== 'tools/call' || status === 202)
+        return;
+      const tool = tools.find(({ definition }) => definition.name === requestedTool(message));
+      const operation = tool?.operation?.id ?? null;
+      await record(
+        tool?.definition.name ?? 'unknown_tool',
+        {
+          operation,
+          riskClass: operation === null ? 'read' : (riskOf(operation, ops)?.class ?? 'read'),
+          status: status >= 400 ? status : 400,
+          outcome: 'error',
+        },
+        Math.round(performance.now() - started),
+      );
+    };
     const context: McpRequestContext = {
       env: c.env,
       catalog: ops,
@@ -194,9 +218,16 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
       origin: new URL(c.req.url).origin,
       slug: caller.tenant.tenant.slug,
       authorization: c.req.header('authorization') ?? '',
-      requestId: crypto.randomUUID(),
+      requestId,
       clientIp: c.req.header('cf-connecting-ip') ?? null,
       caller,
+      recordCall:
+        record === undefined
+          ? undefined
+          : (tool, details, durationMs) => {
+              recorded = true;
+              return record(tool, details, durationMs);
+            },
       requestedTool: requestedTool(messages[0]!),
     };
 
@@ -210,16 +241,22 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
     const classifyBody = batch === null ? legacyId(messages[0]!) : messages.map(legacyId);
     const explicitModern = request.headers.get('mcp-protocol-version') === MODERN_PROTOCOL_VERSION;
     if (explicitModern || !(await isLegacyRequest(legacy, classifyBody))) {
-      return modern.fetch(request, {
+      const started = performance.now();
+      const response = await modern.fetch(request, {
         parsedBody: payload,
         authInfo: sdkAuthInfo(context),
       });
+      if (batch === null) await recordRejected(messages[0]!, response.status, started);
+      return response;
     }
 
     const responses: unknown[] = [];
     // Keep REST dispatch ordered, with independent tool results for the batch.
     for (const message of messages) {
+      recorded = false;
+      const started = performance.now();
       const response = await serveLegacy(legacy, message, context);
+      await recordRejected(message, response.status, started);
       if (response.status === 202) continue;
       const body = await response.json<{
         id: JsonRpcId;
