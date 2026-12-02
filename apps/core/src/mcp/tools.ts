@@ -169,6 +169,9 @@ async function runOperation(
     {
       status: result.status,
       ...body,
+      ...(op.module === 'email' && body['details'] === undefined && body['info'] !== undefined
+        ? { details: body['info'] }
+        : {}),
       ...(result.retryAfter === null ? {} : { retry_after: result.retryAfter }),
       ...(errorHint(result.status, code, missing) === null
         ? {}

@@ -68,13 +68,13 @@ export function verifiedSending(): SendingState {
   };
 }
 
-export function createMailWorld(options: { verified?: boolean } = {}): MailWorld {
+export function createMailWorld(options: { verified?: boolean; crm?: TestTenant } = {}): MailWorld {
   const nextUlid = monotonicFactory();
   const db = createNodeSqlDb();
   for (const migration of mailMigrations) {
     for (const statement of migration.statements) db.raw.exec(statement);
   }
-  const crm = createTestTenant();
+  const crm = options.crm ?? createTestTenant();
   enforceParamLimit(db);
   enforceParamLimit(crm.db);
   const clock = { now: Date.UTC(2026, 9, 15, 12, 0, 0) };
@@ -255,14 +255,17 @@ export function sendRequest(
 }
 
 /** In-memory MAIL_DB namespace for HTTP tests: one MailWorld per tenant id. */
-export function fakeMailDbNamespace(): { namespace: Env['MAIL_DB']; worlds: Map<string, MailWorld> } {
+export function fakeMailDbNamespace(crmForTenant?: (id: string) => TestTenant): {
+  namespace: Env['MAIL_DB'];
+  worlds: Map<string, MailWorld>;
+} {
   const worlds = new Map<string, MailWorld>();
   const namespace = {
     idFromName: (name: string) => name,
     get: (id: string) => {
       let world = worlds.get(id);
       if (world === undefined) {
-        world = createMailWorld();
+        world = createMailWorld(crmForTenant === undefined ? {} : { crm: crmForTenant(id) });
         worlds.set(id, world);
       }
       const current = world;

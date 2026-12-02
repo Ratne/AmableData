@@ -61,19 +61,19 @@ export const emailTemplatePageSchema = pageOf(emailTemplateSummarySchema);
 /** Liquid partial name: usable as `{{ snippets.<key> }}`. */
 export const snippetKeySchema = z
   .string()
-  .regex(/^[a-z][a-z0-9_]{0,62}$/, 'lowercase letters, digits and underscores');
+  .regex(/^[a-z][a-z0-9_]{0,62}$/, 'lowercase letters, digits and underscores')
+  .describe('Permanent Liquid name, used as {{ snippets.<key> }}.');
 
 export const createSnippetSchema = z.strictObject({
   key: snippetKeySchema,
-  name: z.string().trim().min(1).max(200),
-  /** Liquid source (text). Rendered per recipient, inserted as escaped text. */
-  body: z.string().max(20_000),
+  name: z.string().trim().min(1).max(200).describe('Display name of the snippet.'),
+  body: z.string().max(20_000).describe('Liquid source rendered per recipient as escaped text.'),
 });
 export type CreateSnippetInput = z.infer<typeof createSnippetSchema>;
 
 export const updateSnippetSchema = z.strictObject({
-  name: z.string().trim().min(1).max(200).optional(),
-  body: z.string().max(20_000).optional(),
+  name: z.string().trim().min(1).max(200).optional().describe('New display name of the snippet.'),
+  body: z.string().max(20_000).optional().describe('New Liquid source rendered per recipient as escaped text.'),
 });
 export type UpdateSnippetInput = z.infer<typeof updateSnippetSchema>;
 
@@ -105,16 +105,16 @@ export type Suppression = z.infer<typeof suppressionSchema>;
 export const suppressionPageSchema = pageOf(suppressionSchema);
 
 export const listSuppressionsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  cursor: z.string().max(512).optional(),
-  q: z.string().max(254).optional(),
-  reason: suppressionReasonSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50).describe('Maximum suppressions per page.'),
+  cursor: z.string().max(512).optional().describe('Cursor from the preceding page.'),
+  q: z.string().max(254).optional().describe('Search suppressed email addresses.'),
+  reason: suppressionReasonSchema.optional().describe('Filter by the recorded suppression reason.'),
 });
 export type ListSuppressionsQuery = z.infer<typeof listSuppressionsQuerySchema>;
 
 export const addSuppressionSchema = z.strictObject({
-  email: emailAddressSchema,
-  reason: z.enum(['manual', 'unsubscribe']).default('manual'),
+  email: emailAddressSchema.describe('Email address to exclude from marketing sends.'),
+  reason: z.enum(['manual', 'unsubscribe']).default('manual').describe('Reason for excluding the address.'),
 });
 export type AddSuppressionInput = z.infer<typeof addSuppressionSchema>;
 
@@ -226,12 +226,12 @@ export const emailSettingsSchema = z.object({
 export type EmailSettings = z.infer<typeof emailSettingsSchema>;
 
 export const updateEmailSettingsSchema = z.strictObject({
-  from_name: optText(100),
-  from_email: emailAddressSchema.nullable().optional(),
-  reply_to: emailAddressSchema.nullable().optional(),
-  physical_address: optText(500),
-  timezone: z.string().min(1).max(64).optional(),
-  rate_per_minute: z.number().int().min(1).max(10_000).optional(),
+  from_name: optText(100).describe('Default sender display name.'),
+  from_email: emailAddressSchema.nullable().optional().describe('Default sender address, on a verified sending domain.'),
+  reply_to: emailAddressSchema.nullable().optional().describe('Default address for replies.'),
+  physical_address: optText(500).describe('Postal address printed in the marketing email footer.'),
+  timezone: z.string().min(1).max(64).optional().describe('IANA time zone used for scheduling and rendering dates.'),
+  rate_per_minute: z.number().int().min(1).max(10_000).optional().describe('Sending rate per minute for self-hosted workspaces. Managed plans set this automatically.'),
 });
 export type UpdateEmailSettingsInput = z.infer<typeof updateEmailSettingsSchema>;
 
