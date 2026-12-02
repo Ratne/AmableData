@@ -24,6 +24,7 @@
     "@amable/forms": "workspace:*",
     "@amable/i18n": "workspace:*",
     "@hono/zod-openapi": "^1.6.3",
+    "@modelcontextprotocol/server": "2.4.0",
     "@phi-ag/argon2": "^0.6.2",
     "drizzle-orm": "^0.45.4",
     "fflate": "^0.8.3",
@@ -35,6 +36,7 @@
   "devDependencies": {
     "@amable/app-sdk": "workspace:*",
     "@cloudflare/workers-types": "^5.20261102.1",
+    "@modelcontextprotocol/client": "2.4.0",
     "@types/node": "^26.6.5",
     "typescript": "~7.0.2",
     "wrangler": "^4.156.2"
