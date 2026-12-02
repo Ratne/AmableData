@@ -1,4 +1,4 @@
-import { formDefinitionSchema } from '@amable/forms';
+import { formDefinitionSchema, submissionMetaSchema } from '@amable/forms';
 import { afterEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../../src/auth/services';
 import { installById } from '../../src/apps/store';
@@ -10,7 +10,11 @@ import {
   validateImportBatch,
 } from '../../src/apps/validate-hook';
 import { consumeWebhooks } from '../../src/webhooks/runtime';
-import { blockingValidationErrors } from '../../src/forms/app-validation';
+import { SYSTEM_ACTOR } from '../../src/crm/context';
+import { applyFormValidation, blockingValidationErrors } from '../../src/forms/app-validation';
+import { encryptSubmission } from '../../src/forms/crypto';
+import { processSubmission } from '../../src/forms/process';
+import { formsRuntime, tenantOp } from '../../src/forms/runtime';
 import { appConnector, appConnectorCatalog, appConnectorIssues } from '../../src/forms/connectors/app';
 import type { ConnectorContext } from '../../src/forms/connectors/types';
 import type { AppConnectorConfig } from '@amable/api-types';
@@ -130,6 +134,65 @@ describe('contact.validate hook', () => {
     expect(await blockingValidationErrors(h.env, 't_acme', definition, { work_email: 'ok@example.com' })).toEqual([]);
     const advisory = { ...definition, crm: { ...definition.crm, app_validation: 'advisory' as const } };
     expect(await blockingValidationErrors(h.env, 't_acme', advisory, { work_email: 'bad@example.com' })).toEqual([]);
+  });
+
+  it('does not send sensitive form values to validation apps', async () => {
+    const { h, hookCalls } = await setup();
+    const form = (sensitive: boolean) =>
+      formDefinitionSchema.parse({
+        fields: [{ id: 'f1', kind: 'email', key: 'work_email', map_to: 'email', sensitive }],
+        crm: { app_validation: 'blocking' },
+      });
+    const values = { work_email: 'bad@example.com' };
+    expect(await blockingValidationErrors(h.env, 't_acme', form(true), values)).toEqual([]);
+    await applyFormValidation(h.env, 't_acme', 'contact_fixture', form(true), values);
+    // Ordinary now, but not when the submission was accepted.
+    await applyFormValidation(h.env, 't_acme', 'contact_fixture', form(false), values, []);
+    expect(hookCalls()).toBe(0);
+    expect(await blockingValidationErrors(h.env, 't_acme', form(false), values)).toHaveLength(1);
+    expect(hookCalls()).toBe(1);
+  });
+
+  it('keeps the classification saved at acceptance when processing calls validation apps', async () => {
+    const { h, installed } = await setup();
+    const sent: Array<Record<string, unknown>> = [];
+    h.routes.set(HOOK, (call) => {
+      sent.push((JSON.parse(call.body) as { values: Record<string, unknown> }).values);
+      return Response.json({ valid: true });
+    });
+    const form = await installed.owner.post('/api/v2/t/acme/forms', {
+      name: 'Validated',
+      definition: {
+        fields: [
+          { id: 'f1', kind: 'email', key: 'work_email', map_to: 'email' },
+          { id: 'f2', kind: 'phone', key: 'mobile', map_to: 'phone' },
+        ],
+      },
+    });
+    const process = async (id: string, ordinaryValueKeys: string[]) => {
+      const { secretBox } = await formsRuntime(h.env);
+      const ciphertext = await encryptSubmission(secretBox, 't_acme', id, {
+        values: { work_email: `${id}@example.com`, mobile: '+39 333 000 1111' },
+        ordinaryValueKeys,
+        tracking: {},
+        meta: submissionMetaSchema.parse({}),
+      });
+      const none = { utm_source: null, utm_medium: null, utm_campaign: null, utm_term: null, utm_content: null };
+      await tenantOp(h.env, 't_acme', SYSTEM_ACTOR, 'forms.storeSubmission', {
+        id,
+        formId: String(form.body.id),
+        ciphertext,
+        visitorId: null,
+        country: null,
+        source: { ...none, referrer: null, page_url: null, page_id: null },
+      });
+      return processSubmission(h.env, 't_acme', id, { attempt: 1, final: true });
+    };
+    expect(await process('private', ['mobile'])).toMatchObject({ status: 'processed', contactId: expect.any(String) });
+    // The app validates emails only: the contact found by phone gives it nothing to check.
+    expect(sent).toEqual([]);
+    await process('public', ['mobile', 'work_email']);
+    expect(sent).toEqual([expect.objectContaining({ email: 'public@example.com' })]);
   });
 
   it('validates imported contacts in batches through batch_endpoint', async () => {

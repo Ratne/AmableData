@@ -218,7 +218,9 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   };
   const ciphertext = await encryptSubmission(runtime.secretBox, ctx.tenant.id, submissionId, {
     values: validation.values,
-    ordinaryValueKeys: form.ordinaryValueKeys ?? [],
+    // No policy from the tenant database (older version mid-deploy) is an unknown
+    // classification, not "everything is sensitive".
+    ...(form.ordinaryValueKeys === undefined ? {} : { ordinaryValueKeys: form.ordinaryValueKeys }),
     tracking,
     meta,
   });

@@ -13,7 +13,13 @@ import { emit } from '../crm/events';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
 import { getContactRow } from '../crm/contacts';
 import { decodeCursor, paginate, parseJson } from '../crm/util';
-import { classifySubmissionFields, getFormRow, storedDefinition } from './forms';
+import {
+  classifySubmissionFields,
+  getFormRow,
+  isSensitiveValue,
+  storedDefinition,
+  unsafeMappings,
+} from './forms';
 import { applyToContact, type SubmissionTracking } from './mapping';
 
 export interface SubmissionRow {
@@ -194,7 +200,12 @@ const EVENT_FIELD_MAX = 200;
 const EVENT_FIELDS_LIMIT = 50;
 
 /** Field key → display value for the event: truncated, sensitive fields (or mapped to sensitive custom fields) omitted. */
-function eventFields(ctx: CrmContext, definition: FormDefinition, values: SubmissionValues): Record<string, string> {
+function eventFields(
+  ctx: CrmContext,
+  definition: FormDefinition,
+  values: SubmissionValues,
+  ordinaryValueKeys: SubmissionContent['ordinaryValueKeys'],
+): Record<string, string> {
   const sensitiveCustom = new Set(
     loadFieldDefs(ctx, 'contact')
       .filter((d) => d.sensitive)
@@ -203,7 +214,7 @@ function eventFields(ctx: CrmContext, definition: FormDefinition, values: Submis
   const out: Record<string, string> = {};
   for (const field of definition.fields) {
     const value = values[field.key];
-    if (value === undefined || field.sensitive) continue;
+    if (value === undefined || isSensitiveValue(field, ordinaryValueKeys)) continue;
     if (field.map_to !== null && sensitiveCustom.has(field.map_to)) continue;
     if (Object.keys(out).length >= EVENT_FIELDS_LIMIT) break;
     out[field.key] = displayValue(field, value).slice(0, EVENT_FIELD_MAX);
@@ -242,7 +253,13 @@ export function applySubmission(
       utm_content: row.utm_content,
     }),
   };
-  const result = applyToContact(ctx, definition, input.values, tracking);
+  const result = applyToContact(
+    ctx,
+    definition,
+    input.values,
+    tracking,
+    unsafeMappings(ctx, definition.fields, input.ordinaryValueKeys),
+  );
   const source: PublicSourceFacts = {
     utmSource: row.utm_source,
     utmMedium: row.utm_medium,
@@ -261,7 +278,7 @@ export function applySubmission(
       submissionId: row.id,
       contactId: result.contactId,
       contactCreated: result.created,
-      fields: eventFields(ctx, definition, input.values),
+      fields: eventFields(ctx, definition, input.values, input.ordinaryValueKeys),
       source,
       visitorId: row.visitor_id,
     },

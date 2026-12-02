@@ -1,4 +1,5 @@
 import type { Form } from '@amable/api-types';
+import type { FormFieldInput } from '@amable/forms';
 import type { SubmissionContent } from '../../src/forms/submissions';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createTestTenant, outbox, type TestTenant } from '../crm/helpers';
@@ -34,7 +35,12 @@ function content(values: SubmissionContent['values'], tracking: Record<string, s
 }
 
 /** Stores a pending submission (opaque ciphertext: the DO never decrypts) and applies it. */
-function submit(values: SubmissionContent['values'], tracking: Record<string, string> = {}, formId = form.id) {
+function submit(
+  values: SubmissionContent['values'],
+  tracking: Record<string, string> = {},
+  formId = form.id,
+  ordinaryValueKeys?: string[],
+) {
   seq += 1;
   const id = `sub_${String(seq).padStart(4, '0')}`;
   t.op('forms.storeSubmission', {
@@ -54,7 +60,11 @@ function submit(values: SubmissionContent['values'], tracking: Record<string, st
       page_id: null,
     },
   });
-  const applied = t.op('forms.applySubmission', { id, ...content(values, tracking) });
+  const applied = t.op('forms.applySubmission', {
+    id,
+    ...content(values, tracking),
+    ...(ordinaryValueKeys === undefined ? {} : { ordinaryValueKeys }),
+  });
   return { id, ...applied };
 }
 
@@ -256,5 +266,150 @@ describe('submission → contact mapping', () => {
     expect(() =>
       t.op('forms.update', { id: form.id, data: { definition: { fields: [{ id: 'a', kind: 'select', key: 'x' }] } } }),
     ).toThrow(/definition\.fields\.0\.options|add at least one option/);
+  });
+});
+
+describe('sensitive values and ordinary CRM fields', () => {
+  const secret = 'Synthetic private value 7788';
+  const secretField = (map_to: FormFieldInput['map_to'], over: Partial<FormFieldInput> = {}): FormFieldInput => ({
+    id: 'sec',
+    kind: 'text',
+    key: 'private_note',
+    map_to,
+    sensitive: true,
+    ...over,
+  });
+  const withField = (...extra: FormFieldInput[]) => ({
+    ...leadDefinition(),
+    fields: [...(leadDefinition().fields ?? []).filter((f) => !extra.some((e) => e.id === f.id)), ...extra],
+  });
+  /** A definition saved before the rule existed. */
+  const storeHistorical = (definition: unknown) =>
+    t.db.run(`UPDATE form_forms SET definition = ? WHERE id = ?`, JSON.stringify(definition), form.id);
+  const submissionOf = (id: string) => t.op('forms.getSubmission', { formId: form.id, id }).submission;
+
+  let plainId: string;
+  let vaultId: string;
+  beforeEach(() => {
+    const create = (key: string, sensitive: boolean) =>
+      t.op('customFields.create', { entity: 'contact', data: { key, label: key, type: 'TEXT', sensitive } }).id;
+    plainId = create('plain', false);
+    vaultId = create('vault', true);
+  });
+
+  it('accepts sensitive mappings to sensitive custom fields and ordinary mappings anywhere', () => {
+    const saved = t.op('forms.update', {
+      id: form.id,
+      data: { definition: withField(secretField('custom.vault'), { id: 'p', kind: 'text', key: 'p', map_to: 'custom.plain' }) },
+    });
+    expect(saved.id).toBe(form.id);
+    const result = submit({ email: 'a@example.test', private_note: secret, p: 'ordinary' });
+    expect(t.op('contacts.get', { id: result.contactId ?? '' }).custom_fields).toEqual({ vault: secret, plain: 'ordinary' });
+    expect(JSON.parse(submissionOf(result.id).warnings)).toEqual([]);
+  });
+
+  it('skips only the unsafe writes of a historical form and keeps the existing CRM values', () => {
+    storeHistorical({
+      ...withField(
+        secretField('job_title'),
+        secretField('custom.plain', { id: 'sec2', key: 'private_two' }),
+        secretField('company_name', { id: 'f5', key: 'private_company' }),
+      ),
+      crm: { update_policy: 'overwrite' },
+    });
+    const companies = t.db.all(`SELECT id FROM crm_companies`).length;
+    const existing = t.op('contacts.create', {
+      given_name: 'Before',
+      job_title: 'Existing title',
+      emails: [{ email: 'a@example.test' }],
+      custom_fields: { plain: 'Existing plain' },
+    });
+    const result = submit({
+      first_name: 'After',
+      email: 'a@example.test',
+      private_note: secret,
+      private_two: secret,
+      private_company: secret,
+    });
+    expect(result.contactId).toBe(existing.id);
+    expect(t.op('contacts.get', { id: existing.id })).toMatchObject({
+      given_name: 'After',
+      job_title: 'Existing title',
+      company_id: null,
+      custom_fields: { plain: 'Existing plain' },
+    });
+    expect(t.db.all(`SELECT id FROM crm_companies`)).toHaveLength(companies);
+    const stored = submissionOf(result.id);
+    expect(stored.status).toBe('processed');
+    expect(JSON.parse(stored.warnings)).toEqual([
+      expect.stringMatching(/^private_note: not saved to job_title/),
+      expect.stringMatching(/^private_two: not saved to custom\.plain/),
+      expect.stringMatching(/^private_company: not saved to company_name/),
+    ]);
+    expect(stored.warnings).not.toContain(secret);
+    expect(JSON.stringify(outbox(t))).not.toContain(secret);
+  });
+
+  it('does not use a sensitive email or phone to find, create or update a contact', () => {
+    const owner = t.op('contacts.create', { given_name: 'Owner', emails: [{ email: 'private@example.test' }] });
+    const other = t.op('contacts.create', { given_name: 'Other', phones: [{ number: '+39 333 000 1111' }] });
+    const sensitiveEmail = withField({ id: 'f3', kind: 'email', key: 'email', sensitive: true, map_to: 'email' });
+    storeHistorical({ ...sensitiveEmail, crm: { update_policy: 'overwrite' } });
+
+    const byPhone = submit({ first_name: 'X', email: 'private@example.test', phone: '+39 333 000 1111' });
+    expect(byPhone.contactId).toBe(other.id);
+    expect(t.op('contacts.get', { id: other.id }).emails).toEqual([]);
+    expect(t.op('contacts.get', { id: owner.id }).given_name).toBe('Owner');
+
+    const alone = submit({ first_name: 'X', email: 'private@example.test' });
+    expect(alone).toMatchObject({ contactId: null, contactCreated: false });
+    expect(submissionOf(alone.id).status).toBe('processed');
+    expect(submissionOf(alone.id).warnings).not.toContain('private@example.test');
+  });
+
+  it('combines the classification saved at acceptance with the current one', () => {
+    // Accepted as sensitive, then the form flag was removed and the field remapped.
+    t.op('forms.update', {
+      id: form.id,
+      data: { definition: withField(secretField('job_title', { sensitive: false })) },
+    });
+    const keys = ['first_name', 'email'];
+    const before = submit({ first_name: 'Ada', email: 'a@example.test', private_note: secret }, {}, form.id, keys);
+    expect(t.op('contacts.get', { id: before.contactId ?? '' })).toMatchObject({ given_name: 'Ada', job_title: null });
+    expect(JSON.stringify(outbox(t))).not.toContain(secret);
+
+    // Accepted as ordinary, sensitive now.
+    storeHistorical(withField(secretField('job_title')));
+    const after = submit({ email: 'b@example.test', private_note: secret }, {}, form.id, ['email', 'private_note']);
+    expect(t.op('contacts.get', { id: after.contactId ?? '' }).job_title).toBeNull();
+
+    // Ordinary both times, and no snapshot with an ordinary field now.
+    storeHistorical(withField(secretField('job_title', { sensitive: false })));
+    for (const [email, snapshot] of [['c@example.test', ['email', 'private_note']], ['d@example.test', undefined]] as const) {
+      const plain = submit({ email, private_note: 'Engineer' }, {}, form.id, snapshot && [...snapshot]);
+      expect(t.op('contacts.get', { id: plain.contactId ?? '' }).job_title).toBe('Engineer');
+    }
+  });
+
+  it('stops writing when the destination custom field changes classification', () => {
+    t.op('forms.update', { id: form.id, data: { definition: withField(secretField('custom.vault')) } });
+    t.op('customFields.update', { entity: 'contact', id: vaultId, data: { sensitive: false } });
+    const skipped = submit({ email: 'a@example.test', private_note: secret });
+    expect(t.op('contacts.get', { id: skipped.contactId ?? '' }).custom_fields).toEqual({});
+
+    storeHistorical(withField(secretField('custom.plain')));
+    t.op('customFields.update', { entity: 'contact', id: plainId, data: { sensitive: true } });
+    const saved = submit({ email: 'a@example.test', private_note: secret });
+    expect(t.op('contacts.get', { id: saved.contactId ?? '' }).custom_fields).toEqual({ plain: secret });
+  });
+
+  it('does not quote a value refused by a sensitive custom field', () => {
+    t.op('customFields.create', {
+      entity: 'contact',
+      data: { key: 'grade', label: 'Grade', type: 'DROPDOWN', sensitive: true, options: [{ value: 'a', label: 'A' }] },
+    });
+    t.op('forms.update', { id: form.id, data: { definition: withField(secretField('custom.grade')) } });
+    const result = submit({ email: 'a@example.test', private_note: secret });
+    expect(JSON.parse(submissionOf(result.id).warnings)).toEqual(['private_note: not a valid value of "grade"']);
   });
 });

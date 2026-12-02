@@ -11,6 +11,7 @@ import {
   PHONE_RE,
   type FormCrmSettings,
   type FormDefinition,
+  type FormField,
   type SubmissionValue,
   type SubmissionValues,
 } from '@amable/forms';
@@ -71,6 +72,7 @@ function collect(
   definition: FormDefinition,
   values: SubmissionValues,
   warnings: string[],
+  unsafe: readonly FormField[],
 ): MappedValues {
   const mapped: MappedValues = {
     email: null,
@@ -87,6 +89,12 @@ function collect(
     if (field.kind === 'consent' && field.marketing && value === true) mapped.marketingConsent = true;
     if (value === undefined || field.map_to === null) continue;
     const target = field.map_to;
+    if (unsafe.includes(field)) {
+      warnings.push(
+        `${field.key}: not saved to ${target}, sensitive values can only be saved to a sensitive custom field`,
+      );
+      continue;
+    }
     if (target.startsWith(CUSTOM_MAP_PREFIX)) {
       const key = target.slice(CUSTOM_MAP_PREFIX.length);
       const def = customDefs.get(key);
@@ -96,7 +104,9 @@ function collect(
       }
       const result = normalizeCustomFieldValue(def, value, { lenient: true, listDelimiter: ',' });
       if (!result.ok) {
-        warnings.push(`${field.key}: ${result.error}`);
+        // Option errors quote the value; the mask error never does.
+        const quotable = !def.sensitive || result.code === 'masked_value';
+        warnings.push(`${field.key}: ${quotable ? result.error : `not a valid value of "${key}"`}`);
         continue;
       }
       if (result.value !== null) mapped.custom[key] = result.value.api;
@@ -271,17 +281,21 @@ function updateData(
   return data;
 }
 
-/** Creates or updates the contact of a submission; null contact when neither email nor phone is mapped. */
+/**
+ * Creates or updates the contact of a submission; null contact when neither email nor phone is mapped.
+ * `unsafe` fields are neither written nor used to find the contact.
+ */
 export function applyToContact(
   ctx: CrmContext,
   definition: FormDefinition,
   values: SubmissionValues,
   tracking: SubmissionTracking,
+  unsafe: readonly FormField[] = [],
 ): ContactMappingResult {
   const warnings: string[] = [];
   const crm = definition.crm;
   if (!crm.create_contacts) return { contactId: null, created: false, warnings };
-  const mapped = collect(ctx, definition, values, warnings);
+  const mapped = collect(ctx, definition, values, warnings, unsafe);
   if (mapped.email === null && mapped.phone === null) return { contactId: null, created: false, warnings };
 
   const tagIds = existingTags(ctx, crm.tag_ids, warnings);

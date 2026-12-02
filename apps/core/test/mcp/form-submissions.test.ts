@@ -72,13 +72,13 @@ async function setup() {
   const form = await owner.post(`${base}/forms`, { name: 'Form fixture', definition });
   expect(form.status).toBe(201);
   const formId = String(form.body.id);
-  const submit = async () => {
+  const submit = async (extra: { hp?: string } = {}) => {
     const waits = collectWaits();
     const response = (await formsGatewayHandlers['forms.submit']!(
       gatewayCtx(h.env, waits.ctx, tenant),
       {
         formId,
-        payload: { values },
+        payload: { values, ...extra },
       },
     )) as { submission_id: string };
     await waits.flush();
@@ -269,6 +269,85 @@ it('keeps ordinary values after a policy change when their acceptance snapshot s
     await headersFor(),
   );
   expect(detail.values).toEqual({ first_name: values.first_name });
+});
+
+it('masks a value saved to a sensitive custom field unless the MCP key can read it', async () => {
+  const { db, submit, headersFor, call } = await setup();
+  const submissionId = await submit();
+  const { contact_id } = db.all<{ contact_id: string }>(
+    'SELECT contact_id FROM form_submissions WHERE id = ?',
+    submissionId,
+  )[0]!;
+  const allowed = await call('get_contact', { id: contact_id }, await headersFor(true));
+  expect(allowed.custom_fields).toEqual({ reference: values.reference });
+  const restricted = await call('get_contact', { id: contact_id }, await headersFor());
+  expect(restricted.custom_fields.reference).toMatch(/^\*+ence$/);
+  expect(JSON.stringify(restricted)).not.toContain(values.reference);
+});
+
+it('reprocesses a historical unsafe mapping through MCP without writing it', async () => {
+  const { h, owner, db, formId, fieldId, definition, submit, headersFor, call, operation } =
+    await setup();
+  const unsafe = {
+    ...definition,
+    fields: definition.fields.map((field) =>
+      field.key === 'notes' ? { ...field, map_to: 'job_title' as const } : field,
+    ),
+    crm: { update_policy: 'overwrite' as const },
+  };
+  const headers = await headersFor();
+  // Held before processing, then its form carries a mapping saved before the rule
+  // and the custom field it was sent to becomes ordinary.
+  const submissionId = await submit({ hp: 'autofilled' });
+  db.run('UPDATE form_forms SET definition = ? WHERE id = ?', JSON.stringify(unsafe), formId);
+  expect(
+    (await owner.patch(`${base}/customFields/contacts/${fieldId}`, { sensitive: false })).status,
+  ).toBe(200);
+  const existing = await owner.post(`${base}/contacts`, {
+    given_name: 'Before',
+    job_title: 'Existing title',
+    emails: [{ email: values.email }],
+    custom_fields: { reference: 'Existing reference' },
+  });
+  expect(existing.status).toBe(201);
+  const contactId = String(existing.body.id);
+
+  for (const idempotency_key of ['unsafe-replay', 'unsafe-replay', 'unsafe-second-run']) {
+    const output = await operation(
+      'publishing.post_forms_form_id_submissions_submission_id_reprocess',
+      { formId, submissionId },
+      headers,
+      { body: {}, idempotency_key },
+    );
+    expect(output).toMatchObject({
+      status: 'processed',
+      contact_id: contactId,
+      values: restrictedValues,
+    });
+  }
+  const contact = await call('get_contact', { id: contactId }, await headersFor(true));
+  expect(contact).toMatchObject({
+    given_name: values.first_name,
+    job_title: 'Existing title',
+    custom_fields: { reference: 'Existing reference' },
+  });
+
+  const direct = await h
+    .client()
+    .get(`${base}/forms/${formId}/submissions/${submissionId}`, headers);
+  expect(direct.body.values).toEqual(values);
+  expect(direct.body.warnings).toEqual([
+    expect.stringMatching(/^notes: not saved to job_title/),
+    expect.stringMatching(/^reference: not saved to custom\.reference/),
+  ]);
+  const stored = JSON.stringify([
+    db.all('SELECT * FROM crm_activities'),
+    db.all('SELECT * FROM crm_outbox'),
+    db.all('SELECT warnings, error FROM form_submissions'),
+  ]);
+  expect(stored).not.toContain(values.notes);
+  expect(stored).not.toContain(values.reference);
+  expect(db.all("SELECT id FROM crm_activities WHERE type = 'form.submitted'")).toHaveLength(1);
 });
 
 it('reads archived submissions with their stored policy and withholds legacy values when metadata is missing', async () => {

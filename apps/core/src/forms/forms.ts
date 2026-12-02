@@ -11,6 +11,7 @@ import {
   defaultFormDefinition,
   formDefinitionSchema,
   type FormDefinition,
+  type FormField,
 } from '@amable/forms';
 import type { CrmContext } from '../crm/context';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
@@ -59,6 +60,31 @@ function assertCrmRefs(ctx: CrmContext, definition: FormDefinition): void {
     assertTags(ctx, definition.crm.tag_ids, 'definition.crm.tag_ids');
   }
   assertRef(ctx, 'lead_source', definition.crm.lead_source_id, 'definition.crm.lead_source_id');
+}
+
+/** Sensitive by the form flag, or not known to be ordinary when the submission was accepted. */
+export function isSensitiveValue(field: FormField, ordinaryValueKeys?: readonly string[]): boolean {
+  return (
+    field.sensitive || (ordinaryValueKeys !== undefined && !ordinaryValueKeys.includes(field.key))
+  );
+}
+
+/** Fields that would copy a sensitive value anywhere but a sensitive custom field of the contact. */
+export function unsafeMappings(
+  ctx: CrmContext,
+  fields: FormDefinition['fields'],
+  ordinaryValueKeys?: readonly string[],
+): FormField[] {
+  const suspects = fields.filter(
+    (field) => field.map_to !== null && isSensitiveValue(field, ordinaryValueKeys),
+  );
+  if (suspects.length === 0) return [];
+  const allowed = new Set<string | null>(
+    loadFieldDefs(ctx, 'contact')
+      .filter((def) => def.sensitive)
+      .map((def) => `custom.${def.key}`),
+  );
+  return suspects.filter((field) => !allowed.has(field.map_to));
 }
 
 export function getFormRow(ctx: CrmContext, id: string): FormRow {

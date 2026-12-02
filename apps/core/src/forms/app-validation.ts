@@ -1,13 +1,22 @@
 import type { FormDefinition } from '@amable/forms';
 import type { Env } from '../env';
 import { validateAndApply, validateContactValues, type AppValidation, type ValidateValues } from '../apps/validate-hook';
+import { isSensitiveValue } from './forms';
 
-/** Email/phone the submission writes to the contact, keyed by the form field that holds them. */
-function mapped(definition: FormDefinition, values: Readonly<Record<string, unknown>>): { values: ValidateValues; keys: Record<string, string> } {
+/**
+ * Email/phone the submission writes to the contact, keyed by the form field that holds them.
+ * Sensitive values are never written there, so apps do not receive them.
+ */
+function mapped(
+  definition: FormDefinition,
+  values: Readonly<Record<string, unknown>>,
+  ordinaryValueKeys?: readonly string[],
+): { values: ValidateValues; keys: Record<string, string> } {
   const out: { email?: string; phone?: string } = {};
   const keys: Record<string, string> = {};
   for (const field of definition.fields) {
     if (field.map_to !== 'email' && field.map_to !== 'phone') continue;
+    if (isSensitiveValue(field, ordinaryValueKeys)) continue;
     const value = values[field.key];
     if (typeof value !== 'string' || value.trim() === '') continue;
     out[field.map_to] = value;
@@ -47,8 +56,9 @@ export async function applyFormValidation(
   contactId: string,
   definition: FormDefinition,
   values: Readonly<Record<string, unknown>>,
+  ordinaryValueKeys?: readonly string[],
 ): Promise<void> {
-  const { values: contact } = mapped(definition, values);
+  const { values: contact } = mapped(definition, values, ordinaryValueKeys);
   if (contact.email === undefined && contact.phone === undefined) return;
   try {
     await validateAndApply(env, tenantId, contactId, contact, 'form');

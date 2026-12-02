@@ -189,6 +189,27 @@ describe('public submit', () => {
     expect(released?.contact_id).toBeTruthy();
   });
 
+  it('creates the lead when the tenant database answers without a field policy', async () => {
+    const current = h.env.TENANT_DB;
+    h.env.TENANT_DB = {
+      idFromName: (name: string) => current.idFromName(name),
+      get: (id: DurableObjectId) => {
+        const stub = current.get(id);
+        return {
+          crm: async (...args: Parameters<typeof stub.crm>) => {
+            const result = structuredClone(await stub.crm(...args)) as { value?: Record<string, unknown> };
+            if (args[0] === 'forms.public') delete result.value?.['ordinaryValueKeys'];
+            return result;
+          },
+        };
+      },
+    } as unknown as typeof current;
+    const { submission_id: id } = await submit({ first_name: 'Ada', email: 'ada@example.com' });
+    const content = await decryptSubmission(h.services.secretBox, TENANT.id, id, submissionRow(id)?.ciphertext ?? '');
+    expect(content).not.toHaveProperty('ordinaryValueKeys');
+    expect(submissionRow(id)).toMatchObject({ status: 'processed', contact_id: expect.any(String) });
+  });
+
   it('puts the submission on the queue when the binding exists', async () => {
     const sent: unknown[] = [];
     h.env.FORM_SUBMISSIONS = { send: (body: unknown) => Promise.resolve(void sent.push(body)) } as unknown as Queue<unknown>;

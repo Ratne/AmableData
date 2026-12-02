@@ -131,7 +131,9 @@ export async function processSubmission(
     try {
       const applied = await tenantOp(env, tenantId, SYSTEM_ACTOR, 'forms.applySubmission', { id: submission.id, ...content });
       contactId = applied.contactId;
-      if (contactId !== null) await applyFormValidation(env, tenantId, contactId, form.definition, content.values);
+      if (contactId !== null) {
+        await applyFormValidation(env, tenantId, contactId, form.definition, content.values, content.ordinaryValueKeys);
+      }
     } catch (error) {
       if (!(error instanceof CrmError)) throw error;
       const detail = error.details?.map((d) => `${d.path}: ${d.message}`).join('; ');
