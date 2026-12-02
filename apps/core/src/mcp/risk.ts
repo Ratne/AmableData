@@ -769,7 +769,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason: 'Copy a form (inactive, without connections).',
   },
   'publishing.post_forms_form_id_archive': {
-    class: 'publish',
+    class: 'write',
     reason: 'Archive a form (stops accepting submissions).',
   },
   'publishing.post_forms_form_id_restore': {
