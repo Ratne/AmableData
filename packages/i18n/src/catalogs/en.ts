@@ -11,6 +11,7 @@ import { analyticsEn } from './analytics-en';
 import { reportsEn } from './reports-en';
 import { supportEn } from './support-en';
 import { developersEn } from './developers-en';
+import { permissionsEn } from './permissions-en';
 import { appsEn } from './apps-en';
 import { conversationsEn } from './conversations-en';
 import { backupsEn } from './backups-en';
@@ -36,6 +37,7 @@ export const en = {
   ...reportsEn,
   ...supportEn,
   ...developersEn,
+  ...permissionsEn,
   ...appsEn,
   ...conversationsEn,
   ...backupsEn,

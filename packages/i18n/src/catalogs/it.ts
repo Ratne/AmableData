@@ -11,6 +11,7 @@ import { analyticsIt } from './analytics-it';
 import { reportsIt } from './reports-it';
 import { supportIt } from './support-it';
 import { developersIt } from './developers-it';
+import { permissionsIt } from './permissions-it';
 import { appsIt } from './apps-it';
 import { conversationsIt } from './conversations-it';
 import { backupsIt } from './backups-it';
@@ -37,6 +38,7 @@ export const it: Readonly<Record<MessageKey, string>> = {
   ...reportsIt,
   ...supportIt,
   ...developersIt,
+  ...permissionsIt,
   ...appsIt,
   ...conversationsIt,
   ...backupsIt,
