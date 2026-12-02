@@ -22,6 +22,7 @@ export interface RiskEntry {
 
 const READ: RiskEntry = { class: 'read', reason: 'Reads workspace data.' };
 const FUNNEL_TRANSPORT = ['nodes.*.config.headers', 'nodes.*.config.url', 'nodes.*.config.body'];
+const PROXY_RECIPES = ['proxy.cloudflare', 'proxy.nginx'];
 
 export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   // CRM
@@ -366,7 +367,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.get_checkouts_id_connections': {
     class: 'read',
     reason: 'Lists checkout integrations with their sensitive connection metadata.',
-    secretOutput: ['secret_hint'],
+    secretOutput: ['data.*.secret_hint'],
   },
   'crm.post_checkouts_id_connections': {
     class: 'admin',
@@ -473,7 +474,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'analytics.post_analytics_sites': {
     class: 'admin',
     reason: 'Creates a site and issues its tracking credential.',
-    secretOutput: ['secret', 'snippet'],
+    secretOutput: ['secret', ...PROXY_RECIPES.map((path) => `snippet.${path}`)],
   },
   'analytics.delete_analytics_sites_site_id': {
     class: 'irreversible',
@@ -497,7 +498,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'analytics.get_analytics_sites_site_id_snippet': {
     class: 'read',
     reason: 'Reads a tracking snippet that can include a proxy credential.',
-    secretOutput: ['proxy_key', 'proxy'],
+    secretOutput: PROXY_RECIPES,
   },
   'analytics.get_analytics_sites_site_id_crawler_snippets': {
     class: 'read',
@@ -549,12 +550,12 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'analytics.get_analytics_shares': {
     class: 'read',
     reason: 'Lists dashboard links that carry share credentials.',
-    secretOutput: ['url', 'public_url'],
+    secretOutput: ['data.*.url'],
   },
   'analytics.post_analytics_shares': {
     class: 'publish',
     reason: 'Creates a public link to the dashboard with a share credential.',
-    secretOutput: ['url', 'public_url'],
+    secretOutput: ['url'],
   },
   'analytics.delete_analytics_shares_id': {
     class: 'publish',
@@ -627,35 +628,35 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'read',
     reason:
       'Reads an integration configuration or delivery that may contain sensitive transport values.',
-    secretOutput: ['data.*.postback_url'],
+    secretOutput: ['data.*.conversion.postback_url'],
   },
   'analytics.post_analytics_traffic_sources': {
     class: 'admin',
     reason: 'Changes analytics attribution and the destinations that receive conversion data.',
-    secretInput: ['postback_url'],
-    secretOutput: ['postback_url'],
+    secretInput: ['conversion.postback_url'],
+    secretOutput: ['conversion.postback_url'],
   },
   'analytics.get_analytics_traffic_sources_id': {
     class: 'read',
     reason:
       'Reads an integration configuration or delivery that may contain sensitive transport values.',
-    secretOutput: ['postback_url'],
+    secretOutput: ['conversion.postback_url'],
   },
   'analytics.put_analytics_traffic_sources_id': {
     class: 'admin',
     reason: 'Changes analytics attribution and the destinations that receive conversion data.',
-    secretInput: ['postback_url'],
-    secretOutput: ['postback_url'],
+    secretInput: ['conversion.postback_url'],
+    secretOutput: ['conversion.postback_url'],
   },
   'analytics.post_analytics_traffic_sources_id_archive': {
     class: 'admin',
     reason: 'Archive a traffic source (fields keep being captured).',
-    secretOutput: ['postback_url'],
+    secretOutput: ['conversion.postback_url'],
   },
   'analytics.post_analytics_traffic_sources_id_restore': {
     class: 'admin',
     reason: 'Restore an archived traffic source.',
-    secretOutput: ['postback_url'],
+    secretOutput: ['conversion.postback_url'],
   },
   'analytics.get_analytics_outbound': {
     class: 'read',

@@ -18,6 +18,7 @@ import type { CrmActor } from '../context';
 import { CrmError, type CrmErrorShape } from '../errors';
 import type { CrmOpInput, CrmOpName, CrmOpOutput, CrmResult } from '../ops';
 import { sha256Hex } from '@amable/auth';
+import { maskCachedMcpResponse } from '../../mcp/result';
 
 /** Error raised by the REST layer from a DO error result. */
 export class CrmHttpError extends Error {
@@ -200,7 +201,8 @@ export function idempotency(): MiddlewareHandler<AppEnv> {
     if (status >= 500 || NON_REPLAYABLE.has(status)) {
       await callCrm(c, 'idempotency.abort', { key });
     } else {
-      await callCrm(c, 'idempotency.complete', { key, status, body: await c.res.clone().text() });
+      const body = maskCachedMcpResponse(c.req.raw, await c.res.clone().text());
+      await callCrm(c, 'idempotency.complete', { key, status, body });
     }
   };
 }

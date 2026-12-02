@@ -10,6 +10,7 @@ import {
   type JsonObject,
 } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
+import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
 import { riskAnnotations, riskOf } from './risk';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 
@@ -60,7 +61,7 @@ export interface McpTool {
 export const MAX_RESULT_CHARS = 100_000;
 
 export function text(value: unknown, isError = false): ToolResult {
-  const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+  const serialized = maskCredentialText(typeof value === 'string' ? value : JSON.stringify(value));
   if (serialized.length <= MAX_RESULT_CHARS)
     return { content: [{ type: 'text', text: serialized }], isError };
   const preview = JSON.stringify({
@@ -99,20 +100,37 @@ async function runOperation(
   input: DispatchInput,
   ctx: ToolContext,
 ): Promise<ToolResult> {
-  if (riskOf(op.id, ctx.catalog) === undefined) {
+  const risk = riskOf(op.id, ctx.catalog);
+  if (risk === undefined) {
     return text({ error: 'operation_unavailable', id: op.id }, true);
+  }
+  const agentCredential =
+    ctx.caller?.auth.apiKey?.kind === 'agent' || /^Bearer\s+amb_agent_/i.test(ctx.target.authorization);
+  if (agentCredential) {
+    const field = secretInputField(input.body, risk.secretInput ?? []);
+    if (field !== undefined) {
+      return text(
+        {
+          error: 'secret_input_not_allowed',
+          field,
+          hint: 'Open this integration in the web app to configure its credentials.',
+        },
+        true,
+      );
+    }
   }
   let result;
   try {
-    result = await dispatch(ctx.target, op, input);
+    result = await dispatch(ctx.target, op, input, risk.secretOutput);
   } catch (error) {
     if (error instanceof DispatchError)
       return text({ error: error.code, message: error.message }, true);
     throw error;
   }
-  if (result.ok) return text(result.data ?? { ok: true, status: result.status });
+  const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
+  if (result.ok) return text(data ?? { ok: true, status: result.status });
   const body = (
-    typeof result.data === 'object' && result.data !== null ? result.data : { message: result.data }
+    typeof data === 'object' && data !== null ? data : { message: data }
   ) as JsonObject;
   const code = typeof body['error'] === 'string' ? body['error'] : null;
   const missing = Array.isArray(body['missing']) ? body['missing'].map(String) : null;

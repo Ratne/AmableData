@@ -128,6 +128,7 @@ export async function dispatch(
   target: DispatchTarget,
   op: CatalogOperation,
   input: DispatchInput,
+  responseSecrets?: readonly string[],
 ): Promise<DispatchResult> {
   if (op.transport === 'websocket') {
     throw new DispatchError(
@@ -153,7 +154,7 @@ export async function dispatch(
   if (target.clientIp != null) headers.set('cf-connecting-ip', target.clientIp);
 
   const request = new Request(url, { method: op.method, headers, body });
-  if (target.caller != null) handOff(request, target.caller);
+  if (target.caller != null) handOff(request, target.caller, responseSecrets);
   const response = await target.fetcher(request);
   const retry = response.headers.get('retry-after');
   const responseType = response.headers.get('content-type');
