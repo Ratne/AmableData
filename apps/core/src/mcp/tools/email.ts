@@ -1,7 +1,6 @@
 import {
   emailTemplateSchema,
   idSchema,
-  testSendResponseSchema,
   testSendSchema,
 } from '@amable/api-types';
 import { z } from 'zod';
@@ -189,7 +188,6 @@ export const sendTestEmailTool: McpTool = {
       ...(z.toJSONSchema(testEmailArgs) as JsonObject),
       oneOf: [{ required: ['template_id'] }, { required: ['broadcast_id'] }],
     },
-    outputSchema: z.toJSONSchema(testSendResponseSchema) as JsonObject,
     annotations: {
       title: testEmailTitle,
       readOnlyHint: false,
@@ -198,7 +196,6 @@ export const sendTestEmailTool: McpTool = {
       openWorldHint: true,
     },
   },
-  outputValidator: testSendResponseSchema,
   operation: null,
   visibleTo: (granted) => granted.has('templates:write') || granted.has('broadcasts:write'),
   async run(args, ctx) {
@@ -218,7 +215,7 @@ export const sendTestEmailTool: McpTool = {
         : 'email.post_broadcasts_id_test';
     const operation = ctx.catalog.byId.get(operationId);
     if (operation === undefined) throw new Error(`mcp: missing ${operationId}`);
-    const result = await runOperation(
+    return runOperation(
       operation,
       {
         pathParams: { id },
@@ -230,10 +227,5 @@ export const sendTestEmailTool: McpTool = {
       },
       ctx,
     );
-    if (result.isError) return result;
-    return {
-      ...result,
-      structuredContent: testSendResponseSchema.parse(JSON.parse(result.content[0]!.text)),
-    };
   },
 };

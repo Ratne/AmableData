@@ -1,7 +1,10 @@
+import { generateApiKey } from '@amable/auth';
 import { expect, it, vi } from 'vitest';
+import { insertApiKey } from '../../src/auth/store';
 import { sampleDoc } from '../email/helpers';
 import { login } from '../helpers/harness';
 import { createEmailMcpHarness } from './email-helpers';
+import { mcpClient } from './helpers';
 
 const workspaceAsset = 'https://assets.example.test/m/acme/01TESTIMAGEAAAAAAAAAAAAAAA.png';
 const externalAsset = 'https://images.example.test/test.png';
@@ -331,5 +334,42 @@ it('keeps the original request reserved when auditing a partial retry also fails
     await first;
     provider.mockRestore();
     clock.mockRestore();
+  }
+});
+
+it('returns only text JSON from a successful test send in the SDK', async () => {
+  const { h, tenant, creator, world, templateId } = await setup();
+  const { key, hash, prefix } = await generateApiKey('agent');
+  await insertApiKey(h.env.DB, {
+    tenantId: tenant.id,
+    name: 'Test send SDK fixture',
+    prefix,
+    hash,
+    scopes: ['templates:write'],
+    createdBy: creator.id,
+    now: h.clock.now,
+    kind: 'agent',
+    policy: JSON.stringify({ outbound: 'deny' }),
+  });
+  const sdk = mcpClient(h, key, '2026');
+  await sdk.connect();
+  try {
+    const listed = (await sdk.client.listTools()).tools.find(({ name }) => name === 'send_test_email');
+    const sent = await sdk.client.callTool({
+      name: 'send_test_email',
+      arguments: { template_id: templateId, idempotency_key: 'sdk-test-send-fixture' },
+    });
+    expect(sent.isError).toBe(false);
+    expect(listed).toBeDefined();
+    expect(sent.structuredContent).toBeUndefined();
+    expect(listed?.outputSchema).toBeUndefined();
+    const first = sent.content[0];
+    if (first?.type !== 'text') throw new Error('Expected the JSON test-send receipt');
+    expect(JSON.parse(first.text)).toMatchObject({
+      sent: [{ email: creator.email, message_id: expect.any(String) }],
+    });
+    expect(world.provider.sent).toHaveLength(1);
+  } finally {
+    await sdk.client.close();
   }
 });

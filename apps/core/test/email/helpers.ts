@@ -71,7 +71,9 @@ export function verifiedSending(): SendingState {
   };
 }
 
-export function createMailWorld(options: { verified?: boolean; crm?: TestTenant } = {}): MailWorld {
+export function createMailWorld(
+  options: { verified?: boolean; crm?: TestTenant; tenantId?: string } = {},
+): MailWorld {
   const nextUlid = monotonicFactory();
   const db = createNodeSqlDb();
   for (const migration of mailMigrations) {
@@ -99,7 +101,7 @@ export function createMailWorld(options: { verified?: boolean; crm?: TestTenant 
 
   const deps: MailDeps = {
     db,
-    tenantId: TENANT_ID,
+    tenantId: options.tenantId ?? TENANT_ID,
     now: () => clock.now,
     newId: () => nextUlid(clock.now),
     crm: {
@@ -271,7 +273,9 @@ export function fakeMailDbNamespace(crmForTenant?: (id: string) => TestTenant): 
     get: (id: string) => {
       let world = worlds.get(id);
       if (world === undefined) {
-        world = createMailWorld(crmForTenant === undefined ? {} : { crm: crmForTenant(id) });
+        world = createMailWorld(
+          crmForTenant === undefined ? { tenantId: id } : { tenantId: id, crm: crmForTenant(id) },
+        );
         worlds.set(id, world);
       }
       const current = world;
