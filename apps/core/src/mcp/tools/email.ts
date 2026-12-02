@@ -107,6 +107,30 @@ export const emailTemplateSpecs = [
   },
 ] as const;
 
+
+export const emailBroadcastSpecs = [
+  {
+    name: 'get_broadcast',
+    operation: 'GET /broadcasts/{id}',
+    title: 'Get an email broadcast',
+    hint: 'Returns the broadcast document, segment, progress, next_send_at and status.',
+  },
+  {
+    name: 'create_broadcast',
+    operation: 'POST /broadcasts',
+    title: 'Create a draft broadcast',
+    hint: 'Use describe_email_builder for the document and segment format. Prefer body and an audience segment, with shared saved searches. Returns draft metadata.',
+    omitResponseFields: ['body'],
+  },
+  {
+    name: 'update_broadcast',
+    operation: 'PATCH /broadcasts/{id}',
+    title: 'Update a draft broadcast',
+    hint: 'Only drafts can be edited. Prefer body and an audience segment with shared saved searches. On HTTP 423, stop and tell the user who holds the edit lock. Returns draft metadata.',
+    omitResponseFields: ['body'],
+  },
+] as const;
+
 const testEmailOptions = {
   ...testSendSchema.shape,
   idempotency_key: z

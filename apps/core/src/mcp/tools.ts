@@ -14,6 +14,7 @@ import {
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 import {
+  emailBroadcastSpecs,
   emailReferenceTool,
   emailTemplateSpecs,
   previewEmailSpec,
@@ -402,11 +403,17 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     operation: 'POST /contacts/{id}/emails',
     title: 'Send one email to a contact',
   },
-  { name: 'list_broadcasts', operation: 'GET /broadcasts', title: 'List email broadcasts' },
+  {
+    name: 'list_broadcasts',
+    operation: 'GET /broadcasts',
+    title: 'List email broadcasts',
+    hint: 'Use status to filter. Follow next_cursor or call get_broadcast for the document.',
+  },
   {
     name: 'get_broadcast_stats',
     operation: 'GET /broadcasts/{id}/stats',
     title: 'Broadcast delivery and engagement stats',
+    hint: 'Shows delivery totals, rates and click counts per link, including archived messages.',
   },
   { name: 'list_automations', operation: 'GET /automations', title: 'List automations' },
   {
@@ -532,6 +539,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   listMembersSpec,
   previewEmailSpec,
   ...emailTemplateSpecs,
+  ...emailBroadcastSpecs,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {

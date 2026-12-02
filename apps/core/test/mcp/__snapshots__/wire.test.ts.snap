@@ -373,7 +373,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "List email broadcasts",
     },
-    "inputSchemaSha256": "4cf9723e9766fa15977b5e5d126b67ea51cb4b62a4e079dabfc6b7283f5512c0",
+    "inputSchemaSha256": "d224c51df10026fda0976b60bd5ecf79d82aabf1d2761ee5eb32445841d03d88",
     "name": "list_broadcasts",
   },
   {
@@ -760,6 +760,39 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     },
     "inputSchemaSha256": "5971d3c11c5913cfadf301c2379e1279ebbd816f61437d0acff31d31f44cb565",
     "name": "update_email_template",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get an email broadcast",
+    },
+    "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
+    "name": "get_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create a draft broadcast",
+    },
+    "inputSchemaSha256": "34d1fa5b3de100a278d3c8361ebd7155a1fe868d4da1cd58274e768003124584",
+    "name": "create_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update a draft broadcast",
+    },
+    "inputSchemaSha256": "844f5cd8488b04f5e6db250795f230ebab2b8737f357d3557332c79b400b2e4a",
+    "name": "update_broadcast",
   },
   {
     "annotations": {

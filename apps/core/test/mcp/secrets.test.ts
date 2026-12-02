@@ -620,6 +620,10 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       subject: 'Fixture',
       body: { type: 'doc' },
     });
+    const broadcast = await create('/broadcasts', {
+      name: 'Catalog fixture broadcast',
+      template_id: template.id,
+    });
     const product = await create('/products', {
       name: 'Catalog fixture product',
       price_minor: 1000,
@@ -837,6 +841,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     const day = new Date(h.clock.now).toISOString().slice(0, 10);
     const collectionIds: Record<string, string> = {
       emailTemplates: String(template.id),
+      broadcasts: String(broadcast.id),
       contacts: contactId,
       automations: automationId,
       webhooks: webhookId,
@@ -904,6 +909,9 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
             (name === 'entity' ? 'contacts' : undefined) ??
             (op.id === 'crm.get_custom_fields_entity_id' && name === 'id'
               ? String(field.id)
+              : undefined) ??
+            (op.id === 'email.get_broadcasts_id_archive_csv' && name === 'id'
+              ? 'missing-archived-broadcast'
               : undefined) ??
             collectionIds[segments[segments.indexOf(`{${name}}`) - 1] ?? ''] ??
             'fixture-id',
@@ -1140,9 +1148,6 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "crm.get_conversations_id_messages",
           "email.get_email_snippets_id",
           "email.get_email_messages_id",
-          "email.get_broadcasts_id",
-          "email.get_broadcasts_id_estimate",
-          "email.get_broadcasts_id_stats",
           "email.get_broadcasts_id_archive_csv",
           "analytics.get_analytics_visitors_visitor_id",
           "analytics.get_analytics_funnels_id",
@@ -1160,7 +1165,6 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "publishing.get_esign_requests_request_id",
           "publishing.get_esign_requests_request_id_document",
           "publishing.get_shortlinks_id_stats",
-          "get_broadcast_stats",
         ],
         "422 validation_failed": [
           "crm.get_conversations_channels_channel_templates",

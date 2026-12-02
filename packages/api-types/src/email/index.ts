@@ -246,11 +246,14 @@ export const previewContextSchema = z.object({
 // ------------------------------------------------------------ broadcasts
 
 export const broadcastSegmentSchema = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('saved_search'), saved_search_id: idSchema }),
+  z.strictObject({
+    type: z.literal('saved_search'),
+    saved_search_id: idSchema.describe('ID of a shared contact saved search.'),
+  }),
   z.strictObject({
     type: z.literal('tags'),
-    match: z.enum(['any', 'all', 'none']),
-    tag_ids: z.array(idSchema).min(1).max(50),
+    match: z.enum(['any', 'all', 'none']).describe('Match any, all, or none of the selected tags.'),
+    tag_ids: z.array(idSchema).min(1).max(50).describe('IDs of the tags to match.'),
   }),
   /**
    * Contacts with the included tags (`tag_match` any/all) or in any included
@@ -259,24 +262,28 @@ export const broadcastSegmentSchema = z.discriminatedUnion('type', [
    */
   z.strictObject({
     type: z.literal('audience'),
-    include_tag_ids: z.array(idSchema).max(50),
-    tag_match: z.enum(['any', 'all']),
-    include_saved_search_ids: z.array(idSchema).max(10),
-    exclude_tag_ids: z.array(idSchema).max(50),
-    exclude_saved_search_ids: z.array(idSchema).max(10),
+    include_tag_ids: z.array(idSchema).max(50).describe('Tags that include contacts.'),
+    tag_match: z.enum(['any', 'all']).describe('Match any or all included tags.'),
+    include_saved_search_ids: z.array(idSchema).max(10).describe('Shared contact searches that include contacts.'),
+    exclude_tag_ids: z.array(idSchema).max(50).describe('Any of these tags excludes the contact.'),
+    exclude_saved_search_ids: z.array(idSchema).max(10).describe('Shared contact searches that exclude contacts.'),
   }),
 ]);
 export type BroadcastSegment = z.infer<typeof broadcastSegmentSchema>;
 export type BroadcastAudience = Extract<BroadcastSegment, { type: 'audience' }>;
 
 export const broadcastScheduleSchema = z.discriminatedUnion('mode', [
-  z.strictObject({ mode: z.literal('now') }),
-  z.strictObject({ mode: z.literal('at'), at: dateTimeSchema }),
+  z.strictObject({ mode: z.literal('now').describe('Start immediately.') }),
+  z.strictObject({
+    mode: z.literal('at'),
+    at: dateTimeSchema.describe('Absolute start time with UTC offset. A past date starts now.'),
+  }),
   /** Same local wall-clock time in each contact's timezone (fallback: tenant timezone). */
   z.strictObject({
     mode: z.literal('contact_tz'),
-    local_date: dateSchema,
-    local_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM'),
+    local_date: dateSchema.describe('Calendar day in the contact timezone.'),
+    local_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
+      .describe('24-hour local time. Uses the workspace timezone when the contact has none.'),
   }),
 ]);
 export type BroadcastSchedule = z.infer<typeof broadcastScheduleSchema>;
@@ -293,17 +300,16 @@ export const broadcastStatusSchema = z.enum(BROADCAST_STATUSES);
 export type BroadcastStatus = z.infer<typeof broadcastStatusSchema>;
 
 export const createBroadcastSchema = z.strictObject({
-  name: z.string().trim().min(1).max(200),
-  segment: broadcastSegmentSchema.nullable().optional(),
-  template_id: idSchema.nullable().optional(),
-  subject: z.string().trim().max(300).optional(),
-  body: richTextSchema.nullable().optional(),
-  from_name: optText(100),
-  reply_to: emailAddressSchema.nullable().optional(),
-  /** Max messages enqueued per hour (null = as fast as the tenant rate limit allows). */
-  throttle_per_hour: z.number().int().min(10).max(1_000_000).nullable().optional(),
-  /** false: sent without the open pixel (links stay tracked). Default true. */
-  track_opens: z.boolean().optional(),
+  name: z.string().trim().min(1).max(200).describe('Name of the broadcast draft.'),
+  segment: broadcastSegmentSchema.nullable().optional().describe('Target audience. Use shared saved searches.'),
+  template_id: idSchema.nullable().optional().describe('Template used when no inline body is present.'),
+  subject: z.string().trim().max(300).optional().describe('Subject line. Liquid is supported.'),
+  body: richTextSchema.nullable().optional().describe('Inline Tiptap email document. Takes precedence over template_id.'),
+  from_name: optText(100).describe('Optional sender display name.'),
+  reply_to: emailAddressSchema.nullable().optional().describe('Optional reply-to address.'),
+  throttle_per_hour: z.number().int().min(10).max(1_000_000).nullable().optional()
+    .describe('Requested enqueue rate per hour. Null uses the workspace limit.'),
+  track_opens: z.boolean().optional().describe('Include an open pixel. Defaults to true; click tracking is separate.'),
 });
 export type CreateBroadcastInput = z.infer<typeof createBroadcastSchema>;
 
@@ -349,9 +355,9 @@ export type BroadcastSummary = z.infer<typeof broadcastSummarySchema>;
 export const broadcastPageSchema = pageOf(broadcastSummarySchema);
 
 export const listBroadcastsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50),
-  cursor: z.string().max(512).optional(),
-  status: broadcastStatusSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50).describe('Maximum broadcasts per page.'),
+  cursor: z.string().max(512).optional().describe('Cursor from the preceding page.'),
+  status: broadcastStatusSchema.optional().describe('Filter broadcasts by delivery status.'),
 });
 export type ListBroadcastsQuery = z.infer<typeof listBroadcastsQuerySchema>;
 
