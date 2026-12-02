@@ -19,6 +19,7 @@ import {
   emailTemplateSpecs,
   previewEmailSpec,
   sendTestEmailTool,
+  validateBroadcastSpec,
 } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
@@ -77,8 +78,12 @@ export interface McpTool {
 /** Tool output cap (characters): agents page with `limit` / `cursor` instead. */
 export const MAX_RESULT_CHARS = 100_000;
 
+function serializeToolText(value: unknown): string {
+  return maskCredentialText(typeof value === 'string' ? value : JSON.stringify(value));
+}
+
 export function text(value: unknown, isError = false): ToolResult {
-  const serialized = maskCredentialText(typeof value === 'string' ? value : JSON.stringify(value));
+  const serialized = serializeToolText(value);
   if (serialized.length <= MAX_RESULT_CHARS)
     return { content: [{ type: 'text', text: serialized }], isError };
   const preview = JSON.stringify({
@@ -88,6 +93,34 @@ export function text(value: unknown, isError = false): ToolResult {
     preview: serialized.slice(0, MAX_RESULT_CHARS - 400),
   });
   return { content: [{ type: 'text', text: preview }], isError };
+}
+
+function compactBroadcastChecks(value: unknown): unknown {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('checks' in value) ||
+    !Array.isArray(value.checks) ||
+    value.checks.length === 0 ||
+    serializeToolText(value).length <= MAX_RESULT_CHARS
+  ) {
+    return value;
+  }
+  const checks = value.checks;
+  const withChecks = (count: number) => ({
+    ...value,
+    checks: checks.slice(0, count),
+    checks_omitted: checks.length - count,
+  });
+  // Keep the longest prefix that fits alongside the full estimate and omitted count.
+  let low = 0;
+  let high = checks.length - 1;
+  while (low < high) {
+    const count = Math.ceil((low + high) / 2);
+    if (serializeToolText(withChecks(count)).length <= MAX_RESULT_CHARS) low = count;
+    else high = count - 1;
+  }
+  return withChecks(low);
 }
 
 function errorHint(
@@ -166,8 +199,10 @@ export async function runOperation(
   if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) {
+    const projected = project === undefined ? data : project(data);
     const output = text(
-      (project === undefined ? data : project(data)) ?? { ok: true, status: result.status },
+      (op.id === 'email.get_broadcasts_id_estimate' ? compactBroadcastChecks(projected) : projected) ??
+        { ok: true, status: result.status },
     );
     if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
       output.content.push({
@@ -540,6 +575,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   previewEmailSpec,
   ...emailTemplateSpecs,
   ...emailBroadcastSpecs,
+  validateBroadcastSpec,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {

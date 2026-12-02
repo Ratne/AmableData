@@ -72,6 +72,13 @@ export const previewEmailSpec = {
   hint: 'Use before saving or sending a draft. Request text by default and HTML when needed. For an agent without outbound permission, embedded resources outside the workspace are removed.',
 };
 
+export const validateBroadcastSpec = {
+  name: 'validate_broadcast',
+  operation: 'GET /broadcasts/{id}/estimate',
+  title: 'Validate a draft broadcast',
+  hint: 'Check the eligible audience, exclusions, quota, all blockers and content warnings before sending. If the diagnostic list exceeds the output budget, checks_omitted reports how many entries were left out. This tool does not queue or deliver email.',
+};
+
 const editWarning =
   'Edits can change messages in active automations or scheduled broadcasts. On HTTP 423, stop and tell the user who holds the edit lock.';
 const compiledWarning =

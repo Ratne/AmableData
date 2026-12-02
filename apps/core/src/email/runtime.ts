@@ -18,6 +18,7 @@ import { controlPlaneClient } from '../platform/client';
 import { createPlatformQuotaGuard } from '../platform/quota';
 import { ControlPlanePostShibaAdmin } from './postshiba-managed';
 import { postshibaSenderStore, workspaceTenantKey, workspaceWebhookSecret } from './postshiba-senders';
+import { MailError } from './context';
 import type {
   AutomationSink,
   CrmReader,
@@ -125,6 +126,18 @@ function unwrap<T>(result: CrmResult<unknown>): T {
   return result.value as T;
 }
 
+export function unwrapSegmentMemberIds(result: CrmResult<unknown>): string[] {
+  if (!result.ok && result.error.code === 'validation_failed') {
+    const savedSearchId = result.error.details?.find((detail) => detail.path === 'saved_search_id')?.message;
+    if (savedSearchId !== undefined) {
+      throw new MailError('invalid_segment', 409, 'Use a shared contact saved search for the broadcast segment.', {
+        saved_search_id: savedSearchId,
+      });
+    }
+  }
+  return unwrap<string[]>(result);
+}
+
 export function crmReader(env: Env, tenantId: string): CrmReader {
   const stub = (): DurableObjectStub<TenantDb> =>
     env.TENANT_DB.get(env.TENANT_DB.idFromName(tenantId));
@@ -142,7 +155,7 @@ export function crmReader(env: Env, tenantId: string): CrmReader {
       return unwrap(await stub().crm('esign.scheduledDeliveryStates', SYSTEM_ACTOR, { deliveries }));
     },
     async segmentMemberIds(segment) {
-      return unwrap<string[]>(await stub().crm('mail.segmentMemberIds', SYSTEM_ACTOR, { segment }));
+      return unwrapSegmentMemberIds(await stub().crm('mail.segmentMemberIds', SYSTEM_ACTOR, { segment }));
     },
     async recipientFacts(ids) {
       return unwrap<MailRecipientFacts[]>(await stub().crm('mail.recipientFacts', SYSTEM_ACTOR, { ids }));

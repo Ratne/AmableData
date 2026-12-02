@@ -19,6 +19,7 @@ import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit
 import { callMail } from '../email/http';
 import { sendTestEmail } from '../email/test-send';
 import { audit, getAuth, type AppEnv } from '../middleware';
+import { estimateWithChecks } from './estimate';
 
 /** Broadcast REST v2 routes, relative to /api/v2/t/{slug}. */
 export function registerBroadcastRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -98,7 +99,7 @@ export function registerBroadcastRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema },
       responses: { 200: json(broadcastEstimateSchema, 'The estimate') },
     }),
-    async (c) => c.json(await callMail(c, 'broadcasts.estimate', c.req.valid('param')), 200),
+    async (c) => c.json(await estimateWithChecks(c, c.req.valid('param').id), 200),
   );
   app.openapi(
     crmRoute('broadcasts:write', {

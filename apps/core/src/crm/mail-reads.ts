@@ -2,7 +2,8 @@ import type { BroadcastAudience, BroadcastSegment, Contact, SearchQuery } from '
 import { contactsByIds } from './contacts';
 import type { CrmContext } from './context';
 import { chunks, placeholders } from './db/sql';
-import { savedSearchMemberIds } from './saved-searches';
+import { CrmError, invalid } from './errors';
+import { getSavedSearch } from './saved-searches';
 import { matchingIds } from './search/query-builder';
 
 /**
@@ -26,13 +27,27 @@ export interface MailSendContact {
   company: { name: string; website: string | null } | null;
 }
 
+function sharedContactSearch(ctx: CrmContext, id: string): SearchQuery {
+  let saved: ReturnType<typeof getSavedSearch>;
+  try {
+    saved = getSavedSearch(ctx, { id });
+  } catch (error) {
+    if (error instanceof CrmError && error.code === 'not_found') {
+      throw invalid('saved_search_id', id);
+    }
+    throw error;
+  }
+  if (!saved.shared || saved.entity !== 'contact') throw invalid('saved_search_id', id);
+  return saved.query;
+}
+
 export function segmentMemberIds(
   ctx: CrmContext,
   input: { segment: BroadcastSegment; max?: number },
 ): string[] {
   const max = input.max ?? 100_000;
   if (input.segment.type === 'saved_search') {
-    return savedSearchMemberIds(ctx, { id: input.segment.saved_search_id, max });
+    return matchingIds(ctx, sharedContactSearch(ctx, input.segment.saved_search_id), max);
   }
   if (input.segment.type === 'audience') return audienceMemberIds(ctx, input.segment, max);
   const query: SearchQuery = {
@@ -59,22 +74,24 @@ function tagQuery(match: 'any' | 'all', tagIds: readonly string[]): SearchQuery 
 
 /** Union of the includes minus the union of the excludes, in include order. */
 function audienceMemberIds(ctx: CrmContext, audience: BroadcastAudience, max: number): string[] {
+  const includeSearches = audience.include_saved_search_ids.map((id) => sharedContactSearch(ctx, id));
+  const excludeSearches = audience.exclude_saved_search_ids.map((id) => sharedContactSearch(ctx, id));
   const included = new Set<string>();
   if (audience.include_tag_ids.length > 0) {
     for (const id of matchingIds(ctx, tagQuery(audience.tag_match, audience.include_tag_ids), max)) {
       included.add(id);
     }
   }
-  for (const savedSearchId of audience.include_saved_search_ids) {
-    for (const id of savedSearchMemberIds(ctx, { id: savedSearchId, max })) included.add(id);
+  for (const query of includeSearches) {
+    for (const id of matchingIds(ctx, query, max)) included.add(id);
   }
   if (included.size === 0) return [];
   const excluded = new Set<string>();
   if (audience.exclude_tag_ids.length > 0) {
     for (const id of matchingIds(ctx, tagQuery('any', audience.exclude_tag_ids), max)) excluded.add(id);
   }
-  for (const savedSearchId of audience.exclude_saved_search_ids) {
-    for (const id of savedSearchMemberIds(ctx, { id: savedSearchId, max })) excluded.add(id);
+  for (const query of excludeSearches) {
+    for (const id of matchingIds(ctx, query, max)) excluded.add(id);
   }
   const out: string[] = [];
   for (const id of included) {

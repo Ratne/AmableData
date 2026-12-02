@@ -291,11 +291,18 @@ export interface SendGate {
 
 /** Whether real (non-test) sends are allowed right now. */
 export function sendGate(deps: MailDeps, sending: SendingState): SendGate {
-  if (suspension(deps).suspended) return { canSend: false, blockReason: 'sending_suspended' };
-  if (sending.state === 'unverified') return { canSend: false, blockReason: 'domain_not_verified' };
+  const reason = sendGateReasons(deps, sending).next().value ?? null;
+  return { canSend: reason === null, blockReason: reason };
+}
+
+type SendGateReason = 'sending_suspended' | 'domain_not_verified' | 'missing_from_email' | 'from_domain_not_verified';
+
+export function* sendGateReasons(deps: MailDeps, sending: SendingState): Generator<SendGateReason, void> {
+  if (suspension(deps).suspended) yield 'sending_suspended';
+  if (sending.state === 'unverified') yield 'domain_not_verified';
   const from = getSetting(deps, 'from_email');
-  if (from === null) return { canSend: false, blockReason: 'missing_from_email' };
-  if (sending.state === 'verified') {
+  if (from === null) yield 'missing_from_email';
+  else if (sending.state === 'verified') {
     const domain = from.split('@')[1]?.toLowerCase() ?? '';
     const ok = sending.domains.some(
       (d) =>
@@ -303,9 +310,8 @@ export function sendGate(deps: MailDeps, sending: SendingState): SendGate {
         d.status === 'verified' &&
         (domain === d.hostname || domain.endsWith(`.${d.hostname}`)),
     );
-    if (!ok) return { canSend: false, blockReason: 'from_domain_not_verified' };
+    if (!ok) yield 'from_domain_not_verified';
   }
-  return { canSend: true, blockReason: null };
 }
 
 export function fromAddress(deps: MailDeps, fromName: string | null): string {

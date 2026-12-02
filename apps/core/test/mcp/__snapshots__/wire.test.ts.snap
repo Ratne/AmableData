@@ -800,6 +800,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "Validate a draft broadcast",
+    },
+    "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
+    "name": "validate_broadcast",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "CRM search reference",
     },
     "inputSchemaSha256": "125129a46f5b6aa1405c83dbd1d51b542e215e506c98b1d69a44f3860af63297",

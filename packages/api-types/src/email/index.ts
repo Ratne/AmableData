@@ -366,6 +366,24 @@ export const quotaDecisionSchema = z.object({
   reason: z.string().nullable(),
 });
 
+const broadcastBlockCodeSchema = z.enum([
+  'sending_suspended',
+  'domain_not_verified',
+  'missing_from_email',
+  'from_domain_not_verified',
+  'missing_physical_address',
+  'invalid_content',
+  'no_content',
+  'not_found',
+  'no_segment',
+  'invalid_segment',
+  'empty_segment',
+  'quota_denied',
+  'quota_paused',
+  'capacity_paused',
+]);
+export type BroadcastBlockCode = z.infer<typeof broadcastBlockCodeSchema>;
+
 export const broadcastEstimateSchema = z.object({
   segment_size: z.number().int(),
   eligible: z.number().int(),
@@ -380,8 +398,17 @@ export const broadcastEstimateSchema = z.object({
   }),
   quota: quotaDecisionSchema,
   can_send: z.boolean(),
-  /** First blocking problem: domain_not_verified, sending_suspended, missing_physical_address, quota_denied, empty_segment, no_content. */
-  block_reason: z.string().nullable(),
+  block_reason: broadcastBlockCodeSchema.nullable().describe('First blocker, in scheduling priority order.'),
+  blockers: z.array(z.object({
+    code: broadcastBlockCodeSchema,
+    message: z.string(),
+    saved_search_id: idSchema.optional(),
+  })).describe('Every blocking condition known to the scheduler.'),
+  checks: z.array(z.object({
+    code: z.string(),
+    severity: z.enum(['error', 'warning', 'info']),
+    message: z.string(),
+  })).describe('Authoring and preview checks for this broadcast.'),
 });
 export type BroadcastEstimate = z.infer<typeof broadcastEstimateSchema>;
 

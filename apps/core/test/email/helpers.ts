@@ -7,11 +7,13 @@ import {
   type QuotaGuard,
 } from '@amable/core';
 import { monotonicFactory } from 'ulid';
-import type { CrmActor } from '../../src/crm/context';
+import { SYSTEM_ACTOR, type CrmActor } from '../../src/crm/context';
+import { runCrmOp } from '../../src/crm/ops';
 import type { MailRecipientFacts, MailSendContact } from '../../src/crm/mail-reads';
 import type { MailDeps, SendingState, TenantUser } from '../../src/email/context';
 import { mailMigrations } from '../../src/email/db/migrations';
 import { runMailOp, type MailOpInput, type MailOpName, type MailOpOutput } from '../../src/email/ops';
+import { unwrapSegmentMemberIds } from '../../src/email/runtime';
 import type { Env } from '../../src/env';
 import { createNodeSqlDb, createTestTenant, type TestTenant } from '../crm/helpers';
 
@@ -106,7 +108,9 @@ export function createMailWorld(options: { verified?: boolean; crm?: TestTenant 
         Promise.resolve(runCrm<string | null>('booking.emailRecipient', { bookingId, contactId })),
       automationEmailExpired: (_requestedAt, notAfter) => Promise.resolve(Date.parse(notAfter) < clock.now),
       esignDeliveryStates: () => Promise.resolve([]),
-      segmentMemberIds: (segment) => Promise.resolve(runCrm<string[]>('mail.segmentMemberIds', { segment })),
+      segmentMemberIds: async (segment) => unwrapSegmentMemberIds(
+        runCrmOp({ db: crm.db, searchMode: crm.mode }, SYSTEM_ACTOR, 'mail.segmentMemberIds', { segment }),
+      ),
       recipientFacts: (ids) => Promise.resolve(runCrm<MailRecipientFacts[]>('mail.recipientFacts', { ids })),
       contactsForSend: (ids, actor) =>
         Promise.resolve(runCrm<MailSendContact[]>('mail.contactsForSend', { ids }, actor)),

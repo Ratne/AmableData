@@ -52,6 +52,8 @@ const estimate = (patch: Partial<BroadcastEstimate> = {}): BroadcastEstimate => 
   quota: { action: 'allow', reason: null },
   can_send: true,
   block_reason: null,
+  blockers: [],
+  checks: [],
   ...patch,
 });
 
