@@ -10,7 +10,7 @@ import type {
   UpdateContactInput,
 } from '@amable/api-types';
 import type { CrmContext } from './context';
-import { placeholders, type SqlValue } from './db/sql';
+import { chunks, placeholders, type SqlValue } from './db/sql';
 import { invalid, notFound } from './errors';
 import { emit } from './events';
 import { indexContactHashes } from './identity-hashes';
@@ -267,13 +267,12 @@ export function indexContact(ctx: CrmContext, id: string): void {
 // ------------------------------------------------------------ serialization
 
 export function serializeContacts(ctx: CrmContext, rows: ContactRow[]): Contact[] {
-  const ids = rows.map((r) => r.id);
+  const ids = [...new Set(rows.map((r) => r.id))];
   if (ids.length === 0) return [];
   const emails = new Map<string, Contact['emails']>(ids.map((id) => [id, []]));
   const phones = new Map<string, Contact['phones']>(ids.map((id) => [id, []]));
   const addresses = new Map<string, Contact['addresses']>(ids.map((id) => [id, []]));
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
+  for (const chunk of chunks(ids)) {
     const list = placeholders(chunk.length);
     for (const e of ctx.db.all<{
       contact_id: string;
@@ -374,10 +373,11 @@ export function getContact(
 }
 
 export function contactsByIds(ctx: CrmContext, ids: string[]): Contact[] {
-  if (ids.length === 0) return [];
-  const rows = ctx.db.all<ContactRow>(
-    `SELECT * FROM crm_contacts WHERE id IN (${placeholders(ids.length)})`,
-    ...ids,
+  const rows = chunks([...new Set(ids)]).flatMap((chunk) =>
+    ctx.db.all<ContactRow>(
+      `SELECT * FROM crm_contacts WHERE id IN (${placeholders(chunk.length)})`,
+      ...chunk,
+    ),
   );
   const byId = new Map(rows.map((r) => [r.id, r]));
   return serializeContacts(

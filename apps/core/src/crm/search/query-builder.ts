@@ -9,7 +9,7 @@ import type {
   TagCondition,
 } from '@amable/api-types';
 import type { CrmContext } from '../context';
-import { placeholders, type SqlValue } from '../db/sql';
+import type { SqlValue } from '../db/sql';
 import { CrmError, invalid } from '../errors';
 import { loadFieldDefs } from '../custom-fields/repo';
 import { kindOfType, maskValue } from '../custom-fields/validate';
@@ -470,6 +470,9 @@ function escapeLike(text: string): string {
 
 // ------------------------------------------------------------ conditions
 
+// Keep each list to one bound parameter, including when several filters share a statement.
+const BOUND_LIST = 'SELECT value FROM json_each(?)';
+
 function compileField(spec: FieldSpec, cond: FieldCondition, path: string): Fragment {
   const op = cond.operator;
   if (!spec.filterable) throw invalid(`${path}.field`, `${cond.field} cannot be filtered`);
@@ -498,6 +501,9 @@ function compileField(spec: FieldSpec, cond: FieldCondition, path: string): Frag
   const E = spec.expr;
   const textual = spec.kind === 'text' || spec.kind === 'enum' || spec.kind === 'id';
   const nocase = spec.kind === 'text' ? ' COLLATE NOCASE' : '';
+  // Match the precision of a bound JS number when JSON1 parses an integer exactly.
+  const boundList =
+    spec.kind === 'number' ? 'SELECT CAST(value AS REAL) FROM json_each(?)' : BOUND_LIST;
 
   switch (op) {
     case 'is_empty':
@@ -529,30 +535,26 @@ function compileField(spec: FieldSpec, cond: FieldCondition, path: string): Frag
     case 'ends_with':
       return withExpr(`$E LIKE ? ESCAPE '\\'`, E, `%${escapeLike(String(single()))}`);
     case 'in': {
-      const values = list();
+      const values = JSON.stringify(list());
       if (spec.kind === 'multi') {
         return withExpr(
-          `EXISTS (SELECT 1 FROM json_each($E) WHERE value IN (${placeholders(values.length)}))`,
+          `EXISTS (SELECT 1 FROM json_each($E) WHERE value IN (${BOUND_LIST}))`,
           E,
-          ...values,
+          values,
         );
       }
-      return withExpr(`$E${nocase} IN (${placeholders(values.length)})`, E, ...values);
+      return withExpr(`$E${nocase} IN (${boundList})`, E, values);
     }
     case 'not_in': {
-      const values = list();
+      const values = JSON.stringify(list());
       if (spec.kind === 'multi') {
         return withExpr(
-          `NOT EXISTS (SELECT 1 FROM json_each($E) WHERE value IN (${placeholders(values.length)}))`,
+          `NOT EXISTS (SELECT 1 FROM json_each($E) WHERE value IN (${BOUND_LIST}))`,
           E,
-          ...values,
+          values,
         );
       }
-      return withExpr(
-        `($E IS NULL OR $E${nocase} NOT IN (${placeholders(values.length)}))`,
-        E,
-        ...values,
-      );
+      return withExpr(`($E IS NULL OR $E${nocase} NOT IN (${boundList}))`, E, values);
     }
     case 'equals':
       if ((spec.kind === 'datetime_ms' || spec.kind === 'datetime_iso') && isDateOnly(value)) {
@@ -626,8 +628,8 @@ function compileExists(spec: FieldSpec, cond: FieldCondition, valuePath: string)
         throw invalid(valuePath, 'expected a non-empty array');
       }
       const values = cond.value.map((v) => transform(String(v)));
-      const clause = `EXISTS (${base} AND x.${exists.column} IN (${placeholders(values.length)}))`;
-      return frag(cond.operator === 'in' ? clause : `NOT ${clause}`, ...values);
+      const clause = `EXISTS (${base} AND x.${exists.column} IN (${BOUND_LIST}))`;
+      return frag(cond.operator === 'in' ? clause : `NOT ${clause}`, JSON.stringify(values));
     }
     default:
       throw invalid(
@@ -640,23 +642,23 @@ function compileExists(spec: FieldSpec, cond: FieldCondition, valuePath: string)
 function compileTags(entity: SearchEntity, cond: TagCondition, path: string): Fragment {
   if (entity !== 'contact') throw invalid(`${path}.type`, 'tag conditions only apply to contacts');
   const ids = [...new Set(cond.tag_ids)];
-  const inList = placeholders(ids.length);
+  const values = JSON.stringify(ids);
   switch (cond.match) {
     case 'any':
       return frag(
-        `EXISTS (SELECT 1 FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${inList}))`,
-        ...ids,
+        `EXISTS (SELECT 1 FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${BOUND_LIST}))`,
+        values,
       );
     case 'all':
       return frag(
-        `(SELECT COUNT(*) FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${inList})) = ?`,
-        ...ids,
+        `(SELECT COUNT(*) FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${BOUND_LIST})) = ?`,
+        values,
         ids.length,
       );
     case 'none':
       return frag(
-        `NOT EXISTS (SELECT 1 FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${inList}))`,
-        ...ids,
+        `NOT EXISTS (SELECT 1 FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id AND t.deleted_at IS NULL WHERE ct.contact_id = r.id AND ct.tag_id IN (${BOUND_LIST}))`,
+        values,
       );
   }
 }

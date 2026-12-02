@@ -10,7 +10,7 @@ import type {
   UpdateTagInput,
 } from '@amable/api-types';
 import type { CrmContext } from './context';
-import { placeholders } from './db/sql';
+import { chunks, placeholders } from './db/sql';
 import { CrmError, invalid, notFound } from './errors';
 import { emit } from './events';
 import { assertRef } from './refs';
@@ -401,8 +401,7 @@ export function removeTagsFromContact(
 
 function liveContactIds(ctx: CrmContext, ids: string[]): Set<string> {
   const live = new Set<string>();
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
+  for (const chunk of chunks(ids)) {
     for (const row of ctx.db.all<{ id: string }>(
       `SELECT id FROM crm_contacts WHERE deleted_at IS NULL AND id IN (${placeholders(chunk.length)})`,
       ...chunk,
@@ -451,8 +450,7 @@ export function removeTagFromContacts(
 
 export function tagIdsByContact(ctx: CrmContext, contactIds: string[]): Map<string, string[]> {
   const result = new Map<string, string[]>(contactIds.map((id) => [id, []]));
-  for (let i = 0; i < contactIds.length; i += 500) {
-    const chunk = contactIds.slice(i, i + 500);
+  for (const chunk of chunks([...result.keys()])) {
     const rows = ctx.db.all<{ contact_id: string; tag_id: string }>(
       `SELECT ct.contact_id, ct.tag_id FROM crm_contact_tags ct JOIN crm_tags t ON t.id = ct.tag_id
        WHERE t.deleted_at IS NULL AND ct.contact_id IN (${placeholders(chunk.length)})

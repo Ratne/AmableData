@@ -6,7 +6,7 @@ import type {
   UpdateCompanyInput,
 } from '@amable/api-types';
 import type { CrmContext } from './context';
-import { placeholders, type SqlValue } from './db/sql';
+import { chunks, placeholders, type SqlValue } from './db/sql';
 import { CrmError, notFound } from './errors';
 import { emit } from './events';
 import { prepareValues, readValues, searchableValues, writeValues } from './custom-fields/repo';
@@ -106,10 +106,11 @@ function serializeCompanies(ctx: CrmContext, rows: CompanyRow[]): Company[] {
 }
 
 export function companiesByIds(ctx: CrmContext, ids: string[]): Company[] {
-  if (ids.length === 0) return [];
-  const rows = ctx.db.all<CompanyRow>(
-    `${COMPANY_SELECT} WHERE r.id IN (${placeholders(ids.length)})`,
-    ...ids,
+  const rows = chunks(ids).flatMap((chunk) =>
+    ctx.db.all<CompanyRow>(
+      `${COMPANY_SELECT} WHERE r.id IN (${placeholders(chunk.length)})`,
+      ...chunk,
+    ),
   );
   const byId = new Map(rows.map((r) => [r.id, r]));
   return serializeCompanies(

@@ -16,7 +16,7 @@ import type {
   UpdateCustomFieldTabInput,
 } from '@amable/api-types';
 import type { CrmContext } from '../context';
-import { placeholders } from '../db/sql';
+import { chunks, placeholders } from '../db/sql';
 import { CrmError, invalid, invalidMany, notFound, type ErrorDetail } from '../errors';
 import { bool, parseJson, toIso } from '../util';
 import {
@@ -508,8 +508,7 @@ export function readValues(
   const result = new Map<string, CustomFieldValues>(ids.map((id) => [id, {}]));
   if (ids.length === 0) return result;
   const defs = new Map(loadFieldDefs(ctx, entity).map((d) => [d.id, d]));
-  for (let i = 0; i < ids.length; i += 500) {
-    const chunk = ids.slice(i, i + 500);
+  for (const chunk of chunks(ids)) {
     const rows = ctx.db.all<{
       entity_id: string;
       field_id: string;

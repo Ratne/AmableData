@@ -17,7 +17,10 @@ import type { Env } from '../../src/env';
 /** SqlDb over node:sqlite with savepoint-based nesting (mirrors transactionSync). */
 export function createNodeSqlDb(db = new DatabaseSync(':memory:')): SqlDb & { raw: DatabaseSync } {
   let depth = 0;
-  const bind = (params: SqlValue[]): SQLInputValue[] => params;
+  const bind = (params: SqlValue[]): SQLInputValue[] => {
+    if (params.length > 100) throw new RangeError(`Too many SQL parameters: ${params.length}`);
+    return params;
+  };
   return {
     raw: db,
     all<T extends object>(query: string, ...params: SqlValue[]): T[] {
