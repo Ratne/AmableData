@@ -1,4 +1,5 @@
-import type { Permission } from '@amable/core';
+import { ROLES, type Permission } from '@amable/core';
+import { z } from 'zod';
 import type { AuthContext, TenantContext } from '../middleware';
 import { builderOverview, widgetReference, widgetTypes } from './builder-reference';
 import { searchOperations, type Catalog, type CatalogOperation, type JsonObject } from './catalog';
@@ -26,12 +27,14 @@ interface ToolDefinition {
   readonly title: string;
   readonly description: string;
   readonly inputSchema: JsonObject;
+  readonly outputSchema?: JsonObject;
   readonly annotations: ToolAnnotations;
 }
 
 interface ToolResult {
   readonly content: Array<{ type: 'text'; text: string }>;
   readonly isError: boolean;
+  readonly structuredContent?: Record<string, unknown>;
 }
 
 /** Resolved by the MCP endpoint itself (API key, tenant) — only for tools that need scopes. */
@@ -51,6 +54,7 @@ export interface ToolContext {
 
 export interface McpTool {
   readonly definition: ToolDefinition;
+  readonly outputValidator?: z.ZodObject;
   /** The REST operation a curated tool runs. */
   readonly operation: CatalogOperation | null;
   visibleTo(granted: ReadonlySet<Permission>, policy?: ReturnType<typeof agentPolicy>): boolean;
@@ -823,6 +827,40 @@ const callTool: McpTool = {
   },
 };
 
+const mode = z.enum(['allow', 'deny', 'confirm']);
+const whoamiOutput = z.object({
+  workspace: z.object({ id: z.string(), slug: z.string(), name: z.string() }),
+  credential: z.enum(['api_key', 'app', 'session']),
+  api_key_id: z.string().optional(),
+  api_key: z
+    .object({
+      id: z.string(),
+      kind: z.enum(['api', 'agent']),
+      name: z.string(),
+      expires_at: z.number().int().nullable(),
+    })
+    .nullable(),
+  user: z.object({ id: z.string(), email: z.string(), name: z.string().nullable() }),
+  role: z.enum(ROLES),
+  permissions: z.array(z.string()),
+  classes: z.object({
+    read: mode,
+    write: mode,
+    publish: mode,
+    outbound: mode,
+    irreversible: mode,
+    money: mode,
+    admin: mode,
+    secret: mode,
+  }),
+  denied_classes: z.array(z.string()),
+  operations: z.object({
+    available: z.number().int().nonnegative(),
+    total: z.number().int().nonnegative(),
+  }),
+  tools: z.array(z.string()),
+});
+
 const whoamiTool: McpTool = {
   definition: {
     name: 'whoami',
@@ -830,6 +868,7 @@ const whoamiTool: McpTool = {
     description:
       'The workspace this MCP server is bound to, who created the API key, its role and the effective permissions (key scopes intersected with the creator role). Call it first to know what you can do.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    outputSchema: z.toJSONSchema(whoamiOutput) as JsonObject,
     annotations: {
       title: 'Workspace and permissions of this key',
       readOnlyHint: true,
@@ -839,28 +878,55 @@ const whoamiTool: McpTool = {
     },
   },
   operation: null,
+  outputValidator: whoamiOutput,
   visibleTo: () => true,
   run: (_args, ctx) => {
     const { auth, tenant } = requireCaller(ctx);
     const granted = tenant.permissions;
     const policy = agentPolicy(auth);
+    const defaultMode = policy === null ? 'allow' : 'deny';
+    const classes = {
+      read: 'allow',
+      write: 'allow',
+      publish: policy?.publish ?? defaultMode,
+      outbound: policy?.outbound ?? defaultMode,
+      irreversible: policy?.irreversible ?? defaultMode,
+      money: policy?.money ?? defaultMode,
+      admin: policy?.admin ?? defaultMode,
+      secret: 'deny',
+    } as const;
     const available = ctx.catalog.operations.filter(
       (o) => operationDenial(o, riskOf(o.id, ctx.catalog), granted, policy) === null,
     );
-    return Promise.resolve(
-      text({
-        workspace: tenant.tenant,
-        credential: auth.kind,
-        ...(auth.kind === 'api_key' ? { api_key_id: auth.apiKey.id } : {}),
-        user: { id: auth.user.id, email: auth.user.email, name: auth.user.name },
-        role: tenant.role,
-        permissions: [...granted].sort(),
-        operations: { available: available.length, total: ctx.catalog.operations.length },
-        tools: buildTools(ctx.catalog)
-          .filter((t) => t.visibleTo(granted, policy))
-          .map((t) => t.definition.name),
-      }),
-    );
+    const result = text({
+      workspace: tenant.tenant,
+      credential: auth.kind,
+      ...(auth.kind === 'api_key' ? { api_key_id: auth.apiKey.id } : {}),
+      api_key:
+        auth.apiKey === null
+          ? null
+          : {
+              id: auth.apiKey.id,
+              kind: auth.apiKey.kind,
+              name: auth.apiKey.name,
+              expires_at: auth.apiKey.expiresAt,
+            },
+      user: { id: auth.user.id, email: auth.user.email, name: auth.user.name },
+      role: tenant.role,
+      permissions: [...granted].sort(),
+      classes,
+      denied_classes: Object.keys(classes).filter(
+        (key) => classes[key as keyof typeof classes] === 'deny',
+      ),
+      operations: { available: available.length, total: ctx.catalog.operations.length },
+      tools: buildTools(ctx.catalog)
+        .filter((t) => t.visibleTo(granted, policy))
+        .map((t) => t.definition.name),
+    } satisfies z.infer<typeof whoamiOutput>);
+    const structuredContent = whoamiOutput.safeParse(JSON.parse(result.content[0]!.text));
+    if (!structuredContent.success)
+      return Promise.resolve(text({ error: 'result_too_large' }, true));
+    return Promise.resolve({ ...result, structuredContent: structuredContent.data });
   },
 };
 

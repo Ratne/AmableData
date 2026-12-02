@@ -58,7 +58,14 @@ export function registerTools(
     if (!visible && requestedTool !== name) continue;
     const inputSchema = schemas.get(tool);
     if (inputSchema === undefined) throw new Error(`Missing SDK schema for ${name}`);
-    server.registerTool(name, { title, description, inputSchema, annotations }, async (args) => {
+    const config = {
+      title,
+      description,
+      inputSchema,
+      outputSchema: tool.outputValidator,
+      annotations,
+    };
+    server.registerTool(name, config, async (args) => {
       const start = recordCall === undefined ? 0 : performance.now();
       const operation = tool.operation;
       const callDetails: McpCallDetails =

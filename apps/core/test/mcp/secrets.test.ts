@@ -258,6 +258,7 @@ describe('MCP secret handling', () => {
         },
         apiKey: {
           id: 'key-id',
+          name: 'Key fixture',
           tenantId: 'tenant-id',
           scopes: [],
           createdBy: 'user-id',

@@ -22,6 +22,7 @@ interface AuthSession {
 
 interface AuthApiKey {
   readonly id: string;
+  readonly name: string;
   readonly tenantId: string;
   readonly scopes: readonly string[];
   readonly createdBy: string;

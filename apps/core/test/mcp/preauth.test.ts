@@ -46,6 +46,7 @@ describe('MCP internal authentication hand-off', () => {
         },
         apiKey: {
           id: 'key-id',
+          name: 'Key fixture',
           tenantId: tenant.id,
           scopes: ['contacts:read'],
           createdBy: 'creator',

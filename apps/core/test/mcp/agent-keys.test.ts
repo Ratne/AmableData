@@ -262,3 +262,54 @@ describe('MCP agent policy', () => {
     },
   );
 });
+
+it('whoami returns an advertised, structured policy for the drafts key', async () => {
+  const { h, client, headers } = await setup('agent', '{}', ['contacts:read']);
+  const expiresAt = h.clock.now + 86_400_000;
+  await h.env.DB.prepare('UPDATE api_keys SET expires_at = ?').bind(expiresAt).run();
+  const listed = await client.post(MCP, { jsonrpc: '2.0', id: 1, method: 'tools/list' }, headers);
+  const { tools } = listed.body.result as { tools: { name: string; outputSchema?: unknown }[] };
+  expect(tools.find(({ name }) => name === 'whoami')?.outputSchema).toMatchObject({
+    type: 'object',
+    required: expect.arrayContaining(['api_key', 'classes', 'denied_classes', 'permissions']),
+  });
+  const result = await client.post(
+    MCP,
+    {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: { name: 'whoami' },
+    },
+    headers,
+  );
+  expect(result.status).toBe(200);
+  const value = result.body.result as {
+    isError: boolean;
+    structuredContent: unknown;
+    content: [{ text: string }];
+  };
+  expect(value.isError).toBe(false);
+  expect(value.structuredContent).toMatchObject({
+    api_key: { kind: 'agent', name: 'MCP fixture', expires_at: expiresAt },
+    role: 'owner',
+    permissions: ['contacts:read'],
+    classes: { read: 'allow', write: 'allow', publish: 'deny', outbound: 'deny', secret: 'deny' },
+    denied_classes: ['publish', 'outbound', 'irreversible', 'money', 'admin', 'secret'],
+  });
+  expect(JSON.parse(value.content[0].text)).toEqual(value.structuredContent);
+
+  const marker = 'amb_agent_' + 'X'.repeat(43);
+  await h.env.DB.prepare('UPDATE api_keys SET name = ?').bind(marker).run();
+  const masked = await client.post(
+    MCP,
+    { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'whoami' } },
+    headers,
+  );
+  expect(masked.status).toBe(200);
+  const payload = masked.body.result as { structuredContent: unknown; content: [{ text: string }] };
+  expect(payload.structuredContent).toMatchObject({
+    api_key: { name: '[hidden: read it in the web app]' },
+  });
+  expect(JSON.parse(payload.content[0].text)).toEqual(payload.structuredContent);
+});

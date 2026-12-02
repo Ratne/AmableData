@@ -308,12 +308,11 @@ describe('MCP wire contract', () => {
 
     const full = await list(fullKey);
     expect(full).toHaveLength(64);
-    expect(
-      full.every(
-        (tool) =>
-          Object.keys(tool).sort().join(',') === 'annotations,description,inputSchema,name,title',
-      ),
-    ).toBe(true);
+    for (const tool of full) {
+      const fields = ['annotations', 'description', 'inputSchema', 'name', 'title'];
+      if (tool.name === 'whoami') fields.push('outputSchema');
+      expect(Object.keys(tool).sort()).toEqual(fields.sort());
+    }
     expect(
       full.map(({ name, annotations, inputSchema }) => ({
         name,

@@ -86,6 +86,7 @@ async function resolveApiKey(
     session: null,
     apiKey: {
       id: key.id,
+      name: key.name,
       tenantId: key.tenantId,
       scopes: key.scopes.filter((s) => PERMISSION_SET.has(s)),
       createdBy: key.createdBy,
