@@ -1,16 +1,19 @@
 import type { EmailSendRequest, QuotaCheck } from '@amable/core';
 import { describe, expect, it } from 'vitest';
+import { messagesFor } from '../../src/booking/flow';
 import { emailRequest } from '../../src/booking/messages';
 import { parseEmailSendRequest } from '../../src/email/consumer';
+import { resumeParkedSends } from '../../src/email/scheduled-send-hold';
 import { setSetting, WARMUP_CAPS } from '../../src/email/settings';
-import { configureSender, createMailWorld, sendRequest } from './helpers';
+import { nextMonday, seedBooking, SOURCE } from '../booking/helpers';
+import { configureSender, createMailWorld, sendRequest, TENANT_ID } from './helpers';
 
 type World = ReturnType<typeof createMailWorld>;
 
 const TRANSACTIONAL: EmailSendRequest['source'] = {
   type: 'transactional',
-  purpose: 'booking',
-  referenceId: 'bkg_1',
+  purpose: 'checkout',
+  referenceId: 'checkout_fixture',
   userId: 'user_owner',
 };
 
@@ -36,8 +39,9 @@ async function send(
   id: string,
   contactId: string,
   source: EmailSendRequest['source'] = TRANSACTIONAL,
+  toEmail?: string,
 ) {
-  const base = sendRequest(contactId, { id, source });
+  const base = sendRequest(contactId, { id, source, ...(toEmail === undefined ? {} : { toEmail }) });
   const request = {
     ...base,
     content: { ...base.content, subject: 'Confirmed', body: BOOKING_DOC },
@@ -53,7 +57,58 @@ function row(world: World, requestId: string) {
   )[0];
 }
 
+function bookInvitee(world: World, email: string) {
+  const { eventType } = seedBooking(world.crm);
+  return world.crm.op('booking.book', {
+    eventTypeId: eventType.id,
+    start: nextMonday(world.clock.now, 10),
+    timeZone: 'Europe/Rome',
+    locale: 'en',
+    invitee: { given_name: 'Ada', family_name: '', email, phone: '' },
+    answers: { topic: 'Sales' },
+    source: SOURCE,
+    visitorId: null,
+    manageTokenHash: 'fixture',
+    externalBusy: {},
+    channel: 'public',
+  });
+}
+
 describe('transactional sends', () => {
+  it('holds queued booking mail for the registered invitee and honours reminder expiry', async () => {
+    const world = createMailWorld();
+    await configureSender(world);
+    world.hold.current = { generation: 1, held: true };
+    const outcome = bookInvitee(world, 'invitee@fixture.test');
+    expect(outcome.booking.status).toBe('confirmed');
+    const { email, reminders } = messagesFor({
+      outcome,
+      tenantId: TENANT_ID,
+      manageUrl: 'https://t.acme.test/b/acme/manage/fixture',
+      hostName: 'Alice',
+      now: world.clock.now,
+    });
+    const reminder = reminders[0]!;
+    world.crm.op('contacts.update', {
+      id: outcome.booking.contact_id!,
+      data: { emails: [{ email: 'different@fixture.test' }] },
+    });
+    world.clock.now = reminder.fireAt;
+    const batch = [email!, reminder.request].map((request) => ({ request, queueAttempts: 1 }));
+    expect(await world.op('send.process', { batch })).toMatchObject([
+      { status: 'parked' },
+      { status: 'parked' },
+    ]);
+    expect(world.provider.sent).toHaveLength(0);
+
+    world.clock.now = Date.parse(outcome.booking.starts_at) + 1;
+    world.hold.current = { generation: 1, held: false };
+    await resumeParkedSends(world.deps);
+    await world.drain();
+    expect(world.provider.sent.map(({ to }) => to)).toEqual(['invitee@fixture.test']);
+    expect(row(world, reminder.request.id)).toMatchObject({ status: 'skipped', status_reason: 'expired' });
+  });
+
   it('reach contacts who unsubscribed from marketing, without unsubscribe footer or headers', async () => {
     const world = createMailWorld();
     await configureSender(world);
@@ -145,13 +200,14 @@ describe('transactional sends', () => {
   it('booking emails render contact Liquid and reach unsubscribed invitees', async () => {
     const world = createMailWorld();
     await configureSender(world);
-    const contactId = world.contact({ email: 'ada@example.com', given: 'Ada' });
+    const { booking } = bookInvitee(world, 'ada@example.com');
+    const contactId = booking.contact_id!;
     world.crm.op('contacts.update', { id: contactId, data: { marketable_status: 'unsubscribed' } });
     const request = emailRequest({
-      id: 'booking:bkg_1:confirmation:0',
+      id: `booking:${booking.id}:confirmation:0`,
       tenantId: sendRequest(contactId).tenantId,
       contactId,
-      bookingId: 'bkg_1',
+      bookingId: booking.id,
       hostUserId: 'user_owner',
       kind: 'confirmation',
       messages: {
@@ -175,7 +231,7 @@ describe('transactional sends', () => {
     expect(request.source).toEqual({
       type: 'transactional',
       purpose: 'booking',
-      referenceId: 'bkg_1',
+      referenceId: booking.id,
       userId: 'user_owner',
     });
     const [outcome] = await world.op('send.process', { batch: [{ request, queueAttempts: 1 }] });
@@ -219,8 +275,8 @@ describe('undelivered transactional emails', () => {
     const bounced = world.contact({ email: 'bounced@example.com' });
     world.crm.op('contacts.update', { id: bounced, data: { marketable_status: 'bounced' } });
 
-    await send(world, 'ok', ok, esign);
-    await send(world, 'bounced', bounced, esign);
+    await send(world, 'ok', ok, esign, 'ok@example.com');
+    await send(world, 'bounced', bounced, esign, 'bounced@example.com');
     expect(reports).toEqual([
       {
         purpose: 'esign',

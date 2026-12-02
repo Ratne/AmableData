@@ -1,4 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { createSqlBackup } from '../../src/backup/sql-dump';
+import { nodeBackupSql } from '../backup/helpers';
+import { overrideAuthServices, type AuthServices } from '../../src/auth/services';
+import { runRenewalCharges } from '../../src/checkout/renewals';
+import type { StripeFetch } from '../../src/commerce/stripe/client';
+import { overrideCommerceRuntime } from '../../src/commerce/stripe/runtime';
+import { beginOutboundHoldRestore, finishOutboundHoldRestore } from '../../src/crm/outbound-hold';
+import type { Env } from '../../src/env';
 import {
   signStripePayload,
   verifyStripeSignature,
@@ -8,10 +16,11 @@ import { commerceWorld, DAY, failure, type CommerceWorld } from '../commerce/hel
 
 const BUYER = { email: 'buyer@example.com', given_name: 'Mary', family_name: 'Shelley' };
 
-function connectStripe(w: CommerceWorld): void {
+function connectStripe(w: CommerceWorld, accountId?: string): void {
   w.t.op('stripe.saveAccount', {
     tenantId: 'tenant_test',
     publishableKey: 'pk_test_0123456789abcdef',
+    ...(accountId === undefined ? {} : { accountId }),
     secret: { enc: 'enc:secret', hint: 'cdef' },
     webhook: { enc: 'enc:webhook', hint: 'wxyz' },
   });
@@ -470,9 +479,9 @@ describe('subscriptions bought through a checkout', () => {
 });
 
 describe('automatic charges and the subscription lifecycle', () => {
-  function renewalDue() {
+  function renewalDue(bill = true) {
     const w = commerceWorld();
-    connectStripe(w);
+    connectStripe(w, 'acct_fixture');
     const c = checkout(w, { items: [{ id: 'i1', kind: 'plan', ref_id: w.monthly }] });
     const prepared = prepare(w, c.id, 'h1');
     attach(w, prepared, 'pi_1');
@@ -480,8 +489,27 @@ describe('automatic charges and the subscription lifecycle', () => {
     const sub = w.t.op('subscriptions.list', { limit: 10, contact_id: prepared.contactId }).data[0];
     if (sub === undefined) throw new Error('no subscription');
     w.t.clock.now += 32 * DAY;
-    w.t.op('billing.run', {});
-    return { w, sub };
+    if (bill) w.t.op('billing.run', {});
+    return { w, sub, contactId: prepared.contactId };
+  }
+
+  async function fakeRenewals(w: CommerceWorld, fetch: StripeFetch, run: () => Promise<void>) {
+    overrideAuthServices(async () => ({}) as AuthServices);
+    overrideCommerceRuntime(() => ({
+      now: () => w.t.clock.now,
+      limiter: {} as never,
+      secretBox: {
+        encrypt: async (value: string) => `synthetic:${value}`,
+        decrypt: async (value: string) => value.replace(/^synthetic:/, ''),
+      } as never,
+      fetch,
+    }));
+    try {
+      await run();
+    } finally {
+      overrideCommerceRuntime(null);
+      overrideAuthServices(null);
+    }
   }
 
   it('does not charge the saved card after a pause or an immediate cancellation', () => {
@@ -495,6 +523,20 @@ describe('automatic charges and the subscription lifecycle', () => {
       data: { at_period_end: false },
     });
     expect(cancelled.w.t.op('commerce.chargesDue', {})).toHaveLength(0);
+  });
+
+  it('settles the final used period after a subscription ends naturally', async () => {
+    const { w, sub } = renewalDue();
+    w.t.op('subscriptions.cancel', { id: sub.id, data: { at_period_end: true } });
+    w.t.clock.now += 35 * DAY;
+    w.t.op('billing.run', {});
+    expect(w.t.op('subscriptions.get', { id: sub.id }).status).toBe('cancelled');
+    await fakeRenewals(w, async () =>
+      Response.json({ id: 'pi_final_period', status: 'succeeded', amount_received: 10_000 }),
+      async () => {
+        expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      },
+    );
   });
 
   it('keeps the attempt when nothing was charged (Stripe disconnected)', () => {
@@ -518,6 +560,243 @@ describe('automatic charges and the subscription lifecycle', () => {
   it('passes the buyer email for the Stripe receipt', () => {
     const { w } = renewalDue();
     expect(w.t.op('commerce.chargesDue', {})[0]?.receiptEmail).toBe(BUYER.email);
+  });
+
+  it('waits during a hold and reuses the same Stripe request after an ambiguous response', async () => {
+    const { w, contactId } = renewalDue();
+    const requests: Array<{ key: string | null; body: string }> = [];
+    await fakeRenewals(w, async (_url, init) => {
+      requests.push({ key: new Headers(init?.headers).get('idempotency-key'), body: String(init?.body) });
+      if (requests.length === 1) throw new Error('synthetic response interrupted');
+      return Response.json({ id: 'pi_renewal', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(new URLSearchParams(requests[0]?.body).get('receipt_email')).toBe(BUYER.email);
+      w.t.op('contacts.update', { id: contactId, data: { emails: [{ email: 'changed@example.test' }] } }, {
+        type: 'api_key', id: 'fixture', canReadSensitive: false, suppressOutbound: true,
+      });
+      w.t.clock.now += 16 * 60_000;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toHaveLength(1);
+      const { generation } = w.t.op('workspace.outboundHold.status', {});
+      w.t.op('workspace.outboundHold.approve', { generation });
+      w.t.clock.now += 16 * 60_000;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual(requests[0]);
+    });
+  });
+
+  it('requires reconciliation immediately on a Stripe idempotency mismatch', async () => {
+    const { w } = renewalDue();
+    let requests = 0;
+    await fakeRenewals(w, async () => {
+      requests++;
+      return Response.json({ error: { type: 'idempotency_error', message: 'Different parameters' } }, { status: 400 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      w.t.clock.now += 16 * 60_000;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toBe(1);
+    });
+  });
+
+  it('stops replay after the Stripe key expires and allows a verified event to settle the order', async () => {
+    const { w, contactId } = renewalDue();
+    const requests: Array<{ order: string | null; attempt: string | null; key: string | null }> = [];
+    await fakeRenewals(w, async (_url, init) => {
+      const body = new URLSearchParams(String(init?.body));
+      requests.push({
+        order: body.get('metadata[amable_order]'),
+        attempt: body.get('metadata[amable_attempt]'),
+        key: new Headers(init?.headers).get('idempotency-key'),
+      });
+      return Response.json({ error: { type: 'api_error', message: 'Indeterminate result' } }, { status: 500 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      w.t.clock.now += 16 * 60_000;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toEqual(requests[0]);
+      const request = requests[0]!;
+      expect(request.attempt).toBe('1');
+      expect(w.t.op('orders.get', { id: request.order! }).status).toBe('unpaid');
+      const subscription = w.t.op('subscriptions.list', { limit: 10, contact_id: contactId }).data[0];
+      expect(subscription?.status).toBe('active');
+      w.t.clock.now += DAY + 1;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toHaveLength(2);
+      expect(w.t.op('stripe.event', {
+        type: 'intent',
+        intent: {
+          intentId: 'pi_renewal',
+          kind: 'payment',
+          status: 'succeeded',
+          amountReceived: 10_000,
+          customerId: 'cus_1',
+          paymentMethodId: 'pm_1',
+          failureMessage: null,
+        },
+        metadata: { amable_kind: 'renewal', amable_order: request.order!, amable_attempt: '1' },
+      })).toEqual({ handled: true });
+      expect(w.t.op('orders.get', { id: request.order! }).status).toBe('paid');
+    });
+  });
+
+  it('looks up the same processing intent instead of creating a second charge', async () => {
+    const { w } = renewalDue();
+    const requests: Array<{ method: string | undefined; url: string }> = [];
+    await fakeRenewals(w, async (url, init) => {
+      requests.push({ method: init?.method, url });
+      return Response.json({
+        id: 'pi_pending',
+        status: init?.method === 'POST' ? 'processing' : 'succeeded',
+        amount_received: init?.method === 'POST' ? 0 : 10_000,
+      });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      w.t.op('stripe.saveAccount', {
+        tenantId: 'tenant_test', publishableKey: 'pk_test_rotated', accountId: 'acct_fixture',
+        secret: null, webhook: null,
+      });
+      w.t.clock.now += DAY + 1;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(requests).toEqual([
+        { method: 'POST', url: 'https://api.stripe.com/v1/payment_intents' },
+        { method: 'GET', url: 'https://api.stripe.com/v1/payment_intents/pi_pending' },
+      ]);
+    });
+  });
+
+  it('does not retry an uncertain payment using a new unverified Stripe credential', async () => {
+    const { w } = renewalDue();
+    let payments = 0;
+    await fakeRenewals(w, async () => {
+      payments += 1;
+      throw new Error('synthetic response interrupted');
+    }, async () => {
+      await runRenewalCharges({} as Env, w.t.op);
+      w.t.op('stripe.saveAccount', {
+        tenantId: 'tenant_test', publishableKey: 'pk_test_0123456789abcdef',
+        secret: { enc: 'enc:fixture-rotated', hint: 'test' }, webhook: null,
+      });
+      w.t.clock.now += 16 * 60_000;
+      await runRenewalCharges({} as Env, w.t.op);
+      expect(payments).toBe(1);
+      expect(w.t.db.all('SELECT reconcile_at FROM stripe_renewal_attempts'))
+        .toEqual([{ reconcile_at: expect.any(Number) }]);
+    });
+  });
+
+  it('records an Intent requiring customer action for reconciliation without starting another charge', async () => {
+    const { w } = renewalDue();
+    let payments = 0;
+    await fakeRenewals(w, async () => {
+      payments += 1;
+      return Response.json({ id: 'pi_requires_action', status: 'requires_action', amount_received: 0 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(w.t.db.all('SELECT stripe_intent_id, reconcile_at FROM stripe_renewal_attempts'))
+        .toEqual([{ stripe_intent_id: 'pi_requires_action', reconcile_at: expect.any(Number) }]);
+      w.t.clock.now += 2 * DAY;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(payments).toBe(1);
+    });
+  });
+
+  it('retrieves a previously settled charge after restoring an older order snapshot', async () => {
+    const { w } = renewalDue();
+    const backup = createSqlBackup(nodeBackupSql(w.t.db.raw), {
+      metaTable: 'tenant_meta',
+      exclude: ['stripe_renewal_attempts'],
+    });
+    const snapshot = backup.dump(null);
+    expect(snapshot.next).toBeNull();
+    const requests: string[] = [];
+    await fakeRenewals(w, async (_url, init) => {
+      requests.push(init?.method ?? '');
+      return Response.json({ id: 'pi_original', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      backup.wipe();
+      for (const { table, row } of snapshot.rows) backup.restore(table, [row]);
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(requests).toEqual(['POST', 'GET']);
+    });
+  });
+
+  it('does not charge a billing period again after a restore regenerates its order', async () => {
+    const { w } = renewalDue(false);
+    const backup = createSqlBackup(nodeBackupSql(w.t.db.raw), {
+      metaTable: 'tenant_meta', exclude: ['stripe_renewal_attempts'],
+    });
+    const snapshot = backup.dump(null);
+    expect(snapshot.next).toBeNull();
+    const renewal = () => w.t.db.all<{ id: string }>(
+      'SELECT id FROM crm_orders WHERE next_charge_at IS NOT NULL',
+    )[0]?.id;
+    let payments = 0;
+    await fakeRenewals(w, async () => {
+      payments += 1;
+      return Response.json({ id: `pi_fixture_${payments}`, status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      w.t.op('billing.run', {});
+      const original = renewal();
+      expect(original).toBeDefined();
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      backup.wipe();
+      for (const { table, row } of snapshot.rows) backup.restore(table, [row]);
+      w.t.op('billing.run', {});
+      expect(renewal()).toBeDefined();
+      expect(renewal()).not.toBe(original);
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(payments).toBe(1);
+    });
+  });
+
+  it('keeps authorized renewals pending until the workspace restore finishes', async () => {
+    const { w } = renewalDue();
+    const restore = beginOutboundHoldRestore(w.t.ctx());
+    let payments = 0;
+    await fakeRenewals(w, async (_url, init) => {
+      payments += 1;
+      expect(new URLSearchParams(String(init?.body)).has('receipt_email')).toBe(false);
+      return Response.json({ id: 'pi_after_restore', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(payments).toBe(0);
+      expect(finishOutboundHoldRestore(w.t.ctx(), restore!)).toBe(true);
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(payments).toBe(1);
+    });
+  });
+
+  it('still settles an authorized renewal without sending a CRM receipt address during a hold', async () => {
+    const { w } = renewalDue();
+    w.t.op('contacts.create', { given_name: 'Restricted fixture' }, {
+      type: 'api_key', id: 'fixture', canReadSensitive: false, suppressOutbound: true,
+    });
+    const requests: URLSearchParams[] = [];
+    overrideAuthServices(async () => ({}) as AuthServices);
+    overrideCommerceRuntime(() => ({
+      now: () => w.t.clock.now,
+      limiter: {} as never,
+      secretBox: { decrypt: async () => 'sk_test_local_fixture' } as never,
+      fetch: async (_url, init) => {
+        requests.push(new URLSearchParams(String(init?.body)));
+        return Response.json({ id: 'pi_renewal', status: 'succeeded', amount_received: 10_000 });
+      },
+    }));
+    try {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+    } finally {
+      overrideCommerceRuntime(null);
+      overrideAuthServices(null);
+    }
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.get('receipt_email')).toBeNull();
+    expect(requests[0]?.get('customer')).toBe('cus_1');
+    expect(requests[0]?.get('payment_method')).toBe('pm_1');
   });
 });
 

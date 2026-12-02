@@ -31,6 +31,7 @@ export const bookingOps = {
   'booking.cancel': bookings.cancelBooking,
   'booking.listBookings': bookings.listBookings,
   'booking.getBooking': bookings.getBooking,
+  'booking.emailRecipient': bookings.bookingEmailRecipient,
   'booking.bookingContext': bookings.bookingContext,
   'booking.manageContext': bookings.manageContext,
   // CRM appointments linked to bookings

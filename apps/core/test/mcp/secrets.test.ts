@@ -1086,6 +1086,9 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         "403 risk_class_disabled": [
           "crm.get_address_suggestions",
           "crm.post_commerce_stripe_check",
+          "publishing.get_booking_calendars_calendar_id_sync",
+          "publishing.get_booking_event_types_event_type_id_availability",
+          "check_availability",
         ],
         "403 secret_operation_not_allowed": [
           "crm.get_automations_id_signing_secret",
@@ -1122,10 +1125,8 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "analytics.get_analytics_tracking_domains_id",
           "publishing.get_booking_calendars_calendar_id",
           "publishing.get_booking_calendars_calendar_id_availability",
-          "publishing.get_booking_calendars_calendar_id_sync",
           "publishing.get_booking_event_types_event_type_id",
           "publishing.get_booking_event_types_event_type_id_embed",
-          "publishing.get_booking_event_types_event_type_id_availability",
           "publishing.get_bookings_booking_id",
           "publishing.get_page_folders_id",
           "publishing.get_media_id_content",
@@ -1135,7 +1136,6 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "publishing.get_esign_requests_request_id_document",
           "publishing.get_shortlinks_id_stats",
           "get_broadcast_stats",
-          "check_availability",
         ],
         "422 validation_failed": [
           "crm.get_conversations_channels_channel_templates",

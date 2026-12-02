@@ -13,6 +13,7 @@ import {
 } from '../../src/automation/ops';
 import { ENGINE_ACTOR, type EnginePorts, type FetchFn } from '../../src/automation/ports';
 import type { SqlDb, SqlValue } from '../../src/crm/db/sql';
+import { holdOutbound } from '../../src/crm/outbound-hold';
 import { runCrmOp, type CrmResult } from '../../src/crm/ops';
 import type { Env } from '../../src/env';
 import { createNodeSqlDb, createTestTenant, type TestTenant } from '../crm/helpers';
@@ -32,6 +33,9 @@ export interface EngineHarness {
   alarm: { at: number | null };
   quota: { decision: QuotaDecision; checks: number };
   fetchCalls: Array<{ url: string; init: RequestInit | undefined }>;
+  holdOutbound(): void;
+  approveOutbound(): void;
+  onCrmCall(fn: (op: string) => void): void;
   setFetch(fn: FetchFn): void;
   /** Makes CRM calls of `op` fail with a transport error `times` times. */
   failCrm(op: string, times: number): void;
@@ -89,12 +93,14 @@ export function createEngineHarness(
   let fetchImpl: FetchFn = () => Promise.resolve(new Response('ok', { status: 200 }));
   const failures = new Map<string, number>();
   const lost = new Map<string, number>();
+  let onCrmCall: ((op: string) => void) | undefined;
   const nextId = monotonicFactory();
 
   const engine = new AutomationEngine(db, {
     tenantId: 'tenant_1',
     crm: {
       call: (op: string, input: unknown): Promise<CrmResult<unknown>> => {
+        onCrmCall?.(op);
         const left = failures.get(op) ?? 0;
         if (left > 0) {
           failures.set(op, left - 1);
@@ -179,6 +185,14 @@ export function createEngineHarness(
     alarm,
     quota,
     fetchCalls,
+    holdOutbound: () => holdOutbound(tenant.ctx()),
+    approveOutbound: () => {
+      const { generation } = tenant.op('workspace.outboundHold.status', {});
+      tenant.op('workspace.outboundHold.approve', { generation });
+    },
+    onCrmCall: (fn) => {
+      onCrmCall = fn;
+    },
     setFetch: (fn) => {
       fetchImpl = fn;
     },

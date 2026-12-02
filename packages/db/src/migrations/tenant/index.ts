@@ -29,6 +29,8 @@ import { t0027WebSales } from './0027_web_sales';
 import { t0028WebSuppressions } from './0028_web_suppressions';
 import { t0029CheckoutConnections } from './0029_checkout_connections';
 import { t0030OutboxOrigin } from './0030_outbox_origin';
+import { t0031OutboundHoldPeriods } from './0031_outbound_hold_periods';
+import { t0032StripeRenewalAttempts } from './0032_stripe_renewal_attempts';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -65,4 +67,6 @@ export const tenantMigrations: readonly Migration[] = [
   t0028WebSuppressions,
   t0029CheckoutConnections,
   t0030OutboxOrigin,
+  t0031OutboundHoldPeriods,
+  t0032StripeRenewalAttempts,
 ];

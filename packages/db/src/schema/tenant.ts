@@ -20,6 +20,12 @@ export const tenantMeta = sqliteTable('tenant_meta', {
   value: text('value').notNull(),
 });
 
+export const mcpOutboundHoldPeriods = sqliteTable('mcp_outbound_hold_periods', {
+  generation: integer('generation').primaryKey(),
+  startedAt: integer('started_at').notNull(),
+  endedAt: integer('ended_at'),
+});
+
 export const crmLeadSources = sqliteTable('crm_lead_sources', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),

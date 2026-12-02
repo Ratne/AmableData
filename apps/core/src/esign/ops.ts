@@ -42,6 +42,7 @@ export const esignOps = {
   'esign.signer.file': signing.signerFile,
   // TenantDb alarm
   'esign.due': due.esignDue,
+  'esign.scheduledDeliveryStates': due.scheduledDeliveryStates,
   'esign.markNotified': due.markNotified,
   'esign.mailUndelivered': due.mailUndelivered,
   'esign.finalizeContext': due.finalizeContext,

@@ -51,6 +51,7 @@ export const checkoutOps = {
   'checkout.offerNext': offers.offerNext,
   // Stripe account, webhooks and automatic renewals
   'stripe.account': stripe.stripeAccount,
+  'stripe.renewalAccount': stripe.stripeRenewalAccount,
   'stripe.settings': stripe.stripeSettings,
   'stripe.saveAccount': stripe.saveStripeAccount,
   'stripe.clearAccount': stripe.clearStripeAccount,
@@ -60,6 +61,7 @@ export const checkoutOps = {
   'stripe.refundPlan': charges.stripeRefundPlan,
   'stripe.refundSync': charges.syncStripeRefund,
   'commerce.chargesDue': charges.chargesDue,
+  'commerce.prepareRenewalAttempt': charges.prepareRenewalAttempt,
   'commerce.chargeResult': charges.chargeResult,
 } satisfies Record<string, (ctx: CrmContext, input: never) => unknown>;
 

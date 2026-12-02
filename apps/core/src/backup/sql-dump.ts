@@ -47,6 +47,8 @@ export interface BackupTable {
 export interface SqlBackupOptions {
   /** Key/value meta table: `schema_version` is never wiped nor restored. */
   metaTable: string;
+  /** Live metadata carried through restores and omitted from backup exports. */
+  preservedMetaKeys?: readonly string[];
   /** Tables left out of the dump (migration bookkeeping). */
   exclude?: readonly string[];
 }
@@ -183,15 +185,21 @@ export function dumpPage(
     const table = tables[index] as BackupTable;
     const want = maxRows - rows.length;
     const name = quoteIdent(table.name);
+    const preserved = table.name === options.metaTable ? (options.preservedMetaKeys ?? []) : [];
+    const keyFilter = preserved.length ? `key NOT IN (${preserved.map(() => '?').join(', ')})` : '';
     const batch = table.withoutRowid
       ? sql.query(
-          `SELECT * FROM ${name} ORDER BY ${table.pk.map(quoteIdent).join(', ') || '1'} LIMIT ? OFFSET ?`,
+          `SELECT * FROM ${name}${keyFilter === '' ? '' : ` WHERE ${keyFilter}`}
+           ORDER BY ${table.pk.map(quoteIdent).join(', ') || '1'} LIMIT ? OFFSET ?`,
+          ...preserved,
           want,
           after,
         )
       : sql.query(
-          `SELECT rowid AS ${ROWID}, * FROM ${name} WHERE rowid > ? ORDER BY rowid LIMIT ?`,
+          `SELECT rowid AS ${ROWID}, * FROM ${name} WHERE rowid > ?${keyFilter === '' ? '' : ` AND ${keyFilter}`}
+           ORDER BY rowid LIMIT ?`,
           after,
+          ...preserved,
           want,
         );
     let taken = 0;
@@ -218,14 +226,18 @@ export function dumpPage(
   return { rows, next: null };
 }
 
-/** Deletes every row of every dumped table (children first), keeping `schema_version`. */
+/** Deletes dumped rows (children first), keeping live metadata and schema_version. */
 function wipeForRestore(sql: BackupSql, options: SqlBackupOptions): void {
   const tables = listBackupTables(sql, options.exclude).reverse();
   sql.transaction(() => {
     sql.query(`PRAGMA defer_foreign_keys = ON`);
     for (const table of tables) {
       if (table.name === options.metaTable) {
-        sql.query(`DELETE FROM ${quoteIdent(table.name)} WHERE key <> 'schema_version'`);
+        const keys = ['schema_version', ...(options.preservedMetaKeys ?? [])];
+        sql.query(
+          `DELETE FROM ${quoteIdent(table.name)} WHERE key NOT IN (${keys.map(() => '?').join(', ')})`,
+          ...keys,
+        );
       } else {
         sql.query(`DELETE FROM ${quoteIdent(table.name)}`);
       }
@@ -245,7 +257,13 @@ function restoreRows(
   const isMeta = table.name === options.metaTable;
   const groups = new Map<string, BackupRow[]>();
   for (const row of rows) {
-    if (isMeta && row['key'] === 'schema_version') continue;
+    const key = row['key'];
+    if (
+      isMeta &&
+      typeof key === 'string' &&
+      (key === 'schema_version' || options.preservedMetaKeys?.includes(key))
+    )
+      continue;
     const columns = Object.keys(row);
     for (const column of columns) {
       if (!table.columns.includes(column)) {
@@ -291,18 +309,49 @@ export interface SqlBackup {
   dump(cursor: DumpCursor | null): DumpPage;
   wipe(): void;
   restore(table: string, rows: readonly BackupRow[]): number;
+  fenceRestore(generation: number): void;
+  requireRestore(generation: number): void;
 }
+
+export const BACKUP_RESTORE_FENCE_KEY = 'backup.restore_fence';
 
 export function createSqlBackup(sql: BackupSql, options: SqlBackupOptions): SqlBackup {
   const resolved: SqlBackupOptions = {
     ...options,
     exclude: options.exclude ?? ['do_migrations'],
   };
+  const meta = quoteIdent(resolved.metaTable);
+  const requireRestore = (generation: number): void => {
+    const [row] = sql.query(`SELECT value FROM ${meta} WHERE key = ?`, BACKUP_RESTORE_FENCE_KEY);
+    if (
+      !Number.isSafeInteger(generation) ||
+      generation <= 0 ||
+      row?.['value'] !== String(generation)
+    ) {
+      throw new Error('Workspace backup restore authorization changed.');
+    }
+  };
   return {
     info: () => dumpInfo(sql, resolved),
     dump: (cursor) => dumpPage(sql, resolved, cursor),
     wipe: () => wipeForRestore(sql, resolved),
     restore: (table, rows) => restoreRows(sql, resolved, table, rows),
+    fenceRestore(generation) {
+      if (!Number.isSafeInteger(generation) || generation <= 0) {
+        throw new Error('Invalid workspace backup restore generation.');
+      }
+      sql.transaction(() => {
+        sql.query(
+          `INSERT INTO ${meta} (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value
+           WHERE CAST(value AS INTEGER) < CAST(excluded.value AS INTEGER)`,
+          BACKUP_RESTORE_FENCE_KEY,
+          String(generation),
+        );
+        requireRestore(generation);
+      });
+    },
+    requireRestore,
   };
 }
 

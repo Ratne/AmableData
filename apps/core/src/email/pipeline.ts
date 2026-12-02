@@ -27,6 +27,21 @@ import {
   sendGate,
   tenantTimeZone,
 } from './settings';
+import {
+  canonicalScheduledDelivery,
+  claimParkedProvider,
+  isEsignDeliveryCandidate,
+  isScheduledEmail,
+  parkScheduledSend,
+  parkedSendOutcome,
+  prepareScheduledProvider,
+  readAutomationExpiry,
+  readEsignDeliveryStates,
+  readOutboundHold,
+  recordParkedDisposition,
+  releaseParkedProvider,
+  stillApproved,
+} from './scheduled-send-hold';
 import { getMessageRow, isSuppressed, suppress, suppressionReason, type MessageRow } from './suppressions';
 import { MESSAGE_ID_ARG } from './webhooks';
 
@@ -48,7 +63,7 @@ const UNDELIVERABLE = new Set(['bounced', 'complained']);
 const TRANSACTIONAL_BLOCKING_SUPPRESSIONS = new Set(['bounce', 'complaint', 'manual']);
 
 export type SendOutcome =
-  | { readonly id: string; readonly action: 'ack'; readonly status: MessageRow['status'] | 'duplicate' }
+  | { readonly id: string; readonly action: 'ack'; readonly status: MessageRow['status'] | 'duplicate' | 'parked' }
   | { readonly id: string; readonly action: 'retry'; readonly delaySeconds: number; readonly reason: string };
 
 /** Plan cap behind a quota pause (`hourly_cap_reached` / `daily_cap_reached`), null for the wallet. */
@@ -96,16 +111,19 @@ function finish(
   reason: string | null,
   extra: { email?: string | null; subject?: string | null } = {},
 ): SendOutcome {
-  deps.db.run(
-    `UPDATE mail_messages SET status = ?, status_reason = ?, lease_until = NULL,
-            email = COALESCE(?, email), subject = COALESCE(?, subject), updated_at = ? WHERE id = ?`,
-    status,
-    reason,
-    extra.email ?? null,
-    extra.subject ?? null,
-    deps.now(),
-    row.id,
-  );
+  deps.db.transaction(() => {
+    deps.db.run(
+      `UPDATE mail_messages SET status = ?, status_reason = ?, lease_until = NULL,
+              email = COALESCE(?, email), subject = COALESCE(?, subject), updated_at = ? WHERE id = ?`,
+      status,
+      reason,
+      extra.email ?? null,
+      extra.subject ?? null,
+      deps.now(),
+      row.id,
+    );
+    recordParkedDisposition(deps, row.request_id, status);
+  });
   return { id: row.request_id, action: 'ack', status };
 }
 
@@ -173,6 +191,9 @@ function primaryEmail(data: MailSendContact): string | null {
 }
 
 function recipientEmail(data: MailSendContact, request: EmailSendRequest): string | null {
+  if (request.source.type === 'transactional' && request.source.purpose === 'esign') {
+    return request.toEmail === undefined ? null : normalizeEmail(request.toEmail) || null;
+  }
   if (request.source.type === 'transactional' && request.toEmail !== undefined) {
     const wanted = normalizeEmail(request.toEmail);
     if (data.contact.emails.some((e) => normalizeEmail(e.email) === wanted)) return wanted;
@@ -186,21 +207,50 @@ export async function processSends(
 ): Promise<SendOutcome[]> {
   if (batch.length === 0) return [];
   pruneCounters(deps);
-  const sending: SendingState = await deps.sending();
-  const contactIds = [...new Set(batch.map((b) => b.request.contactId))];
+  const canonical = await Promise.all(batch.map(({ request }) => canonicalScheduledDelivery(deps, request)));
+  const requests = canonical.filter((item): item is EmailSendRequest => !('action' in item));
+  const states = await readEsignDeliveryStates(deps, requests);
+  const deliveries = canonical.map((request) => {
+    if ('action' in request) return request;
+    const signature = isEsignDeliveryCandidate(request)
+      ? (states.get(request.id) ?? 'unresolved') : null;
+    return { request, signature, scheduled: isScheduledEmail(request) || signature === 'scheduled' };
+  });
+  const hold = deliveries.some((item) => !('action' in item) && item.scheduled) ? await readOutboundHold(deps) : null;
+  let generation = hold?.held === false ? hold.generation : null;
+  const contactIds = [...new Set(deliveries.flatMap((item) => {
+    if ('action' in item) return [];
+    const { request, signature, scheduled } = item;
+    return signature === 'expired' || signature === 'unresolved' || (scheduled && generation === null)
+      ? [] : [request.contactId];
+  }))];
+  const sending = contactIds.length === 0 ? null : await deps.sending();
   const contacts = new Map(
-    (await deps.crm.contactsForSend(contactIds)).map((c) => [c.contact.id, c] as const),
+    (contactIds.length === 0 ? [] : await deps.crm.contactsForSend(contactIds)).map((c) => [c.contact.id, c] as const),
   );
   const ownerIds = [
     ...new Set(
       [...contacts.values()].map((c) => c.contact.owner_id).filter((id): id is string => id !== null),
     ),
   ];
-  const owners = new Map((await deps.users.users(ownerIds)).map((u) => [u.id, u] as const));
+  const owners = new Map((ownerIds.length === 0 ? [] : await deps.users.users(ownerIds)).map((u) => [u.id, u] as const));
+  if (generation !== null && !(await stillApproved(deps, generation))) generation = null;
 
   const outcomes: SendOutcome[] = [];
-  for (const { request } of batch) {
-    const outcome = await processOne(deps, request, sending, contacts, owners);
+  for (const item of deliveries) {
+    if ('action' in item) {
+      outcomes.push(item);
+      continue;
+    }
+    const { request, scheduled, signature } = item;
+    let outcome: SendOutcome;
+    if (signature === 'expired') {
+      outcome = skipMessage(deps, request, 'esign_request_closed');
+    } else if (sending === null || signature === 'unresolved' || (scheduled && generation === null)) {
+      outcome = await parkScheduledSend(deps, request);
+    } else {
+      outcome = await processOne(deps, request, sending, contacts, owners, scheduled ? generation : null);
+    }
     outcomes.push(outcome);
     await reportUndelivered(deps, request, outcome);
   }
@@ -230,12 +280,25 @@ async function reportUndelivered(
   }
 }
 
+function skipMessage(deps: MailDeps, request: EmailSendRequest, reason: string): SendOutcome {
+  if (request.tenantId !== deps.tenantId) return { id: request.id, action: 'ack', status: 'duplicate' };
+  const disposition = parkedSendOutcome(deps, request.id);
+  if (disposition !== null) return disposition;
+  const row = ensureRow(deps, request);
+  if (row.status !== 'queued') return { id: request.id, action: 'ack', status: 'duplicate' };
+  if (row.lease_until !== null && row.lease_until > deps.now()) {
+    return { id: request.id, action: 'retry', delaySeconds: 60, reason: 'in_flight' };
+  }
+  return finish(deps, row, 'skipped', reason);
+}
+
 async function processOne(
   deps: MailDeps,
   request: EmailSendRequest,
   sending: SendingState,
   contacts: ReadonlyMap<string, MailSendContact>,
   owners: ReadonlyMap<string, { id: string; email: string; name: string | null }>,
+  generation: number | null,
 ): Promise<SendOutcome> {
   if (request.tenantId !== deps.tenantId) {
     return { id: request.id, action: 'ack', status: 'duplicate' };
@@ -245,7 +308,7 @@ async function processOne(
   if (row.lease_until !== null && row.lease_until > deps.now()) {
     return { id: request.id, action: 'retry', delaySeconds: 60, reason: 'in_flight' };
   }
-  if (request.notAfter !== null && Date.parse(request.notAfter) < deps.now()) {
+  if (request.source.type !== 'automation' && request.notAfter !== null && Date.parse(request.notAfter) < deps.now()) {
     return finish(deps, row, 'skipped', 'expired');
   }
 
@@ -254,7 +317,13 @@ async function processOne(
 
   let trackOpens = true;
   if (request.source.type === 'broadcast') {
-    const broadcast = getBroadcastRow(deps, request.source.broadcastId);
+    let broadcast: ReturnType<typeof getBroadcastRow>;
+    try {
+      broadcast = getBroadcastRow(deps, request.source.broadcastId);
+    } catch (error) {
+      if (!(error instanceof MailError) || error.status !== 404) throw error;
+      return finish(deps, row, 'skipped', 'broadcast_not_found');
+    }
     trackOpens = broadcast.track_opens !== 0;
     if (broadcast.status === 'cancelled') return finish(deps, row, 'skipped', 'cancelled');
     if (broadcast.status === 'paused') {
@@ -291,7 +360,18 @@ async function processOne(
 
   const data = contacts.get(request.contactId);
   if (data === undefined) return finish(deps, row, 'skipped', 'contact_not_found');
-  const email = recipientEmail(data, request);
+  const booking = request.source.type === 'transactional' && request.source.purpose === 'booking';
+  let email: string | null;
+  if (booking) {
+    try {
+      const saved = await deps.crm.bookingEmailRecipient(request.source.referenceId, request.contactId);
+      email = saved === null ? null : normalizeEmail(saved) || null;
+    } catch {
+      return parkScheduledSend(deps, request);
+    }
+  } else {
+    email = recipientEmail(data, request);
+  }
   if (email === null) return finish(deps, row, 'skipped', 'no_email');
   const transactional = request.source.type === 'transactional';
   if ((transactional ? UNDELIVERABLE : UNMARKETABLE).has(data.contact.marketable_status)) {
@@ -347,7 +427,33 @@ async function processOne(
     return finish(deps, row, 'failed', `content_error: ${error instanceof Error ? error.message : 'invalid'}`, { email });
   }
 
+  const from = fromAddress(deps, resolved.fromName);
+  const replyTo = resolved.replyTo ?? getSetting(deps, 'reply_to');
+  const providerEnvelope = generation === null ? null : await prepareScheduledProvider(deps, request, {
+    id: row.id,
+    attempts: row.attempts,
+  });
+  if (generation !== null && isEsignDeliveryCandidate(request)) {
+    const states = await readEsignDeliveryStates(deps, [request]);
+    const state = states.get(request.id);
+    if (state === 'expired') return skipMessage(deps, request, 'esign_request_closed');
+    if (state === undefined) return parkScheduledSend(deps, request);
+  }
+  if (request.source.type === 'automation' && request.notAfter !== null) {
+    const expired = await readAutomationExpiry(deps, request);
+    if (expired === null) return parkScheduledSend(deps, request);
+    if (expired) return skipMessage(deps, request, 'expired');
+  }
+  if (generation !== null && !(await stillApproved(deps, generation))) {
+    return parkScheduledSend(deps, request);
+  }
+  if (booking && request.notAfter !== null && Date.parse(request.notAfter) < deps.now()) {
+    return skipMessage(deps, request, 'expired');
+  }
+
   // From here to the provider call nothing awaits: check + lease + slot are atomic in the DO.
+  const disposition = parkedSendOutcome(deps, request.id, providerEnvelope !== null);
+  if (disposition !== null) return disposition;
   row = getMessageRow(deps, row.id) ?? row;
   if (row.status !== 'queued' || (row.lease_until !== null && row.lease_until > deps.now())) {
     return { id: request.id, action: 'ack', status: 'duplicate' };
@@ -363,24 +469,28 @@ async function processOne(
   }
   const reservedAt = deps.now();
   const attempt = row.attempts + 1;
-  deps.db.run(
-    `UPDATE mail_messages SET attempts = ?, lease_until = ?, email = ?, subject = ?, updated_at = ? WHERE id = ?`,
-    attempt,
-    reservedAt + LEASE_MS,
-    email,
-    rendered.subject,
-    reservedAt,
-    row.id,
-  );
+  const leaseUntil = reservedAt + LEASE_MS;
+  deps.db.transaction(() => {
+    deps.db.run(
+      `UPDATE mail_messages SET attempts = ?, lease_until = ?, email = ?, subject = ?, updated_at = ? WHERE id = ?`,
+      attempt,
+      leaseUntil,
+      email,
+      rendered.subject,
+      reservedAt,
+      row.id,
+    );
+    claimParkedProvider(deps, request.id, leaseUntil, attempt, providerEnvelope);
+  });
 
   try {
     const result = await deps.provider.sendEmail({
-      from: fromAddress(deps, resolved.fromName),
+      from,
       to: email,
       subject: rendered.subject,
       html: rendered.html,
       text: rendered.text,
-      replyTo: resolved.replyTo ?? getSetting(deps, 'reply_to'),
+      replyTo,
       headers,
       providerTenantId: sending.providerTenantId,
       idempotencyKey: row.id,
@@ -408,23 +518,29 @@ async function processOne(
       // Refused, nothing kept: the attempt is given back and the whole workspace waits.
       const delaySeconds = Math.max((error as EmailProviderError).retryAfterSeconds ?? 3600, 60);
       holdCapacity(deps, 'provider_cap', { window: capWindow, until: deps.now() + delaySeconds * 1000 });
-      deps.db.run(
-        `UPDATE mail_messages SET attempts = ?, lease_until = NULL, status_reason = 'provider_capacity', updated_at = ? WHERE id = ?`,
-        row.attempts,
-        deps.now(),
-        row.id,
-      );
+      deps.db.transaction(() => {
+        deps.db.run(
+          `UPDATE mail_messages SET attempts = ?, lease_until = NULL, status_reason = 'provider_capacity', updated_at = ? WHERE id = ?`,
+          row.attempts,
+          deps.now(),
+          row.id,
+        );
+        releaseParkedProvider(deps, request.id, leaseUntil, row.attempts);
+      });
       return { id: request.id, action: 'retry', delaySeconds, reason: 'provider_capacity' };
     }
     const retryable = error instanceof EmailProviderError ? error.retryable : true;
     const message = error instanceof Error ? error.message : String(error);
     if (retryable && attempt < MAX_SEND_ATTEMPTS) {
-      deps.db.run(
-        `UPDATE mail_messages SET lease_until = NULL, status_reason = ?, updated_at = ? WHERE id = ?`,
-        `retrying: ${message}`.slice(0, 300),
-        deps.now(),
-        row.id,
-      );
+      deps.db.transaction(() => {
+        deps.db.run(
+          `UPDATE mail_messages SET lease_until = NULL, status_reason = ?, updated_at = ? WHERE id = ?`,
+          `retrying: ${message}`.slice(0, 300),
+          deps.now(),
+          row.id,
+        );
+        releaseParkedProvider(deps, request.id, leaseUntil, attempt);
+      });
       const hinted = error instanceof EmailProviderError ? error.retryAfterSeconds : null;
       return {
         id: request.id,
@@ -459,6 +575,7 @@ function markSent(
       now,
       row.id,
     );
+    recordParkedDisposition(deps, row.request_id, 'sent');
     for (const link of links) {
       deps.db.run(
         `INSERT OR REPLACE INTO mail_message_links (message_id, position, url) VALUES (?, ?, ?)`,

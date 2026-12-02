@@ -3,6 +3,7 @@ import type { EsignLocale } from '@amable/esign';
 import type { CrmContext } from '../crm/context';
 import type { SqlDb } from '../crm/db/sql';
 import { emit } from '../crm/events';
+import { readOutboundHold } from '../crm/outbound-hold';
 import {
   eventsOf,
   isActive,
@@ -37,9 +38,53 @@ export interface EsignMail {
   timeZone: string | null;
   /** First name for the greeting, as `{{ contact.first_name }}` reads it; null when the contact has none. */
   firstName: string | null;
+  outboundHoldGeneration?: number;
 }
 
 const BATCH = 50;
+const OUTBOUND_HOLD_RECHECK_MS = 60_000;
+
+function approvedEsignGeneration(db: SqlDb): number | null {
+  try {
+    const { generation, held } = readOutboundHold({ db });
+    return held ? null : generation;
+  } catch {
+    return null;
+  }
+}
+
+/** Internal MailDb check for existing and new invitations on automation-origin requests. */
+export function scheduledDeliveryStates(
+  ctx: CrmContext,
+  input: { deliveries: { requestId: string; deliveryId: string }[] },
+): { deliveryId: string; state: 'manual' | 'scheduled' | 'expired' }[] {
+  const now = ctx.now();
+  const rows = ctx.db.all<{
+    deliveryId: string;
+    origin: RequestRow['origin'] | null;
+    status: RequestRow['status'] | null;
+    expiry: number | null;
+    signerStatus: SignerRow['status'] | null;
+  }>(
+    `SELECT json_extract(d.value, '$.deliveryId') AS deliveryId, r.origin, r.status,
+            r.expires_at AS expiry, s.status AS signerStatus
+     FROM json_each(?) d
+     LEFT JOIN esign_requests r ON r.id = json_extract(d.value, '$.requestId')
+     LEFT JOIN esign_signers s ON s.request_id = r.id AND s.id = json_extract(d.value, '$.signerId')`,
+    JSON.stringify(input.deliveries.map((delivery) => ({
+      ...delivery,
+      signerId: /^esign-(?:invite|reminder)-([0-9A-Z]{26})-\d+$/.exec(delivery.deliveryId)?.[1],
+    }))),
+  );
+  return rows.map(({ deliveryId, origin, status, expiry, signerStatus }) => {
+    if (origin === null) return { deliveryId, state: 'expired' };
+    if (origin !== 'automation') return { deliveryId, state: 'manual' };
+    const active = status !== null && isActive({ status }) && (expiry === null || expiry > now);
+    const pending = signerStatus !== null && signerStatus !== 'completed' && signerStatus !== 'declined';
+    return { deliveryId, state: active && pending ? 'scheduled' : 'expired' };
+  });
+}
+
 const FINALIZE_MAX_ATTEMPTS = 8;
 /** A sealing job that neither succeeded nor failed by then is considered lost (worker killed) and handed out again. */
 export const FINALIZE_LEASE_MS = 15 * 60_000;
@@ -114,13 +159,16 @@ export function esignDue(
   );
   for (const request of overdue) expireIfDue(ctx, request);
 
+  const generation = approvedEsignGeneration(ctx.db);
   const due = ctx.db.all<SignerRow & { kind: 'invite' | 'reminder' }>(
     `SELECT s.*, CASE WHEN s.notify_due_at IS NOT NULL AND s.notify_due_at <= ? THEN 'invite' ELSE 'reminder' END AS kind
      FROM esign_signers s JOIN esign_requests r ON r.id = s.request_id
      WHERE r.status IN ('sent', 'partially_signed') AND s.status NOT IN ('completed', 'declined')
+       AND (r.origin <> 'automation' OR ? = 1)
        AND ((s.notify_due_at IS NOT NULL AND s.notify_due_at <= ?) OR (s.notify_due_at IS NULL AND s.next_reminder_at IS NOT NULL AND s.next_reminder_at <= ?))
      ORDER BY s.id LIMIT ?`,
     now,
+    generation === null ? 0 : 1,
     now,
     now,
     BATCH,
@@ -129,7 +177,10 @@ export function esignDue(
   const mails = due.map((signer) => {
     const request = requests.get(signer.request_id) ?? getRequestRow(ctx, signer.request_id);
     requests.set(request.id, request);
-    return mailFor(ctx, signer.kind, request, signer);
+    const mail = mailFor(ctx, signer.kind, request, signer);
+    return request.origin === 'automation' && generation !== null
+      ? { ...mail, outboundHoldGeneration: generation }
+      : mail;
   });
   const finalize = ctx.db
     .all<{ id: string }>(
@@ -348,15 +399,20 @@ export function retryFinalize(ctx: CrmContext, input: { id: string }): { ok: tru
 }
 
 /** Next instant the TenantDb alarm has signature work (null: nothing scheduled). */
-export function nextEsignDue(db: SqlDb): number | null {
+export function nextEsignDue(db: SqlDb, now = Date.now()): number | null {
+  const held = approvedEsignGeneration(db) === null;
   const row = db.all<{ at: number | null }>(
     `SELECT MIN(at) AS at FROM (
-       SELECT MIN(COALESCE(s.notify_due_at, s.next_reminder_at)) AS at
+       SELECT MIN(CASE WHEN ? = 1 AND r.origin = 'automation'
+                  THEN MAX(COALESCE(s.notify_due_at, s.next_reminder_at), ?)
+                  ELSE COALESCE(s.notify_due_at, s.next_reminder_at) END) AS at
          FROM esign_signers s JOIN esign_requests r ON r.id = s.request_id
         WHERE r.status IN ('sent', 'partially_signed') AND s.status NOT IN ('completed', 'declined')
        UNION ALL SELECT MIN(expires_at) FROM esign_requests WHERE status IN ('sent', 'partially_signed')
        UNION ALL SELECT MIN(finalize_due_at) FROM esign_requests WHERE status = 'completed' AND completed_r2_key IS NULL
      )`,
+    held ? 1 : 0,
+    now + OUTBOUND_HOLD_RECHECK_MS,
   )[0];
   return row?.at ?? null;
 }

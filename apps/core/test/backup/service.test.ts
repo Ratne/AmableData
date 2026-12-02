@@ -9,6 +9,7 @@ import {
   tenantBackupPrefix,
 } from '../../src/backup/format';
 import { createR2JsonlGzipWriter, readJsonlGzip } from '../../src/backup/jsonl-gzip';
+import { SYSTEM_ACTOR } from '../../src/crm/context';
 import {
   createTenantBackup,
   listBackups,
@@ -37,6 +38,14 @@ let dos: FakeDos;
 let clock: { now: number };
 let deps: BackupDeps;
 let acme: { id: string; slug: string };
+
+function gate() {
+  let open = () => {};
+  const wait = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { wait, open };
+}
 
 function seedDos(tenantId: string, contacts = 150): void {
   const t = dos.get(tenantId);
@@ -170,6 +179,283 @@ describe('tenant backups', () => {
     const list = await listBackups(deps, tenantBackupPrefix(acme.id));
     expect(list.map((b) => b.id)).toContain(backup.id);
     expect(list.map((b) => b.id)).toContain(summary.safetyBackupId);
+  });
+
+  it('holds scheduled effects through JSON restore and ignores an older snapshot hold', async () => {
+    seedDos(acme.id, 2);
+    const original = await createTenantBackup(deps, acme, 'manual');
+    const crm = dos.get(acme.id).crm;
+    crm.db.run(
+      "INSERT INTO tenant_meta (key, value) VALUES ('mcp.outbound_hold', ?)",
+      '{"generation":5,"held":true}',
+    );
+    const current = await createTenantBackup(deps, acme, 'manual');
+    expect(
+      (await lines(current.key)).some((line) =>
+        JSON.stringify(line).includes('"mcp.outbound_hold"'),
+      ),
+    ).toBe(false);
+
+    const historicalId = '2026-10-15T03-00-00-000Z-manual-hist0001';
+    const writer = createR2JsonlGzipWriter(
+      r2.asBucket(),
+      `${tenantBackupPrefix(acme.id)}${historicalId}.jsonl.gz`,
+    );
+    const all = await lines(original.key);
+    for (const line of all.slice(0, -1)) await writer.write(line);
+    await writer.write({
+      type: 'row',
+      db: 'tenant_db',
+      table: 'tenant_meta',
+      row: { key: 'mcp.outbound_hold', value: '{"generation":1,"held":false}' },
+    });
+    await writer.write({ type: 'end', rows: all.length - 1 });
+    await writer.close();
+
+    const inProgress = gate();
+    const resume = gate();
+    const paused: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'mail_db') return stub;
+        return {
+          ...stub,
+          async backupWipe(restore) {
+            inProgress.open();
+            await resume.wait;
+            await stub.backupWipe(restore);
+          },
+        };
+      },
+    };
+    const restoring = restoreTenantBackup(paused, acme, historicalId);
+    try {
+      await Promise.race([inProgress.wait, restoring]);
+      expect(counts(acme.id).contacts).toBe(0);
+      expect(crm.op('workspace.outboundHold.status', {})).toEqual({
+        generation: 6,
+        held: true,
+        restoring: 6,
+      });
+      expect(() => crm.op('workspace.outboundHold.approve', { generation: 6 })).toThrow(
+        'Workspace backup restore in progress.',
+      );
+      await expect(restoreTenantBackup(deps, acme, original.id)).rejects.toMatchObject({
+        code: 'backup_restore_in_progress',
+      });
+    } finally {
+      resume.open();
+      await restoring;
+    }
+    expect(counts(acme.id).contacts).toBe(2);
+    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 7, held: true });
+    expect(() => crm.op('workspace.outboundHold.approve', { generation: 6 })).toThrow(
+      'Workspace outbound hold generation changed.',
+    );
+    expect(crm.op('workspace.outboundHold.approve', { generation: 7 })).toEqual({
+      generation: 7,
+      held: false,
+    });
+  });
+
+  it('rejects JSON restore before writing if the TenantDb guard is unavailable', async () => {
+    seedDos(acme.id, 2);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const before = counts(acme.id);
+    const unavailable: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'tenant_db') return stub;
+        const { backupBeginRestore: _begin, ...oldStub } = stub;
+        return oldStub;
+      },
+    };
+
+    await expect(restoreTenantBackup(unavailable, acme, backup.id)).rejects.toMatchObject({
+      code: 'backup_restore_unavailable',
+    });
+    expect(counts(acme.id)).toEqual(before);
+    expect(dos.get(acme.id).restoredCalls).toBe(0);
+  });
+
+  it('lets an owner retry an interrupted restore while rejecting late writes from its generation', async () => {
+    seedDos(acme.id, 2);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const before = counts(acme.id);
+    const interrupted = gate();
+    const resume = gate();
+    const paused: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'mail_db') return stub;
+        return {
+          ...stub,
+          async backupWipe(restore) {
+            interrupted.open();
+            await resume.wait;
+            await stub.backupWipe(restore);
+          },
+        };
+      },
+    };
+    const abandoned = restoreTenantBackup(paused, acme, backup.id);
+    const outcome = abandoned.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    try {
+      await Promise.race([interrupted.wait, abandoned]);
+      const { crm, restoredCalls: beforeRestoredCalls } = dos.get(acme.id);
+      crm.op(
+        'contacts.create',
+        { given_name: 'Local concurrent fixture' },
+        { ...SYSTEM_ACTOR, suppressOutbound: true },
+      );
+      expect(crm.op('workspace.outboundHold.status', {})).toEqual({
+        generation: 2,
+        held: true,
+        restoring: 1,
+      });
+      await expect(restoreTenantBackup(deps, acme, backup.id, 2)).rejects.toMatchObject({
+        code: 'backup_restore_generation_changed',
+      });
+      await restoreTenantBackup(deps, acme, backup.id, 1);
+      expect(counts(acme.id)).toEqual(before);
+      expect(dos.get(acme.id).restoredCalls - beforeRestoredCalls).toBe(3);
+      expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 4, held: true });
+      for (const name of ['tenant_db', 'mail_db', 'engine'] as const) {
+        const stub = deps.stub(acme.id, name);
+        const fence = stub.backupFenceRestore;
+        if (fence !== undefined) {
+          await expect(async () => fence(1)).rejects.toThrow('restore authorization changed');
+        }
+        for (const invoke of [
+          () => stub.backupWipe(1),
+          () => stub.backupRestore('reserved_fixture', [], 1),
+          () => stub.backupRestored(1),
+        ]) {
+          await expect(async () => invoke()).rejects.toThrow('restore authorization changed');
+        }
+      }
+      expect(crm.op('workspace.outboundHold.approve', { generation: 4 })).toEqual({
+        generation: 4,
+        held: false,
+      });
+    } finally {
+      resume.open();
+      await outcome;
+    }
+    expect(await outcome).toMatchObject({ code: 'backup_restore_generation_changed' });
+    expect(counts(acme.id)).toEqual(before);
+  });
+
+  it('keeps recovery locked if a database cannot acknowledge its fence', async () => {
+    seedDos(acme.id, 2);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const before = counts(acme.id);
+    const failure = new Error('fixture fence unavailable');
+    const partial: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'engine') return stub;
+        return { ...stub, backupFenceRestore: () => Promise.reject(failure) };
+      },
+    };
+
+    await expect(restoreTenantBackup(partial, acme, backup.id)).rejects.toBe(failure);
+    const { crm } = dos.get(acme.id);
+    expect(counts(acme.id)).toEqual(before);
+    expect(crm.op('workspace.outboundHold.status', {})).toEqual({
+      generation: 1,
+      held: true,
+      restoring: 1,
+    });
+    expect(() => crm.op('workspace.outboundHold.approve', { generation: 1 })).toThrow(
+      'Workspace backup restore in progress.',
+    );
+    await restoreTenantBackup(deps, acme, backup.id, 1);
+    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 3, held: true });
+  });
+
+  it('discards the safety backup when recovery supersedes its paginated dump', async () => {
+    seedDos(acme.id);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const crm = dos.get(acme.id).crm;
+    for (let i = 0; i < 30; i += 1) {
+      crm.op('contacts.create', { given_name: `Before recovery ${i}` });
+    }
+
+    const interrupted = gate();
+    const resume = gate();
+    const paused: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'tenant_db') return stub;
+        return {
+          ...stub,
+          async backupDump(cursor, restore?: number) {
+            if (cursor !== null) {
+              interrupted.open();
+              await resume.wait;
+            }
+            return stub.backupDump(cursor, restore);
+          },
+        };
+      },
+    };
+    const abandoned = restoreTenantBackup(paused, acme, backup.id);
+    const outcome = abandoned.then(
+      () => null,
+      (error: unknown) => error,
+    );
+    let safetyId: string;
+    try {
+      await Promise.race([interrupted.wait, abandoned]);
+      const { safetyBackupId } = await restoreTenantBackup(deps, acme, backup.id, 1);
+      safetyId = safetyBackupId;
+      expect(counts(acme.id).contacts).toBe(150);
+    } finally {
+      resume.open();
+      await outcome;
+    }
+    expect(await outcome).toMatchObject({ code: 'backup_restore_generation_changed' });
+    const backups = await listBackups(deps, tenantBackupPrefix(acme.id));
+    expect(backups.map(({ id }) => id).sort()).toEqual([backup.id, safetyId].sort());
+    const safety = backups.find(({ id }) => id === safetyId)!;
+    const contactRows = (await lines(safety.key)).filter(
+      (line) => line['db'] === 'tenant_db' && line['table'] === 'crm_contacts',
+    );
+    expect(contactRows).toHaveLength(180);
+    expect((await r2.list({ prefix: BACKUP_STAGING_PREFIX })).objects).toEqual([]);
+  });
+
+  it('keeps scheduled effects held after a known restore error without rearming DOs', async () => {
+    seedDos(acme.id, 2);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const error = new Error('restore write interrupted');
+    const failing: BackupDeps = {
+      ...deps,
+      stub(tenantId, name) {
+        const stub = deps.stub(tenantId, name);
+        if (name !== 'mail_db') return stub;
+        return { ...stub, backupWipe: () => Promise.reject(error) };
+      },
+    };
+    await expect(restoreTenantBackup(failing, acme, backup.id)).rejects.toBe(error);
+    const { crm, restoredCalls } = dos.get(acme.id);
+    expect(restoredCalls).toBe(0);
+    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 2, held: true });
+    expect(() => crm.op('workspace.outboundHold.approve', { generation: 1 })).toThrow(
+      'Workspace outbound hold generation changed.',
+    );
+    await restoreTenantBackup(deps, acme, backup.id);
+    expect(counts(acme.id).contacts).toBe(2);
+    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 4, held: true });
   });
 
   it('rejects foreign, mismatched and truncated backups before touching data', async () => {
@@ -469,5 +755,52 @@ describe('backup routes', () => {
       'tenant.backup_downloaded',
       'tenant.backup_restored',
     ]);
+  });
+
+  it('audits a stepped-up owner recovering the observed generation', async () => {
+    const { owner, admin } = await setup();
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    const created = await deps.stub(acme.id, 'tenant_db').backupBeginRestore?.();
+    expect(created).toBe(1);
+    const route = `/api/t/acme/backups/${backup.id}/restore`;
+    const body = { confirm: 'acme', recover_generation: 1 };
+    expect((await owner.post(route, body)).body['error']).toBe('step_up_required');
+    await stepUp(h, admin);
+    expect((await admin.post(route, body)).status).toBe(403);
+    await stepUp(h, owner);
+    expect((await owner.get('/api/t/acme/mcp-outbound-hold')).body).toEqual({
+      generation: 1,
+      held: true,
+      restoring: 1,
+    });
+    expect(await owner.post(route, { confirm: 'acme' })).toMatchObject({
+      status: 409,
+      body: { error: 'backup_restore_in_progress' },
+    });
+    expect(await owner.post(route, { ...body, recover_generation: 2 })).toMatchObject({
+      status: 409,
+      body: { error: 'backup_restore_generation_changed' },
+    });
+    expect((await owner.post(route, body)).status).toBe(200);
+    expect((await owner.get('/api/t/acme/mcp-outbound-hold')).body).toEqual({
+      generation: 3,
+      held: true,
+    });
+    const { results } = await h.env.DB.prepare(
+      `SELECT actor_type, target, details FROM audit_log
+       WHERE tenant_id = ? AND action = 'tenant.backup_restore_recovery_requested'`,
+    )
+      .bind(acme.id)
+      .all<{ actor_type: string; target: string; details: string }>();
+    expect(results).toHaveLength(2);
+    expect(results).toEqual(
+      expect.arrayContaining(
+        [1, 2].map((generation) => ({
+          actor_type: 'user',
+          target: backup.id,
+          details: JSON.stringify({ generation }),
+        })),
+      ),
+    );
   });
 });

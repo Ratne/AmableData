@@ -1,6 +1,7 @@
 import type { CrmContext } from './context';
 import { first } from './db/sql';
 import { invalid } from './errors';
+import { readOutboundHold } from './outbound-hold';
 import { parseJson } from './util';
 
 export interface OnceInput {
@@ -8,6 +9,40 @@ export interface OnceInput {
   key: string;
   op: string;
   input: unknown;
+}
+
+const RECEIPT_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  'automation.assignOwner': ['owner_id'],
+  'opportunities.create': ['id'],
+  'opportunities.update': ['id'],
+  'orders.create': ['id', 'number', 'total_minor', 'currency'],
+  'esign.requests.createFromAutomation': ['id'],
+  'notes.create': ['id'],
+  'tasks.create': ['id'],
+  'appointments.create': ['id'],
+};
+
+/** Keep only the values the Engine needs again after an ambiguous RPC. */
+function receiptValue({ op, input }: OnceInput, result: unknown): unknown {
+  if (typeof result !== 'object' || result === null) return null;
+  const row = result as Record<string, unknown>;
+  if (op === 'contacts.update') {
+    const data = (input as { data: Record<string, unknown> }).data;
+    const fields = Object.keys(data).filter((key) => key !== 'custom_fields');
+    const custom = row['custom_fields'] as Record<string, unknown>;
+    return {
+      ...Object.fromEntries(fields.map((key) => [key, row[key]])),
+      ...(data['custom_fields'] === undefined
+        ? {}
+        : {
+            custom_fields: Object.fromEntries(
+              Object.keys(data['custom_fields'] as object).map((key) => [key, custom[key]]),
+            ),
+          }),
+    };
+  }
+  const fields = RECEIPT_FIELDS[op];
+  return fields === undefined ? null : Object.fromEntries(fields.map((key) => [key, row[key]]));
 }
 
 /**
@@ -22,20 +57,54 @@ export function runOnce(
 ): { replayed: boolean; value: unknown } {
   const done = first<{ response: string | null }>(
     ctx.db,
-    `SELECT response FROM crm_idempotency_keys WHERE key = ? AND status IS NOT NULL`,
+    `SELECT response FROM crm_idempotency_keys
+     WHERE key = ? AND request_hash = 'automation' AND status IS NOT NULL`,
     input.key,
   );
   if (done !== undefined) return { replayed: true, value: parseJson<unknown>(done.response, null) };
-  const value = run(input.op, input.input);
+  const value = receiptValue(input, run(input.op, input.input));
   ctx.db.run(
     `INSERT INTO crm_idempotency_keys (key, request_hash, status, response, created_at)
      VALUES (?, 'automation', 200, ?, ?)
      ON CONFLICT (key) DO UPDATE SET status = 200, response = excluded.response`,
     input.key,
-    JSON.stringify(value ?? null),
+    JSON.stringify(value),
     ctx.now(),
   );
   return { replayed: false, value };
+}
+
+/** Internal page scanned by Engine, the owner of the durable step position. */
+export function onceReceipts(
+  ctx: CrmContext,
+  input: { after: string; before: number },
+): string[] {
+  return ctx.db
+    .all<{ key: string }>(
+      `SELECT key FROM crm_idempotency_keys
+       WHERE request_hash = 'automation' AND key > ? AND created_at < ?
+       ORDER BY key LIMIT 90`,
+      input.after,
+      input.before,
+    )
+    .map(({ key }) => key);
+}
+
+export function pruneOnceReceipts(
+  ctx: CrmContext,
+  input: { keys: string[]; generation: number },
+): boolean {
+  if (input.keys.length > 90) throw invalid('keys', 'at most 90 keys');
+  const state = readOutboundHold(ctx);
+  if (state.restoring !== undefined || state.generation !== input.generation) return false;
+  if (input.keys.length === 0) return true;
+  ctx.db.run(
+    `DELETE FROM crm_idempotency_keys WHERE request_hash = 'automation' AND key IN (${input.keys
+      .map(() => '?')
+      .join(', ')})`,
+    ...input.keys,
+  );
+  return true;
 }
 
 const BUILTIN_DATE_COLUMNS = new Set(['birthday', 'anniversary', 'created_at']);

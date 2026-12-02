@@ -1,6 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { createDoSqliteMigrationStore, runMigrations } from '@amable/db';
 import { monotonicFactory } from 'ulid';
+import { getAuthServices } from '../auth/services';
 import { MAIL_ARCHIVE_STREAMS } from '../archive/model';
 import { runArchiveOp, type ArchiveHost, type ArchiveOpResult } from '../archive/store';
 import type { BackupRow } from '../backup/format';
@@ -19,6 +20,7 @@ import { BRIDGE_DELAY_MS, BRIDGE_RETRY_MS, bridgeEmailEvents, hasPendingEmailEve
 import type { MailDeps } from './context';
 import { mailMigrations } from './db/migrations';
 import { runMailOp, type MailResult } from './ops';
+import { mailBackupOptions, resumeParkedSends } from './scheduled-send-hold';
 import {
   automationSink,
   crmReader,
@@ -74,6 +76,7 @@ export class MailDb extends DurableObject<Env> {
       quota: quotaGuard(env),
       sending: sendingState(env, tenantId),
       tokenSecrets: tokenSecrets(env),
+      secretBox: async () => (await getAuthServices(env)).secretBox,
       automation: automationSink(env, tenantId),
       scheduleAlarm: async (at: number) => {
         const current = await this.ctx.storage.getAlarm();
@@ -112,16 +115,19 @@ export class MailDb extends DurableObject<Env> {
     return { bytes: this.ctx.storage.sql.databaseSize };
   }
 
-  private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
-    metaTable: 'mail_meta',
-  });
+  private readonly backup = createSqlBackup(
+    backupSqlFromStorage(this.ctx.storage),
+    mailBackupOptions,
+  );
 
   /** Backup RPCs (apps/core/src/backup), reached only by the owner-guarded backup routes and the cron. */
-  backupInfo(): BackupDbInfo {
+  backupInfo(restore?: number): BackupDbInfo {
+    if (restore !== undefined) this.backup.requireRestore(restore);
     return this.backup.info();
   }
 
-  backupDump(cursor: DumpCursor | null): DumpPage {
+  backupDump(cursor: DumpCursor | null, restore?: number): DumpPage {
+    if (restore !== undefined) this.backup.requireRestore(restore);
     return this.backup.dump(cursor);
   }
 
@@ -134,15 +140,22 @@ export class MailDb extends DurableObject<Env> {
     this.ctx.abort('point-in-time restore');
   }
 
-  backupWipe(): void {
+  backupFenceRestore(restore: number): void {
+    this.backup.fenceRestore(restore);
+  }
+
+  backupWipe(restore: number): void {
+    this.backup.requireRestore(restore);
     this.backup.wipe();
   }
 
-  backupRestore(table: string, rows: BackupRow[]): number {
+  backupRestore(table: string, rows: BackupRow[], restore: number): number {
+    this.backup.requireRestore(restore);
     return this.backup.restore(table, rows);
   }
 
-  async backupRestored(): Promise<void> {
+  async backupRestored(restore: number): Promise<void> {
+    this.backup.requireRestore(restore);
     this.tenantId =
       this.db.all<{ value: string }>(`SELECT value FROM mail_meta WHERE key = 'tenant_id'`)[0]
         ?.value ?? null;
@@ -153,6 +166,7 @@ export class MailDb extends DurableObject<Env> {
     await withAlarmReporting(this.env, 'email', this.ctx, async () => {
       if (this.tenantId === null) return;
       const deps = this.bind(this.tenantId);
+      await resumeParkedSends(deps);
       const result = await runMailOp(deps, 'broadcasts.tick', {});
       if (!result.ok) {
         console.error(`[email] broadcast tick failed: ${result.error.message}`);

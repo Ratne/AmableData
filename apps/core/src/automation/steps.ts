@@ -19,7 +19,7 @@ import {
 import type { EmailSendRequest, EmailSendSource } from '@amable/core';
 import type { AppActionContact } from '../apps/actions';
 import type { CrmOpInput, CrmOpName, CrmOpOutput } from '../crm/ops';
-import { CrmCallError, crmCall, type EnginePorts } from './ports';
+import { CrmCallError, ScheduledOutboundHold, crmCall, type EnginePorts } from './ports';
 import {
   durationMs,
   nextWindowOpening,
@@ -61,8 +61,8 @@ export class StepFailure extends Error {
 export interface StepHost {
   readonly ports: EnginePorts;
   signingSecret(automationId: string): Promise<string>;
-  /** Next index (0..size-1) of a persistent round-robin counter. */
-  nextRoundRobin(key: string, size: number): number;
+  /** Cursor of an assignment counter stored by an older Engine. */
+  legacyRoundRobinCursor(key: string): number;
   addToSequence(contactId: string, automationId: string, nodeId: string): string;
   removeFromSequence(
     contactId: string,
@@ -86,6 +86,8 @@ export interface StepContext {
   readonly key: string;
   readonly state: StepState;
   readonly now: number;
+  readonly outboundHoldGeneration?: number;
+  assertOutbound?(): Promise<void>;
   contact(): Promise<Contact>;
   timeZone(explicit?: string): Promise<string>;
 }
@@ -112,7 +114,15 @@ async function crm<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (error) {
-    if (error instanceof CrmCallError) throw new StepFailure(error.message, true);
+    if (error instanceof CrmCallError) {
+      if (
+        error.shape.code === 'conflict' &&
+        error.shape.details?.some(({ path }) => path === 'outboundHoldGeneration')
+      ) {
+        throw new ScheduledOutboundHold();
+      }
+      throw new StepFailure(error.message, true);
+    }
     throw new StepFailure(error instanceof Error ? error.message : String(error), false);
   }
 }
@@ -131,7 +141,14 @@ async function once<K extends CrmOpName>(
 ): Promise<CrmOpOutput<K>> {
   const key = part === undefined ? `eng:${ctx.key}` : `eng:${ctx.key}:${part}`;
   const result = await crm(() =>
-    crmCall(ctx.host.ports.crm, 'automation.once', { key, op, input }),
+    crmCall(ctx.host.ports.crm, 'automation.once', {
+      key,
+      op,
+      input,
+      ...(ctx.outboundHoldGeneration === undefined
+        ? {}
+        : { outboundHoldGeneration: ctx.outboundHoldGeneration }),
+    }),
   );
   return result.value as CrmOpOutput<K>;
 }
@@ -254,6 +271,7 @@ async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promi
     requestedAt: toIso(ctx.now),
     notAfter: toIso(ctx.now + 24 * 60 * 60_000),
   };
+  await ctx.assertOutbound?.();
   try {
     await ports.email.send(request);
   } catch (error) {
@@ -292,10 +310,9 @@ async function runSetField(ctx: StepContext, step: StepOf<'set_field'>): Promise
     );
   }
   const update: UpdateContactInput = parsed.data;
-  await crm(() =>
-    crmCall(ctx.host.ports.crm, 'contacts.update', { id: ctx.contactId, data: update }),
-  );
-  return { kind: 'done', message: `${step.field} updated`, result: { value } };
+  const saved = await once(ctx, 'contacts.update', { id: ctx.contactId, data: update });
+  const savedValue = isCustom ? saved.custom_fields[key] : saved[step.field as keyof Contact];
+  return { kind: 'done', message: `${step.field} updated`, result: { value: savedValue ?? null } };
 }
 
 async function runMoveStage(
@@ -328,10 +345,11 @@ async function runMoveStage(
     };
   }
   if (latest.stage_id === step.stage_id) return { kind: 'skip', message: 'already in stage' };
-  await crm(() =>
-    crmCall(port, 'opportunities.update', { id: latest.id, data: { stage_id: step.stage_id } }),
-  );
-  return { kind: 'done', message: 'opportunity moved', result: { opportunity_id: latest.id } };
+  const updated = await once(ctx, 'opportunities.update', {
+    id: latest.id,
+    data: { stage_id: step.stage_id },
+  });
+  return { kind: 'done', message: 'opportunity moved', result: { opportunity_id: updated.id } };
 }
 
 /** Finalized order (`unpaid`, invoice issued, `order.created`) through the e-commerce module. */
@@ -495,10 +513,18 @@ async function runHttp(ctx: StepContext, step: StepOf<'http_request'>): Promise<
     const response = await safeFetch(
       step.url,
       { method: step.method, headers, ...(body === undefined ? {} : { body }) },
-      { fetchFn: ports.fetch, timeoutMs: step.timeout_ms ?? 10_000, maxBytes: 64 * 1024 },
+      {
+        fetchFn: async (url, init) => {
+          await ctx.assertOutbound?.();
+          return ports.fetch(url, init);
+        },
+        timeoutMs: step.timeout_ms ?? 10_000,
+        maxBytes: 64 * 1024,
+      },
     );
     status = response.status;
   } catch (error) {
+    if (error instanceof ScheduledOutboundHold) throw error;
     if (error instanceof SsrfBlockedError)
       throw new StepFailure(`blocked URL: ${error.message}`, true);
     if (error instanceof ResponseTooLargeError) throw new StepFailure('response too large', true);
@@ -574,8 +600,9 @@ async function runAppAction(ctx: StepContext, step: StepOf<'app_action'>): Promi
       contact: appActionContact(contact),
       idempotencyKey: ctx.key,
       automation: { id: ctx.automationId, versionId: ctx.versionId, nodeId: ctx.node.id, stepId: step.id },
-    });
+    }, ctx.assertOutbound);
   } catch (error) {
+    if (error instanceof ScheduledOutboundHold) throw error;
     throw new StepFailure(`app ${step.app_id}: ${error instanceof Error ? error.message : String(error)}`, false);
   }
   switch (outcome.kind) {
@@ -592,7 +619,6 @@ async function runAppAction(ctx: StepContext, step: StepOf<'app_action'>): Promi
 
 export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
   const step = ctx.step;
-  const port = ctx.host.ports.crm;
   switch (step.type) {
     case 'delay':
       return runDelay(ctx, step);
@@ -603,13 +629,11 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
     case 'send_email':
       return runSendEmail(ctx, step);
     case 'apply_tag':
-      await crm(() =>
-        crmCall(port, 'contacts.applyTags', { id: ctx.contactId, data: { tag_ids: step.tag_ids } }),
-      );
+      await once(ctx, 'contacts.applyTags', { id: ctx.contactId, data: { tag_ids: step.tag_ids } });
       return { kind: 'done', message: `${step.tag_ids.length} tag(s) applied` };
     case 'remove_tag':
       for (const tagId of step.tag_ids) {
-        await crm(() => crmCall(port, 'contacts.removeTag', { id: ctx.contactId, tagId }));
+        await once(ctx, 'contacts.removeTag', { id: ctx.contactId, tagId }, tagId);
       }
       return { kind: 'done', message: `${step.tag_ids.length} tag(s) removed` };
     case 'add_note': {
@@ -654,15 +678,20 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
     case 'set_field':
       return runSetField(ctx, step);
     case 'assign_owner': {
-      const index =
+      const key = `rr:${ctx.automationId}:${step.id}`;
+      const saved =
         step.strategy === 'round_robin'
-          ? ctx.host.nextRoundRobin(`rr:${ctx.automationId}:${step.id}`, step.user_ids.length)
-          : 0;
-      const ownerId = step.user_ids[index] ?? step.user_ids[0] ?? null;
-      await crm(() =>
-        crmCall(port, 'contacts.update', { id: ctx.contactId, data: { owner_id: ownerId } }),
-      );
-      return { kind: 'done', message: 'owner assigned', result: { owner_id: ownerId } };
+          ? await once(ctx, 'automation.assignOwner', {
+              id: ctx.contactId,
+              key,
+              userIds: step.user_ids,
+              legacyCursor: ctx.host.legacyRoundRobinCursor(key),
+            })
+          : await once(ctx, 'contacts.update', {
+              id: ctx.contactId,
+              data: { owner_id: step.user_ids[0] ?? null },
+            });
+      return { kind: 'done', message: 'owner assigned', result: { owner_id: saved.owner_id } };
     }
     case 'create_opportunity': {
       const owner = await resolveUser(ctx, step.owner ?? 'contact_owner');
@@ -688,6 +717,7 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
     case 'app_action':
       return runAppAction(ctx, step);
     case 'add_to_sequence':
+      await ctx.assertOutbound?.();
       return {
         kind: 'done',
         message: ctx.host.addToSequence(ctx.contactId, step.automation_id, step.node_id),

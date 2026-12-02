@@ -4,12 +4,21 @@ import { engineMigrations } from '../../src/automation/migrations';
 import type { BackupRow, TenantDoName } from '../../src/backup/format';
 import type { BackupDeps, BackupDoStub } from '../../src/backup/service';
 import {
+  BACKUP_RESTORE_FENCE_KEY,
   createSqlBackup,
   type BackupSql,
   type BackupSqlRow,
   type BackupSqlValue,
 } from '../../src/backup/sql-dump';
 import { mailMigrations } from '../../src/email/db/migrations';
+import type { CrmActor } from '../../src/crm/context';
+import { runCrmOp } from '../../src/crm/ops';
+import {
+  beginOutboundHoldRestore,
+  finishOutboundHoldRestore,
+  OUTBOUND_HOLD_META_KEY,
+  requireOutboundHoldRestore,
+} from '../../src/crm/outbound-hold';
 import type { Env } from '../../src/env';
 import {
   MAIL_ARCHIVE_STREAMS,
@@ -103,15 +112,43 @@ export class FakeDos {
   stub(tenantId: string, name: TenantDoName): BackupDoStub {
     const dos = this.get(tenantId);
     const raw = name === 'tenant_db' ? dos.crm.db.raw : name === 'mail_db' ? dos.mail : dos.engine;
-    const backup = createSqlBackup(nodeBackupSql(raw), { metaTable: META[name] });
+    const isTenant = name === 'tenant_db';
+    const backup = createSqlBackup(nodeBackupSql(raw), {
+      metaTable: META[name],
+      preservedMetaKeys: [isTenant ? OUTBOUND_HOLD_META_KEY : BACKUP_RESTORE_FENCE_KEY],
+    });
     const rpc = <T>(value: T): Promise<T> => Promise.resolve(structuredClone(value));
+    const requireRestore = (restore: number): void => {
+      if (isTenant) requireOutboundHoldRestore(dos.crm.ctx(), restore);
+      else backup.requireRestore(restore);
+    };
     return {
-      backupInfo: () => rpc(backup.info()),
-      backupDump: (cursor) => rpc(backup.dump(structuredClone(cursor))),
-      backupWipe: () => rpc(backup.wipe()),
-      backupRestore: (table: string, rows: BackupRow[]) =>
-        rpc(backup.restore(table, structuredClone(rows))),
-      backupRestored: () => {
+      ...(isTenant
+        ? {
+            backupBeginRestore: (previous?: number) =>
+              rpc(dos.crm.db.transaction(() => beginOutboundHoldRestore(dos.crm.ctx(), previous))),
+            backupEndRestore: (restore: number) =>
+              rpc(dos.crm.db.transaction(() => finishOutboundHoldRestore(dos.crm.ctx(), restore))),
+          }
+        : { backupFenceRestore: (restore: number) => rpc(backup.fenceRestore(restore)) }),
+      backupInfo: (restore) => {
+        if (restore !== undefined) requireRestore(restore);
+        return rpc(backup.info());
+      },
+      backupDump: (cursor, restore) => {
+        if (restore !== undefined) requireRestore(restore);
+        return rpc(backup.dump(structuredClone(cursor)));
+      },
+      backupWipe: (restore) => {
+        requireRestore(restore);
+        return rpc(backup.wipe());
+      },
+      backupRestore: (table: string, rows: BackupRow[], restore) => {
+        requireRestore(restore);
+        return rpc(backup.restore(table, structuredClone(rows)));
+      },
+      backupRestored: (restore) => {
+        requireRestore(restore);
         dos.restoredCalls += 1;
         return Promise.resolve();
       },
@@ -147,11 +184,22 @@ export class FakeDos {
     };
   }
 
-  /** Env namespaces exposing the backup RPCs (route tests go through backupDeps(env)). */
+  /** Env namespaces sharing fixture storage across backup and CRM calls. */
   namespaces(): Pick<Env, 'TENANT_DB' | 'MAIL_DB' | 'ENGINE'> {
     const make = (name: TenantDoName) => ({
       idFromName: (id: string) => id,
-      get: (id: string) => this.stub(id, name),
+      get: (id: string) => {
+        const stub = this.stub(id, name);
+        if (name !== 'tenant_db') return stub;
+        const crm = this.get(id).crm;
+        return {
+          ...stub,
+          crm: (op: string, actor: CrmActor, input: unknown) =>
+            Promise.resolve(
+              structuredClone(runCrmOp({ db: crm.db, searchMode: crm.mode }, actor, op, input)),
+            ),
+        };
+      },
     });
     return {
       TENANT_DB: make('tenant_db'),

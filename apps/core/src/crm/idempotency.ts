@@ -21,7 +21,10 @@ export function idempotencyBegin(
   input: { key: string; requestHash: string },
 ): IdempotencyBegin {
   const now = ctx.now();
-  ctx.db.run(`DELETE FROM crm_idempotency_keys WHERE created_at < ?`, now - TTL_MS);
+  ctx.db.run(
+    `DELETE FROM crm_idempotency_keys WHERE created_at < ? AND request_hash <> 'automation'`,
+    now - TTL_MS,
+  );
   const row = ctx.db.all<{
     request_hash: string;
     status: number | null;

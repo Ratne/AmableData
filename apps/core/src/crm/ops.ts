@@ -12,7 +12,14 @@ import type {
 import { createCrmContext, type CrmActor, type CrmContext, type SearchMode } from './context';
 import type { SqlDb } from './db/sql';
 import { CrmError, type CrmErrorShape } from './errors';
-import { contactIdsByMonthDay, runOnce, type OnceInput } from './automation-queries';
+import { assignOwnerRoundRobin } from './automation-assignment';
+import {
+  contactIdsByMonthDay,
+  onceReceipts,
+  pruneOnceReceipts,
+  runOnce,
+  type OnceInput,
+} from './automation-queries';
 import { getWorkspace, updateWorkspace } from '../workspace/settings';
 import * as calendar from './calendar';
 import * as companies from './companies';
@@ -31,6 +38,13 @@ import { recordEmailEvents } from './email-events';
 import * as mailReads from './mail-reads';
 import { mergeContacts } from './merge';
 import * as notes from './notes';
+import {
+  approveOutboundHold,
+  automationEmailExpired,
+  holdOutbound,
+  readOutboundHold,
+  requireOutboundHoldGeneration,
+} from './outbound-hold';
 import * as savedSearches from './saved-searches';
 import { globalSearch, type SearchEntityKind } from './search/index-store';
 import { describeFields, executeSearch } from './search/query-builder';
@@ -215,11 +229,24 @@ const crmOps = {
   'events.pending': events.pendingEvents,
   'events.ack': events.ackEvents,
   'automation.contactIdsByMonthDay': contactIdsByMonthDay,
-  'automation.once': (ctx: CrmContext, input: OnceInput): { replayed: boolean; value: unknown } =>
-    runOnce(ctx, input, (op, opInput) => runNestedCrmOp(ctx, op, opInput)),
+  'automation.assignOwner': assignOwnerRoundRobin,
+  'automation.onceReceipts': onceReceipts,
+  'automation.pruneOnceReceipts': pruneOnceReceipts,
+  'automation.once': (
+    ctx: CrmContext,
+    input: OnceInput & { outboundHoldGeneration?: number },
+  ): { replayed: boolean; value: unknown } => {
+    if (input.outboundHoldGeneration !== undefined) {
+      requireOutboundHoldGeneration(ctx, input.outboundHoldGeneration);
+    }
+    return runOnce(ctx, input, (op, opInput) => runNestedCrmOp(ctx, op, opInput));
+  },
   'idempotency.begin': idempotency.idempotencyBegin,
   'idempotency.complete': idempotency.idempotencyComplete,
   'idempotency.abort': idempotency.idempotencyAbort,
+  'workspace.outboundHold.status': readOutboundHold,
+  'workspace.outboundHold.approve': approveOutboundHold,
+  'workspace.outboundHold.emailExpired': automationEmailExpired,
   'workspace.settings.get': getWorkspace,
   'workspace.settings.update': updateWorkspace,
   // e-commerce (apps/core/src/commerce) and checkouts (apps/core/src/checkout)
@@ -265,7 +292,12 @@ function isCrmOp(op: string): op is CrmOpName {
 
 /** Runs an operation inside the current one (same context and transaction). */
 function runNestedCrmOp(ctx: CrmContext, op: string, input: unknown): unknown {
-  if (!isCrmOp(op) || op === 'automation.once') {
+  if (
+    !isCrmOp(op) ||
+    op === 'automation.once' ||
+    op === 'automation.onceReceipts' ||
+    op === 'automation.pruneOnceReceipts'
+  ) {
     throw new CrmError('bad_request', `unknown CRM operation ${op}`);
   }
   return (crmOps[op] as (ctx: CrmContext, input: unknown) => unknown)(ctx, input);
@@ -282,7 +314,7 @@ export function runCrmOp(
   op: string,
   input: unknown,
 ): CrmResult<unknown> {
-  if (!isCrmOp(op)) {
+  if (!isCrmOp(op) || op === 'automation.assignOwner') {
     return {
       ok: false,
       error: new CrmError('bad_request', `unknown CRM operation ${op}`).toShape(),
@@ -296,7 +328,16 @@ export function runCrmOp(
   );
   const fn = crmOps[op] as (ctx: CrmContext, input: unknown) => unknown;
   try {
-    return { ok: true, value: env.db.transaction(() => fn(ctx, input)) };
+    const value = env.db.transaction(() => {
+      // REST idempotency bookkeeping can run even when the application write fails.
+      if (actor.suppressOutbound !== true || op.startsWith('idempotency.')) return fn(ctx, input);
+      const before = env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n;
+      const result = fn(ctx, input);
+      const after = env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n;
+      if (after > before) holdOutbound(ctx);
+      return result;
+    });
+    return { ok: true, value };
   } catch (error) {
     if (error instanceof CrmError) return { ok: false, error: error.toShape() };
     throw error;

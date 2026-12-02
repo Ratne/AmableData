@@ -318,6 +318,13 @@ describe('bank transfer checkout', () => {
     const idle = await open();
     expect(summaries(w)).toHaveLength(0);
     w.t.clock.now += 15 * 60_000;
+    w.t.op('contacts.create', { given_name: 'Restricted fixture' }, {
+      type: 'api_key', id: 'fixture', canReadSensitive: false, suppressOutbound: true,
+    });
+    expect(summaries(w)).toHaveLength(0);
+    w.t.op('workspace.outboundHold.approve', {
+      generation: w.t.op('workspace.outboundHold.status', {}).generation,
+    });
     expect(summaries(w)).toHaveLength(1);
 
     // An offer accepted after the summary went out: one corrected summary follows.

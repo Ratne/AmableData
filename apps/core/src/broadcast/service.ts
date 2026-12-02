@@ -32,6 +32,7 @@ import {
   type CompiledContent,
 } from '../email/render';
 import { fromAddress, getSetting, sendGate, suspension, tenantTimeZone, warmupState, sentToday } from '../email/settings';
+import { readOutboundHold, SCHEDULED_SEND_RECHECK_MS } from '../email/scheduled-send-hold';
 import { suppressedSet } from '../email/suppressions';
 import { frozenStats, liveLinks, liveTotals } from './frozen';
 import { chunks, placeholders } from '../crm/db/sql';
@@ -511,19 +512,25 @@ const EMPTY_CONTENT: EmailSendContent = {
 export async function broadcastTick(deps: MailDeps): Promise<{ enqueued: number; nextAt: number | null }> {
   const now = deps.now();
   let enqueued = 0;
+  let held = false;
   if (!suspension(deps).suspended) {
     const due = deps.db.all<BroadcastRow>(
       `SELECT * FROM mail_broadcasts WHERE status IN ('scheduled', 'sending') AND deleted_at IS NULL
           AND next_send_at IS NOT NULL AND next_send_at <= ?`,
       now,
     );
-    for (const b of due) enqueued += await tickOne(deps, b, now);
+    if (due.length > 0) {
+      held = (await readOutboundHold(deps))?.held !== false;
+      if (!held) for (const b of due) enqueued += await tickOne(deps, b, now);
+    }
   }
   const next = deps.db.all<{ at: number | null }>(
     `SELECT MIN(next_send_at) AS at FROM mail_broadcasts
       WHERE status IN ('scheduled', 'sending') AND deleted_at IS NULL`,
   )[0]?.at;
-  const nextAt = next === null || next === undefined ? null : next;
+  const nextAt = next === null || next === undefined
+    ? null
+    : held ? Math.max(next, now + SCHEDULED_SEND_RECHECK_MS) : next;
   if (nextAt !== null) await deps.scheduleAlarm(nextAt);
   return { enqueued, nextAt };
 }

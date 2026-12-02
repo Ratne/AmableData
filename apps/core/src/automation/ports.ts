@@ -62,6 +62,9 @@ export interface EnginePorts {
 export const ENGINE_ACTOR: CrmActor = { type: 'system', id: null, canReadSensitive: true };
 
 /** A CRM call answered with a domain error (4xx). */
+/** Authorization changed while preparing a scheduled effect. Keep its position pending. */
+export class ScheduledOutboundHold extends Error {}
+
 export class CrmCallError extends Error {
   constructor(readonly shape: CrmErrorShape) {
     super(`${shape.code}: ${shape.message}`);

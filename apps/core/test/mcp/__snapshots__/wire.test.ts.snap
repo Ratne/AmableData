@@ -457,7 +457,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": true,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": true,
       "title": "Bookable slots of an event type",
     },

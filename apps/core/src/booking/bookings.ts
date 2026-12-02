@@ -681,6 +681,18 @@ export function getBooking(ctx: CrmContext, input: { id: string }): Booking {
   return bookingToApi(bookingRow(ctx, { id: input.id }));
 }
 
+/** Use the saved invitee for booking mail, including envelopes queued by older workers. */
+export function bookingEmailRecipient(
+  ctx: CrmContext,
+  input: { bookingId: string; contactId: string },
+): string | null {
+  return ctx.db.all<{ invitee_email: string }>(
+    'SELECT invitee_email FROM booking_bookings WHERE id = ? AND contact_id = ?',
+    input.bookingId,
+    input.contactId,
+  )[0]?.invitee_email ?? null;
+}
+
 /** Booking behind a manage link, with what the worker needs to render or change it. */
 export function manageContext(ctx: CrmContext, input: { tokenHash: string }): BookingOutcome {
   const row = bookingRow(ctx, { tokenHash: input.tokenHash });

@@ -213,6 +213,16 @@ describe('MCP agent policy', () => {
     ['analytics.post_analytics_ads_connections_platform_cancel', 'admin'],
     ['analytics.delete_analytics_ads_connections_id', 'admin'],
     ['crm.post_orders_id_refunds', 'money'],
+    ['crm.put_commerce_stripe', 'admin'],
+    ['crm.delete_commerce_stripe', 'admin'],
+    ['crm.patch_commerce_stripe_managed_payments', 'admin'],
+    ['crm.post_subscriptions_id_resume', 'money'],
+    ['crm.post_subscriptions_id_change_plan', 'money'],
+    ['crm.post_billing_run', 'money'],
+    ['publishing.get_booking_event_types_event_type_id_availability', 'read'],
+    ['publishing.get_booking_calendars_calendar_id_sync', 'read'],
+    ['publishing.delete_booking_calendars_calendar_id_google', 'admin'],
+    ['publishing.post_esign_requests_request_id_finalize', 'irreversible'],
     ['email.patch_email_settings', 'admin'],
   ] as const;
 
@@ -239,7 +249,8 @@ describe('MCP agent policy', () => {
     'requires outbound for %s in addition to its %s class',
     async (id, riskClass) => {
       const input = externalOperationInput(id);
-      const restricted = await policyFixture('agent', JSON.stringify({ [riskClass]: 'allow' }), [
+      const modes = riskClass === 'read' ? {} : { [riskClass]: 'allow' };
+      const restricted = await policyFixture('agent', JSON.stringify(modes), [
         id,
       ]);
       expect(await restricted.tool('describe_operation', { id })).toMatchObject({
@@ -253,7 +264,7 @@ describe('MCP agent policy', () => {
 
       const permitted = await policyFixture(
         'agent',
-        JSON.stringify({ [riskClass]: 'allow', outbound: 'allow' }),
+        JSON.stringify({ ...modes, outbound: 'allow' }),
         [id],
       );
       expect(await permitted.tool('describe_operation', { id })).toMatchObject({

@@ -19,7 +19,7 @@ import {
   requireStepUp,
   requireStepUpForSession,
 } from '../../middleware/access';
-import { callCrm } from '../../crm/api/core';
+import { callCrm, CrmHttpError } from '../../crm/api/core';
 import { listMcpCalls } from '../../mcp/log';
 import { audit } from '../../middleware/audit';
 import type { AppEnv } from '../../middleware/context';
@@ -91,6 +91,49 @@ tenantAdminRoutes.put('/mcp-access', requireSession(), requireMcpAdmin, async (c
   });
   return c.json({ enabled });
 });
+
+const requireOutboundHoldOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (getTenant(c).role !== 'owner') return jsonError(c, 403, 'forbidden');
+  return next();
+};
+
+const outboundHoldPath = '/mcp-outbound-hold';
+const outboundHoldApproval = z.strictObject({ generation: z.int().nonnegative() });
+
+tenantAdminRoutes.get(
+  outboundHoldPath,
+  requireSession(),
+  requireOutboundHoldOwner,
+  requireMcpStepUp,
+  async (c) => c.json(await callCrm(c, 'workspace.outboundHold.status', {})),
+);
+
+tenantAdminRoutes.post(
+  outboundHoldPath,
+  requireSession(),
+  requireOutboundHoldOwner,
+  requireMcpStepUp,
+  async (c) => {
+    const body = await parseJson(c, outboundHoldApproval);
+    // Record the owner's intent durably before approving in the workspace DO.
+    await audit(c, 'tenant.mcp_outbound_hold_approval_requested', {
+      details: { generation: body.generation },
+    });
+    try {
+      return c.json(await callCrm(c, 'workspace.outboundHold.approve', body));
+    } catch (error) {
+      if (error instanceof CrmHttpError && error.shape.code === 'conflict') {
+        const restoring = error.shape.details?.some((detail) => detail.path === 'restore');
+        return jsonError(
+          c,
+          409,
+          restoring ? 'outbound_hold_restore_in_progress' : 'outbound_hold_generation_changed',
+        );
+      }
+      throw error;
+    }
+  },
+);
 
 /** Minimal member directory (assignment pickers) — any member. */
 tenantAdminRoutes.get('/directory', async (c) => {

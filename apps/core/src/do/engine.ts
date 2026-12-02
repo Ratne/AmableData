@@ -10,6 +10,7 @@ import { runAutomationReportOp } from '../automation/report-queries';
 import { ENGINE_ACTOR } from '../automation/ports';
 import type { BackupRow } from '../backup/format';
 import {
+  BACKUP_RESTORE_FENCE_KEY,
   backupSqlFromStorage,
   createSqlBackup,
   type BackupDbInfo,
@@ -167,6 +168,7 @@ export class Engine extends DurableObject<Env> {
 
   private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
     metaTable: 'engine_meta',
+    preservedMetaKeys: [BACKUP_RESTORE_FENCE_KEY],
   });
 
   /** Size of this object's SQLite database (bytes), for the owner diagnostics. */
@@ -180,11 +182,13 @@ export class Engine extends DurableObject<Env> {
   }
 
   /** Backup RPCs (apps/core/src/backup), reached only by the owner-guarded backup routes and the cron. */
-  backupInfo(): BackupDbInfo {
+  backupInfo(restore?: number): BackupDbInfo {
+    if (restore !== undefined) this.backup.requireRestore(restore);
     return this.backup.info();
   }
 
-  backupDump(cursor: DumpCursor | null): DumpPage {
+  backupDump(cursor: DumpCursor | null, restore?: number): DumpPage {
+    if (restore !== undefined) this.backup.requireRestore(restore);
     return this.backup.dump(cursor);
   }
 
@@ -197,15 +201,22 @@ export class Engine extends DurableObject<Env> {
     this.ctx.abort('point-in-time restore');
   }
 
-  backupWipe(): void {
+  backupFenceRestore(restore: number): void {
+    this.backup.fenceRestore(restore);
+  }
+
+  backupWipe(restore: number): void {
+    this.backup.requireRestore(restore);
     this.backup.wipe();
   }
 
-  backupRestore(table: string, rows: BackupRow[]): number {
+  backupRestore(table: string, rows: BackupRow[], restore: number): number {
+    this.backup.requireRestore(restore);
     return this.backup.restore(table, rows);
   }
 
-  async backupRestored(): Promise<void> {
+  async backupRestored(restore: number): Promise<void> {
+    this.backup.requireRestore(restore);
     this.tenantId = getMeta(this.db, 'tenant_id');
     this.engine = null;
     await this.core()?.arm();

@@ -1,6 +1,7 @@
 import { verifyWebhook } from '@amable/auth';
 import type { AppManifestInput } from '@amable/core/apps';
 import { afterEach, describe, expect, it } from 'vitest';
+import { ScheduledOutboundHold } from '../../src/automation/ports';
 import { overrideAuthServices } from '../../src/auth/services';
 import { appActionCatalog, runAppAction, type AppActionOutcome, type AppActionRequest } from '../../src/apps/actions';
 import { pauseInstall } from '../../src/apps/lifecycle';
@@ -179,6 +180,32 @@ describe('app actions and triggers over HTTP', () => {
     await pauseInstall(h.env, (await installById(h.env.DB, installed.installId))!, 'paused_by_admin', h.clock.now);
     expect(await runAppAction(h.env, 't_acme', request)).toEqual({ kind: 'skipped', reason: 'paused' });
     expect(await runAppAction(h.env, 't_acme', { ...request, appId: 'missing' })).toEqual({ kind: 'skipped', reason: 'not_installed' });
+  });
+
+  it('checks outbound approval for the initial app request and every redirect', async () => {
+    const h = await createAppsHarness();
+    await installApp(h, whatsappExtensions);
+    const initial = 'https://apps.example.com/actions/send-template';
+    const redirected = 'https://apps.example.com/actions/redirected';
+    h.routes.set(initial, () => new Response(null, { status: 307, headers: { location: redirected } }));
+    h.routes.set(redirected, () => Response.json({ output: { message_id: 'synthetic' } }));
+    const request: AppActionRequest = {
+      appId: 'kapso',
+      actionKey: 'send_template',
+      input: { template: 'welcome' },
+      contactId: 'c_1',
+      contact: null,
+      idempotencyKey: 'tok:0',
+      automation: { id: 'a_1', versionId: 'v_1', nodeId: 's', stepId: 'wa' },
+    };
+    const held = new ScheduledOutboundHold();
+    const calls = () => h.calls.filter((call) => call.url === initial || call.url === redirected);
+    await expect(runAppAction(h.env, 't_acme', request, async () => { throw held; })).rejects.toBe(held);
+    expect(calls()).toEqual([]);
+    await expect(runAppAction(h.env, 't_acme', request, async () => {
+      if (calls().length === 1) throw held;
+    })).rejects.toBe(held);
+    expect(calls().map(({ url }) => url)).toEqual([initial]);
   });
 
   it('lets an app fire its declared triggers for a contact', async () => {

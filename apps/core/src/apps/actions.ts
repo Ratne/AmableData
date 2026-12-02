@@ -35,7 +35,7 @@ export type AppActionOutcome =
   | { readonly kind: 'failed'; readonly status: number; readonly error: string; readonly transient: boolean };
 
 export interface AppActionPort {
-  run(request: AppActionRequest): Promise<AppActionOutcome>;
+  run(request: AppActionRequest, beforeFetch?: () => Promise<void>): Promise<AppActionOutcome>;
 }
 
 function findAction(manifest: AppManifest, key: string): AppAutomationAction | null {
@@ -57,7 +57,12 @@ function pickOutput(action: AppAutomationAction, body: unknown): Record<string, 
   return out;
 }
 
-export async function runAppAction(env: Env, tenantId: string, request: AppActionRequest): Promise<AppActionOutcome> {
+export async function runAppAction(
+  env: Env,
+  tenantId: string,
+  request: AppActionRequest,
+  beforeFetch?: () => Promise<void>,
+): Promise<AppActionOutcome> {
   const install = await installFor(env.DB, tenantId, request.appId);
   if (install === null || !['active', 'paused'].includes(install.status)) return { kind: 'skipped', reason: 'not_installed' };
   if (!isRunning(install)) return { kind: 'skipped', reason: 'paused' };
@@ -80,7 +85,12 @@ export async function runAppAction(env: Env, tenantId: string, request: AppActio
       },
       idempotency_key: request.idempotencyKey,
     },
-    { kind: 'action', timeoutMs: 15_000, idempotencyKey: request.idempotencyKey },
+    {
+      kind: 'action',
+      timeoutMs: 15_000,
+      idempotencyKey: request.idempotencyKey,
+      ...(beforeFetch === undefined ? {} : { beforeFetch }),
+    },
   );
   if (result.ok) return { kind: 'ok', status: result.status, output: pickOutput(action, result.body) };
   const transient = result.status === 0 || result.status >= 500 || [408, 425, 429].includes(result.status);
@@ -92,7 +102,7 @@ export async function runAppAction(env: Env, tenantId: string, request: AppActio
 }
 
 export function appActionPort(env: Env, tenantId: string): AppActionPort {
-  return { run: (request) => runAppAction(env, tenantId, request) };
+  return { run: (request, beforeFetch) => runAppAction(env, tenantId, request, beforeFetch) };
 }
 
 /** Actions of the installed apps (active or paused), for publish validation of `app_action` steps. */

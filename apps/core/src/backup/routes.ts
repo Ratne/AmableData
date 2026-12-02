@@ -34,11 +34,14 @@ const requireOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-const BACKUP_ERROR_STATUS: Record<string, 404 | 409 | 422> = {
+const BACKUP_ERROR_STATUS: Record<string, 404 | 409 | 422 | 503> = {
   backup_not_found: 404,
   backup_wrong_tenant: 422,
   backup_schema_mismatch: 409,
   backup_invalid: 422,
+  backup_restore_in_progress: 409,
+  backup_restore_generation_changed: 409,
+  backup_restore_unavailable: 503,
 };
 
 backupRoutes.use('*', requireSession(), requireOwner);
@@ -106,11 +109,25 @@ backupRoutes.get('/:id/download', requireStepUp(), async (c) => {
 backupRoutes.post('/:id/restore', requireStepUp(), async (c) => {
   const { tenant } = getTenant(c);
   const id = c.req.param('id');
-  const body = await parseJson(c, z.strictObject({ confirm: z.string() }));
+  const body = await parseJson(
+    c,
+    z.strictObject({ confirm: z.string(), recover_generation: z.int().positive().optional() }),
+  );
   if (body.confirm !== tenant.slug) return jsonError(c, 422, 'confirmation_mismatch');
   if (!isBackupId(id)) return jsonError(c, 404, 'backup_not_found');
   try {
-    const summary = await restoreTenantBackup(backupDeps(c.env), tenant, id);
+    if (body.recover_generation !== undefined) {
+      await audit(c, 'tenant.backup_restore_recovery_requested', {
+        target: id,
+        details: { generation: body.recover_generation },
+      });
+    }
+    const summary = await restoreTenantBackup(
+      backupDeps(c.env),
+      tenant,
+      id,
+      body.recover_generation,
+    );
     await audit(c, 'tenant.backup_restored', {
       target: id,
       details: {

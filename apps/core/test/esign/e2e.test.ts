@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
 import { handleEdgeGateway } from '../../src/public/gateway';
+import { holdOutbound } from '../../src/crm/outbound-hold';
 import { FINALIZE_LEASE_MS } from '../../src/esign/due';
 import { runEsignDue } from '../../src/esign/runner';
 import { fakeEmailQueue } from '../booking/helpers';
@@ -256,6 +257,81 @@ describe('signature templates over REST', () => {
 
     const early = await owner.patch(`${BASE}/esignTemplates/${id}`, { status: 'active' });
     expect(early.status).toBe(409);
+  });
+});
+
+describe('scheduled signature delivery', () => {
+  it('parks automation invitations and reminders, while manual invitations and expiry continue', async () => {
+    const templateId = await createTemplate(
+      { name: 'Scheduled hold fixture', parties: [{ id: 'client', name: 'Client' }] },
+      [field('sig', 'signature', 'client')],
+    );
+    async function request(email: string, origin: 'manual' | 'automation') {
+      const created = await owner.post(`${BASE}/esignRequests`, {
+        template_id: templateId,
+        signers: [{ party_id: 'client', email, name: 'Fixture contact' }],
+      });
+      expect(created.status).toBe(201);
+      const id = String(created.body['id']);
+      db.db.run('UPDATE esign_requests SET origin = ? WHERE id = ?', origin, id);
+      return id;
+    }
+    const manual = await request('hold-manual@example.test', 'manual');
+    const invite = await request('hold-invite@example.test', 'automation');
+    const reminder = await request('hold-reminder@example.test', 'automation');
+    const overdue = await request('hold-expired@example.test', 'automation');
+    db.db.run('UPDATE esign_requests SET expires_at = ? WHERE id = ?', db.clock.now, overdue);
+    db.db.run(
+      'UPDATE esign_signers SET notify_due_at = NULL, next_reminder_at = ? WHERE request_id = ?',
+      db.clock.now,
+      reminder,
+    );
+
+    holdOutbound(db.ctx());
+    expect(await runDue()).toMatchObject({ failed: false });
+    expect(invites('hold-manual@example.test')).toHaveLength(1);
+    expect(invites('hold-invite@example.test')).toHaveLength(0);
+    expect(invites('hold-reminder@example.test')).toHaveLength(0);
+    expect(invites('hold-expired@example.test')).toHaveLength(0);
+    expect((await owner.get(`${BASE}/esignRequests/${overdue}`)).body.status).toBe('expired');
+
+    const call = systemCall(db);
+    function delivery(requestId: string) {
+      const signerId = db.db.all<{ id: string }>(
+        'SELECT id FROM esign_signers WHERE request_id = ?', requestId,
+      )[0]!.id;
+      const deliveryId = `esign-reminder-${signerId}-${String(db.clock.now)}`;
+      return { requestId, deliveryId, signerId };
+    }
+    const deliveries = [manual, invite, reminder, overdue].map(delivery);
+    const classify = () => call('esign.scheduledDeliveryStates', { deliveries });
+    expect(classify().map(({ state }) => state)).toEqual([
+      'manual', 'scheduled', 'scheduled', 'expired',
+    ]);
+    db.db.run("UPDATE esign_signers SET status = 'completed' WHERE id = ?", deliveries[2]!.signerId);
+    expect(classify().map(({ state }) => state)).toEqual([
+      'manual', 'scheduled', 'expired', 'expired',
+    ]);
+    db.db.run("UPDATE esign_signers SET status = 'sent' WHERE id = ?", deliveries[2]!.signerId);
+    const { generation } = call('workspace.outboundHold.status', {});
+    call('workspace.outboundHold.approve', { generation });
+    let suspendedDuringPreparation = false;
+    await runEsignDue(h.env, (op, input) => {
+      if (op === 'workspace.outboundHold.status' && !suspendedDuringPreparation) {
+        holdOutbound(db.ctx());
+        suspendedDuringPreparation = true;
+      }
+      return call(op, input);
+    }, () => db.clock.now);
+    expect(suspendedDuringPreparation).toBe(true);
+    expect(invites('hold-invite@example.test')).toHaveLength(0);
+    expect(invites('hold-reminder@example.test')).toHaveLength(0);
+    call('workspace.outboundHold.approve', { generation: generation + 1 });
+    await runDue();
+    expect(invites('hold-manual@example.test')).toHaveLength(1);
+    expect(invites('hold-invite@example.test')).toHaveLength(1);
+    expect(invites('hold-reminder@example.test')).toHaveLength(1);
+    expect(invites('hold-expired@example.test')).toHaveLength(0);
   });
 });
 

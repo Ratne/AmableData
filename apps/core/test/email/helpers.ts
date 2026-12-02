@@ -1,4 +1,5 @@
 import type { Contact } from '@amable/api-types';
+import { createSecretBox } from '@amable/auth';
 import {
   allowAllQuotaGuard,
   FakeEmailMarketingProvider,
@@ -28,6 +29,7 @@ export interface MailWorld {
   clock: { now: number };
   sending: { current: SendingState };
   quota: { current: QuotaGuard };
+  hold: { current: { generation: number; held: boolean } };
   members: TenantUser[];
   op<K extends MailOpName>(op: K, input: MailOpInput<K>): Promise<MailOpOutput<K>>;
   /** Runs an op expecting a domain error; returns its shape. */
@@ -83,6 +85,7 @@ export function createMailWorld(options: { verified?: boolean } = {}): MailWorld
   const alarms: number[] = [];
   const sending = { current: options.verified === false ? { ...verifiedSending(), state: 'unverified' as const, domains: [] } : verifiedSending() };
   const quota = { current: allowAllQuotaGuard };
+  const hold = { current: { generation: 0, held: false } };
   const members: TenantUser[] = [
     { id: 'user_owner', email: 'owner@acme.test', name: 'Olivia Owner' },
     { id: 'user_mkt', email: 'marketer@acme.test', name: 'Mark Eter' },
@@ -97,6 +100,11 @@ export function createMailWorld(options: { verified?: boolean } = {}): MailWorld
     now: () => clock.now,
     newId: () => nextUlid(clock.now),
     crm: {
+      outboundHold: () => Promise.resolve(hold.current),
+      bookingEmailRecipient: (bookingId, contactId) =>
+        Promise.resolve(runCrm<string | null>('booking.emailRecipient', { bookingId, contactId })),
+      automationEmailExpired: (_requestedAt, notAfter) => Promise.resolve(Date.parse(notAfter) < clock.now),
+      esignDeliveryStates: () => Promise.resolve([]),
       segmentMemberIds: (segment) => Promise.resolve(runCrm<string[]>('mail.segmentMemberIds', { segment })),
       recipientFacts: (ids) => Promise.resolve(runCrm<MailRecipientFacts[]>('mail.recipientFacts', { ids })),
       contactsForSend: (ids) => Promise.resolve(runCrm<MailSendContact[]>('mail.contactsForSend', { ids })),
@@ -128,6 +136,7 @@ export function createMailWorld(options: { verified?: boolean } = {}): MailWorld
     },
     sending: () => Promise.resolve(sending.current),
     tokenSecrets: [SECRET],
+    secretBox: () => createSecretBox(btoa('f'.repeat(32))),
     automation: {
       kick() {
         kicks.count += 1;
@@ -150,6 +159,7 @@ export function createMailWorld(options: { verified?: boolean } = {}): MailWorld
     clock,
     sending,
     quota,
+    hold,
     members,
     async op(op, input) {
       const result = await runMailOp(deps, op, structuredClone(input));

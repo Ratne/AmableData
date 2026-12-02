@@ -70,8 +70,8 @@ export interface EmailSendRequest {
   readonly contactId: string;
   /**
    * Transactional only: send to this address of the contact instead of its
-   * primary one (e.g. the address a document was sent to for signature).
-   * Ignored when the contact no longer has it.
+   * primary one. Signature emails keep the address saved for the signer.
+   * Other purposes use the contact's current primary address if this one is gone.
    */
   readonly toEmail?: string;
   readonly content: EmailSendContent;

@@ -18,10 +18,17 @@ import { nextSummaryDue } from '../checkout/bank-transfer';
 import { affectsBillingSchedule } from '../commerce/ops';
 import { seedCommerce, type CommerceSeedSummary } from '../commerce/seed';
 import { nextBillingDue, nextChargeDue } from '../commerce/subscriptions';
-import { SYSTEM_ACTOR, type CrmActor, type SearchMode } from '../crm/context';
+import { createCrmContext, SYSTEM_ACTOR, type CrmActor, type SearchMode } from '../crm/context';
 import { createDoSqlDb } from '../crm/db/do-sql';
 import type { SqlDb } from '../crm/db/sql';
 import { runCrmOp, type CrmOpOutput, type CrmResult } from '../crm/ops';
+import {
+  beginOutboundHoldRestore,
+  finishOutboundHoldRestore,
+  OUTBOUND_HOLD_META_KEY,
+  readOutboundHold,
+  requireOutboundHoldRestore,
+} from '../crm/outbound-hold';
 import { ensureSearchIndex } from '../crm/search/index-store';
 import { seedCrm, type CrmSeedSummary } from '../crm/seed';
 import type { Env } from '../env';
@@ -83,7 +90,8 @@ export class TenantDb extends DurableObject<Env> {
     const result = runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, actor, op, input);
     if (
       result.ok &&
-      (affectsBillingSchedule(op) || affectsEsignSchedule(op) || affectsChargeSchedule(op))
+      (op === 'workspace.outboundHold.approve' ||
+        affectsBillingSchedule(op) || affectsEsignSchedule(op) || affectsChargeSchedule(op))
     ) {
       this.armAlarm();
     }
@@ -230,10 +238,13 @@ export class TenantDb extends DurableObject<Env> {
   private armAlarm(esignDelay = 0): void {
     const now = Date.now();
     const billing = nextBillingDue(this.crmDb);
-    const charge = nextChargeDue(this.crmDb);
+    const chargeDue = nextChargeDue(this.crmDb);
+    const charge = chargeDue !== null && readOutboundHold({ db: this.crmDb }).restoring !== undefined
+      ? Math.max(chargeDue, now + 60_000)
+      : chargeDue;
     const sessions = nextSessionCleanup(this.crmDb);
-    const esign = nextEsignDue(this.crmDb);
-    const summaries = nextSummaryDue(this.crmDb);
+    const esign = nextEsignDue(this.crmDb, now);
+    const summaries = nextSummaryDue(this.crmDb, now);
     const leads = nextLeadDue(this.crmDb);
     const candidates = [
       billing,
@@ -274,16 +285,20 @@ export class TenantDb extends DurableObject<Env> {
 
   private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
     metaTable: 'tenant_meta',
+    preservedMetaKeys: [OUTBOUND_HOLD_META_KEY],
+    exclude: ['do_migrations', 'mcp_outbound_hold_periods', 'stripe_renewal_attempts'],
   });
 
   /** Backup RPCs (apps/core/src/backup), reached only by the owner-guarded backup routes and the cron. */
-  async backupInfo(): Promise<BackupDbInfo> {
+  async backupInfo(restore?: number): Promise<BackupDbInfo> {
     await this.initialize();
+    if (restore !== undefined) this.requireBackupRestore(restore);
     return this.backup.info();
   }
 
-  async backupDump(cursor: DumpCursor | null): Promise<DumpPage> {
+  async backupDump(cursor: DumpCursor | null, restore?: number): Promise<DumpPage> {
     await this.initialize();
+    if (restore !== undefined) this.requireBackupRestore(restore);
     return this.backup.dump(cursor);
   }
 
@@ -298,18 +313,40 @@ export class TenantDb extends DurableObject<Env> {
     this.ctx.abort('point-in-time restore');
   }
 
-  async backupWipe(): Promise<void> {
+  async backupBeginRestore(previous?: number): Promise<number | null> {
     await this.initialize();
+    const crm = createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode);
+    return this.crmDb.transaction(() => beginOutboundHoldRestore(crm, previous));
+  }
+
+  async backupEndRestore(restore: number): Promise<boolean> {
+    await this.initialize();
+    const crm = createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode);
+    return this.crmDb.transaction(() => finishOutboundHoldRestore(crm, restore));
+  }
+
+  private requireBackupRestore(restore: number): void {
+    requireOutboundHoldRestore(
+      createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode),
+      restore,
+    );
+  }
+
+  async backupWipe(restore: number): Promise<void> {
+    await this.initialize();
+    this.requireBackupRestore(restore);
     this.backup.wipe();
   }
 
-  async backupRestore(table: string, rows: BackupRow[]): Promise<number> {
+  async backupRestore(table: string, rows: BackupRow[], restore: number): Promise<number> {
     await this.initialize();
+    this.requireBackupRestore(restore);
     return this.backup.restore(table, rows);
   }
 
-  async backupRestored(): Promise<void> {
+  async backupRestored(restore: number): Promise<void> {
     await this.initialize();
+    this.requireBackupRestore(restore);
     this.armAlarm();
   }
 

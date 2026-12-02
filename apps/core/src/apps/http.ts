@@ -16,6 +16,8 @@ export interface AppHttpResponse {
 export interface AppHttpOptions {
   readonly timeoutMs?: number;
   readonly maxBytes?: number;
+  /** Called after preparing the request, immediately before sending each hop. */
+  readonly beforeFetch?: () => Promise<void>;
 }
 
 const LOOPBACK = /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/;
@@ -34,13 +36,17 @@ export async function appFetch(
   const maxBytes = options.maxBytes ?? 1024 * 1024;
   if (isLoopbackUrl(url)) {
     if (env.ENVIRONMENT !== 'dev') throw new Error('loopback URLs are allowed only in development');
+    if (options.beforeFetch !== undefined) await options.beforeFetch();
     const response = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(timeoutMs) });
     const text = await response.text();
     if (text.length > maxBytes) throw new Error('response too large');
     return { status: response.status, headers: response.headers, text };
   }
   const response = await safeFetch(url, init, {
-    fetchFn: (input, requestInit) => fetch(input, requestInit),
+    fetchFn: async (input, requestInit) => {
+      if (options.beforeFetch !== undefined) await options.beforeFetch();
+      return fetch(input, requestInit);
+    },
     timeoutMs,
     maxBytes,
     maxRedirects: 3,

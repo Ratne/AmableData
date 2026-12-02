@@ -38,7 +38,7 @@ import { createFolderStore, type FolderStore } from '../folders/store';
 import { countContactEnrollments, listContactEnrollments } from './contact-enrollments';
 import { compileGraph, edgesFrom, isDecision, isSequence, type CompiledGraph } from './graph';
 import { eventContactId, triggerMatches, type EngineEvent } from './goals';
-import { CrmCallError, crmCall, type EnginePorts } from './ports';
+import { CrmCallError, ScheduledOutboundHold, crmCall, type EnginePorts } from './ports';
 import {
   StepFailure,
   TIMER_STEPS,
@@ -97,6 +97,23 @@ import {
   type VersionSummaryRow,
 } from './serialize';
 import { randomHex } from '@amable/auth';
+
+const OUTBOUND_HOLD_RECHECK_MS = 60_000;
+
+/** Local timers and cleanup may advance without re-reading CRM data or generating new work. */
+function needsOutboundGeneration(step: Step, state: StepState): boolean {
+  if (step.type === 'end' || step.type === 'remove_from_sequence') return false;
+  if (!TIMER_STEPS.has(step.type)) return true;
+  if (state.until !== undefined) return false;
+  if (step.type === 'delay') return step.window !== undefined;
+  if (step.type === 'wait_until') {
+    return (
+      step.time_zone !== 'tenant' &&
+      (step.time_zone === undefined || !isValidTimeZone(step.time_zone))
+    );
+  }
+  return true;
+}
 
 /** Who performs an engine API operation (user id from the verified context). */
 /** Catalogs of other modules used by publish validation (fetched by the API worker). */
@@ -1119,10 +1136,8 @@ export class AutomationEngine implements StepHost {
 
   // ======================================================= StepHost (sync)
 
-  nextRoundRobin(key: string, size: number): number {
-    const current = Number(getMeta(this.db, key) ?? '0');
-    setMeta(this.db, key, String(current + 1));
-    return current % Math.max(size, 1);
+  legacyRoundRobinCursor(key: string): number {
+    return Number(getMeta(this.db, key) ?? '0');
   }
 
   addToSequence(contactId: string, automationId: string, nodeId: string): string {
@@ -1245,8 +1260,15 @@ export class AutomationEngine implements StepHost {
             await this.anniversaryScan();
           } else if (job.kind === 'prune') {
             const at = this.now();
-            const more = pruneEngineTables(this.db, at);
-            scheduleNoLaterThan(this.db, this.ports.newId(), 'prune', '', more ? at + 60_000 : at + 24 * 60 * 60_000);
+            const moreLogs = pruneEngineTables(this.db, at);
+            const moreReceipts = await this.pruneCrmReceipts(at);
+            scheduleNoLaterThan(
+              this.db,
+              this.ports.newId(),
+              'prune',
+              '',
+              moreLogs || moreReceipts ? at + 60_000 : at + 24 * 60 * 60_000,
+            );
           }
         } catch (error) {
           console.error(`[engine] ${job.kind} job failed: ${describe(error)}`);
@@ -1260,6 +1282,36 @@ export class AutomationEngine implements StepHost {
     }
     await this.arm();
     return processed;
+  }
+
+  private async pruneCrmReceipts(now: number): Promise<boolean> {
+    const hold = await crmCall(this.ports.crm, 'workspace.outboundHold.status', {});
+    if (hold.restoring !== undefined) return true;
+    const cursor = 'crm_receipt_prune_cursor';
+    const keys = await crmCall(this.ports.crm, 'automation.onceReceipts', {
+      after: getMeta(this.db, cursor) ?? '',
+      before: now - 24 * 60 * 60_000,
+    });
+    const expired = keys.filter((key) => {
+      const match = /^eng:([^:]+):(\d+)(?::.*)?$/.exec(key);
+      if (match === null) return false;
+      const token = getTokenRow(this.db, match[1]!);
+      return (
+        token === undefined ||
+        token.step_index > Number(match[2]) ||
+        ['done', 'cancelled', 'failed'].includes(token.status)
+      );
+    });
+    if (expired.length > 0) {
+      const pruned = await crmCall(this.ports.crm, 'automation.pruneOnceReceipts', {
+        keys: expired,
+        generation: hold.generation,
+      });
+      if (!pruned) return true;
+    }
+    const last = keys.at(-1);
+    setMeta(this.db, cursor, last ?? '');
+    return last !== undefined;
   }
 
   /** Re-checks every email step paused by the quota guard right away. */
@@ -1282,6 +1334,35 @@ export class AutomationEngine implements StepHost {
     if (hasAnniversary) scheduleNoLaterThan(this.db, this.ports.newId(), 'anniversary', '', now);
   }
 
+  private async approvedOutboundGeneration(): Promise<number | null> {
+    try {
+      const result = await this.ports.crm.call('workspace.outboundHold.status', {});
+      if (!result.ok || result.value === null || typeof result.value !== 'object') return null;
+      const { generation, held } = result.value as { generation?: unknown; held?: unknown };
+      return held === false &&
+        typeof generation === 'number' &&
+        Number.isSafeInteger(generation) &&
+        generation >= 0
+        ? generation
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private deferOutboundToken(tokenId: string): void {
+    this.db.transaction(() => {
+      if (getTokenRow(this.db, tokenId)?.status !== 'running') return;
+      const now = this.now();
+      this.db.run(
+        `UPDATE eng_tokens SET status = 'scheduled', updated_at = ? WHERE id = ?`,
+        now,
+        tokenId,
+      );
+      setJob(this.db, this.ports.newId(), 'token', tokenId, now + OUTBOUND_HOLD_RECHECK_MS);
+    });
+  }
+
   /**
    * Hourly scan for date-anniversary goals: once the local time of the goal is
    * reached, every contact whose date field (shifted by the offset) is today
@@ -1291,14 +1372,33 @@ export class AutomationEngine implements StepHost {
     const now = this.now();
     const due = dueAnniversaryGoals(
       this.activeAutomations().flatMap((a) =>
-        a.published_version_id === null ? [] : [{ automationId: a.id, version: this.version(a.published_version_id) }],
+        a.published_version_id === null
+          ? []
+          : [{ automationId: a.id, version: this.version(a.published_version_id) }],
       ),
       now,
       this.tenantTimeZone(),
     );
-    const contactIds = await mapLimited(due, ANNIVERSARY_LOOKUP_CONCURRENCY, (goal) =>
-      crmCall(this.ports.crm, 'automation.contactIdsByMonthDay', goal.lookup),
-    );
+    const generation = due.length === 0 ? undefined : await this.approvedOutboundGeneration();
+    const contactIds =
+      generation === null
+        ? []
+        : await mapLimited(due, ANNIVERSARY_LOOKUP_CONCURRENCY, (goal) =>
+            crmCall(this.ports.crm, 'automation.contactIdsByMonthDay', goal.lookup),
+          );
+    if (
+      generation === null ||
+      (generation !== undefined && (await this.approvedOutboundGeneration()) !== generation)
+    ) {
+      scheduleNoLaterThan(
+        this.db,
+        this.ports.newId(),
+        'anniversary',
+        '',
+        this.now() + OUTBOUND_HOLD_RECHECK_MS,
+      );
+      return 0;
+    }
     let fired = 0;
     due.forEach((goal, index) => {
       this.db.transaction(() => {
@@ -1341,6 +1441,12 @@ export class AutomationEngine implements StepHost {
         deleteJob(this.db, 'token', tokenId);
         return null;
       }
+      const job = first<{ due_at: number }>(
+        this.db,
+        `SELECT due_at FROM eng_jobs WHERE kind = 'token' AND ref = ?`,
+        tokenId,
+      );
+      if (job === undefined || job.due_at > now) return null;
       setJob(this.db, this.ports.newId(), 'token', tokenId, now + LEASE_MS);
       this.db.run(
         `UPDATE eng_tokens SET status = 'running', updated_at = ? WHERE id = ?`,
@@ -1362,18 +1468,6 @@ export class AutomationEngine implements StepHost {
 
   private async advance(start: TokenRow): Promise<void> {
     let token: TokenRow | undefined = start;
-    let contact: Promise<Contact> | null = null;
-    const loadContact = (): Promise<Contact> => {
-      contact ??= crmCall(this.ports.crm, 'contacts.get', { id: start.contact_id }).catch(
-        (error: unknown) => {
-          contact = null;
-          if (error instanceof CrmCallError) throw new StepFailure(error.message, true);
-          throw new StepFailure(error instanceof Error ? error.message : String(error), false);
-        },
-      );
-      return contact;
-    };
-
     for (let i = 0; i < STEPS_PER_RUN; i += 1) {
       token = getTokenRow(this.db, start.id);
       if (token?.status !== 'running') return;
@@ -1386,6 +1480,11 @@ export class AutomationEngine implements StepHost {
       const node = version.compiled.nodes.get(token.node_id);
 
       if (isDecision(node)) {
+        const generation = await this.approvedOutboundGeneration();
+        if (generation === null) {
+          this.deferOutboundToken(start.id);
+          return;
+        }
         let handle = 'default';
         try {
           for (const branch of node.branches) {
@@ -1395,9 +1494,17 @@ export class AutomationEngine implements StepHost {
             }
           }
         } catch (error) {
-          this.db.transaction(() =>
-            this.fail(token as TokenRow, null, describe(error), isPermanent(error)),
-          );
+          if ((await this.approvedOutboundGeneration()) !== generation) {
+            this.deferOutboundToken(start.id);
+          } else {
+            this.db.transaction(() =>
+              this.fail(token as TokenRow, null, describe(error), isPermanent(error)),
+            );
+          }
+          return;
+        }
+        if ((await this.approvedOutboundGeneration()) !== generation) {
+          this.deferOutboundToken(start.id);
           return;
         }
         const current = token;
@@ -1437,17 +1544,43 @@ export class AutomationEngine implements StepHost {
 
       const key = `${token.id}:${token.step_index}`;
       const state = parseJson<StepState>(token.step_state, {});
-      if (token.step_state === null && token.attempts === 0) {
-        bumpStat(this.db, token.automation_id, node.id, step.id, 'entered');
-      }
+      const firstAttempt = token.step_state === null && token.attempts === 0;
       const alreadyDone =
         first(this.db, `SELECT 1 AS x FROM eng_step_runs WHERE key = ?`, key) !== undefined;
       let outcome: StepOutcome;
       if (alreadyDone) {
         outcome = { kind: 'done', message: 'already executed' };
       } else {
+        const generation = needsOutboundGeneration(step, state)
+          ? await this.approvedOutboundGeneration()
+          : undefined;
+        if (generation === null) {
+          this.deferOutboundToken(start.id);
+          return;
+        }
+        const assertOutbound = async (): Promise<void> => {
+          if (
+            (generation !== undefined &&
+              (await this.approvedOutboundGeneration()) !== generation) ||
+            getTokenRow(this.db, start.id)?.status !== 'running'
+          ) {
+            throw new ScheduledOutboundHold();
+          }
+        };
+        let contact: Promise<Contact> | undefined;
+        const loadContact = (): Promise<Contact> => {
+          contact ??= crmCall(this.ports.crm, 'contacts.get', { id: start.contact_id }).catch(
+            (error: unknown) => {
+              if (error instanceof CrmCallError) throw new StepFailure(error.message, true);
+              throw new StepFailure(error instanceof Error ? error.message : String(error), false);
+            },
+          );
+          return contact;
+        };
         const ctx: StepContext = {
           host: this,
+          ...(generation === undefined ? {} : { outboundHoldGeneration: generation }),
+          assertOutbound,
           tokenId: token.id,
           enrollmentId: enrollment.id,
           automationId: token.automation_id,
@@ -1470,18 +1603,36 @@ export class AutomationEngine implements StepHost {
         };
         try {
           outcome = await executeStep(ctx);
+          // Timer dates and no-effect outcomes may depend on live CRM data too.
+          if (generation !== undefined && (TIMER_STEPS.has(step.type) || outcome.kind !== 'done')) {
+            await assertOutbound();
+          }
         } catch (error) {
-          this.db.transaction(() =>
-            this.fail(token as TokenRow, step, describe(error), isPermanent(error)),
-          );
+          if (
+            error instanceof ScheduledOutboundHold ||
+            (generation !== undefined && (await this.approvedOutboundGeneration()) !== generation)
+          ) {
+            this.deferOutboundToken(start.id);
+          } else {
+            const current = token;
+            this.db.transaction(() => {
+              if (firstAttempt && getTokenRow(this.db, current.id)?.status === 'running') {
+                bumpStat(this.db, current.automation_id, node.id, step.id, 'entered');
+              }
+              this.fail(current, step, describe(error), isPermanent(error));
+            });
+          }
           return;
         }
       }
 
       const current = token;
-      const proceed = this.db.transaction(() =>
-        this.applyOutcome(current, enrollment, node.id, step, key, state, outcome),
-      );
+      const proceed = this.db.transaction(() => {
+        if (firstAttempt && getTokenRow(this.db, current.id)?.status === 'running') {
+          bumpStat(this.db, current.automation_id, node.id, step.id, 'entered');
+        }
+        return this.applyOutcome(current, enrollment, node.id, step, key, state, outcome);
+      });
       if (!proceed) return;
     }
     // Step budget exhausted: continue in the next alarm.

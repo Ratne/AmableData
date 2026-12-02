@@ -1,6 +1,8 @@
 import type { Refund } from '@amable/api-types';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalid } from '../crm/errors';
+import { first } from '../crm/db/sql';
+import { readOutboundHold } from '../crm/outbound-hold';
 import { getRefund, recordPayment, recordRefund } from '../commerce/payments';
 import { getOrderRow } from '../commerce/rows';
 import { settleOfferCharge } from './offers';
@@ -12,6 +14,26 @@ const MAX_CHARGE_ATTEMPTS = RETRY_DELAYS_MS.length + 1;
 /** A charge picked up by the alarm is not picked up again for this long (crash safety). */
 const LEASE_MS = 15 * 60_000;
 const PROCESSING_RECHECK_MS = 86_400_000;
+/** Stripe v1 may prune a key after 24 hours, after which a POST is a fresh charge. */
+const STRIPE_REPLAY_MS = 86_400_000;
+
+interface RenewalAttempt {
+  request_hash: string;
+  receipt_email_enc: string | null;
+  started_at: number;
+  stripe_intent_id: string | null;
+  reconcile_at: number | null;
+}
+
+function renewalAttempt(ctx: CrmContext, orderId: string, attempt: number): RenewalAttempt | null {
+  return first<RenewalAttempt>(
+    ctx.db,
+    `SELECT request_hash, receipt_email_enc, started_at, stripe_intent_id, reconcile_at
+     FROM stripe_renewal_attempts WHERE order_id = ? AND attempt = ?`,
+    orderId,
+    attempt,
+  ) ?? null;
+}
 
 export interface DueCharge {
   orderId: string;
@@ -22,12 +44,15 @@ export interface DueCharge {
   customerId: string;
   paymentMethodId: string;
   attempt: number;
+  leaseUntil: number;
+  pending: RenewalAttempt | null;
   /** Stripe sends its receipt here. */
   receiptEmail: string | null;
 }
 
 /** Renewal orders to charge now on the saved payment method (leased while the worker charges them). */
 export function chargesDue(ctx: CrmContext, input: { limit?: number } = {}): DueCharge[] {
+  if (readOutboundHold(ctx).restoring !== undefined) return [];
   const now = ctx.now();
   const rows = ctx.db.all<{
     id: string;
@@ -67,7 +92,9 @@ export function chargesDue(ctx: CrmContext, input: { limit?: number } = {}): Due
       ctx.db.run(`UPDATE crm_orders SET next_charge_at = NULL WHERE id = ?`, row.id);
       continue;
     }
-    ctx.db.run(`UPDATE crm_orders SET next_charge_at = ? WHERE id = ?`, now + LEASE_MS, row.id);
+    const leaseUntil = now + LEASE_MS;
+    const attempt = row.auto_charge_attempts + 1;
+    ctx.db.run(`UPDATE crm_orders SET next_charge_at = ? WHERE id = ?`, leaseUntil, row.id);
     out.push({
       orderId: row.id,
       number: row.number,
@@ -76,11 +103,124 @@ export function chargesDue(ctx: CrmContext, input: { limit?: number } = {}): Due
       currency: row.currency,
       customerId: row.customer,
       paymentMethodId: row.method,
-      attempt: row.auto_charge_attempts + 1,
+      attempt,
+      leaseUntil,
+      pending: renewalAttempt(ctx, row.id, attempt),
       receiptEmail: row.email,
     });
   }
   return out;
+}
+
+/**
+ * Saves the immutable request before sending it. The caller has finished all asynchronous
+ * preparation and starts the provider request immediately after this transaction.
+ */
+export function prepareRenewalAttempt(
+  ctx: CrmContext,
+  input: {
+    orderId: string;
+    attempt: number;
+    leaseUntil: number;
+    amountMinor: number;
+    currency: string;
+    customerId: string;
+    paymentMethodId: string;
+    requestHash: string;
+    receiptGeneration: number | null;
+    receiptEmailEnc: string | null;
+  },
+): { kind: 'charge'; useReceipt: boolean } | { kind: 'retrieve'; intentId: string } | { kind: 'wait' } {
+  const state = readOutboundHold(ctx);
+  if (state.restoring !== undefined) return { kind: 'wait' };
+  const order = getOrderRow(ctx, input.orderId);
+  const now = ctx.now();
+  if (
+    order.next_charge_at !== input.leaseUntil ||
+    input.leaseUntil <= now ||
+    order.auto_charge_attempts + 1 !== input.attempt ||
+    (order.status !== 'unpaid' && order.status !== 'partially_paid') ||
+    order.total_minor - order.paid_minor !== input.amountMinor ||
+    order.currency !== input.currency
+  ) {
+    return { kind: 'wait' };
+  }
+  if (order.subscription_id === null || order.billing_period_start === null) return { kind: 'wait' };
+  const original = first<{ order_id: string }>(ctx.db,
+    `SELECT order_id FROM stripe_renewal_attempts
+     WHERE subscription_id = ? AND billing_period_start = ? AND order_id <> ? LIMIT 1`,
+    order.subscription_id, order.billing_period_start, order.id,
+  );
+  if (original !== undefined) {
+    // A JSON restore can recreate the order. Reconcile the original attempt before any new charge.
+    ctx.db.run('UPDATE crm_orders SET next_charge_at = NULL WHERE id = ?', order.id);
+    return { kind: 'wait' };
+  }
+  const subscription = first<{ eligible: number }>(
+    ctx.db,
+    `SELECT 1 AS eligible FROM crm_subscriptions
+     WHERE id = ? AND status <> 'paused'
+       AND stripe_customer_id = ? AND stripe_payment_method_id = ?`,
+    order.subscription_id,
+    input.customerId,
+    input.paymentMethodId,
+  );
+  if (subscription === undefined) return { kind: 'wait' };
+  const pending = renewalAttempt(ctx, input.orderId, input.attempt);
+  if (
+    pending !== null && (pending.reconcile_at !== null ||
+      (pending.stripe_intent_id === null && now - pending.started_at >= STRIPE_REPLAY_MS))
+  ) {
+    // Stripe could already have charged. A webhook or verified reconciliation can still settle it.
+    markRenewalForReconciliation(ctx, order.id, input.attempt, now);
+    return { kind: 'wait' };
+  }
+  if (pending === null || pending.receipt_email_enc !== null) {
+    const approved = input.receiptGeneration !== null && !state.held &&
+      state.generation === input.receiptGeneration;
+    if (pending === null) {
+      const receipt = approved ? input.receiptEmailEnc : null;
+      ctx.db.run(
+        `INSERT INTO stripe_renewal_attempts
+         (order_id, attempt, subscription_id, billing_period_start, request_hash, receipt_email_enc, started_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        order.id,
+        input.attempt,
+        order.subscription_id,
+        order.billing_period_start,
+        input.requestHash,
+        receipt,
+        now,
+      );
+      return { kind: 'charge', useReceipt: receipt !== null };
+    }
+    if (!approved && pending.stripe_intent_id === null) return { kind: 'wait' };
+  }
+  if (pending.request_hash !== input.requestHash) {
+    markRenewalForReconciliation(ctx, order.id, input.attempt, now);
+    return { kind: 'wait' };
+  }
+  if (pending.stripe_intent_id !== null) {
+    return { kind: 'retrieve', intentId: pending.stripe_intent_id };
+  }
+  return { kind: 'charge', useReceipt: pending.receipt_email_enc !== null };
+}
+
+function markRenewalForReconciliation(
+  ctx: CrmContext,
+  orderId: string,
+  attempt: number,
+  now: number,
+): void {
+  ctx.db.run(
+    `UPDATE stripe_renewal_attempts
+     SET reconcile_at = COALESCE(reconcile_at, ?), receipt_email_enc = NULL
+     WHERE order_id = ? AND attempt = ?`,
+    now,
+    orderId,
+    attempt,
+  );
+  ctx.db.run(`UPDATE crm_orders SET next_charge_at = NULL WHERE id = ?`, orderId);
 }
 
 /**
@@ -95,7 +235,7 @@ export function chargeResult(
     orderId: string;
     attempt: number;
     intentId: string | null;
-    status: 'succeeded' | 'processing' | 'failed' | 'skipped';
+    status: 'succeeded' | 'processing' | 'failed' | 'skipped' | 'reconcile';
     amountReceived: number;
     failureMessage: string | null;
   },
@@ -110,10 +250,27 @@ export function chargeResult(
     ctx.db.run(`UPDATE crm_orders SET next_charge_at = ? WHERE id = ?`, now + PROCESSING_RECHECK_MS, order.id);
     return { recorded: false };
   }
+  if (input.attempt <= order.auto_charge_attempts && input.status !== 'succeeded') {
+    return { recorded: false };
+  }
+  if (input.intentId !== null) {
+    // Keep the durable provider reference across restores even when the order state rolls back.
+    // Once the intent is known, retries read it and no longer need the receipt address.
+    ctx.db.run(
+      `UPDATE stripe_renewal_attempts SET stripe_intent_id = ?, receipt_email_enc = NULL
+       WHERE order_id = ? AND attempt = ? AND stripe_intent_id IS NULL`,
+      input.intentId,
+      order.id,
+      input.attempt,
+    );
+  }
+  if (input.status === 'reconcile') {
+    markRenewalForReconciliation(ctx, order.id, input.attempt, now);
+    return { recorded: false };
+  }
   if (input.status === 'processing') {
     ctx.db.run(
-      `UPDATE crm_orders SET auto_charge_attempts = ?, next_charge_at = ? WHERE id = ?`,
-      input.attempt,
+      `UPDATE crm_orders SET next_charge_at = ? WHERE id = ?`,
       now + PROCESSING_RECHECK_MS,
       order.id,
     );

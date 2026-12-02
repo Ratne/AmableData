@@ -129,6 +129,18 @@ export function crmReader(env: Env, tenantId: string): CrmReader {
   const stub = (): DurableObjectStub<TenantDb> =>
     env.TENANT_DB.get(env.TENANT_DB.idFromName(tenantId));
   return {
+    async outboundHold() {
+      return unwrap(await stub().crm('workspace.outboundHold.status', SYSTEM_ACTOR, {}));
+    },
+    async bookingEmailRecipient(bookingId, contactId) {
+      return unwrap(await stub().crm('booking.emailRecipient', SYSTEM_ACTOR, { bookingId, contactId }));
+    },
+    async automationEmailExpired(requestedAt, notAfter) {
+      return unwrap(await stub().crm('workspace.outboundHold.emailExpired', SYSTEM_ACTOR, { requestedAt, notAfter }));
+    },
+    async esignDeliveryStates(deliveries) {
+      return unwrap(await stub().crm('esign.scheduledDeliveryStates', SYSTEM_ACTOR, { deliveries }));
+    },
     async segmentMemberIds(segment) {
       return unwrap<string[]>(await stub().crm('mail.segmentMemberIds', SYSTEM_ACTOR, { segment }));
     },

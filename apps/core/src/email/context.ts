@@ -1,4 +1,5 @@
 import type { BroadcastSegment, Contact } from '@amable/api-types';
+import type { SecretBox } from '@amable/auth';
 import type {
   EmailMarketingProvider,
   EmailSendRequest,
@@ -16,8 +17,21 @@ export { toIso } from '../crm/util';
  * fakes. Nothing in the domain touches the DO or Workers APIs directly.
  */
 
+export interface OutboundHoldState {
+  readonly generation: number;
+  readonly held: boolean;
+}
+
 /** Read access to the tenant CRM (TenantDb RPC ops `mail.*`) + the marketable status write and the event bridge. */
+export type EsignDeliveryState = 'manual' | 'scheduled' | 'expired';
+
 export interface CrmReader {
+  outboundHold(): Promise<OutboundHoldState>;
+  bookingEmailRecipient(bookingId: string, contactId: string): Promise<string | null>;
+  automationEmailExpired(requestedAt: string, notAfter: string): Promise<boolean>;
+  esignDeliveryStates(
+    deliveries: { requestId: string; deliveryId: string }[],
+  ): Promise<{ deliveryId: string; state: EsignDeliveryState }[]>;
   segmentMemberIds(segment: BroadcastSegment): Promise<string[]>;
   /** At most 500 ids per call. */
   recipientFacts(ids: string[]): Promise<MailRecipientFacts[]>;
@@ -86,6 +100,7 @@ export interface MailDeps {
   readonly sending: () => Promise<SendingState>;
   /** First secret signs; all verify (rotation). */
   readonly tokenSecrets: readonly string[];
+  readonly secretBox: () => Promise<SecretBox>;
   readonly automation: AutomationSink | null;
   /** Arms the DO alarm (broadcast scheduler, outbox bridge) at `at` epoch ms, keeping an earlier one. */
   readonly scheduleAlarm: (at: number) => Promise<void>;

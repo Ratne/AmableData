@@ -211,4 +211,22 @@ export const mailMigrations: readonly Migration[] = [
       `ALTER TABLE mail_broadcasts ADD COLUMN track_opens INTEGER NOT NULL DEFAULT 1`,
     ],
   },
+  {
+    id: 4,
+    name: 'scheduled_send_hold',
+    statements: [
+      `CREATE TABLE mail_scheduled_outbox (
+        request_id TEXT PRIMARY KEY,
+        park_token TEXT NOT NULL,
+        next_attempt_at INTEGER NOT NULL,
+        provider_lease_until INTEGER,
+        provider_attempts INTEGER,
+        ciphertext TEXT,
+        disposition TEXT,
+        CHECK ((ciphertext IS NULL) != (disposition IS NULL))
+      )`,
+      `CREATE INDEX mail_scheduled_outbox_order ON mail_scheduled_outbox (next_attempt_at, park_token)
+        WHERE disposition IS NULL`,
+    ],
+  },
 ];

@@ -1,5 +1,6 @@
 import { signWebhook, WEBHOOK_SIGNATURE_HEADER } from '@amable/auth';
 import { appEndpointUrl } from '@amable/core/apps';
+import { ScheduledOutboundHold } from '../automation/ports';
 import type { Env } from '../env';
 import { currentWebhookSecret } from './events';
 import { appFetch } from './http';
@@ -25,7 +26,14 @@ export async function callApp(
   install: AppInstall,
   path: string,
   payload: Record<string, unknown>,
-  options: { kind: AppMetricKind; timeoutMs?: number; maxBytes?: number; idempotencyKey?: string; nowMs?: () => number },
+  options: {
+    kind: AppMetricKind;
+    timeoutMs?: number;
+    maxBytes?: number;
+    idempotencyKey?: string;
+    nowMs?: () => number;
+    beforeFetch?: () => Promise<void>;
+  },
 ): Promise<AppCallResult> {
   const now = options.nowMs ?? (() => Date.now());
   const started = now();
@@ -55,7 +63,11 @@ export async function callApp(
         },
         body,
       },
-      { timeoutMs: options.timeoutMs ?? 10_000, maxBytes: options.maxBytes ?? 256 * 1024 },
+      {
+        timeoutMs: options.timeoutMs ?? 10_000,
+        maxBytes: options.maxBytes ?? 256 * 1024,
+        ...(options.beforeFetch === undefined ? {} : { beforeFetch: options.beforeFetch }),
+      },
     );
     let parsed: unknown = null;
     try {
@@ -72,6 +84,7 @@ export async function callApp(
       durationMs: now() - started,
     };
   } catch (error) {
+    if (error instanceof ScheduledOutboundHold) throw error;
     result = {
       ok: false,
       status: 0,

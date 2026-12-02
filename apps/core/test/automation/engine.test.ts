@@ -1,6 +1,7 @@
 import { verifyWebhook } from '@amable/auth';
 import { describe, expect, it } from 'vitest';
 import { backoffMs, LOG_RETENTION_MS, MAX_ATTEMPTS } from '../../src/automation/engine';
+import { beginOutboundHoldRestore } from '../../src/crm/outbound-hold';
 import {
   DAY,
   HOUR,
@@ -95,6 +96,7 @@ describe('goal matching from the outbox', () => {
         suppressOutbound: true,
       },
     );
+    h.approveOutbound();
     h.tenant.op('contacts.applyTags', { id: allowed, data: { tag_ids: [trigger] } });
     const suppressed = h.tenant.op('events.pending', {}).find((event) => event.suppressOutbound);
     const allowedEvent = h.tenant.op('events.pending', {}).find((event) => !event.suppressOutbound);
@@ -715,6 +717,75 @@ describe('steps', () => {
     expect(backoffMs(2)).toBeGreaterThan(backoffMs(1));
   });
 
+  it('retains a minimal score receipt across REST expiry and a long hold', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          seq('s', [
+            { id: 'score', type: 'set_field', field: 'score_value', value: 5, mode: 'increment' },
+          ]),
+        ],
+        [edge('g', 's')],
+      ),
+    );
+    const contact = h.tenant.op('contacts.create', { given_name: 'Ada', score_value: 10 }).id;
+    h.loseResponse('automation.once', 1);
+    h.tenant.op('contacts.applyTags', { id: contact, data: { tag_ids: [go] } });
+    await h.flush();
+    expect(h.tenant.op('contacts.get', { id: contact }).score_value).toBe(15);
+    expect(h.db.all('SELECT result FROM eng_step_runs')).toEqual([]);
+
+    const receipt = () =>
+      h.tenant.db.all<{ response: string }>(
+        "SELECT response FROM crm_idempotency_keys WHERE request_hash = 'automation'",
+      );
+    h.holdOutbound();
+    await h.advance(2 * DAY);
+    h.tenant.op('idempotency.begin', { key: 'local-rest:1', requestHash: 'first' });
+    expect(receipt().map(({ response }) => JSON.parse(response))).toEqual([{ score_value: 15 }]);
+    expect(h.db.all('SELECT result FROM eng_step_runs')).toEqual([]);
+
+    h.approveOutbound();
+    await h.advance(backoffMs(2));
+    expect(h.tenant.op('contacts.get', { id: contact }).score_value).toBe(15);
+    const run = h.db.all<{ result: string }>('SELECT result FROM eng_step_runs')[0]!;
+    expect(JSON.parse(run.result)).toMatchObject({ result: { value: 15 } });
+    await h.advance(2 * DAY);
+    h.tenant.op('idempotency.begin', { key: 'local-rest:2', requestHash: 'second' });
+    expect(receipt()).toEqual([]);
+    expect(h.tenant.db.all("SELECT key FROM crm_idempotency_keys WHERE key LIKE 'local-rest:%'"))
+      .toEqual([{ key: 'local-rest:2' }]);
+  });
+
+  it('keeps receipts when a workspace restore starts between Engine inspection and CRM prune', async () => {
+    const h = createEngineHarness();
+    const tag = h.tag('Fixture trigger');
+    await h.publish(graph(
+      [goal('g', [{ type: 'tag_applied', tag_ids: [tag] }]), seq('s', [tagStep('t', tag)])],
+      [edge('g', 's')],
+    ));
+    h.tenant.op('automation.once', {
+      key: 'eng:old-token:0', op: 'contacts.create', input: { given_name: 'CRM fixture' },
+    });
+    await h.flush();
+    const receipts = () => h.tenant.db.all('SELECT key FROM crm_idempotency_keys');
+    let restored = false;
+    h.onCrmCall((op) => {
+      if (op === 'automation.pruneOnceReceipts' && !restored) {
+        beginOutboundHoldRestore(h.tenant.ctx());
+        restored = true;
+      }
+    });
+    await h.advance(2 * DAY);
+    expect(restored).toBe(true);
+    expect(receipts()).toEqual([{ key: 'eng:old-token:0' }]);
+    await h.advance(DAY);
+    expect(receipts()).toHaveLength(1);
+  });
+
   it('marks positions failed after the last attempt and counts errors', async () => {
     const h = createEngineHarness();
     const t = h.tag('Go');
@@ -1301,5 +1372,280 @@ describe('reporting drill-down', () => {
     expect(await at('g', 'visited')).toEqual([ada]);
     expect(await at('b')).toEqual([ada]);
     expect(await at('b', 'visited')).toEqual([ada]);
+  });
+});
+
+describe('workspace scheduled outbound hold', () => {
+  it('lets an independent delay run, parks the next step and resumes it once', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    const result = h.tag('Finished');
+    const automation = await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          seq('s', [
+            { id: 'delay', type: 'delay', duration: { amount: 1, unit: 'hours' } },
+            tagStep('effect', result),
+          ]),
+        ],
+        [edge('g', 's')],
+      ),
+    );
+    const contact = h.contact();
+    h.holdOutbound();
+    h.tenant.op('contacts.applyTags', { id: contact, data: { tag_ids: [go] } });
+    await h.flush();
+    const job = () =>
+      h.db.all<{ due_at: number }>("SELECT due_at FROM eng_jobs WHERE kind = 'token'")[0];
+    const state = () => h.db.all('SELECT step_index, status, attempts FROM eng_tokens')[0];
+    expect(job()?.due_at).toBe(h.clock.now + HOUR);
+    await h.advance(HOUR);
+    expect(h.tagsOf(contact)).toEqual([go]);
+    expect(state()).toEqual({ step_index: 1, status: 'scheduled', attempts: 0 });
+    expect(enrollments(h, automation)).toEqual([{ contact_id: contact, status: 'active' }]);
+    expect(await nodeStat(h, automation, 's', 'effect')).toMatchObject({
+      entered: 0,
+      completed: 0,
+      errors: 0,
+    });
+    const retry = job();
+    expect(retry?.due_at).toBeGreaterThan(h.clock.now);
+    h.approveOutbound();
+    await h.advance((retry?.due_at ?? h.clock.now) - h.clock.now);
+    expect(h.tagsOf(contact)).toEqual(expect.arrayContaining([go, result]));
+    expect(enrollments(h, automation)).toEqual([{ contact_id: contact, status: 'completed' }]);
+    expect(await nodeStat(h, automation, 's', 'effect')).toMatchObject({
+      entered: 1,
+      completed: 1,
+    });
+  });
+
+  it('drops prepared step data when the generation changes before an external effect', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    const automation = await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          seq('s', [
+            {
+              id: 'http',
+              type: 'http_request',
+              method: 'POST',
+              url: 'https://receiver.example.test/events',
+            },
+          ]),
+        ],
+        [edge('g', 's')],
+      ),
+    );
+    const contact = h.contact();
+    let changed = false;
+    h.onCrmCall((op) => {
+      if (op !== 'contacts.get' || changed) return;
+      changed = true;
+      h.holdOutbound();
+      h.approveOutbound();
+    });
+    h.tenant.op('contacts.applyTags', { id: contact, data: { tag_ids: [go] } });
+    await h.flush();
+    expect(changed).toBe(true);
+    expect(h.fetchCalls).toHaveLength(0);
+    expect(h.db.all('SELECT attempts FROM eng_tokens')).toEqual([{ attempts: 0 }]);
+    const retry = h.db.all<{ due_at: number }>(
+      "SELECT due_at FROM eng_jobs WHERE kind = 'token'",
+    )[0]!;
+    await h.advance(retry.due_at - h.clock.now);
+    expect(h.fetchCalls).toHaveLength(1);
+    expect(enrollments(h, automation)).toEqual([{ contact_id: contact, status: 'completed' }]);
+  });
+
+  it('keeps scheduled CRM edits pending when their generation is rejected atomically', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    const result = h.tag('Finished');
+    await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          seq('s', [tagStep('effect', result)]),
+        ],
+        [edge('g', 's')],
+      ),
+    );
+    const contact = h.contact();
+    h.onCrmCall((op) => {
+      if (op === 'automation.once') h.holdOutbound();
+    });
+    h.tenant.op('contacts.applyTags', { id: contact, data: { tag_ids: [go] } });
+    await h.flush();
+    expect(h.tagsOf(contact)).toEqual([go]);
+    expect(h.db.all('SELECT attempts FROM eng_tokens')).toEqual([{ attempts: 0 }]);
+    expect(h.db.all('SELECT key FROM eng_step_runs')).toEqual([]);
+    h.onCrmCall(() => {});
+    h.approveOutbound();
+    const retry = h.db.all<{ due_at: number }>(
+      "SELECT due_at FROM eng_jobs WHERE kind = 'token'",
+    )[0]!;
+    await h.advance(retry.due_at - h.clock.now);
+    expect(h.tagsOf(contact)).toContain(result);
+    expect(h.db.all('SELECT key FROM eng_step_runs')).toHaveLength(1);
+  });
+
+  it('preserves the round-robin turn through a hold rejection and a lost response', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    const automation = await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          seq('s', [
+            {
+              id: 'owner',
+              type: 'assign_owner',
+              strategy: 'round_robin',
+              user_ids: ['user_a', 'user_b', 'user_c'],
+            },
+          ]),
+        ],
+        [edge('g', 's')],
+      ),
+    );
+    h.db.run('INSERT INTO engine_meta (key, value) VALUES (?, ?)', `rr:${automation}:owner`, '4');
+    const ada = h.contact('Ada');
+    const bob = h.contact('Bob');
+    const carol = h.contact('Carol');
+    const ownerOf = (id: string) => h.tenant.op('contacts.get', { id }).owner_id;
+    const queue = (id: string) =>
+      h.tenant.op('contacts.applyTags', { id, data: { tag_ids: [go] } });
+    h.onCrmCall((op) => {
+      if (op === 'automation.once') h.holdOutbound();
+    });
+    queue(ada);
+    await h.flush();
+    expect(ownerOf(ada)).toBeNull();
+    expect(h.db.all('SELECT attempts FROM eng_tokens')).toEqual([{ attempts: 0 }]);
+    expect(h.db.all('SELECT result FROM eng_step_runs')).toEqual([]);
+
+    h.onCrmCall(() => {});
+    h.approveOutbound();
+    h.loseResponse('automation.once', 1);
+    const retry = h.db.all<{ due_at: number }>(
+      "SELECT due_at FROM eng_jobs WHERE kind = 'token'",
+    )[0]!;
+    await h.advance(retry.due_at - h.clock.now);
+    expect(ownerOf(ada)).toBe('user_b');
+    expect(h.db.all('SELECT result FROM eng_step_runs')).toEqual([]);
+    queue(bob);
+    await h.flush();
+    expect(ownerOf(bob)).toBe('user_c');
+
+    await h.advance(backoffMs(1));
+    const runs = h.db.all<{ result: string }>('SELECT result FROM eng_step_runs ORDER BY at, key');
+    expect(runs.map(({ result }) => JSON.parse(result).result.owner_id)).toEqual([
+      'user_c',
+      'user_b',
+    ]);
+    queue(carol);
+    await h.flush();
+    expect(ownerOf(carol)).toBe('user_a');
+  });
+
+  it('leaves a decision pending when the generation changes while it reads CRM', async () => {
+    const h = createEngineHarness();
+    const go = h.tag('Go');
+    const exact = h.tag('Matched');
+    const fallback = h.tag('Fallback');
+    const id = await h.publish(
+      graph(
+        [
+          goal('g', [{ type: 'tag_applied', tag_ids: [go] }]),
+          {
+            id: 'dec',
+            type: 'decision',
+            position: { x: 0, y: 0 },
+            branches: [
+              {
+                id: 'match',
+                filter: {
+                  type: 'group',
+                  op: 'and',
+                  conditions: [{ type: 'field', field: 'score_value', operator: 'gte', value: 50 }],
+                },
+              },
+            ],
+          },
+          seq('a', [tagStep('ta', exact)]),
+          seq('b', [tagStep('tb', fallback)]),
+        ],
+        [edge('g', 'dec'), edge('dec', 'a', 'match'), edge('dec', 'b', 'default')],
+      ),
+    );
+    const contact = h.tenant.op('contacts.create', {
+      given_name: 'Local fixture',
+      score_value: 80,
+    }).id;
+    let changed = false;
+    h.onCrmCall((op) => {
+      if (op !== 'search.query' || changed) return;
+      changed = true;
+      h.tenant.op('contacts.update', { id: contact, data: { score_value: 10 } });
+      h.holdOutbound();
+    });
+    h.tenant.op('contacts.applyTags', { id: contact, data: { tag_ids: [go] } });
+    await h.flush();
+    expect(changed).toBe(true);
+    expect(h.tagsOf(contact)).toEqual([go]);
+    expect(h.db.all('SELECT node_id, attempts FROM eng_tokens')).toEqual([
+      { node_id: 'dec', attempts: 0 },
+    ]);
+    expect(await nodeStat(h, id, 'dec')).toMatchObject({ completed: 0, errors: 0 });
+    h.approveOutbound();
+    const retry = h.db.all<{ due_at: number }>(
+      "SELECT due_at FROM eng_jobs WHERE kind = 'token'",
+    )[0]!;
+    await h.advance(retry.due_at - h.clock.now);
+    expect(h.tagsOf(contact)).toEqual(expect.arrayContaining([go, fallback]));
+    expect(h.tagsOf(contact)).not.toContain(exact);
+    expect(await nodeStat(h, id, 'dec')).toMatchObject({ completed: 1, errors: 0 });
+  });
+
+  it('keeps calendar work pending during a hold and runs it once after approval', async () => {
+    const h = createEngineHarness();
+    const result = h.tag('Finished');
+    const automation = await h.publish(
+      graph(
+        [
+          goal('bd', [
+            {
+              type: 'date_anniversary',
+              field: 'birthday',
+              time: '08:00',
+              time_zone: 'Europe/Rome',
+            },
+          ]),
+          seq('s', [tagStep('effect', result)]),
+        ],
+        [edge('bd', 's')],
+      ),
+    );
+    const contact = h.tenant.op('contacts.create', {
+      given_name: 'Ada',
+      birthday: '1990-10-15',
+    }).id;
+    h.holdOutbound();
+    await h.flush();
+    expect(enrollments(h, automation)).toEqual([]);
+    const calendar = h.db.all<{ due_at: number }>(
+      "SELECT due_at FROM eng_jobs WHERE kind = 'anniversary'",
+    )[0]!;
+    expect(calendar.due_at).toBeGreaterThan(h.clock.now);
+    h.approveOutbound();
+    await h.advance(calendar.due_at - h.clock.now);
+    await h.engine.anniversaryScan();
+    await h.flush();
+    expect(enrollments(h, automation)).toEqual([{ contact_id: contact, status: 'completed' }]);
+    expect(h.tagsOf(contact)).toContain(result);
   });
 });

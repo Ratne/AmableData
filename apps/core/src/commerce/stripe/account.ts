@@ -13,6 +13,8 @@ export interface StoredStripeAccount {
   publishable_key: string;
   secret_enc: string;
   secret_hint: string;
+  /** Stripe account verified using this exact credential. */
+  credential_account_id?: string | null;
   webhook_enc: string | null;
   webhook_hint: string | null;
   /** Endpoint the CRM created in the Stripe account (null: secret entered by hand). */
@@ -49,6 +51,8 @@ export function readStripeAccount(ctx: CrmContext): StoredStripeAccount | null {
     publishable_key: parsed.publishable_key,
     secret_enc: parsed.secret_enc,
     secret_hint: parsed.secret_hint ?? '',
+    credential_account_id:
+      typeof parsed.credential_account_id === 'string' ? parsed.credential_account_id : null,
     webhook_enc: parsed.webhook_enc ?? null,
     webhook_hint: parsed.webhook_hint ?? null,
     webhook_endpoint_id: parsed.webhook_endpoint_id ?? null,
@@ -127,6 +131,17 @@ function readIdentity(ctx: CrmContext): StripeIdentity | null {
     IDENTITY_KEY,
   )[0];
   return row === undefined ? null : parseJson<StripeIdentity | null>(row.value, null);
+}
+
+/** Use the verified account and mode across key rotations. Older connections retain their key identity. */
+export function stripeRenewalAccount(ctx: CrmContext, _input: Record<string, never> = {}) {
+  const account = readStripeAccount(ctx);
+  if (account === null) return null;
+  return {
+    ...account,
+    mode: modeOf(account.publishable_key),
+    verifiedAccountId: account.credential_account_id ?? null,
+  };
 }
 
 /**
@@ -214,6 +229,7 @@ export function saveStripeAccount(
     publishable_key: input.publishableKey,
     secret_enc: secret.enc,
     secret_hint: secret.hint,
+    credential_account_id: input.secret === null ? (current?.credential_account_id ?? null) : accountId,
     webhook_enc: webhook?.enc ?? null,
     webhook_hint: webhook?.hint ?? null,
     webhook_endpoint_id: webhook?.endpointId ?? null,

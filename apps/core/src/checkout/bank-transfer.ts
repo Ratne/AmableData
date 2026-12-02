@@ -2,6 +2,7 @@ import { CHECKOUT_STRINGS, fill, formatMoney, type BankTransferDetails, type Che
 import type { EmailSendRequest } from '@amable/core';
 import { textToDoc } from '../booking/messages';
 import type { CrmContext } from '../crm/context';
+import { readOutboundHold } from '../crm/outbound-hold';
 import { parseJson } from '../crm/util';
 import type { StoredBankAccount } from '../commerce/bank-accounts';
 import type { SessionRow } from './sessions';
@@ -137,6 +138,7 @@ function claim(ctx: CrmContext, session: SessionRow): EmailSendRequest | null {
  * it, so one due "now" leaves right after the op).
  */
 export function dueSummaries(ctx: CrmContext, input: { limit?: number } = {}): { emails: EmailSendRequest[] } {
+  if (readOutboundHold(ctx).held) return { emails: [] };
   const sessions = ctx.db.all<SessionRow>(
     `SELECT * FROM crm_checkout_sessions WHERE summary_email_due_at IS NOT NULL AND summary_email_due_at <= ?
      ORDER BY summary_email_due_at LIMIT ?`,
@@ -174,10 +176,15 @@ export function summaryFailed(ctx: CrmContext, input: { sessionIds: string[] }):
   return { ok: true };
 }
 
-export function nextSummaryDue(db: CrmContext['db']): number | null {
-  return (
-    db.all<{ due: number | null }>(
-      `SELECT MIN(summary_email_due_at) AS due FROM crm_checkout_sessions WHERE summary_email_due_at IS NOT NULL`,
-    )[0]?.due ?? null
-  );
+export function nextSummaryDue(db: CrmContext['db'], now: number): number | null {
+  const due = db.all<{ due: number | null }>(
+    `SELECT MIN(summary_email_due_at) AS due FROM crm_checkout_sessions WHERE summary_email_due_at IS NOT NULL`,
+  )[0]?.due ?? null;
+  if (due === null) return null;
+  try {
+    if (!readOutboundHold({ db }).held) return due;
+  } catch {
+    // Keep the summary pending until we can read the hold again.
+  }
+  return Math.max(due, now + 60_000);
 }

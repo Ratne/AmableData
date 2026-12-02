@@ -316,14 +316,17 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.post_subscriptions_id_resume': {
     class: 'money',
     reason: 'Resume a paused subscription or withdraw a scheduled cancellation.',
+    external: true,
   },
   'crm.post_subscriptions_id_change_plan': {
     class: 'money',
     reason: 'Change plan from the next period (no proration; emits upgraded/downgraded).',
+    external: true,
   },
   'crm.post_billing_run': {
     class: 'money',
     reason: 'Run the billing job now (it also runs automatically on every due date).',
+    external: true,
   },
   'crm.get_commerce_stripe': {
     class: 'read',
@@ -333,17 +336,20 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.put_commerce_stripe': {
     class: 'admin',
     reason: 'Configures the payment account for this workspace.',
+    external: true,
     secretInput: ['secret_key', 'webhook_secret'],
     secretOutput: ['secret_key_hint', 'webhook_secret_hint'],
   },
   'crm.delete_commerce_stripe': {
     class: 'admin',
     reason: 'Disconnect Stripe (checkouts stop taking payments).',
+    external: true,
   },
   'crm.patch_commerce_stripe_managed_payments': {
     class: 'admin',
     reason:
       'Turn Stripe Managed Payments on or off (it must also be enabled in the Stripe account).',
+    external: true,
   },
   'crm.post_commerce_stripe_check': {
     class: 'read',
@@ -837,6 +843,12 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'admin',
     reason:
       'Disconnect the Google account (busy time is no longer read, bookings no longer written).',
+    external: true,
+  },
+  'publishing.get_booking_calendars_calendar_id_sync': {
+    class: 'read',
+    reason: 'Read the sync status and refresh external calendar credentials when needed.',
+    external: true,
   },
   'publishing.post_booking_calendars_calendar_id_sync': {
     class: 'outbound',
@@ -854,6 +866,11 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.patch_booking_event_types_event_type_id': {
     class: 'publish',
     reason: 'Update an event type (open widgets refresh live).',
+  },
+  'publishing.get_booking_event_types_event_type_id_availability': {
+    class: 'read',
+    reason: 'Preview availability, refreshing external calendar busy times when needed.',
+    external: true,
   },
   'publishing.post_bookings': {
     class: 'outbound',
@@ -1000,6 +1017,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.post_esign_requests_request_id_finalize': {
     class: 'irreversible',
     reason: 'Retry sealing the signed PDF after the automatic attempts failed.',
+    external: true,
   },
   'publishing.post_esign_requests_request_id_signers_signer_id_link': {
     class: 'secret',

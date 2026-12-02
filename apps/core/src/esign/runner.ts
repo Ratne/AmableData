@@ -50,8 +50,10 @@ async function sendMail(
   tenant: TenantFacts & { timeZone: string },
   mail: EsignMail,
   now: number,
-): Promise<string> {
+  canQueue?: () => boolean,
+): Promise<string | null> {
   const { token, hash } = await signerToken(env, mail.tokenNonce, mail.tokenHash);
+  if (canQueue !== undefined && !canQueue()) return null;
   await env.EMAIL_SEND.send(
     esignEmail({
       id: `esign-${mail.kind}-${mail.signerId}-${String(now)}`,
@@ -91,7 +93,18 @@ export async function runEsignDue(
   for (const mail of due.mails) {
     if (mail.kind === 'completed') continue;
     try {
-      const hash = await sendMail(env, tenant, mail, now());
+      const generation = mail.outboundHoldGeneration;
+      const hash = await sendMail(
+        env,
+        tenant,
+        mail,
+        now(),
+        generation === undefined ? undefined : () => {
+          const state = call('workspace.outboundHold.status', {});
+          return !state.held && state.generation === generation;
+        },
+      );
+      if (hash === null) continue;
       call('esign.markNotified', { signerId: mail.signerId, kind: mail.kind, tokenHash: hash });
       result.changed = true;
     } catch (error) {

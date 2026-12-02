@@ -40,11 +40,16 @@ import {
 
 /** Backup RPCs implemented by TenantDb, MailDb and Engine. */
 export interface BackupDoStub {
-  backupInfo(): Promise<BackupDbInfo>;
-  backupDump(cursor: DumpCursor | null): Promise<DumpPage>;
-  backupWipe(): Promise<void>;
-  backupRestore(table: string, rows: BackupRow[]): Promise<number>;
-  backupRestored(): Promise<void>;
+  /** TenantDb alone serializes restores and holds scheduled outbound effects. */
+  backupBeginRestore?(previous?: number): Promise<number | null>;
+  backupEndRestore?(restore: number): Promise<boolean>;
+  /** MailDb and Engine reject generations superseded by a recovery. */
+  backupFenceRestore?(restore: number): Promise<void>;
+  backupInfo(restore?: number): Promise<BackupDbInfo>;
+  backupDump(cursor: DumpCursor | null, restore?: number): Promise<DumpPage>;
+  backupWipe(restore: number): Promise<void>;
+  backupRestore(table: string, rows: BackupRow[], restore: number): Promise<number>;
+  backupRestored(restore: number): Promise<void>;
 }
 
 export interface BackupDeps {
@@ -243,6 +248,8 @@ interface StagedBackup {
   /** null: data exhausted, only the finalize pass is left. */
   cursor: SliceCursor | null;
   startedAt: number;
+  /** Set only on a restore's safety backup. */
+  restore?: number;
 }
 
 function stagingKey(id: string, index: number): string {
@@ -258,6 +265,7 @@ async function newStagedBackup(
   deps: BackupDeps,
   tenant: BackupTenant | null,
   kind: BackupKind,
+  restore?: number,
 ): Promise<StagedBackup> {
   const at = deps.now();
   const schemas: Partial<Record<BackupDbName, number>> = {
@@ -265,7 +273,7 @@ async function newStagedBackup(
   };
   if (tenant !== null) {
     for (const name of TENANT_DO_NAMES) {
-      schemas[name] = (await deps.stub(tenant.id, name).backupInfo()).schemaVersion;
+      schemas[name] = (await deps.stub(tenant.id, name).backupInfo(restore)).schemaVersion;
     }
   }
   return {
@@ -291,6 +299,7 @@ async function newStagedBackup(
         ? { phase: 'd1', table: null, after: 0 }
         : { phase: 'do', index: 0, cursor: null },
     startedAt: at,
+    ...(restore === undefined ? {} : { restore }),
   };
 }
 
@@ -328,7 +337,7 @@ async function writeSlice(
       const tenant = job.tenant;
       const name = TENANT_DO_NAMES[cursor.index];
       if (tenant === null || name === undefined) throw new Error('backup: bad do-phase cursor');
-      const page = await deps.stub(tenant.id, name).backupDump(cursor.cursor);
+      const page = await deps.stub(tenant.id, name).backupDump(cursor.cursor, job.restore);
       for (const { table, row } of page.rows) {
         const line: BackupRowLine = { db: name, table, row };
         await writer.write(line);
@@ -395,6 +404,7 @@ async function finalizeStaged(deps: BackupDeps, job: StagedBackup): Promise<Back
     },
     ...(deps.partSize === undefined ? {} : { partSize: deps.partSize }),
   });
+  let size: number;
   try {
     for (let index = 1; index <= job.staged; index += 1) {
       const object = await deps.bucket.get(stagingKey(job.id, index));
@@ -402,11 +412,14 @@ async function finalizeStaged(deps: BackupDeps, job: StagedBackup): Promise<Back
       await writer.writeRaw(object.body);
     }
     await writer.write({ type: 'end', rows: job.rows });
+    if (job.restore !== undefined && job.tenant !== null) {
+      await deps.stub(job.tenant.id, 'tenant_db').backupInfo(job.restore);
+    }
+    size = await writer.close();
   } catch (error) {
     await writer.abort();
     throw error;
   }
-  const size = await writer.close();
   const info = parseBackupKey(prefix, key, size);
   if (info === null) throw new Error('backup: unparsable key');
   await deleteStaging(deps, job.id);
@@ -447,9 +460,9 @@ export async function createTenantBackup(
   deps: BackupDeps,
   tenant: BackupTenant,
   kind: BackupKind,
-  options: { prune?: boolean } = {},
+  options: { prune?: boolean; restore?: number } = {},
 ): Promise<BackupObjectInfo> {
-  const job = await newStagedBackup(deps, tenant, kind);
+  const job = await newStagedBackup(deps, tenant, kind, options.restore);
   try {
     const info = (await runStaged(deps, job, null)) as BackupObjectInfo;
     if (options.prune ?? true) await pruneBackups(deps, tenantBackupPrefix(tenant.id), [info.key]);
@@ -758,56 +771,81 @@ export async function restoreTenantBackup(
   deps: BackupDeps,
   tenant: BackupTenant,
   id: string,
+  previous?: number,
 ): Promise<RestoreSummary> {
   await validateTenantBackup(deps, tenant, id);
-  const safety = await createTenantBackup(deps, tenant, 'manual', { prune: false });
-
   const object = await getTenantBackup(deps, tenant.id, id);
   if (object === null) throw new BackupError('backup_not_found');
   const stubs = new Map(TENANT_DO_NAMES.map((name) => [name, deps.stub(tenant.id, name)]));
-  for (const stub of stubs.values()) await stub.backupWipe();
-
-  const counts: Record<TenantDoName, number> = { tenant_db: 0, mail_db: 0, engine: 0 };
-  let skippedD1Rows = 0;
-  let batch: { db: TenantDoName; table: string; rows: BackupRow[]; chars: number } | null = null;
-  const flush = async (): Promise<void> => {
-    if (batch === null || batch.rows.length === 0) return;
-    const current = batch;
-    batch = null;
-    counts[current.db] += await (stubs.get(current.db) as BackupDoStub).backupRestore(
-      current.table,
-      current.rows,
-    );
-  };
-  let first = true;
-  for await (const line of backupLines(object)) {
-    if (first) {
-      first = false;
-      continue;
-    }
-    if (isRecord(line) && line['type'] === 'end') break;
-    const row = asRowLine(line);
-    if (row.db === 'd1') {
-      skippedD1Rows += 1;
-      continue;
-    }
-    if (batch !== null && (batch.db !== row.db || batch.table !== row.table)) await flush();
-    const open: { db: TenantDoName; table: string; rows: BackupRow[]; chars: number } = batch ?? {
-      db: row.db,
-      table: row.table,
-      rows: [],
-      chars: 0,
-    };
-    batch = open;
-    open.rows.push(row.row);
-    open.chars += JSON.stringify(row.row).length;
-    if (open.rows.length >= RESTORE_BATCH_ROWS || open.chars >= RESTORE_BATCH_CHARS) await flush();
+  const tenantDb = stubs.get('tenant_db');
+  const mailDb = stubs.get('mail_db');
+  const engine = stubs.get('engine');
+  if (
+    tenantDb?.backupBeginRestore === undefined ||
+    tenantDb.backupEndRestore === undefined ||
+    mailDb?.backupFenceRestore === undefined ||
+    engine?.backupFenceRestore === undefined
+  ) {
+    throw new BackupError('backup_restore_unavailable');
   }
-  await flush();
-  for (const stub of stubs.values()) await stub.backupRestored();
-  await pruneBackups(deps, tenantBackupPrefix(tenant.id), [
-    safety.key,
-    backupKey(tenantBackupPrefix(tenant.id), id),
-  ]);
-  return { rows: counts, skippedD1Rows, safetyBackupId: safety.id };
+  const restore = await tenantDb.backupBeginRestore(previous);
+  if (restore === null) {
+    throw new BackupError(
+      previous === undefined ? 'backup_restore_in_progress' : 'backup_restore_generation_changed',
+    );
+  }
+  // Keep the hold locked if setting up a fence fails. An older restore may
+  // still reach a peer that did not acknowledge the new generation.
+  await mailDb.backupFenceRestore(restore);
+  await engine.backupFenceRestore(restore);
+  try {
+    const safety = await createTenantBackup(deps, tenant, 'manual', { prune: false, restore });
+    for (const stub of stubs.values()) await stub.backupWipe(restore);
+
+    const counts: Record<TenantDoName, number> = { tenant_db: 0, mail_db: 0, engine: 0 };
+    let skippedD1Rows = 0;
+    let batch: { db: TenantDoName; table: string; rows: BackupRow[]; chars: number } | null = null;
+    const flush = async (): Promise<void> => {
+      if (batch === null || batch.rows.length === 0) return;
+      const current = batch;
+      batch = null;
+      const stub = stubs.get(current.db) as BackupDoStub;
+      counts[current.db] += await stub.backupRestore(current.table, current.rows, restore);
+    };
+    let first = true;
+    for await (const line of backupLines(object)) {
+      if (first) {
+        first = false;
+        continue;
+      }
+      if (isRecord(line) && line['type'] === 'end') break;
+      const row = asRowLine(line);
+      if (row.db === 'd1') {
+        skippedD1Rows += 1;
+        continue;
+      }
+      if (batch !== null && (batch.db !== row.db || batch.table !== row.table)) await flush();
+      const open: { db: TenantDoName; table: string; rows: BackupRow[]; chars: number } = batch ?? {
+        db: row.db,
+        table: row.table,
+        rows: [],
+        chars: 0,
+      };
+      batch = open;
+      open.rows.push(row.row);
+      open.chars += JSON.stringify(row.row).length;
+      if (open.rows.length >= RESTORE_BATCH_ROWS || open.chars >= RESTORE_BATCH_CHARS)
+        await flush();
+    }
+    await flush();
+    for (const stub of stubs.values()) await stub.backupRestored(restore);
+    // Let scheduled retention prune. A superseded worker must not delete recovery backups.
+    return { rows: counts, skippedD1Rows, safetyBackupId: safety.id };
+  } finally {
+    // A failed RPC can invalidate the working stub for the remainder of the restore.
+    const cleanup = deps.stub(tenant.id, 'tenant_db');
+    if (!(await cleanup.backupEndRestore?.(restore))) {
+      throw new BackupError('backup_restore_generation_changed');
+    }
+  }
 }
