@@ -19,6 +19,7 @@ import { CrmError, type CrmErrorShape } from '../errors';
 import type { CrmOpInput, CrmOpName, CrmOpOutput, CrmResult } from '../ops';
 import { sha256Hex } from '@amable/auth';
 import { maskCachedMcpResponse } from '../../mcp/result';
+import { isAutomationPreviewRequest } from '../../automation/api/preview-request';
 
 /** Error raised by the REST layer from a DO error result. */
 export class CrmHttpError extends Error {
@@ -162,7 +163,7 @@ const NON_REPLAYABLE = new Set([401, 403, 429]);
 export function idempotency(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const header = c.req.header('idempotency-key');
-    if (c.req.method !== 'POST' || header === undefined) return next();
+    if (c.req.method !== 'POST' || header === undefined || isAutomationPreviewRequest(c.req.method, c.req.path)) return next();
     if (!IDEMPOTENCY_KEY_RE.test(header)) {
       return c.json(
         errorBody({ code: 'bad_request', message: 'invalid Idempotency-Key header' }),

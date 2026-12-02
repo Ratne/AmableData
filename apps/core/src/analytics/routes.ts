@@ -19,6 +19,7 @@ import {
   updateSiteSchema,
 } from '@amable/api-types';
 import type { Hono, MiddlewareHandler } from 'hono';
+import { isAutomationPreviewRequest } from '../automation/api/preview-request';
 import { createCrmRouter, crmRoute, json, jsonBody } from '../crm/api/core';
 import {
   audit,
@@ -520,6 +521,7 @@ export function analyticsKick(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
+    if (isAutomationPreviewRequest(c.req.method, c.req.path)) return;
     const tenant = c.get('tenant');
     if (tenant === undefined || c.env.ANALYTICS === undefined) return;
     try {

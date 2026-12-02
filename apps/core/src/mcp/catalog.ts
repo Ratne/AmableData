@@ -64,6 +64,7 @@ const COMPONENT_REF = '#/components/schemas/';
 const READ_ONLY_POSTS = new Set([
   'POST /search',
   'POST /savedSearches/{id}/execute',
+  'POST /automations/validate',
   'POST /automations/{id}/validate',
   'POST /liquid/preview',
   'POST /reports/run',

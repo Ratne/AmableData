@@ -13,6 +13,7 @@ import {
   contactEnrollmentSchema,
   createAutomationSchema,
   deletedResponseSchema,
+  draftValidationResultSchema,
   engineSettingsSchema,
   enrollContactSchema,
   enrollmentDetailSchema,
@@ -30,6 +31,7 @@ import {
   triggerApiGoalSchema,
   updateAutomationSchema,
   updateEngineSettingsSchema,
+  validateAutomationGraphSchema,
   validationResultSchema,
 } from '@amable/api-types';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
@@ -43,6 +45,7 @@ import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../e
 import { registerFolderRoutes } from '../../folders/routes';
 import type { Env } from '../../env';
 import type { AutomationOpInput, AutomationOpName, AutomationOpOutput } from '../ops';
+import { isAutomationPreviewRequest } from './preview-request';
 
 /** Stub of the tenant's Engine DO (tenant id comes from the verified context only). */
 function engineStub(env: Env, tenantId: string): DurableObjectStub<Engine> {
@@ -116,6 +119,7 @@ function automationKick(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
+    if (isAutomationPreviewRequest(c.req.method, c.req.path)) return;
     const tenant = c.get('tenant');
     if (tenant === undefined) return;
     try {
@@ -215,11 +219,25 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
   app.openapi(
     crmRoute('automations:read', {
       method: 'post',
+      path: '/automations/validate',
+      tags,
+      summary: 'Validate an inline automation graph and list its effects without saving',
+      request: { body: jsonBody(validateAutomationGraphSchema) },
+      responses: { 200: json(validationResultSchema, 'Validation issues and predicted effects') },
+    }),
+    async (c) => c.json(await callEngine(c, 'automations.validateCandidate', {
+      ...c.req.valid('json'),
+      ...(await publishCatalogs(c)),
+    }), 200),
+  );
+  app.openapi(
+    crmRoute('automations:read', {
+      method: 'post',
       path: '/automations/{id}/validate',
       tags,
       summary: 'Validate the draft graph (publish rules)',
       request: { params: automationIdParamSchema },
-      responses: { 200: json(validationResultSchema, 'Errors block publishing, warnings do not') },
+      responses: { 200: json(draftValidationResultSchema, 'Validation issues, predicted effects and the checked draft revision') },
     }),
     async (c) =>
       c.json(

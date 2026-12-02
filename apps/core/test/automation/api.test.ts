@@ -1,4 +1,6 @@
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { app } from '../../src/app';
+import * as analyticsRuntime from '../../src/analytics/runtime';
 import {
   addMember,
   createHarness,
@@ -134,6 +136,75 @@ describe('automation REST v2', () => {
     expect(res.status).toBe(422);
     expect(res.body['error']).toBe('validation_failed');
     expect(JSON.stringify(res.body['details'])).toContain('no_entry_goal');
+  });
+
+  it('validates inline and saved graphs with the same effects and leaves the draft unchanged', async () => {
+    const draft = graph(
+      [
+        goal('entry', [{ type: 'api', call_name: 'validation-fixture' }]),
+        seq('sequence', [{ id: 'mail', type: 'send_email', template_id: 'fixture' }]),
+      ],
+      [edge('entry', 'sequence')],
+    );
+    const created = await marketer.post(`${BASE}/automations`, { name: 'Validation', graph: draft });
+    expect(created.status).toBe(201);
+    const base = `${BASE}/automations/${String(created.body['id'])}`;
+
+    const inline = await viewer.post(`${BASE}/automations/validate`, { graph: draft });
+    expect(inline.status).toBe(200);
+    expect(inline.body).toEqual({
+      valid: true,
+      issues: [],
+      effects: [{ kind: 'outbound', node_id: 'sequence', step_id: 'mail', step_type: 'send_email', summary: expect.any(String) }],
+    });
+    const saved = await viewer.post(`${base}/validate`);
+    expect(saved.status).toBe(200);
+    expect(saved.body).toEqual({ ...inline.body, draft_revision: 1 });
+    expect((await viewer.get(base)).body).toMatchObject({ status: 'draft', draft_revision: 1, draft_graph: draft });
+
+    const header = { 'idempotency-key': 'validation-fixture' };
+    const valid = await viewer.request('POST', `${BASE}/automations/validate`, { graph: draft }, header);
+    const invalid = await viewer.request('POST', `${BASE}/automations/validate`, { graph: graph([], []) }, header);
+    expect(valid.body['valid']).toBe(true);
+    expect(invalid).toMatchObject({ status: 200, body: { valid: false } });
+
+    const denied = await h.client().post(`${BASE}/automations/validate`, { graph: draft });
+    expect(denied.status).toBe(401);
+  });
+
+  it('skips the outbox and analytics kicks on successful validation', async () => {
+    await stepUp(h, owner);
+    const key = await owner.post('/api/t/acme/api-keys', { name: 'Validation fixture', scopes: ['automations:read'] });
+    expect(key.status).toBe(201);
+    const sync = vi.spyOn(analyticsRuntime, 'runTenantSync').mockResolvedValue(null);
+    const kick = vi.fn().mockResolvedValue(undefined);
+    const engine = h.env.ENGINE;
+    const getEngine = engine.get.bind(engine);
+    const lookup = vi.spyOn(engine, 'get').mockImplementation(
+      (id, options) => Object.assign(getEngine(id, options), { kick }),
+    );
+    const env = { ...h.env, ANALYTICS: {} as Harness['env']['ANALYTICS'] };
+    const pending: Promise<unknown>[] = [];
+    const executionCtx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise) };
+    try {
+      const response = await app.request(`http://localhost${BASE}/automations/validate`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${String(key.body['key'])}`,
+          'content-type': 'application/json',
+          'idempotency-key': 'dry-run',
+        },
+        body: JSON.stringify({ graph: graph([], []) }),
+      }, env, executionCtx as unknown as ExecutionContext);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ valid: false });
+      expect(sync).not.toHaveBeenCalled();
+      expect(kick).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all(pending);
+      lookup.mockRestore();
+      sync.mockRestore();
+    }
   });
 
   it('only settings managers change the tenant time zone', async () => {

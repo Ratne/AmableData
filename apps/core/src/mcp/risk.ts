@@ -145,6 +145,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.put_imports_id_csv': { class: 'irreversible', reason: 'Upload the CSV (streamed).' },
 
   // Automations
+  'crm.post_automations_validate': { class: 'read', reason: 'Validate an inline graph without running its steps.' },
   'crm.post_automations': {
     class: 'write',
     reason: 'Create an automation (draft).',

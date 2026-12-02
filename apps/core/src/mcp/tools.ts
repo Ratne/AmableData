@@ -13,6 +13,7 @@ import {
   botBreakdownFilterError,
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
+import { validateAutomationTool } from './tools/automations';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -1003,6 +1004,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     pageBuilderTool,
     ...CURATED_TOOLS.map((spec) => curatedTool(spec, catalog)),
     searchReferenceTool,
+    validateAutomationTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

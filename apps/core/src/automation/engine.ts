@@ -9,6 +9,7 @@ import type {
   Contact,
   ContactEnrollment,
   CreateAutomationInput,
+  DraftValidationResult,
   EngineSettings,
   Enrollment,
   EnrollmentDetail,
@@ -26,6 +27,7 @@ import type {
   TriggerApiGoalInput,
   TriggerApiGoalResult,
   UpdateAutomationInput,
+  ValidateAutomationGraphInput,
   ValidationResult,
 } from '@amable/api-types';
 import { EMPTY_GRAPH, LOG_KINDS } from '@amable/api-types';
@@ -290,18 +292,19 @@ export class AutomationEngine implements StepHost {
     return this.getAutomation({ id: row.id });
   }
 
-  validateDraft(input: { id: string } & CatalogInput): ValidationResult {
+  validateDraft(input: { id: string } & CatalogInput): DraftValidationResult {
     const row = this.automationOrThrow(input.id);
-    return this.validate(row, parseGraph(row.draft_graph), input);
+    return {
+      ...this.validateCandidate({ graph: parseGraph(row.draft_graph), settings: parseSettings(row.settings), ...input }),
+      draft_revision: row.draft_revision,
+    };
   }
 
-  private validate(row: AutomationRow, graph: AutomationGraph, catalogs: CatalogInput): ValidationResult {
-    return validateGraph(graph, parseSettings(row.settings), {
-      automationId: row.id,
-      ...(catalogs.apps === undefined ? {} : { apps: catalogs.apps }),
-      ...(catalogs.esignTemplates === undefined ? {} : { esignTemplates: catalogs.esignTemplates }),
+  validateCandidate({ graph, settings, id, ...catalogs }: ValidateAutomationGraphInput & CatalogInput & { id?: string }): ValidationResult {
+    return validateGraph(graph, settings ?? {}, {
+      ...catalogs,
       lookup: (automationId) => {
-        if (automationId === row.id) return { graph };
+        if (automationId === id) return { graph };
         const target = getAutomationRow(this.db, automationId);
         if (target === undefined) return null;
         const published =
@@ -316,7 +319,7 @@ export class AutomationEngine implements StepHost {
   publish(actor: EngineActor, input: { id: string } & CatalogInput): PublishResult {
     const row = this.automationOrThrow(input.id);
     const graph = parseGraph(row.draft_graph);
-    const result = this.validate(row, graph, input);
+    const result = this.validateCandidate({ graph, settings: parseSettings(row.settings), ...input });
     if (!result.valid) {
       throw invalidMany(
         result.issues

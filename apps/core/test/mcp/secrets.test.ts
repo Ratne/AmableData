@@ -862,6 +862,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       reportId: 'sales_monthly',
     };
     const readBodies: Record<string, Record<string, unknown>> = {
+      'crm.post_automations_validate': { graph: draft },
       'crm.post_search': {
         entity: 'contact',
         q: 'Catalog',
@@ -924,6 +925,10 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     const reads = registry.operations.filter(
       (op) => op.readOnly || riskOf(op.id, registry)?.class === 'read',
     );
+    const toolFixtures: Record<string, Record<string, unknown>> = {
+      describe_operation: { id: 'crm.get_contacts_id' },
+      validate_automation: { id: automationId },
+    };
     const calls = [
       ...reads.map((op) => ({
         name: 'call_operation',
@@ -934,8 +939,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         .filter((tool) => tool.definition.annotations?.readOnlyHint)
         .map(({ definition, operation: op }) => {
           const input = op === null ? undefined : argumentsFor(op);
-          const metaArgs =
-            definition.name === 'describe_operation' ? { id: 'crm.get_contacts_id' } : {};
+          const metaArgs = toolFixtures[definition.name] ?? {};
           return {
             name: definition.name,
             label: definition.name,

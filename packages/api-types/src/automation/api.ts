@@ -6,6 +6,7 @@ import {
   automationGraphSchema,
   automationSettingsSchema,
   nodeIdSchema,
+  stepSchema,
   timeZoneRefSchema,
 } from './graph';
 
@@ -95,11 +96,29 @@ export const validationIssueSchema = z.object({
   node_id: z.string().nullable(),
 });
 export type ValidationIssue = z.infer<typeof validationIssueSchema>;
+export const automationEffectSchema = z.object({
+  kind: z.enum(['internal', 'outbound', 'admin', 'irreversible', 'money']),
+  node_id: nodeIdSchema,
+  step_id: nodeIdSchema,
+  step_type: z.enum(stepSchema.options.map((schema) => schema.shape.type.value)),
+  summary: z.string(),
+});
+export type AutomationEffect = z.infer<typeof automationEffectSchema>;
+export const validateAutomationGraphSchema = z.strictObject({
+  graph: automationGraphSchema,
+  settings: automationSettingsSchema.optional(),
+});
+export type ValidateAutomationGraphInput = z.infer<typeof validateAutomationGraphSchema>;
 export const validationResultSchema = z.object({
   valid: z.boolean(),
   issues: z.array(validationIssueSchema),
+  effects: z.array(automationEffectSchema),
 });
 export type ValidationResult = z.infer<typeof validationResultSchema>;
+export const draftValidationResultSchema = validationResultSchema.extend({
+  draft_revision: z.number().int().positive(),
+});
+export type DraftValidationResult = z.infer<typeof draftValidationResultSchema>;
 
 export const publishResultSchema = z.object({
   automation: automationSchema,

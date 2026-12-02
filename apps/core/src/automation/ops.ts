@@ -10,6 +10,7 @@ import type {
   SaveDraftInput,
   TriggerApiGoalInput,
   UpdateAutomationInput,
+  ValidateAutomationGraphInput,
 } from '@amable/api-types';
 import type { SqlDb } from '../crm/db/sql';
 import { CrmError } from '../crm/errors';
@@ -42,6 +43,8 @@ const automationOps = {
   ) => e.saveDraft(input),
   'automations.validate': (e: AutomationEngine, _a: EngineActor, input: Id & CatalogInput) =>
     e.validateDraft(input),
+  'automations.validateCandidate': (e: AutomationEngine, _a: EngineActor, input: ValidateAutomationGraphInput & CatalogInput) =>
+    e.validateCandidate(input),
   'automations.publish': (e: AutomationEngine, a: EngineActor, input: Id & CatalogInput) =>
     e.publish(a, input),
   'automations.unpublish': (e: AutomationEngine, _a: EngineActor, input: Id) => e.unpublish(input),
@@ -151,7 +154,7 @@ export async function runAutomationOp(
   ) => unknown;
   try {
     const value = await db.transaction(() => fn(engine, actor, input));
-    await engine.arm();
+    if (op !== 'automations.validate' && op !== 'automations.validateCandidate') await engine.arm();
     return { ok: true, value };
   } catch (error) {
     if (error instanceof CrmError) return { ok: false, error: error.toShape() };

@@ -9,6 +9,7 @@ import {
   type ValidationResult,
 } from '@amable/api-types';
 import { validateAppInput, type AppInputSchema } from '@amable/core/apps';
+import { automationEffects } from './effects';
 import { compileGraph } from './graph';
 import { isValidTimeZone, parseDate } from './time';
 
@@ -24,7 +25,7 @@ export type EsignTemplateCatalog = Readonly<
 >;
 
 interface ValidationContext {
-  automationId: string;
+  automationId?: string;
   lookup: AutomationLookup;
   /** Without it (internal callers) `app_action` steps are not checked against the apps. */
   apps?: AppActionCatalog;
@@ -218,7 +219,7 @@ export function validateGraph(
     );
   }
 
-  return { valid: !issues.some((issue) => issue.severity === 'error'), issues };
+  return { valid: !issues.some((issue) => issue.severity === 'error'), issues, effects: automationEffects(graph) };
 }
 
 type Add = (

@@ -296,7 +296,7 @@ describe('MCP tools', () => {
       'call_operation',
       'describe_page_builder',
     ]);
-    expect(tools.length).toBe(6 + CURATED_TOOLS.length);
+    expect(tools.length).toBe(7 + CURATED_TOOLS.length);
   });
 
   it('runs each curated tool against its own endpoint', async () => {
