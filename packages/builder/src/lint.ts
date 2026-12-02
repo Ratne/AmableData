@@ -124,6 +124,8 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
       const fields = object(value);
       switch (def.type) {
         case 'slider':
+          // The progress bar's content slider is stored as a scalar by the renderer.
+          if (def.group === 'content' && numericValue(value)) break;
           if (
             !fields ||
             (fields.size !== '' && !numericValue(fields.size)) ||

@@ -1,6 +1,13 @@
 import { pageSeoSchema, pageSettingsSchema } from '@amable/api-types';
 import { RESERVED_PREFIXES } from '../../pages/pages';
 import {
+  CONTROL_EXAMPLES,
+  SCOPED_CSS_EXAMPLE,
+  VALUE_FORMATS,
+  widgetSemantics,
+  pageRecipes,
+} from './page-builder.semantics';
+import {
   ADVANCED_SECTIONS,
   builderPageCsp,
   GOOGLE_FONTS,
@@ -18,7 +25,6 @@ import {
   builderTokensSchema,
   type ControlDef,
   type ControlSection,
-  type ControlType,
   type WidgetDef,
 } from '@amable/builder';
 
@@ -27,34 +33,6 @@ export interface EmbedTarget {
   readonly slug: string;
   readonly edgeOrigin: string;
 }
-
-/** JSON shape of the value each control type stores. */
-const VALUE_FORMATS: Readonly<Record<ControlType, string>> = {
-  text: 'String. Headings and buttons allow inline span, strong, b, em, i, u, s, small, mark, sub, sup and br tags.',
-  textarea: 'string',
-  richtext: 'HTML string (sanitized on save: no scripts)',
-  number: 'number',
-  select: 'one of options[].value',
-  choose: 'one of options[].value',
-  switcher: '"yes" | "" (off)',
-  color: 'CSS color string, e.g. "#2563eb" or "var(--b-color-primary)"',
-  slider: '{ size: number, unit: string } (unit from units, first = default)',
-  dimensions: '{ top, right, bottom, left: number | "", unit: "px" | "%" | "em" | "rem" }',
-  media: '{ url: string } (absolute https URL, or the url of a file from upload_media)',
-  url: '{ url: string, target?: "_blank", nofollow?: "yes" }',
-  icon: "icon name string (see icons), or any Phosphor glyph as 'ph:<name>' / 'ph-<thin|light|bold|fill|duotone>:<name>' (e.g. 'ph-bold:rocket-launch')",
-  repeater: 'array of row objects, each with the keys of fields',
-  code: 'string (raw, not sanitized)',
-  typography:
-    '{ fontFamily?: string, fontSize?: {size,unit}, fontWeight?: "400" | "500" | "600" | "700", lineHeight?: {size,unit}, letterSpacing?: {size,unit}, textTransform?, fontStyle?, textDecoration? }',
-  boxShadow: '{ x, y, blur, spread: number (px), color: string, inset?: boolean }',
-  gradient:
-    '{ type: "linear" | "radial", from: color, to: color, fromStop?: 0-100, toStop?: 0-100, angle?: deg }',
-  'popup-select': 'id of a root-level popup node',
-  shape:
-    'Settings use the seven keys formed by appending Type, Color, Height, Flip, Invert, Front and Svg to the control key.',
-  hidden: 'internal, leave as is',
-};
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -74,7 +52,10 @@ function describeControl(control: ControlDef): { [key: string]: Json } {
     type: control.type,
     label: control.label,
     stored_in: control.group === 'content' ? 'settings' : 'styles[].props',
-    value: VALUE_FORMATS[control.type],
+    value:
+      control.type === 'slider' && control.group === 'content'
+        ? 'Number for a content slider, e.g. 60 for progress percent.'
+        : VALUE_FORMATS[control.type],
     default: asJson(control.default),
     options: control.options?.map((o) => o.value),
     units: control.units,
@@ -196,6 +177,7 @@ export function builderOverview(): { [key: string]: Json } {
               compact({
                 type: w.type,
                 title: w.title,
+                purpose: widgetSemantics(w.type)?.purpose,
                 container: w.isContainer === true ? true : undefined,
               }),
             ),
@@ -218,11 +200,15 @@ export function builderOverview(): { [key: string]: Json } {
 export function widgetReference(type: string): { [key: string]: Json } | null {
   if (!Object.hasOwn(WIDGETS, type)) return null;
   const def = WIDGETS[type]!;
+  const semantics = widgetSemantics(type);
   return compact({
     type: def.type,
     title: def.title,
     category: def.category,
     container: def.isContainer === true,
+    purpose: semantics?.purpose,
+    example: asJson(semantics?.example),
+    gotchas: semantics?.gotchas,
     defaults: asJson(def.defaults),
     defaults_note:
       'These are editor insertion defaults. The REST API applies only schema defaults to an omitted setting.',
@@ -253,7 +239,11 @@ export async function builderTopic(
 ): Promise<{ [key: string]: Json } | null> {
   switch (topic) {
     case 'advanced':
-      return { sections: ADVANCED_SECTIONS.map(describeSection) };
+      return {
+        sections: ADVANCED_SECTIONS.map(describeSection),
+        control_examples: asJson(CONTROL_EXAMPLES) ?? null,
+        scoped_css_example: SCOPED_CSS_EXAMPLE,
+      };
     case 'layout':
       return {
         settings: 'A container holds children. Set _containerType to flex or grid in settings.',
@@ -323,31 +313,13 @@ export async function builderTopic(
       };
     case 'examples':
       return {
-        recipes: {
-          hero: {
-            editorKind: 'canvas',
-            body: [
-              {
-                id: 'hero',
-                type: 'container',
-                settings: { _containerType: 'flex', htmlTag: 'section' },
-                styles: [{ props: { _direction: 'column' } }],
-                children: [
-                  {
-                    id: 'title',
-                    type: 'heading',
-                    settings: { title: 'Grow with us', htmlTag: 'h1' },
-                  },
-                  {
-                    id: 'cta',
-                    type: 'button',
-                    settings: { text: 'Get started', link: { url: '/contact' } },
-                  },
-                ],
-              },
-            ],
-          },
-        },
+        note: 'Validate the document, replace workspace fixture IDs and use your own media library URLs.',
+        recipes: Object.fromEntries(
+          Object.entries(pageRecipes(target)).map(([name, { document }]) => [
+            name,
+            asJson(document) ?? null,
+          ]),
+        ),
       };
     default: {
       if (!Object.hasOwn(PHOSPHOR_GROUPS, topic)) return null;
