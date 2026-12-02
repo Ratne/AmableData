@@ -12,7 +12,7 @@ import {
   searchSegmentsReference,
   searchValuesReference,
 } from '../reference/search';
-import { text, UnauthorizedError, type McpTool } from '../tools';
+import { text, type McpTool } from '../tools';
 
 export const listMembersSpec = {
   name: 'list_members',
@@ -51,7 +51,6 @@ export const searchReferenceTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: true,
   operation: null,
   visibleTo: (granted) => granted.has('contacts:read'),
   async run(args, ctx) {
@@ -70,7 +69,6 @@ export const searchReferenceTool: McpTool = {
     const operation = ctx.catalog.operations.find((op) => op.method === 'GET' && op.path === path);
     if (operation === undefined) throw new Error(`mcp: missing GET ${path}`);
     const result = await dispatch(ctx.target, operation, { query: { entity } });
-    if (result.status === 401) throw new UnauthorizedError('unauthenticated');
     if (!result.ok) {
       return text({ status: result.status, ...(result.data as object) }, true);
     }

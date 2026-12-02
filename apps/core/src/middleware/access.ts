@@ -26,7 +26,7 @@ import {
   touchSession,
 } from '../auth/store';
 import type { DurableObjectStubOf } from './tenant-db';
-import type { AppEnv, AuthContext, TenantContext } from './context';
+import type { AppEnv, AuthApp, AuthContext, TenantContext } from './context';
 import { jsonError } from './errors';
 import { defer } from './request';
 
@@ -47,9 +47,19 @@ function bearerToken(c: Context): string | null {
   return match?.[1] ?? null;
 }
 
+async function consumeApiQuota(c: Context<AppEnv>, id: string, units: number): Promise<number | null> {
+  const { apiLimiter } = c.get('services');
+  for (let remaining = units; remaining > 0; remaining -= 1) {
+    const result = await apiLimiter.consume(RATE_RULES.apiKey, id);
+    if (!result.allowed) return result.retryAfterMs;
+  }
+  return null;
+}
+
 async function resolveApiKey(
   c: Context<AppEnv>,
   token: string,
+  units: number,
 ): Promise<AuthContext | { rateLimited: true; retryAfterMs: number } | null> {
   if (!looksLikeApiKey(token)) return null;
   const services = c.get('services');
@@ -58,9 +68,9 @@ async function resolveApiKey(
   if (key === null || key.createdBy === null || key.kind !== 'api') return null;
   const creator = await findUserById(c.env.DB, key.createdBy);
   if (creator === null || creator.disabledAt !== null) return null;
-  const limit = await services.apiLimiter.consume(RATE_RULES.apiKey, key.id);
-  if (!limit.allowed) return { rateLimited: true, retryAfterMs: limit.retryAfterMs };
-  await defer(c, touchApiKey(c.env.DB, key.id, services.now()));
+  const retryAfterMs = await consumeApiQuota(c, key.id, units);
+  if (retryAfterMs !== null) return { rateLimited: true, retryAfterMs };
+  if (units > 0) await defer(c, touchApiKey(c.env.DB, key.id, services.now()));
   return {
     kind: 'api_key',
     user: {
@@ -89,19 +99,21 @@ const APP_SCOPE_SET: ReadonlySet<string> = new Set(APP_SCOPES);
 type AppResolution = { ok: true; auth: AuthContext } | { ok: false; code: string; retryAfterMs?: number };
 
 /** `Authorization: Bearer amb_app_…`: an active install, or one inside its cleanup window. */
-async function resolveAppToken(c: Context<AppEnv>, token: string): Promise<AppResolution> {
+async function resolveAppToken(c: Context<AppEnv>, token: string, units: number): Promise<AppResolution> {
   const services = c.get('services');
   const resolved = await resolveAccessToken(c.env.DB, token, services.now());
   if (resolved === null) return { ok: false, code: 'invalid_app_token' };
   const { install } = resolved;
   if (install.status === 'paused') return { ok: false, code: 'app_paused' };
   if (install.status !== 'active' && install.status !== 'uninstalling') return { ok: false, code: 'invalid_app_token' };
-  const limit = await services.apiLimiter.consume(RATE_RULES.apiKey, `app:${install.id}`);
-  if (!limit.allowed) return { ok: false, code: 'rate_limited', retryAfterMs: limit.retryAfterMs };
-  await defer(
-    c,
-    c.env.DB.prepare(`UPDATE app_tokens SET last_used_at = ? WHERE id = ?`).bind(services.now(), resolved.tokenId).run(),
-  );
+  const retryAfterMs = await consumeApiQuota(c, `app:${install.id}`, units);
+  if (retryAfterMs !== null) return { ok: false, code: 'rate_limited', retryAfterMs };
+  if (units > 0) {
+    await defer(
+      c,
+      c.env.DB.prepare(`UPDATE app_tokens SET last_used_at = ? WHERE id = ?`).bind(services.now(), resolved.tokenId).run(),
+    );
+  }
   const cleanup = install.status === 'uninstalling';
   return {
     ok: true,
@@ -171,44 +183,57 @@ async function resolveSession(c: Context<AppEnv>): Promise<SessionResolution> {
   };
 }
 
+/** Records an app's actual REST request, including in-process MCP dispatches. */
+export async function withAppApiMetrics(
+  c: Context<AppEnv>,
+  app: AuthApp,
+  next: () => Promise<void>,
+): Promise<void> {
+  const { now } = c.get('services');
+  const started = now();
+  await next();
+  await defer(
+    c,
+    recordAppMetric(c.env.DB, {
+      installId: app.installId,
+      kind: 'api',
+      ok: c.res.status < 500 && c.res.status !== 429,
+      durationMs: now() - started,
+      nowMs: started,
+    }),
+  );
+  c.res.headers.set('Amable-Api-Version', app.apiVersion);
+  c.res.headers.set('Amable-Granted-Scopes', app.scopes.join(' '));
+  c.res.headers.set('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
+}
+
 /**
  * Resolves the caller: session cookie, or `Authorization: Bearer amb_live_…`
  * when `apiKey: true`. 401 otherwise.
  */
-export function requireAuth(options: { apiKey?: boolean } = {}): MiddlewareHandler<AppEnv> {
+export function requireAuth(
+  options: { apiKey?: boolean; rateLimitUnits?: number; recordAppMetrics?: boolean } = {},
+): MiddlewareHandler<AppEnv> {
+  const units = options.rateLimitUnits ?? 1;
   return async (c, next) => {
     if (c.get('auth') !== undefined) return next();
     const bearer = bearerToken(c);
     if (bearer !== null) {
       if (options.apiKey !== true) return jsonError(c, 401, 'api_key_not_allowed');
       if (bearer.startsWith(ACCESS_TOKEN_PREFIX)) {
-        const app = await resolveAppToken(c, bearer);
+        const app = await resolveAppToken(c, bearer, units);
         if (!app.ok) {
           if (app.retryAfterMs !== undefined) c.header('Retry-After', String(Math.max(1, Math.ceil(app.retryAfterMs / 1000))));
           c.header('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
           return jsonError(c, app.code === 'rate_limited' ? 429 : 401, app.code);
         }
         c.set('auth', app.auth);
-        const started = c.get('services').now();
-        await next();
-        if (app.auth.kind === 'app') {
-          await defer(
-            c,
-            recordAppMetric(c.env.DB, {
-              installId: app.auth.app.installId,
-              kind: 'api',
-              ok: c.res.status < 500 && c.res.status !== 429,
-              durationMs: c.get('services').now() - started,
-              nowMs: started,
-            }),
-          );
-          c.res.headers.set('Amable-Api-Version', app.auth.app.apiVersion);
-          c.res.headers.set('Amable-Granted-Scopes', app.auth.app.scopes.join(' '));
-          c.res.headers.set('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
+        if (app.auth.kind === 'app' && options.recordAppMetrics !== false) {
+          return withAppApiMetrics(c, app.auth.app, next);
         }
-        return;
+        return next();
       }
-      const auth = await resolveApiKey(c, bearer);
+      const auth = await resolveApiKey(c, bearer, units);
       if (auth === null) return jsonError(c, 401, 'invalid_api_key');
       if ('rateLimited' in auth) {
         c.header('Retry-After', String(Math.max(1, Math.ceil(auth.retryAfterMs / 1000))));
@@ -245,6 +270,7 @@ export function requireTenant(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const auth = c.get('auth');
     if (auth === undefined) throw new Error('requireTenant() used without requireAuth()');
+    if (c.get('tenant') !== undefined) return next();
     const slug = c.req.param('slug');
     if (slug === undefined || !SLUG_RE.test(slug)) return jsonError(c, 404, 'tenant_not_found');
     return bindTenant(c, auth, slug, next);

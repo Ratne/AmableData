@@ -6,7 +6,7 @@ import { app } from '../../src/app';
 import { issueTokens } from '../../src/apps/tokens';
 import { RATE_RULES } from '../../src/auth/rate-limit';
 import { mountMcpServer } from '../../src/mcp/server';
-import type { AppEnv } from '../../src/middleware';
+import { authServices, type AppEnv } from '../../src/middleware';
 import {
   addMember,
   createHarness,
@@ -213,35 +213,88 @@ describe('MCP wire contract', () => {
     },
   );
 
-  it('dispatches batches in sequence and stops at the first REST 401', async () => {
+  it.each(['get_contact', 'describe_search'])(
+    'dispatches batches in sequence and keeps a REST 401 local to %s',
+    async (rejectedTool) => {
+      const fixture = new Hono<AppEnv>();
+      fixture.use('*', authServices());
+      const calls: string[] = [];
+      mountMcpServer(fixture, () => async (request) => {
+        const endpoint = new URL(request.url).pathname.split('/').at(-1);
+        const id = endpoint === 'fields' ? 'second' : endpoint;
+        calls.push(`start:${id}`);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+        calls.push(`end:${id}`);
+        return id === 'second'
+          ? Response.json({ error: 'unauthenticated' }, { status: 401 })
+          : Response.json({ id });
+      });
+      const response = await fixture.request(
+        `${ORIGIN}/mcp/t/acme`,
+        {
+          method: 'POST',
+          headers: { ...bearer(fullKey), 'content-type': 'application/json' },
+          body: JSON.stringify(
+            ['first', 'second', 'third'].map((id) =>
+              id === 'second' && rejectedTool === 'describe_search'
+                ? rpc('tools/call', { name: rejectedTool, arguments: { entity: 'contact' } }, id)
+                : rpc('tools/call', { name: 'get_contact', arguments: { id } }, id),
+            ),
+          ),
+        },
+        h.env,
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('www-authenticate')).toBeNull();
+      const replies = await response.json<Array<{ id: string; result: { isError: boolean; content: [{ text: string }] } }>>();
+      expect(replies.map((reply) => [reply.id, reply.result.isError, JSON.parse(reply.result.content[0].text)])).toEqual([
+        ['first', false, { id: 'first' }],
+        ['second', true, { status: 401, error: 'unauthenticated' }],
+        ['third', false, { id: 'third' }],
+      ]);
+      expect(calls).toEqual(['start:first', 'end:first', 'start:second', 'end:second', 'start:third', 'end:third']);
+    },
+  );
+
+  it('dispatches a valid batch in order with the client IP and one generated request id', async () => {
     const fixture = new Hono<AppEnv>();
-    const calls: string[] = [];
+    fixture.use('*', authServices());
+    const calls: Array<{ id: string | undefined; ip: string | null; requestId: string | null }> = [];
     mountMcpServer(fixture, () => async (request) => {
       const id = new URL(request.url).pathname.split('/').at(-1);
-      calls.push(`start:${id}`);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      calls.push(`end:${id}`);
-      return id === 'second'
-        ? Response.json({ error: 'unauthenticated' }, { status: 401 })
-        : Response.json({ id });
+      calls.push({
+        id,
+        ip: request.headers.get('cf-connecting-ip'),
+        requestId: request.headers.get('x-request-id'),
+      });
+      return Response.json({ id });
     });
     const response = await fixture.request(
       `${ORIGIN}/mcp/t/acme`,
       {
         method: 'POST',
-        headers: { ...bearer(fullKey), 'content-type': 'application/json' },
+        headers: {
+          ...bearer(fullKey),
+          'content-type': 'application/json',
+          'cf-connecting-ip': '192.0.2.44',
+          'x-request-id': 'untrusted-client-id',
+        },
         body: JSON.stringify(
-          ['first', 'second', 'third'].map((id) =>
+          ['first', 'second'].map((id) =>
             rpc('tools/call', { name: 'get_contact', arguments: { id } }, id),
           ),
         ),
       },
       h.env,
     );
-    expect(response.status).toBe(401);
-    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
-    expect(await response.json()).toEqual({ error: 'unauthenticated' });
-    expect(calls).toEqual(['start:first', 'end:first', 'start:second', 'end:second']);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject([{ id: 'first' }, { id: 'second' }]);
+    const generated = calls[0]?.requestId;
+    expect(generated).toMatch(/^[a-f0-9-]{36}$/);
+    expect(calls).toEqual([
+      { id: 'first', ip: '192.0.2.44', requestId: generated },
+      { id: 'second', ip: '192.0.2.44', requestId: generated },
+    ]);
   });
 
   it('lists owner and read-only tools in wire order', async () => {
@@ -312,6 +365,12 @@ describe('MCP wire contract', () => {
     });
   });
 
+  it('refuses a local tool when its effective scope is absent', async () => {
+    expect(await call('describe_page_builder', {}, readKey, true)).toMatchObject({
+      error: 'forbidden',
+    });
+  });
+
   it('maps a REST 409 when an import is already complete', async () => {
     const job = await call('call_operation', {
       id: 'crm.post_imports',
@@ -330,18 +389,48 @@ describe('MCP wire contract', () => {
     });
   });
 
-  it('maps REST 429 and propagates Retry-After in seconds', async () => {
+  it('returns an HTTP 429 before dispatch and propagates Retry-After in seconds', async () => {
     const limited = await createKey(['contacts:read']);
     const rule = RATE_RULES.apiKey;
     const window = Math.floor(h.clock.now / rule.windowMs);
     await h.env.DB.prepare('INSERT INTO rate_limits (key, count, expires_at) VALUES (?, ?, ?)')
       .bind(`${rule.name}:${limited.id}:${window}`, rule.limit, (window + 1) * rule.windowMs)
       .run();
-    expect(await call('search_contacts', {}, limited.key, true)).toMatchObject({
-      status: 429,
-      error: 'rate_limited',
-      retry_after: 60,
+    const fixture = new Hono<AppEnv>();
+    fixture.use('*', authServices());
+    const dispatches: Request[] = [];
+    mountMcpServer(fixture, () => async (request) => {
+      dispatches.push(request);
+      return Response.json({ ok: true });
     });
+    const response = await fixture.request(`${ORIGIN}/mcp/t/acme`, {
+      method: 'POST',
+      headers: { ...bearer(limited.key), 'content-type': 'application/json' },
+      body: JSON.stringify(rpc('tools/call', { name: 'search_contacts' })),
+    }, h.env);
+    expect(response.status).toBe(429);
+    expect(response.headers.get('retry-after')).toBe('60');
+    expect(await response.json()).toEqual({ error: 'rate_limited' });
+    expect(dispatches).toHaveLength(0);
+  });
+
+  it('authenticates before validating locally an invalid tool argument', async () => {
+    const fixture = new Hono<AppEnv>();
+    fixture.use('*', authServices());
+    const dispatches: Request[] = [];
+    mountMcpServer(fixture, () => async (request) => {
+      dispatches.push(request);
+      return Response.json({ ok: true });
+    });
+    const response = await fixture.request(`${ORIGIN}/mcp/t/acme`, {
+      method: 'POST',
+      headers: { ...bearer('amb_live_' + 'x'.repeat(43)), 'content-type': 'application/json' },
+      body: JSON.stringify(rpc('tools/call', { name: 'get_contact', arguments: { id: '' } })),
+    }, h.env);
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
+    expect(await response.json()).toEqual({ error: 'invalid_api_key' });
+    expect(dispatches).toHaveLength(0);
   });
 
   it('omits notifications from batch responses and returns 202 for a lone notification', async () => {
@@ -360,6 +449,19 @@ describe('MCP wire contract', () => {
       { jsonrpc: '2.0', id: 'a', result: {} },
       { jsonrpc: '2.0', id: 2, result: { resources: [] } },
     ]);
+  });
+
+  it('authenticates requests that only ping or acknowledge initialization', async () => {
+    const invalid = bearer('amb_live_' + 'x'.repeat(43));
+    for (const payload of [
+      rpc('ping'),
+      { jsonrpc: '2.0', method: 'notifications/initialized' },
+    ]) {
+      const response = await h.client().post(MCP, payload, invalid);
+      expect(response.status).toBe(401);
+      expect(response.body.error).toBe('invalid_api_key');
+      expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
+    }
   });
 
   it('returns HTTP 400 and JSON-RPC -32700 for malformed JSON', async () => {
@@ -480,6 +582,22 @@ describe('MCP wire contract', () => {
     expect(other.status).toBe(404);
   });
 
+  it('includes a Bearer challenge when the key creator is no longer a workspace member', async () => {
+    const user = await seedUser(h, { email: 'retired-mcp-member@example.test' });
+    await addMember(h, user.id, tenantId, 'owner');
+    const creator = await login(h, 'retired-mcp-member@example.test');
+    await stepUp(h, creator);
+    const created = await creator.post('/api/t/acme/api-keys', { name: 'Retired creator', scopes: ['contacts:read'] });
+    expect(created.status).toBe(201);
+    await h.env.DB.prepare('DELETE FROM memberships WHERE user_id = ? AND tenant_id = ?')
+      .bind(user.id, tenantId)
+      .run();
+
+    const response = await h.client().post(MCP, rpc('tools/list'), bearer(String(created.body.key)));
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
+  });
+
   it('accepts an active app token and reports its granted scope', async () => {
     const installId = 'mcp-wire-app';
     await h.env.DB.prepare(
@@ -502,6 +620,11 @@ describe('MCP wire contract', () => {
       credential: 'app',
       permissions: ['contacts:read'],
     });
+    expect(await call('search_contacts', {}, access_token)).toMatchObject({ data: expect.any(Array) });
+    const metric = await h.env.DB.prepare(
+      "SELECT calls, errors FROM app_metrics WHERE install_id = ? AND kind = 'api'",
+    ).bind(installId).first();
+    expect(metric).toEqual({ calls: 1, errors: 0 });
   });
 
   it.each([

@@ -3,16 +3,16 @@ import type { AppEnv } from '../middleware';
 import { edgeOrigin } from '../env';
 import type { DispatchTarget } from './dispatch';
 import { buildServer, registerTools } from './factory';
+import type { VerifiedCaller } from './preauth';
 import type { McpTool, ToolContext } from './tools';
 
 export type McpRequestContext = DispatchTarget &
   Record<string, unknown> & {
     env: AppEnv['Bindings'];
-    caller: ToolContext['caller'];
+    caller: VerifiedCaller;
     catalog: ToolContext['catalog'];
     tools: readonly McpTool[];
     requestedTool: unknown;
-    unauthorizedCode?: string;
   };
 
 export function buildRequestServer(context: McpRequestContext, legacyMethod?: string) {
@@ -27,19 +27,16 @@ export function buildRequestServer(context: McpRequestContext, legacyMethod?: st
       edgeOrigin: edgeOrigin(context.env),
     },
     context.requestedTool,
-    (error) => {
-      context.unauthorizedCode = error.code;
-    },
   );
   return server;
 }
 
 export function sdkAuthInfo(context: McpRequestContext): AuthInfo {
-  const auth = context.caller?.auth;
+  const { auth, tenant } = context.caller;
   return {
-    token: auth === undefined ? '' : context.authorization.replace(/^Bearer\s+/i, ''),
-    clientId: auth?.apiKey?.id ?? auth?.app?.installId ?? auth?.user.id ?? '',
-    scopes: [...(context.caller?.tenant.permissions ?? [])],
+    token: context.authorization.replace(/^Bearer\s+/i, ''),
+    clientId: auth.apiKey?.id ?? auth.app?.installId ?? auth.user.id,
+    scopes: [...tenant.permissions],
     extra: context,
   };
 }

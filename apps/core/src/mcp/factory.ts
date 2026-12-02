@@ -1,5 +1,5 @@
 import { fromJsonSchema, McpServer, type JsonSchemaValidator } from '@modelcontextprotocol/server';
-import { text, UnauthorizedError, type McpTool, type ToolContext } from './tools';
+import { text, type McpTool, type ToolContext } from './tools';
 
 const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
 
@@ -46,7 +46,6 @@ export function registerTools(
   tools: readonly McpTool[],
   ctx: ToolContext,
   requestedTool?: unknown,
-  onUnauthorized?: (error: UnauthorizedError) => void,
 ): void {
   const permissions = ctx.caller?.tenant.permissions;
   for (const tool of tools) {
@@ -56,7 +55,7 @@ export function registerTools(
     const inputSchema = schemas.get(tool);
     if (inputSchema === undefined) throw new Error(`Missing SDK schema for ${name}`);
     server.registerTool(name, { title, description, inputSchema, annotations }, async (args) => {
-      if (!visible) {
+      if (!visible && tool.operation === null) {
         return {
           ...text(
             { error: 'forbidden', hint: 'This API key lacks the permission this tool needs.' },
@@ -66,9 +65,8 @@ export function registerTools(
       }
       try {
         return { ...(await tool.run(args, ctx)) };
-      } catch (error) {
-        if (error instanceof UnauthorizedError) onUnauthorized?.(error);
-        else console.error('[mcp] tool failed', name);
+      } catch {
+        console.error('[mcp] tool failed', name);
         return { ...text({ error: 'internal_error' }, true) };
       }
     });

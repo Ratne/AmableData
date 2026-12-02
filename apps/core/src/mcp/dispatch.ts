@@ -1,4 +1,5 @@
 import type { CatalogOperation } from './catalog';
+import { handOff, type VerifiedCaller } from './preauth';
 
 /** Same Hono app, same worker: a request costs no network hop and runs every guard of the route. */
 export type Fetcher = (request: Request) => Promise<Response>;
@@ -9,6 +10,8 @@ export interface DispatchTarget {
   readonly slug: string;
   readonly authorization: string;
   readonly requestId: string | null;
+  readonly clientIp?: string | null;
+  readonly caller?: VerifiedCaller | null;
 }
 
 export interface DispatchInput {
@@ -147,8 +150,11 @@ export async function dispatch(
   if (contentType !== null) headers.set('content-type', contentType);
   if (input.idempotencyKey !== undefined) headers.set('idempotency-key', input.idempotencyKey);
   if (target.requestId !== null) headers.set('x-request-id', target.requestId);
+  if (target.clientIp != null) headers.set('cf-connecting-ip', target.clientIp);
 
-  const response = await target.fetcher(new Request(url, { method: op.method, headers, body }));
+  const request = new Request(url, { method: op.method, headers, body });
+  if (target.caller != null) handOff(request, target.caller);
+  const response = await target.fetcher(request);
   const retry = response.headers.get('retry-after');
   const responseType = response.headers.get('content-type');
   let data: unknown = null;

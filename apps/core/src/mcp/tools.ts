@@ -50,8 +50,6 @@ export interface ToolContext {
 
 export interface McpTool {
   readonly definition: ToolDefinition;
-  /** Needs the caller's effective scopes before running (otherwise the REST route enforces them). */
-  readonly needsCaller: boolean;
   /** The REST operation a curated tool runs. */
   readonly operation: CatalogOperation | null;
   visibleTo(granted: ReadonlySet<Permission>): boolean;
@@ -60,12 +58,6 @@ export interface McpTool {
 
 /** Tool output cap (characters): agents page with `limit` / `cursor` instead. */
 export const MAX_RESULT_CHARS = 100_000;
-
-export class UnauthorizedError extends Error {
-  constructor(readonly code: string) {
-    super(code);
-  }
-}
 
 export function text(value: unknown, isError = false): ToolResult {
   const serialized = typeof value === 'string' ? value : JSON.stringify(value);
@@ -117,13 +109,6 @@ async function runOperation(
     if (error instanceof DispatchError)
       return text({ error: error.code, message: error.message }, true);
     throw error;
-  }
-  if (result.status === 401) {
-    const code =
-      typeof (result.data as JsonObject | null)?.['error'] === 'string'
-        ? String((result.data as JsonObject)['error'])
-        : 'unauthenticated';
-    throw new UnauthorizedError(code);
   }
   if (result.ok) return text(result.data ?? { ok: true, status: result.status });
   const body = (
@@ -494,7 +479,6 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
         ...riskAnnotations(risk, op),
       },
     },
-    needsCaller: false,
     operation: op,
     visibleTo: (granted) => risk !== undefined && isAvailable(op, granted),
     run: (args, ctx) => runOperation(op, inputFromArgs(layout, args), ctx),
@@ -579,7 +563,6 @@ const searchTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: true,
   operation: null,
   visibleTo: () => true,
   run: (args, ctx) => {
@@ -646,7 +629,6 @@ const describeTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: true,
   operation: null,
   visibleTo: () => true,
   run: (args, ctx) => {
@@ -740,7 +722,6 @@ const callTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: false,
   operation: null,
   visibleTo: () => true,
   run: (args, ctx) => {
@@ -781,7 +762,6 @@ const whoamiTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: true,
   operation: null,
   visibleTo: () => true,
   run: (_args, ctx) => {
@@ -832,7 +812,6 @@ const pageBuilderTool: McpTool = {
       openWorldHint: false,
     },
   },
-  needsCaller: true,
   operation: null,
   visibleTo: (granted) => PAGE_PERMISSIONS.some((p) => granted.has(p)),
   run: (args, ctx) => {

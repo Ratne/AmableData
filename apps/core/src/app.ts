@@ -32,6 +32,7 @@ import { mountEmailApi } from './email/mount';
 import { mountReportsApi } from './reports/routes';
 import { mountDevelopersApi } from './developers/mount';
 import { mountMcpServer, selfFetcher } from './mcp/server';
+import { preAuthenticated } from './mcp/preauth';
 import { mountOpsApi } from './ops/routes';
 import { ensureInstallationMigrated } from './migrate';
 import { mountPlatformApi } from './platform/mount';
@@ -59,6 +60,7 @@ app.get('/health', (c) => {
 
 // --- Access & security (apps/core/src/auth, apps/core/src/middleware) ------------------------
 app.use('*', authServices());
+app.use('/v2/t/:slug/*', preAuthenticated());
 // /api/dev/* only exists with ENVIRONMENT=dev (local seed script).
 // /api/platform/v1/* carries no cookie: every request is Ed25519-signed by the control plane.
 // /api/mcp/* never reads the session cookie: Bearer only, refused without it.

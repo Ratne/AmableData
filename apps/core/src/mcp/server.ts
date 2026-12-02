@@ -7,10 +7,10 @@ import {
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/server';
 import type { Context, Hono } from 'hono';
-import { requireAuth, requireTenant, type AppEnv } from '../middleware';
+import { getAuth, getTenant, requireAuth, requireTenant, type AppEnv } from '../middleware';
 import { catalog } from './catalog';
 import type { Fetcher } from './dispatch';
-import { buildTools, type McpTool } from './tools';
+import { buildTools } from './tools';
 import { buildRequestServer, sdkAuthInfo, type McpRequestContext } from './context';
 import { prepareToolSchemas } from './factory';
 
@@ -45,27 +45,20 @@ function unauthorized(c: Context<AppEnv>, code: string): Response {
 }
 
 /** API key (or app token) + tenant, like every /t/:slug route; a Response when it fails. */
-async function authenticate(c: Context<AppEnv>): Promise<Response | null> {
+async function authenticate(c: Context<AppEnv>, rateLimitUnits: number): Promise<Response | null> {
   if (!/^Bearer\s+\S+$/i.test(c.req.header('authorization') ?? ''))
     return unauthorized(c, 'api_key_required');
   const noop = () => Promise.resolve();
-  const auth = await requireAuth({ apiKey: true })(c, noop);
-  if (auth instanceof Response) {
-    if (auth.status === 401)
-      auth.headers.set('WWW-Authenticate', 'Bearer realm="amabledata", error="invalid_token"');
-    return auth;
-  }
-  const tenant = await requireTenant()(c, noop);
-  return tenant instanceof Response ? tenant : null;
+  const auth = await requireAuth({ apiKey: true, rateLimitUnits, recordAppMetrics: false })(c, noop);
+  const failure = auth instanceof Response ? auth : await requireTenant()(c, noop);
+  if (!(failure instanceof Response)) return null;
+  if (failure.status === 401)
+    failure.headers.set('WWW-Authenticate', 'Bearer realm="amabledata", error="invalid_token"');
+  return failure;
 }
 
-/** tools/call of a tool that only dispatches skips the outer guards: the REST route runs them (one rate-limit hit, not two). */
-function needsCaller(message: JsonRpcRequest, tools: readonly McpTool[]): boolean {
-  if (message.method !== 'tools/call')
-    return message.method !== 'notifications/initialized' && message.method !== 'ping';
-  const name = message.params?.['name'];
-  const tool = tools.find((t) => t.definition.name === name);
-  return tool === undefined || tool.needsCaller;
+function chargesQuota(message: JsonRpcRequest): boolean {
+  return message.method !== 'notifications/initialized' && message.method !== 'ping';
 }
 
 function executionCtx(c: Context<AppEnv>): Parameters<Hono<AppEnv>['fetch']>[2] {
@@ -179,28 +172,24 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
       return invalidRpc(c, -32600, 'Invalid JSON-RPC request');
     }
 
+    const failure = await authenticate(c, messages.filter(chargesQuota).length);
+    if (failure !== null) return failure;
+
     const ops = catalog();
     const tools = buildTools(ops);
-    if (messages.some((m) => needsCaller(m, tools))) {
-      const failure = await authenticate(c);
-      if (failure !== null) return failure;
-    } else if (!/^Bearer\s+\S+$/i.test(c.req.header('authorization') ?? '')) {
-      return unauthorized(c, 'api_key_required');
-    }
-
     prepareToolSchemas(tools);
-    const auth = c.get('auth');
-    const tenant = c.get('tenant');
+    const caller = { auth: getAuth(c), tenant: getTenant(c) };
     const context: McpRequestContext = {
       env: c.env,
       catalog: ops,
       tools,
       fetcher: fetcher(c),
       origin: new URL(c.req.url).origin,
-      slug: c.req.param('slug'),
+      slug: caller.tenant.tenant.slug,
       authorization: c.req.header('authorization') ?? '',
-      requestId: c.req.header('x-request-id') ?? null,
-      caller: auth !== undefined && tenant !== undefined ? { auth, tenant } : null,
+      requestId: crypto.randomUUID(),
+      clientIp: c.req.header('cf-connecting-ip') ?? null,
+      caller,
       requestedTool: requestedTool(messages[0]!),
     };
 
@@ -214,20 +203,16 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
     const classifyBody = batch === null ? legacyId(messages[0]!) : messages.map(legacyId);
     const explicitModern = request.headers.get('mcp-protocol-version') === MODERN_PROTOCOL_VERSION;
     if (explicitModern || !(await isLegacyRequest(legacy, classifyBody))) {
-      const response = await modern.fetch(request, {
+      return modern.fetch(request, {
         parsedBody: payload,
         authInfo: sdkAuthInfo(context),
       });
-      return context.unauthorizedCode === undefined
-        ? response
-        : unauthorized(c, context.unauthorizedCode);
     }
 
     const responses: unknown[] = [];
-    // Keep REST dispatch ordered, including the early stop when REST returns 401.
+    // Keep REST dispatch ordered, with independent tool results for the batch.
     for (const message of messages) {
       const response = await serveLegacy(legacy, message, context);
-      if (context.unauthorizedCode !== undefined) return unauthorized(c, context.unauthorizedCode);
       if (response.status === 202) continue;
       const body = await response.json<{
         id: JsonRpcId;
