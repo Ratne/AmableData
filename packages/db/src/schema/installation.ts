@@ -1,4 +1,4 @@
-import { index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
+import { index, integer, primaryKey, sqliteTable, text, unique } from 'drizzle-orm/sqlite-core';
 
 /**
  * Drizzle schema for the installation D1 database.
@@ -167,18 +167,23 @@ export const memberships = sqliteTable(
   (table) => [primaryKey({ columns: [table.userId, table.tenantId] })],
 );
 
-export const domains = sqliteTable('domains', {
-  id: text('id').primaryKey(),
-  tenantId: text('tenant_id')
-    .notNull()
-    .references(() => tenants.id, { onDelete: 'cascade' }),
-  hostname: text('hostname').notNull().unique(),
-  /** 'app' | 'tracking' | 'sending'. */
-  kind: text('kind').notNull(),
-  /** 'pending' | 'verified'. */
-  status: text('status').notNull().default('pending'),
-  createdAt: integer('created_at').notNull(),
-});
+/** One row per function (`kind`) of a hostname. */
+export const domains = sqliteTable(
+  'domains',
+  {
+    id: text('id').primaryKey(),
+    tenantId: text('tenant_id')
+      .notNull()
+      .references(() => tenants.id, { onDelete: 'cascade' }),
+    hostname: text('hostname').notNull(),
+    /** 'app' | 'tracking' | 'sending' | 'shortlink'. */
+    kind: text('kind').notNull(),
+    /** 'pending' | 'verified'. */
+    status: text('status').notNull().default('pending'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (table) => [unique().on(table.hostname, table.kind)],
+);
 
 // 0008_tracking_domains
 /** Custom tracking hostname of an analytics site (custom hostname of the platform zone). */

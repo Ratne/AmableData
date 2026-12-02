@@ -1,9 +1,11 @@
 import { EmailProviderError, FakeEmailMarketingProvider } from '@amable/core';
+import { createD1MigrationStore, installationMigrations, runMigrations } from '@amable/db';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../src/auth/services';
 import { overrideDomainDeps } from '../src/domains/runtime';
 import { applyDnsChanges, DomainService, normalizeHostname, siteRoutes, type DomainDeps, type TenantDomain } from '../src/domains/service';
 import { CloudflareZoneAutomation, FakeZoneAutomation, zoneCandidates } from '../src/domains/zone';
+import { createShimD1 } from './helpers/d1-shim';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp, type Harness } from './helpers/harness';
 
 let h: Harness;
@@ -90,6 +92,58 @@ describe('domain wizard', () => {
     await expect(service.add('t_acme', { kind: 'app', hostname: 'x.example.com', paths: ['/m'] })).rejects.toMatchObject({ code: 'invalid_path' });
   });
 
+  it('one hostname can send email and serve the site, only inside its workspace', async () => {
+    await seedTenant(h, 'other');
+    const service = new DomainService(deps());
+    const sending = await service.add('t_acme', { kind: 'sending', hostname: 'example.com' });
+    const site = await service.add('t_acme', { kind: 'app', hostname: 'example.com' });
+    const tracking = await service.add('t_acme', { kind: 'tracking', hostname: 'example.com' });
+    const www = await service.add('t_acme', { kind: 'app', hostname: 'www.example.com' });
+    expect(www.records).toEqual([{ type: 'CNAME', name: 'www.example.com', value: 'edge.example.net' }]);
+    expect((await service.list('t_acme')).map((d) => [d.kind, d.hostname])).toEqual([
+      ['app', 'example.com'],
+      ['app', 'www.example.com'],
+      ['sending', 'example.com'],
+      ['tracking', 'example.com'],
+    ]);
+
+    const taken = { status: 409, code: 'hostname_taken' };
+    for (const kind of ['sending', 'app', 'tracking', 'shortlink'] as const) {
+      await expect(service.add('t_acme', { kind, hostname: 'example.com' })).rejects.toMatchObject(taken);
+      await expect(service.add('t_other', { kind, hostname: 'example.com' })).rejects.toMatchObject(taken);
+    }
+
+    // Each function is verified and removed on its own.
+    await service.applyDns('t_acme', site.id);
+    expect((await service.verify('t_acme', site.id)).status).toBe('verified');
+    expect((await service.list('t_acme')).find((d) => d.id === sending.id)?.status).toBe('pending');
+    await service.remove('t_acme', site.id);
+    expect(provider.domains.has('example.com')).toBe(true);
+    expect((await service.list('t_acme')).map((d) => d.id).sort()).toEqual([sending.id, tracking.id, www.id].sort());
+  });
+
+  it('a site on some paths never shares its hostname with a function that takes the whole host', async () => {
+    const service = new DomainService(deps());
+    await service.add('t_acme', { kind: 'app', hostname: 'www.example.com', paths: ['/offers'] });
+    await service.add('t_acme', { kind: 'sending', hostname: 'www.example.com' });
+    for (const kind of ['tracking', 'shortlink'] as const) {
+      await expect(service.add('t_acme', { kind, hostname: 'www.example.com' })).rejects.toMatchObject({ code: 'hostname_taken' });
+    }
+    await service.add('t_acme', { kind: 'tracking', hostname: 'links.example.com' });
+    await expect(service.add('t_acme', { kind: 'app', hostname: 'links.example.com', paths: ['/x'] })).rejects.toMatchObject({ code: 'hostname_taken' });
+  });
+
+  it('two workspaces adding the same hostname at once: only one gets it', async () => {
+    await seedTenant(h, 'other');
+    const service = new DomainService(deps());
+    const results = await Promise.allSettled([
+      service.add('t_acme', { kind: 'app', hostname: 'race.example.com' }),
+      service.add('t_other', { kind: 'tracking', hostname: 'race.example.com' }),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(results.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'hostname_taken' } });
+  });
+
   it('sending domain removal deletes it at the provider; provider failures become API errors', async () => {
     const service = new DomainService(deps());
     const domain = await service.add('t_acme', { kind: 'sending', hostname: 'mail.example.com' });
@@ -119,6 +173,46 @@ describe('domain wizard', () => {
     await expect(service.applyDns('t_acme', tracking.id)).rejects.toMatchObject({ code: 'automation_unavailable' });
     expect((await service.verify('t_acme', tracking.id)).status).toBe('verified');
     expect(probed).toEqual(['links.example.com']);
+  });
+});
+
+describe('domain_functions migration', () => {
+  it('keeps every connected domain and column, and the cascade on the workspace', async () => {
+    const { db } = createShimD1();
+    const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
+    await runMigrations(store, installationMigrations.filter((m) => m.id < 20));
+    const columns = async () =>
+      (await db.prepare(`SELECT name, type, "notnull", dflt_value, pk FROM pragma_table_info('domains') ORDER BY name`).all()).results;
+    const before = await columns();
+    await db.prepare(`INSERT INTO tenants (id, slug, name, created_at) VALUES ('t1', 'acme', 'Acme', 1)`).run();
+    await db
+      .prepare(
+        `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at, records, zone_id, paths, dns_applied_at, verified_at, checked_at, last_error, dns_changed_at)
+         VALUES ('d1', 't1', 'example.com', 'sending', 'verified', 2, '[{"type":"TXT"}]', 'z1', '["/a"]', 3, 4, 5, 'x', 6), ('d2', 't1', 'www.example.com', 'app', 'pending', 7, '[]', NULL, '[]', NULL, NULL, NULL, NULL, NULL)`,
+      )
+      .run();
+    const rows = async () => (await db.prepare(`SELECT * FROM domains ORDER BY id`).all()).results;
+    const saved = await rows();
+
+    await runMigrations(store, installationMigrations);
+    expect(await rows()).toEqual(saved);
+    expect(await columns()).toEqual(before);
+    const add = async (id: string, kind: string) =>
+      db.prepare(`INSERT INTO domains (id, tenant_id, hostname, kind, created_at) VALUES (?, 't1', 'example.com', ?, 8)`).bind(id, kind).run();
+    await add('d3', 'app');
+    await expect(add('d4', 'app')).rejects.toThrow(/UNIQUE/);
+    await db.prepare(`DELETE FROM tenants WHERE id = 't1'`).run();
+    expect(await rows()).toEqual([]);
+  });
+
+  it('a migration with a lower id released later does not lower the schema version', async () => {
+    const { db } = createShimD1();
+    const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
+    await runMigrations(store, installationMigrations);
+    const version = () => db.prepare(`SELECT value FROM installation_meta WHERE key = 'schema_version'`).first<{ value: string }>();
+    const latest = await version();
+    await store.apply({ id: 0, name: 'late', statements: ['CREATE TABLE late (id TEXT)'] });
+    expect(await version()).toEqual(latest);
   });
 });
 

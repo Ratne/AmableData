@@ -164,6 +164,16 @@ describe('tracking domains', () => {
         })
       ).status,
     ).toBe(409);
+
+    // A sending domain leaves the hostname free for the other functions of its own workspace only.
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at)
+       SELECT 'dom_' || slug, id, 'mail.' || slug || '.test', 'sending', 'verified', 0 FROM tenants WHERE slug IN ('acme', 'other')`,
+    ).run();
+    const add = async (hostname: string) =>
+      (await owner.post(`${BASE}/tracking-domains`, { site_id: siteId, hostname })).status;
+    expect(await add('mail.other.test')).toBe(409);
+    expect(await add('mail.acme.test')).toBe(201);
   });
 
   it('rejects platform and reserved hostnames and invalid input', async () => {
