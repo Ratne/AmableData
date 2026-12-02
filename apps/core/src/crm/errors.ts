@@ -16,6 +16,7 @@ export interface CrmErrorShape {
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
   bad_request: 400,
   validation_failed: 422,
+  masked_value: 422,
   unauthorized: 401,
   forbidden: 403,
   not_found: 404,

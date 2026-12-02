@@ -422,7 +422,11 @@ export function prepareValues(
     }
     const result = normalizeCustomFieldValue(def, raw, options);
     if (!result.ok) {
-      errors.push({ path: `custom_fields.${key}`, message: `${key}: ${result.error}` });
+      const path = `custom_fields.${key}`;
+      if (result.code !== undefined) {
+        throw new CrmError(result.code, result.error, [{ path, message: result.error }]);
+      }
+      errors.push({ path, message: `${key}: ${result.error}` });
     } else if (result.value === null) {
       prepared.clear.push(def);
     } else {

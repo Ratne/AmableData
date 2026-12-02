@@ -13,7 +13,8 @@ import {
 import { createContact } from '../../src/crm/contacts';
 import { findOrCreateCompanyByName } from '../../src/crm/companies';
 import { commerceWorld } from '../commerce/helpers';
-import { createTestTenant, VIEWER_ACTOR } from './helpers';
+import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
+import { createTestTenant, fakeTenantDbNamespace, VIEWER_ACTOR } from './helpers';
 
 const OPTIONS = [
   { value: 'free', label: 'Free' },
@@ -31,7 +32,7 @@ const TREE = [
 function def(type: CustomFieldType, extra: Partial<FieldDefinition> = {}): FieldDefinition {
   const options =
     type === 'DRILLDOWN' ? TREE : ['DROPDOWN', 'RADIO', 'LIST_BOX'].includes(type) ? OPTIONS : [];
-  return { key: 'f', type, options, config: {}, ...extra };
+  return { key: 'f', type, options, config: {}, sensitive: false, ...extra };
 }
 
 /** [type, accepted input, expected API value] and [type, rejected input]. */
@@ -192,9 +193,124 @@ describe('custom field validation per type', () => {
     expect(maskValue('RSSMRA80A01F205X')).toBe('************205X');
     expect(maskValue('ab')).toBe('****');
   });
+
+  it.each(['DROPDOWN', 'RADIO'] as const)(
+    'rejects a masked %s option value even when selected by label',
+    (type) => {
+      const options = [{ value: '****1234', label: 'Fixture option' }];
+      expect(
+        normalizeCustomFieldValue(def(type, { options, sensitive: true }), 'Fixture option'),
+      ).toMatchObject({ ok: false, code: 'masked_value' });
+      expect(normalizeCustomFieldValue(def(type, { options }), 'Fixture option')).toMatchObject({
+        ok: true,
+        value: { api: '****1234' },
+      });
+    },
+  );
 });
 
 describe('custom fields on records', () => {
+  it('rejects a masked REST round-trip and preserves the stored contact', async () => {
+    const h = await createHarness();
+    h.env.TENANT_DB = fakeTenantDbNamespace();
+    const { id: tenantId } = await seedTenant(h, 'masked-fields');
+    const email = 'masked-fields-owner@example.test';
+    const { id: userId } = await seedUser(h, { email });
+    await addMember(h, userId, tenantId, 'owner');
+    const owner = await login(h, email);
+    const base = '/api/v2/t/masked-fields';
+    const original = 'Fixture reference 1234';
+    expect(
+      await owner.post(`${base}/customFields/contacts`, {
+        key: 'reference',
+        label: 'Reference',
+        type: 'TEXT',
+        sensitive: true,
+      }),
+    ).toMatchObject({ status: 201 });
+    const created = await owner.post(`${base}/contacts`, {
+      given_name: 'Fixture Contact',
+      custom_fields: { reference: original },
+    });
+    expect(created.status).toBe(201);
+    const path = `${base}/contacts/${String(created.body['id'])}`;
+
+    await stepUp(h, owner);
+    const key = await owner.post('/api/t/masked-fields/api-keys', {
+      name: 'CRM editor',
+      scopes: ['contacts:read', 'contacts:write'],
+    });
+    expect(key.status).toBe(201);
+    const bearer = { authorization: `Bearer ${String(key.body['key'])}` };
+    const client = h.client();
+    const visible = await client.get(path, bearer);
+    expect(visible).toMatchObject({
+      status: 200,
+      body: { custom_fields: { reference: maskValue(original) } },
+    });
+
+    const edit = { given_name: 'Updated Fixture', custom_fields: visible.body['custom_fields'] };
+    const rejected = await client.patch(path, edit, bearer);
+    expect(await owner.get(path)).toMatchObject({
+      status: 200,
+      body: { given_name: 'Fixture Contact', custom_fields: { reference: original } },
+    });
+    expect(rejected).toMatchObject({
+      status: 422,
+      body: { error: 'masked_value', details: [{ path: 'custom_fields.reference' }] },
+    });
+    expect(await owner.patch(path, edit)).toMatchObject({
+      status: 422,
+      body: { error: 'masked_value' },
+    });
+
+    const replacement = 'Fixture reference 5678';
+    expect(
+      await client.patch(
+        path,
+        {
+          given_name: 'Updated Fixture',
+          custom_fields: { reference: replacement },
+        },
+        bearer,
+      ),
+    ).toMatchObject({
+      status: 200,
+      body: { custom_fields: { reference: maskValue(replacement) } },
+    });
+    expect(await owner.get(path)).toMatchObject({
+      status: 200,
+      body: { given_name: 'Updated Fixture', custom_fields: { reference: replacement } },
+    });
+  });
+
+  it('reserves the short mask only for sensitive fields and still accepts clearing', () => {
+    const t = createTestTenant();
+    for (const [key, sensitive] of [
+      ['secret_ref', true],
+      ['public_ref', false],
+    ] as const) {
+      t.op('customFields.create', {
+        entity: 'contact',
+        data: { key, label: key, type: 'TEXT', sensitive },
+      });
+    }
+    const make = (value: string) =>
+      t.op('contacts.create', {
+        given_name: 'Short Ref',
+        custom_fields: { secret_ref: value, public_ref: '****' },
+      });
+    expect(() => make('****')).toThrow(/masked_value/);
+    expect(() => make('  ****  ')).toThrow(/masked_value/);
+    const contact = make('AB');
+    expect(
+      t.op('contacts.update', {
+        id: contact.id,
+        data: { custom_fields: { secret_ref: null } },
+      }).custom_fields,
+    ).toEqual({ public_ref: '****' });
+  });
+
   it('validates values on contacts, rejects unknown keys and masks sensitive fields for viewers', () => {
     const t = createTestTenant();
     t.op('customFields.create', {

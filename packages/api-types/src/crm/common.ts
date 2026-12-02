@@ -15,6 +15,7 @@ export const dateTimeSchema = z.iso.datetime({ offset: true });
 export const errorCodeSchema = z.enum([
   'bad_request',
   'validation_failed',
+  'masked_value',
   'unauthorized',
   'forbidden',
   'not_found',

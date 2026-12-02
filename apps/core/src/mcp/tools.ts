@@ -265,7 +265,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     name: 'update_contact',
     operation: 'PATCH /contacts/{id}',
     title: 'Update a contact',
-    hint: 'Only the given fields change.',
+    hint: 'Send only the fields you want to change. Providing emails, phones, addresses, or social_accounts replaces that entire list. Omit masked custom field values.',
   },
   {
     name: 'get_contact_timeline',

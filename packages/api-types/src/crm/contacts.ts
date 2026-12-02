@@ -112,7 +112,11 @@ export const createContactSchema = z.strictObject({
 });
 export type CreateContactInput = z.infer<typeof createContactSchema>;
 
-export const updateContactSchema = z.strictObject(contactFields);
+export const updateContactSchema = z
+  .strictObject(contactFields)
+  .describe(
+    'Omit sensitive custom fields unless providing a new value or clearing them with null. Masked values return 422 masked_value.',
+  );
 export type UpdateContactInput = z.infer<typeof updateContactSchema>;
 
 export const contactSchema = z.object({

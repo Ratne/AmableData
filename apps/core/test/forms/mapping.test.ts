@@ -187,6 +187,54 @@ describe('submission → contact mapping', () => {
     expect(JSON.parse(submission.warnings)).toEqual([expect.stringContaining('budget')]);
   });
 
+  it('updates ordinary fields when a submitted sensitive field contains a mask', () => {
+    t.op('customFields.create', {
+      entity: 'contact',
+      data: { key: 'ref', label: 'Reference', type: 'TEXT', sensitive: true },
+    });
+    const definition = leadDefinition();
+    t.op('forms.update', {
+      id: form.id,
+      data: {
+        definition: {
+          ...definition,
+          fields: [
+            ...(definition.fields ?? []),
+            {
+              id: 'ref',
+              kind: 'text',
+              key: 'ref',
+              label: 'Reference',
+              map_to: 'custom.ref',
+              sensitive: true,
+            },
+          ],
+          crm: { update_policy: 'overwrite' },
+        },
+      },
+    });
+    const email = 'masked-form-fixture@example.test';
+    const original = 'Synthetic id 1234';
+    const existing = t.op('contacts.create', {
+      given_name: 'Before',
+      emails: [{ email }],
+      custom_fields: { ref: original },
+    });
+
+    const result = submit({ first_name: 'After', email, ref: '*************1234' });
+
+    expect(result).toMatchObject({ contactId: existing.id, contactCreated: false });
+    expect(t.op('contacts.get', { id: existing.id })).toMatchObject({
+      given_name: 'After',
+      custom_fields: { ref: original },
+    });
+    const submission = t.op('forms.getSubmission', { formId: form.id, id: result.id }).submission;
+    expect(submission.status).toBe('processed');
+    expect(JSON.parse(submission.warnings)).toEqual([
+      expect.stringMatching(/^ref: Masked custom field values cannot be written/),
+    ]);
+  });
+
   it('records no contact when no email or phone is mapped, and is idempotent', () => {
     const anonymous = t.op('forms.create', {
       name: 'Survey',

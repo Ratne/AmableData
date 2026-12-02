@@ -12,6 +12,7 @@ export interface FieldDefinition {
   type: CustomFieldType;
   options: CustomFieldOption[];
   config: CustomFieldConfig;
+  sensitive: boolean;
 }
 
 /** Storage columns of crm_custom_field_values plus the API representation. */
@@ -23,7 +24,7 @@ export interface StoredValue {
 }
 
 export type NormalizeResult =
-  { ok: true; value: StoredValue | null } | { ok: false; error: string };
+  { ok: true; value: StoredValue | null } | { ok: false; error: string; code?: 'masked_value' };
 
 export interface NormalizeOptions {
   /**
@@ -58,6 +59,11 @@ const GENERIC_ID_RE = /^[A-Z0-9][A-Z0-9 -]{3,30}$/;
 
 const ok = (value: StoredValue | null): NormalizeResult => ({ ok: true, value });
 const fail = (error: string): NormalizeResult => ({ ok: false, error });
+const failMaskedValue = (): NormalizeResult => ({
+  ok: false,
+  code: 'masked_value',
+  error: 'Masked custom field values cannot be written. Omit the field or send a new value.',
+});
 
 function scalarText(v: string): StoredValue {
   return { text: v, number: null, json: null, api: v };
@@ -161,6 +167,7 @@ export function normalizeCustomFieldValue(
 ): NormalizeResult {
   const lenient = options.lenient === true;
   if (raw === null) return ok(null);
+  if (def.sensitive && isMaskedValue(raw)) return failMaskedValue();
   if (typeof raw === 'string' && raw.trim() === '' && (lenient || def.type !== 'TEXT')) {
     return ok(null);
   }
@@ -241,6 +248,7 @@ export function normalizeCustomFieldValue(
       if (text === null) return fail('expected one of the field options');
       const value = matchOption(def.options, text);
       if (value === null) return fail(`"${text}" is not an option of ${def.key}`);
+      if (def.sensitive && isMaskedValue(value)) return failMaskedValue();
       return ok(scalarText(value));
     }
     case 'LIST_BOX':
@@ -400,6 +408,13 @@ export function maskValue(value: string | number | boolean | string[] | null): s
   const text = Array.isArray(value) ? value.join(', ') : String(value);
   const tail = text.length > 4 ? text.slice(-4) : '';
   return `${'*'.repeat(Math.max(text.length - tail.length, 4))}${tail}`;
+}
+
+/** A mask is unchanged when masked again. Check both raw and trimmed text. */
+function isMaskedValue(value: CustomFieldValueInput): boolean {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  return trimmed.startsWith('*') && (maskValue(value) === value || maskValue(trimmed) === trimmed);
 }
 
 /** Definition-level checks (options required for choice types, coherent config). */
