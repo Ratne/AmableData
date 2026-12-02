@@ -37,6 +37,8 @@ export const updateFormSchema = z.strictObject({
   name: z.string().trim().min(1).max(200).optional(),
   status: formStatusSchema.optional(),
   definition: formDefinitionJsonSchema.optional(),
+  if_status: formStatusSchema.optional().describe('Require this current form status or return 409.'),
+  expected_updated_at: z.iso.datetime().optional().describe('Pass updated_at from the last read to reject stale changes with 409.'),
 });
 export type UpdateFormInput = z.infer<typeof updateFormSchema>;
 
@@ -96,6 +98,17 @@ export const validateFormSchema = z.union([
 ]);
 
 const formValidationIssueSchema = z.object({ path: z.string(), message: z.string() });
+
+export const formWriteResultSchema = z.object({
+  ...formBase,
+  warnings: z.array(formValidationIssueSchema),
+  editor_url: z.string(),
+});
+
+export const formWriteResponseSchema = formSchema.extend({
+  warnings: formWriteResultSchema.shape.warnings.optional(),
+  editor_url: formWriteResultSchema.shape.editor_url.optional(),
+});
 
 export const validateFormResultSchema = z.object({
   valid: z.boolean().describe('Whether the definition can be saved. Sample errors are separate.'),

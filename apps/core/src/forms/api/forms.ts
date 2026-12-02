@@ -6,6 +6,7 @@ import {
   formIdParamSchema,
   formSchema,
   formSummarySchema,
+  formWriteResponseSchema,
   listFormsQuerySchema,
   pageOf,
   updateFormSchema,
@@ -15,7 +16,37 @@ import {
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { audit, getAuth, getTenant, type AppEnv } from '../../middleware';
-import { formsTag, edgeOrigin } from './shared';
+import { formsTag, edgeOrigin, type Ctx } from './shared';
+import type { Form } from '@amable/api-types';
+
+async function validateForm(c: Ctx, input: z.infer<typeof validateFormSchema>) {
+  const tenant = getTenant(c);
+  const result = await callCrm(c, 'forms.validate', input);
+  const crm = result.normalized?.['crm'] as { owner_id?: string | null } | undefined;
+  if (crm?.owner_id != null) {
+    const member = await c.env.DB.prepare('SELECT 1 FROM memberships WHERE tenant_id = ? AND user_id = ?')
+      .bind(tenant.tenant.id, crm.owner_id).first();
+    if (member === null) result.warnings.push({ path: 'definition.crm.owner_id', message: 'The owner is not a workspace member.' });
+  }
+  const settings = result.normalized?.['settings'] as { turnstile_enabled?: boolean } | undefined;
+  if (settings?.turnstile_enabled && !c.get('services').turnstile.enabled) {
+    result.warnings.push({ path: 'definition.settings.turnstile_enabled', message: 'Turnstile is unavailable on this installation.' });
+  }
+  return result;
+}
+
+async function writeWarnings(c: Ctx, definition: Form['definition'] | undefined) {
+  if (definition === undefined || c.get('mcpDispatch') !== true) return [];
+  return (await validateForm(c, { definition })).warnings;
+}
+
+function formWriteResponse(c: Ctx, form: Form, warnings: Awaited<ReturnType<typeof writeWarnings>>) {
+  if (c.get('mcpDispatch') !== true) return form;
+  const origin = c.env.APP_ORIGIN || new URL(c.req.url).origin;
+  const slug = getTenant(c).tenant.slug;
+  const editorUrl = new URL(`/t/${encodeURIComponent(slug)}/forms/${encodeURIComponent(form.id)}`, origin);
+  return { ...form, warnings, editor_url: editorUrl.href };
+}
 
 export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -36,13 +67,15 @@ export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       tags: formsTag,
       summary: 'Create a form (without a definition: a starter form)',
       request: { body: jsonBody(createFormSchema) },
-      responses: { 201: json(formSchema, 'The form') },
+      responses: { 201: json(formWriteResponseSchema, 'The form') },
     }),
     async (c) => {
       const locale = getAuth(c).user.locale === 'it' ? 'it' : 'en';
-      const form = await callCrm(c, 'forms.create', { ...c.req.valid('json'), locale });
+      const body = c.req.valid('json');
+      const warnings = await writeWarnings(c, body.definition);
+      const form = await callCrm(c, 'forms.create', { ...body, locale });
       await audit(c, 'forms.form_created', { target: form.id });
-      return c.json(form, 201);
+      return c.json(formWriteResponse(c, form, warnings), 201);
     },
   );
   router.openapi(
@@ -54,21 +87,7 @@ export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       request: { body: jsonBody(validateFormSchema) },
       responses: { 200: json(validateFormResultSchema, 'Definition and sample validation') },
     }),
-    async (c) => {
-      const tenant = getTenant(c);
-      const result = await callCrm(c, 'forms.validate', c.req.valid('json'));
-      const crm = result.normalized?.['crm'] as { owner_id?: string | null } | undefined;
-      if (crm?.owner_id != null) {
-        const member = await c.env.DB.prepare('SELECT 1 FROM memberships WHERE tenant_id = ? AND user_id = ?')
-          .bind(tenant.tenant.id, crm.owner_id).first();
-        if (member === null) result.warnings.push({ path: 'definition.crm.owner_id', message: 'The owner is not a workspace member.' });
-      }
-      const settings = result.normalized?.['settings'] as { turnstile_enabled?: boolean } | undefined;
-      if (settings?.turnstile_enabled && !c.get('services').turnstile.enabled) {
-        result.warnings.push({ path: 'definition.settings.turnstile_enabled', message: 'Turnstile is unavailable on this installation.' });
-      }
-      return c.json(result, 200);
-    },
+    async (c) => c.json(await validateForm(c, c.req.valid('json')), 200),
   );
   router.openapi(
     crmRoute('forms:read', {
@@ -88,15 +107,15 @@ export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       tags: formsTag,
       summary: 'Update name, status or definition',
       request: { params: formIdParamSchema, body: jsonBody(updateFormSchema) },
-      responses: { 200: json(formSchema, 'The form'), ...LOCKED_RESPONSE },
+      responses: { 200: json(formWriteResponseSchema, 'The form'), ...LOCKED_RESPONSE },
     }),
     async (c) => {
       const { formId } = c.req.valid('param');
       await assertEditable(c, 'forms', formId);
-      return c.json(
-        await callCrm(c, 'forms.update', { id: formId, data: c.req.valid('json') }),
-        200,
-      );
+      const data = c.req.valid('json');
+      const warnings = await writeWarnings(c, data.definition);
+      const form = await callCrm(c, 'forms.update', { id: formId, data });
+      return c.json(formWriteResponse(c, form, warnings), 200);
     },
   );
   router.openapi(

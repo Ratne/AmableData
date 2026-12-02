@@ -904,6 +904,50 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "598a539a24a011086eedab5fe58983199ed9b3c2804e6ac025c82836d488bf84",
     "name": "send_test_email",
   },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create a form",
+    },
+    "inputSchemaSha256": "f15028a181fe3ee5e4355fdac3910ad6e5879417611d858ee14904da57fd73ed",
+    "name": "create_form",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a form",
+    },
+    "inputSchemaSha256": "737e21f7a39650f32a857d8ab5064e93aa1847de5f30aed29002778d6a1d30df",
+    "name": "update_form",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get a form definition",
+    },
+    "inputSchemaSha256": "7354ed03d49de4124dc02c1d18cbbfecfadff118ad9501b2f6e7748728ad40bb",
+    "name": "get_form",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get the form embed and hosted URL",
+    },
+    "inputSchemaSha256": "7354ed03d49de4124dc02c1d18cbbfecfadff118ad9501b2f6e7748728ad40bb",
+    "name": "get_form_embed",
+  },
 ]
 `;
 

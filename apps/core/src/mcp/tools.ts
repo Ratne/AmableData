@@ -27,7 +27,7 @@ import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
-import { formSubmissionsHint, validateFormTool } from './tools/forms';
+import { formRecordSpecs, formSubmissionsHint, validateFormTool } from './tools/forms';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -96,32 +96,26 @@ export function text(value: unknown, isError = false): ToolResult {
   return { content: [{ type: 'text', text: preview }], isError };
 }
 
-function compactBroadcastChecks(value: unknown): unknown {
-  if (
-    typeof value !== 'object' ||
-    value === null ||
-    !('checks' in value) ||
-    !Array.isArray(value.checks) ||
-    value.checks.length === 0 ||
-    serializeToolText(value).length <= MAX_RESULT_CHARS
-  ) {
+export function fitToolList(value: unknown, key: 'checks' | 'warnings'): unknown {
+  if (typeof value !== 'object' || value === null) return value;
+  const items = (value as Record<string, unknown>)[key];
+  if (!Array.isArray(items) || items.length === 0 || serializeToolText(value).length <= MAX_RESULT_CHARS) {
     return value;
   }
-  const checks = value.checks;
-  const withChecks = (count: number) => ({
+  const withItems = (count: number) => ({
     ...value,
-    checks: checks.slice(0, count),
-    checks_omitted: checks.length - count,
+    [key]: items.slice(0, count),
+    [`${key}_omitted`]: items.length - count,
   });
-  // Keep the longest prefix that fits alongside the full estimate and omitted count.
+  // Keep the longest prefix that fits alongside the rest of the result and the omitted count.
   let low = 0;
-  let high = checks.length - 1;
+  let high = items.length - 1;
   while (low < high) {
     const count = Math.ceil((low + high) / 2);
-    if (serializeToolText(withChecks(count)).length <= MAX_RESULT_CHARS) low = count;
+    if (serializeToolText(withItems(count)).length <= MAX_RESULT_CHARS) low = count;
     else high = count - 1;
   }
-  return withChecks(low);
+  return withItems(low);
 }
 
 function errorHint(
@@ -202,7 +196,7 @@ export async function runOperation(
   if (result.ok) {
     const projected = project === undefined ? data : project(data);
     const output = text(
-      (op.id === 'email.get_broadcasts_id_estimate' ? compactBroadcastChecks(projected) : projected) ??
+      (op.id === 'email.get_broadcasts_id_estimate' ? fitToolList(projected, 'checks') : projected) ??
         { ok: true, status: result.status },
     );
     if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
@@ -342,7 +336,7 @@ function inputFromArgs(layout: ArgumentLayout, args: Record<string, unknown>): D
 
 // --- curated tools -------------------------------------------------------------------------
 
-interface CuratedSpec {
+export interface CuratedSpec {
   readonly name: string;
   readonly operation: string;
   readonly title: string;
@@ -351,6 +345,12 @@ interface CuratedSpec {
   readonly analyticsFilters?: true;
   readonly responseFields?: readonly string[];
   readonly omitResponseFields?: readonly string[];
+  readonly prepare?: (
+    input: DispatchInput,
+    args: Record<string, unknown>,
+    ctx: ToolContext,
+  ) => DispatchInput | string;
+  readonly mapOutput?: (data: unknown, args: Record<string, unknown>, ctx: ToolContext) => unknown;
 }
 
 /** The everyday flows, one tool each; everything else goes through call_operation. */
@@ -648,7 +648,9 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
           true,
         );
       }
-      const input = inputFromArgs(layout, args);
+      const parsed = inputFromArgs(layout, args);
+      const input = spec.prepare?.(parsed, args, ctx) ?? parsed;
+      if (typeof input === 'string') return text({ error: 'validation_failed', message: input }, true);
       if (!spec.analyticsFilters) {
         const fields = spec.responseFields === undefined ? undefined : args['fields'];
         if (
@@ -665,19 +667,23 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
             true,
           );
         }
-        if (fields === undefined && spec.omitResponseFields === undefined) {
-          return runOperation(op, input, ctx);
+        let project: ((data: unknown) => unknown) | undefined;
+        if (fields !== undefined || spec.omitResponseFields !== undefined) {
+          project = (data) => {
+            if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
+            return Object.fromEntries(
+              Object.entries(data).filter(
+                ([field]) =>
+                  (fields === undefined || fields.includes(field)) &&
+                  !spec.omitResponseFields?.includes(field),
+              ),
+            );
+          };
+        } else if (spec.mapOutput !== undefined) {
+          const mapOutput = spec.mapOutput;
+          project = (data) => mapOutput(data, args, ctx);
         }
-        return runOperation(op, input, ctx, (data) => {
-          if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
-          return Object.fromEntries(
-            Object.entries(data).filter(
-              ([field]) =>
-                (fields === undefined || fields.includes(field)) &&
-                !spec.omitResponseFields?.includes(field),
-            ),
-          );
-        });
+        return runOperation(op, input, ctx, project);
       }
       const filters = analyticsFilterQuery(args['filters'], args['dimension']);
       if (filters.message !== undefined)
@@ -1130,6 +1136,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     formBuilderTool,
     validateFormTool(catalog),
     sendTestEmailTool,
+    ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
   ];
   cachedTools = { catalog, tools };
   return tools;

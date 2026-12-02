@@ -211,6 +211,12 @@ export function createForm(
 
 export function updateForm(ctx: CrmContext, input: { id: string; data: UpdateFormInput }): Form {
   const row = getFormRow(ctx, input.id);
+  if (input.data.if_status !== undefined && input.data.if_status !== row.status) {
+    throw new CrmError('conflict', 'the form status has changed', [{ path: 'if_status', message: 'status_changed' }]);
+  }
+  if (input.data.expected_updated_at !== undefined && Date.parse(input.data.expected_updated_at) !== row.updated_at) {
+    throw new CrmError('conflict', 'the form has changed since it was read', [{ path: 'expected_updated_at', message: 'stale_form' }]);
+  }
   const sets: string[] = [];
   const values: SqlValue[] = [];
   if (input.data.name !== undefined) {
@@ -230,7 +236,7 @@ export function updateForm(ctx: CrmContext, input: { id: string; data: UpdateFor
   }
   if (sets.length > 0) {
     sets.push('updated_at = ?');
-    values.push(ctx.now());
+    values.push(Math.max(ctx.now(), row.updated_at + 1));
     ctx.db.run(`UPDATE form_forms SET ${sets.join(', ')} WHERE id = ?`, ...values, row.id);
   }
   return getForm(ctx, { id: row.id });
@@ -272,7 +278,7 @@ export function archiveForm(ctx: CrmContext, input: { id: string }): Form {
   const row = getFormRow(ctx, input.id);
   if (row.archived_at === null) {
     const now = ctx.now();
-    ctx.db.run(`UPDATE form_forms SET archived_at = ?, updated_at = ? WHERE id = ?`, now, now, row.id);
+    ctx.db.run(`UPDATE form_forms SET archived_at = ?, updated_at = ? WHERE id = ?`, now, Math.max(now, row.updated_at + 1), row.id);
   }
   return getForm(ctx, { id: row.id });
 }
@@ -280,7 +286,7 @@ export function archiveForm(ctx: CrmContext, input: { id: string }): Form {
 export function restoreForm(ctx: CrmContext, input: { id: string }): Form {
   const row = getFormRow(ctx, input.id);
   if (row.archived_at !== null) {
-    ctx.db.run(`UPDATE form_forms SET archived_at = NULL, updated_at = ? WHERE id = ?`, ctx.now(), row.id);
+    ctx.db.run(`UPDATE form_forms SET archived_at = NULL, updated_at = ? WHERE id = ?`, Math.max(ctx.now(), row.updated_at + 1), row.id);
   }
   return getForm(ctx, { id: row.id });
 }

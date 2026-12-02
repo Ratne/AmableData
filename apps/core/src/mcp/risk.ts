@@ -763,6 +763,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.patch_forms_form_id': {
     class: 'publish',
     reason: 'Update name, status or definition.',
+    when: [
+      { field: 'status', is: { equals: 'active' }, class: 'publish' },
+      { field: 'if_status', is: { equals: 'inactive' }, class: 'write' },
+    ],
   },
   'publishing.post_forms_form_id_duplicate': {
     class: 'write',
