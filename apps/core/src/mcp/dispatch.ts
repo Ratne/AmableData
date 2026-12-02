@@ -50,13 +50,20 @@ function scalar(value: unknown): string {
 function buildPath(op: CatalogOperation, pathParams: Record<string, unknown> = {}): string {
   return op.path.replace(/\{([^}]+)\}/g, (_, name: string) => {
     const value = pathParams[name];
-    if (value === undefined || value === null || scalar(value) === '') {
+    const segment = value === undefined || value === null ? '' : scalar(value);
+    if (segment === '') {
       throw new DispatchError(
         'missing_path_param',
         `Path parameter "${name}" is required for ${op.id}.`,
       );
     }
-    return encodeURIComponent(scalar(value));
+    if (segment === '.' || segment === '..') {
+      throw new DispatchError(
+        'invalid_path_param',
+        `Path parameter "${name}" must be a non-dot segment for ${op.id}.`,
+      );
+    }
+    return encodeURIComponent(segment);
   });
 }
 
@@ -125,7 +132,16 @@ export async function dispatch(
       `${op.id} is a WebSocket upgrade (edit lock) and cannot run over MCP; use the matching lock/status operation to see who is editing.`,
     );
   }
-  const url = `${target.origin}/api/v2/t/${encodeURIComponent(target.slug)}${buildPath(op, input.pathParams)}${buildQuery(input.query)}`;
+  const prefix = `/api/v2/t/${encodeURIComponent(target.slug)}`;
+  const path = `${prefix}${buildPath(op, input.pathParams)}`;
+  const url = new URL(`${target.origin}${path}${buildQuery(input.query)}`);
+  if (
+    !url.pathname.startsWith(`${prefix}/`) ||
+    url.pathname !== path ||
+    url.pathname.split('/').length !== `${prefix}${op.path}`.split('/').length
+  ) {
+    throw new DispatchError('invalid_path', `Invalid REST path for ${op.id}.`);
+  }
   const { body, contentType } = requestBody(op, input);
   const headers = new Headers({ authorization: target.authorization, accept: 'application/json' });
   if (contentType !== null) headers.set('content-type', contentType);

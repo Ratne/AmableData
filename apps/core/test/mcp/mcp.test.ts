@@ -1,6 +1,6 @@
 import { validateBuilderDocument } from '@amable/builder';
 import { PERMISSIONS, ROLE_PERMISSIONS, type Permission } from '@amable/core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   listOperations,
   mergedOpenApiDocument,
@@ -191,6 +191,33 @@ describe('MCP dispatch (coverage gate: every operation is callable)', () => {
     expect(calls[0]?.url.searchParams.get('filter')).toBe('{"a":1}');
   });
 
+  it.each([
+    ['', 'missing_path_param'],
+    ['.', 'invalid_path_param'],
+    ['..', 'invalid_path_param'],
+  ])('rejects invalid path value %j before fetching', async (id, code) => {
+    const { target } = recordingTarget();
+    const fetcher = vi.fn<DispatchTarget['fetcher']>();
+    const op = catalog().byId.get('crm.get_contacts_id');
+    if (op === undefined) throw new Error('missing op');
+    await expect(dispatch({ ...target, fetcher }, op, { pathParams: { id } })).rejects.toMatchObject({
+      code,
+      message: expect.stringContaining('"id"'),
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('rejects an operation without a path below the REST workspace prefix', async () => {
+    const { target } = recordingTarget();
+    const fetcher = vi.fn<DispatchTarget['fetcher']>();
+    const op = catalog().byId.get('crm.get_contacts');
+    if (op === undefined) throw new Error('missing op');
+    await expect(dispatch({ ...target, fetcher }, { ...op, path: '' }, {})).rejects.toMatchObject({
+      code: 'invalid_path',
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
   it('returns text and small binary responses', async () => {
     const csv = recordingTarget(
       () => new Response('a;b\n1;2\n', { headers: { 'content-type': 'text/csv' } }),
@@ -215,6 +242,23 @@ describe('MCP dispatch (coverage gate: every operation is callable)', () => {
 
 describe('MCP tools', () => {
   const tools = buildTools(catalog());
+
+  it('returns the dispatch path error as a tool validation result', async () => {
+    const tool = tools.find((entry) => entry.definition.name === 'call_operation');
+    if (tool === undefined) throw new Error('missing tool');
+    const { target } = recordingTarget();
+    const fetcher = vi.fn<DispatchTarget['fetcher']>();
+    const result = await tool.run(
+      { id: 'crm.get_contacts_id', path_params: { id: '.' } },
+      toolContext({ ...target, fetcher }),
+    );
+    expect(result.isError).toBe(true);
+    expect(toolText(result)).toMatchObject({
+      error: 'invalid_path_param',
+      message: expect.stringContaining('"id"'),
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 
   it('has valid, unique names and JSON schemas', () => {
     const names = tools.map((t) => t.definition.name);
@@ -494,6 +538,18 @@ describe('MCP endpoint', () => {
     expect(fetched.data).toMatchObject({ id, given_name: 'Ada' });
     const listed = await callTool(readKey, 'search_contacts', { email: 'ada@example.com' });
     expect((listed.data['data'] as Array<{ id: string }>).map((c) => c.id)).toEqual([id]);
+  });
+
+  it('returns a tool validation error naming an empty path parameter', async () => {
+    const invalid = await callTool(readKey, 'call_operation', {
+      id: 'crm.get_contacts_id',
+      path_params: { id: '' },
+    });
+    expect(invalid).toMatchObject({
+      status: 200,
+      isError: true,
+      data: { error: 'missing_path_param', message: expect.stringContaining('"id"') },
+    });
   });
 
   it('lets the REST API enforce scopes on direct calls', async () => {
