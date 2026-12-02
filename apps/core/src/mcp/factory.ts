@@ -12,9 +12,13 @@ const INSTRUCTIONS = [
   'Ask the user before destructive actions (deleting, refunding, sending broadcasts, cancelling).',
 ].join(' ');
 
-export function buildServer(): McpServer {
+export function buildServer(legacyMethod?: string): McpServer {
   return new McpServer(SERVER_INFO, {
-    capabilities: { tools: { listChanged: false } },
+    capabilities: {
+      tools: { listChanged: false },
+      ...(legacyMethod === 'resources/list' && { resources: { listChanged: false } }),
+      ...(legacyMethod === 'prompts/list' && { prompts: { listChanged: false } }),
+    },
     instructions: INSTRUCTIONS,
   });
 }

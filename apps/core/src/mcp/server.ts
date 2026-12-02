@@ -1,23 +1,20 @@
+import {
+  createMcpHandler,
+  isLegacyRequest,
+  ProtocolErrorCode,
+  WebStandardStreamableHTTPServerTransport,
+} from '@modelcontextprotocol/server';
 import type { Context, Hono } from 'hono';
 import { requireAuth, requireTenant, type AppEnv } from '../middleware';
 import { catalog } from './catalog';
 import type { Fetcher } from './dispatch';
-import { buildTools, UnauthorizedError, type McpTool, type ToolContext } from './tools';
-import { edgeOrigin } from '../env';
+import { buildTools, type McpTool } from './tools';
+import { buildRequestServer, sdkAuthInfo, type McpRequestContext } from './context';
+import { prepareToolSchemas } from './factory';
 
 /** Newest first; an unknown client version gets the newest one. */
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
-const SERVER_INFO = { name: 'amabledata', title: 'amabledata', version: '1.0.0' } as const;
-
-const INSTRUCTIONS = [
-  'amabledata CRM workspace (contacts, companies, deals, tasks, commerce, checkouts, email, automations, forms, bookings, landing pages, e-sign, web analytics, reports, webhooks, domains).',
-  'Start with whoami to see the workspace and the permissions of this API key; tools the key cannot use are not listed.',
-  'The dedicated tools cover the everyday flows. For anything else: search_operations → describe_operation → call_operation, which reaches every operation of the REST API.',
-  'Landing pages: call describe_page_builder before writing a page document; a page is built from widgets or written as one raw HTML document, and embeds the CRM forms, bookings and checkouts with the snippets it gives.',
-  'Lists are cursor-paginated (limit, cursor). Money amounts are integer minor units (cents) with a currency.',
-  'Ask the user before destructive actions (deleting, refunding, sending broadcasts, cancelling).',
-].join(' ');
-
+const MODERN_PROTOCOL_VERSION = '2026-07-28';
 type JsonRpcId = string | number | null;
 
 interface JsonRpcRequest {
@@ -27,21 +24,7 @@ interface JsonRpcRequest {
   readonly params?: Record<string, unknown>;
 }
 
-type JsonRpcResponse =
-  | { jsonrpc: '2.0'; id: JsonRpcId; result: unknown }
-  | { jsonrpc: '2.0'; id: JsonRpcId; error: { code: number; message: string; data?: unknown } };
-
-const PARSE_ERROR = -32700;
-const INVALID_REQUEST = -32600;
-const METHOD_NOT_FOUND = -32601;
-const INVALID_PARAMS = -32602;
-const INTERNAL_ERROR = -32603;
-
-function rpcError(id: JsonRpcId, code: number, message: string, data?: unknown): JsonRpcResponse {
-  return { jsonrpc: '2.0', id, error: { code, message, ...(data === undefined ? {} : { data }) } };
-}
-
-function isRequest(value: unknown): value is JsonRpcRequest {
+function hasRpcEnvelope(value: unknown): value is JsonRpcRequest {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
   const v = value as Record<string, unknown>;
   const params = v['params'];
@@ -51,13 +34,6 @@ function isRequest(value: unknown): value is JsonRpcRequest {
     (params === undefined ||
       (typeof params === 'object' && params !== null && !Array.isArray(params)))
   );
-}
-
-function negotiate(requested: unknown): string {
-  return typeof requested === 'string' &&
-    (SUPPORTED_PROTOCOL_VERSIONS as readonly string[]).includes(requested)
-    ? requested
-    : SUPPORTED_PROTOCOL_VERSIONS[0];
 }
 
 function unauthorized(c: Context<AppEnv>, code: string): Response {
@@ -97,69 +73,74 @@ function executionCtx(c: Context<AppEnv>): Parameters<Hono<AppEnv>['fetch']>[2] 
   }
 }
 
-async function handle(
-  message: JsonRpcRequest,
-  ctx: ToolContext,
-  tools: readonly McpTool[],
-): Promise<JsonRpcResponse | null> {
-  const id = message.id ?? null;
-  const params = message.params ?? {};
-  if (message.id === undefined) return null;
-  switch (message.method) {
-    case 'initialize':
-      return {
-        jsonrpc: '2.0',
-        id,
-        result: {
-          protocolVersion: negotiate(params['protocolVersion']),
-          capabilities: { tools: { listChanged: false } },
-          serverInfo: SERVER_INFO,
-          instructions: INSTRUCTIONS,
-        },
-      };
-    case 'ping':
-      return { jsonrpc: '2.0', id, result: {} };
-    case 'tools/list': {
-      const granted = ctx.caller?.tenant.permissions;
-      const visible = granted === undefined ? tools : tools.filter((t) => t.visibleTo(granted));
-      return { jsonrpc: '2.0', id, result: { tools: visible.map((t) => t.definition) } };
-    }
-    case 'tools/call': {
-      const name = params['name'];
-      const tool = tools.find((t) => t.definition.name === name);
-      if (tool === undefined) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(name)}`);
-      const rawArgs = params['arguments'] ?? {};
-      if (typeof rawArgs !== 'object' || rawArgs === null || Array.isArray(rawArgs)) {
-        return rpcError(id, INVALID_PARAMS, 'arguments must be an object');
-      }
-      if (ctx.caller !== null && !tool.visibleTo(ctx.caller.tenant.permissions)) {
-        return {
-          jsonrpc: '2.0',
-          id,
-          result: {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  error: 'forbidden',
-                  hint: 'This API key lacks the permission this tool needs.',
-                }),
-              },
-            ],
-            isError: true,
-          },
-        };
-      }
-      const result = await tool.run(rawArgs as Record<string, unknown>, ctx);
-      return { jsonrpc: '2.0', id, result };
-    }
-    case 'resources/list':
-      return { jsonrpc: '2.0', id, result: { resources: [] } };
-    case 'prompts/list':
-      return { jsonrpc: '2.0', id, result: { prompts: [] } };
-    default:
-      return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${message.method}`);
+const modern = createMcpHandler(
+  ({ authInfo }) => buildRequestServer(authInfo?.extra as McpRequestContext),
+  { legacy: 'reject', responseMode: 'json', maxSubscriptions: 0 },
+);
+
+function requestedTool(message: JsonRpcRequest): unknown {
+  return message.method === 'tools/call' ? message.params?.['name'] : undefined;
+}
+
+function legacyId(message: JsonRpcRequest): JsonRpcRequest {
+  const { id } = message;
+  if (id === null || (typeof id === 'number' && !Number.isSafeInteger(id))) {
+    return { ...message, id: 0 };
   }
+  return message;
+}
+
+function legacyPayload(message: JsonRpcRequest): JsonRpcRequest {
+  const { params, ...envelope } = legacyId(message);
+  if (envelope.method === 'initialize') {
+    // The legacy endpoint only used protocolVersion during initialize.
+    const version = SUPPORTED_PROTOCOL_VERSIONS.find((v) => v === params?.['protocolVersion']);
+    return {
+      ...envelope,
+      params: {
+        protocolVersion: version ?? SUPPORTED_PROTOCOL_VERSIONS[0],
+        capabilities: {},
+        clientInfo: { name: 'legacy client', version: '0' },
+      },
+    };
+  }
+  if (envelope.method === 'tools/call') {
+    return {
+      ...envelope,
+      params: { name: params?.['name'], arguments: params?.['arguments'] ?? {} },
+    };
+  }
+  return envelope;
+}
+
+async function serveLegacy(
+  request: Request,
+  message: JsonRpcRequest,
+  context: McpRequestContext,
+): Promise<Response> {
+  context.requestedTool = requestedTool(message);
+  const transport = new WebStandardStreamableHTTPServerTransport({
+    sessionIdGenerator: undefined,
+    enableJsonResponse: true,
+  });
+  const server = buildRequestServer(context, message.method);
+  try {
+    await server.connect(transport);
+    return await transport.handleRequest(request, {
+      parsedBody: legacyPayload(message),
+      authInfo: sdkAuthInfo(context),
+    });
+  } finally {
+    try {
+      await transport.close();
+    } finally {
+      await server.close();
+    }
+  }
+}
+
+function invalidRpc(c: Context<AppEnv>, code: number, message: string): Response {
+  return c.json({ jsonrpc: '2.0', id: null, error: { code, message } }, 400);
 }
 
 /**
@@ -173,12 +154,12 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
     try {
       payload = await c.req.json();
     } catch {
-      return c.json(rpcError(null, PARSE_ERROR, 'Parse error'), 400);
+      return invalidRpc(c, -32700, 'Parse error');
     }
-    const batch = Array.isArray(payload);
-    const messages = batch ? (payload as unknown[]) : [payload];
-    if (messages.length === 0 || !messages.every(isRequest)) {
-      return c.json(rpcError(null, INVALID_REQUEST, 'Invalid JSON-RPC request'), 400);
+    const batch = Array.isArray(payload) ? payload : null;
+    const messages: unknown[] = batch ?? [payload];
+    if (messages.length === 0 || !messages.every(hasRpcEnvelope)) {
+      return invalidRpc(c, -32600, 'Invalid JSON-RPC request');
     }
 
     const ops = catalog();
@@ -190,34 +171,70 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
       return unauthorized(c, 'api_key_required');
     }
 
+    prepareToolSchemas(tools);
     const auth = c.get('auth');
     const tenant = c.get('tenant');
-    const ctx: ToolContext = {
+    const context: McpRequestContext = {
+      env: c.env,
       catalog: ops,
-      target: {
-        fetcher: fetcher(c),
-        origin: new URL(c.req.url).origin,
-        slug: c.req.param('slug'),
-        authorization: c.req.header('authorization') ?? '',
-        requestId: c.req.header('x-request-id') ?? null,
-      },
+      tools,
+      fetcher: fetcher(c),
+      origin: new URL(c.req.url).origin,
+      slug: c.req.param('slug'),
+      authorization: c.req.header('authorization') ?? '',
+      requestId: c.req.header('x-request-id') ?? null,
       caller: auth !== undefined && tenant !== undefined ? { auth, tenant } : null,
-      edgeOrigin: edgeOrigin(c.env),
+      requestedTool: requestedTool(messages[0]!),
     };
 
-    const responses: JsonRpcResponse[] = [];
+    const request = c.req.raw;
+    const headers = new Headers(request.headers);
+    headers.set('accept', 'application/json, text/event-stream');
+    headers.set('content-type', 'application/json');
+    headers.delete('mcp-protocol-version');
+    const legacy = new Request(request.url, { method: 'POST', headers, signal: request.signal });
+    // Keep the 2026 envelope check and use the original request for every modern answer.
+    const classifyBody = batch === null ? legacyId(messages[0]!) : messages.map(legacyId);
+    const explicitModern = request.headers.get('mcp-protocol-version') === MODERN_PROTOCOL_VERSION;
+    if (explicitModern || !(await isLegacyRequest(legacy, classifyBody))) {
+      const response = await modern.fetch(request, {
+        parsedBody: payload,
+        authInfo: sdkAuthInfo(context),
+      });
+      return context.unauthorizedCode === undefined
+        ? response
+        : unauthorized(c, context.unauthorizedCode);
+    }
+
+    const responses: unknown[] = [];
+    // Keep REST dispatch ordered, including the early stop when REST returns 401.
     for (const message of messages) {
-      try {
-        const response = await handle(message, ctx, tools);
-        if (response !== null) responses.push(response);
-      } catch (error) {
-        if (error instanceof UnauthorizedError) return unauthorized(c, error.code);
-        console.error('[mcp] tool failed', error);
-        responses.push(rpcError(message.id ?? null, INTERNAL_ERROR, 'Internal error'));
+      const response = await serveLegacy(legacy, message, context);
+      if (context.unauthorizedCode !== undefined) return unauthorized(c, context.unauthorizedCode);
+      if (response.status === 202) continue;
+      const body = await response.json<{
+        id: JsonRpcId;
+        error?: { code: number; message: string };
+      }>();
+      if (message.id !== undefined) body.id = message.id;
+      if (body.error?.code === ProtocolErrorCode.MethodNotFound) {
+        body.error.message = `Method not found: ${message.method}`;
       }
+      if (body.error?.code === ProtocolErrorCode.InvalidParams && message.method === 'tools/call') {
+        const args = message.params?.['arguments'];
+        if (
+          args != null &&
+          (typeof args !== 'object' || Array.isArray(args)) &&
+          tools.some(({ definition }) => definition.name === requestedTool(message))
+        ) {
+          body.error.message = 'arguments must be an object';
+        }
+      }
+      if (batch === null) return Response.json(body, { status: response.status });
+      responses.push(body);
     }
     if (responses.length === 0) return c.body(null, 202);
-    return c.json(batch ? responses : responses[0]);
+    return c.json(responses);
   });
 
   const notAllowed = (c: Context<AppEnv>) => {
