@@ -51,6 +51,7 @@ export type AuthContext =
 
 export interface TenantContext {
   readonly tenant: { readonly id: string; readonly slug: string; readonly name: string };
+  readonly mcpDisabledAt: number | null;
   /** Role of the user (for API keys: of the key's creator). */
   readonly role: Role;
   /** Effective permissions (for API keys: scopes ∩ creator role). */

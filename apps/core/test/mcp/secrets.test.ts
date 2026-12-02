@@ -270,6 +270,7 @@ describe('MCP secret handling', () => {
       },
       tenant: {
         tenant: { id: 'tenant-id', slug: 'acme', name: 'Acme' },
+        mcpDisabledAt: null,
         role: 'owner',
         permissions,
         can: () => false,

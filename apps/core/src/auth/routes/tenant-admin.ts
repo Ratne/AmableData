@@ -7,7 +7,7 @@ import {
 } from '@amable/auth';
 import { AGENT_FORBIDDEN_SCOPES, PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Role } from '@amable/core';
 import { resolveLocale, t } from '@amable/i18n';
-import { Hono, type Context } from 'hono';
+import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { isValid as isUlid } from 'ulid';
 import { z } from 'zod';
 import {
@@ -44,6 +44,7 @@ import {
   removeMembership,
   revokeApiKey,
   revokeInvite,
+  setTenantMcpAccess,
   updateApiKey,
   updateMembershipRole,
   type ApiKeyRow,
@@ -60,6 +61,35 @@ export const tenantAdminRoutes = new Hono<AppEnv>();
 tenantAdminRoutes.get('/me', (c) => {
   const { tenant, role, permissions } = getTenant(c);
   return c.json({ tenant, role, permissions: [...permissions] });
+});
+
+const requireMcpAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const { role } = getTenant(c);
+  if (role !== 'owner' && role !== 'admin') return jsonError(c, 403, 'forbidden');
+  return next();
+};
+
+const mcpAccessBody = z.strictObject({ enabled: z.boolean() });
+const requireMcpStepUp = requireStepUp();
+
+tenantAdminRoutes.get('/mcp-access', requireSession(), requireMcpAdmin, (c) => {
+  return c.json({ enabled: getTenant(c).mcpDisabledAt === null });
+});
+
+tenantAdminRoutes.put('/mcp-access', requireSession(), requireMcpAdmin, async (c) => {
+  const { enabled } = await parseJson(c, mcpAccessBody);
+  if (enabled) {
+    const failure = await requireMcpStepUp(c, () => Promise.resolve());
+    if (failure instanceof Response) return failure;
+  }
+  await setTenantMcpAccess(c.env.DB, {
+    tenantId: getTenant(c).tenant.id,
+    enabled,
+    actorUserId: getSessionAuth(c).user.id,
+    ip: clientIp(c),
+    now: c.get('services').now(),
+  });
+  return c.json({ enabled });
 });
 
 /** Minimal member directory (assignment pickers) — any member. */

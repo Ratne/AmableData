@@ -148,7 +148,7 @@ app.post('/dev/seed', async (c) => {
   // Demo tenant (idempotent on slug).
   let tenant = await db.select().from(tenants).where(eq(tenants.slug, 'demo')).get();
   if (tenant === undefined) {
-    tenant = { id: ulid(), slug: 'demo', name: 'Demo Tenant', createdAt: now };
+    tenant = { id: ulid(), slug: 'demo', name: 'Demo Tenant', createdAt: now, mcpDisabledAt: null };
     await db.insert(tenants).values(tenant);
   }
 

@@ -56,12 +56,19 @@ async function consumeApiQuota(c: Context<AppEnv>, id: string, units: number): P
   return null;
 }
 
+type BeforeBearerQuota = (c: Context<AppEnv>, auth: AuthContext) => Promise<Response | null>;
+
 async function resolveApiKey(
   c: Context<AppEnv>,
   token: string,
   units: number,
+  beforeQuota: BeforeBearerQuota | undefined,
+  agentKeys: boolean,
 ): Promise<
-  Extract<AuthContext, { kind: 'api_key' }> | { rateLimited: true; retryAfterMs: number } | null
+  | Extract<AuthContext, { kind: 'api_key' }>
+  | { rateLimited: true; retryAfterMs: number }
+  | Response
+  | null
 > {
   if (!looksLikeApiKey(token)) return null;
   const services = c.get('services');
@@ -70,10 +77,7 @@ async function resolveApiKey(
     return null;
   const creator = await findUserById(c.env.DB, key.createdBy);
   if (creator === null || creator.disabledAt !== null) return null;
-  const retryAfterMs = await consumeApiQuota(c, key.id, units);
-  if (retryAfterMs !== null) return { rateLimited: true, retryAfterMs };
-  if (units > 0) await defer(c, touchApiKey(c.env.DB, key.id, services.now()));
-  return {
+  const auth: Extract<AuthContext, { kind: 'api_key' }> = {
     kind: 'api_key',
     user: {
       id: creator.id,
@@ -95,6 +99,14 @@ async function resolveApiKey(
       expiresAt: key.expiresAt,
     },
   };
+  if (beforeQuota !== undefined && (key.kind !== 'agent' || agentKeys)) {
+    const failure = await beforeQuota(c, auth);
+    if (failure !== null) return failure;
+  }
+  const retryAfterMs = await consumeApiQuota(c, key.id, units);
+  if (retryAfterMs !== null) return { rateLimited: true, retryAfterMs };
+  if (units > 0) await defer(c, touchApiKey(c.env.DB, key.id, services.now()));
+  return auth;
 }
 
 const APP_SCOPE_SET: ReadonlySet<string> = new Set(APP_SCOPES);
@@ -102,13 +114,45 @@ const APP_SCOPE_SET: ReadonlySet<string> = new Set(APP_SCOPES);
 type AppResolution = { ok: true; auth: AuthContext } | { ok: false; code: string; retryAfterMs?: number };
 
 /** `Authorization: Bearer amb_app_…`: an active install, or one inside its cleanup window. */
-async function resolveAppToken(c: Context<AppEnv>, token: string, units: number): Promise<AppResolution> {
+async function resolveAppToken(
+  c: Context<AppEnv>,
+  token: string,
+  units: number,
+  beforeQuota: BeforeBearerQuota | undefined,
+): Promise<AppResolution | Response> {
   const services = c.get('services');
   const resolved = await resolveAccessToken(c.env.DB, token, services.now());
   if (resolved === null) return { ok: false, code: 'invalid_app_token' };
   const { install } = resolved;
   if (install.status === 'paused') return { ok: false, code: 'app_paused' };
   if (install.status !== 'active' && install.status !== 'uninstalling') return { ok: false, code: 'invalid_app_token' };
+  const cleanup = install.status === 'uninstalling';
+  const auth: AuthContext = {
+    kind: 'app',
+    user: {
+      id: `app:${install.appId}`,
+      email: '',
+      name: install.manifest.name,
+      locale: 'en',
+      theme: 'system',
+      lastTenantId: install.tenantId,
+    },
+    session: null,
+    apiKey: null,
+    app: {
+      installId: install.id,
+      appId: install.appId,
+      appName: install.manifest.name,
+      tenantId: install.tenantId,
+      scopes: cleanup ? [] : install.scopes.filter((s) => APP_SCOPE_SET.has(s)),
+      apiVersion: install.apiVersion,
+      cleanup,
+    },
+  };
+  if (beforeQuota !== undefined) {
+    const failure = await beforeQuota(c, auth);
+    if (failure !== null) return failure;
+  }
   const retryAfterMs = await consumeApiQuota(c, `app:${install.id}`, units);
   if (retryAfterMs !== null) return { ok: false, code: 'rate_limited', retryAfterMs };
   if (units > 0) {
@@ -117,32 +161,7 @@ async function resolveAppToken(c: Context<AppEnv>, token: string, units: number)
       c.env.DB.prepare(`UPDATE app_tokens SET last_used_at = ? WHERE id = ?`).bind(services.now(), resolved.tokenId).run(),
     );
   }
-  const cleanup = install.status === 'uninstalling';
-  return {
-    ok: true,
-    auth: {
-      kind: 'app',
-      user: {
-        id: `app:${install.appId}`,
-        email: '',
-        name: install.manifest.name,
-        locale: 'en',
-        theme: 'system',
-        lastTenantId: install.tenantId,
-      },
-      session: null,
-      apiKey: null,
-      app: {
-        installId: install.id,
-        appId: install.appId,
-        appName: install.manifest.name,
-        tenantId: install.tenantId,
-        scopes: cleanup ? [] : install.scopes.filter((s) => APP_SCOPE_SET.has(s)),
-        apiVersion: install.apiVersion,
-        cleanup,
-      },
-    },
-  };
+  return { ok: true, auth };
 }
 
 type SessionResolution =
@@ -220,6 +239,8 @@ export function requireAuth(
     agentKeys?: boolean;
     rateLimitUnits?: number;
     recordAppMetrics?: boolean;
+    /** A bearer gate that runs after credential validation and before shared quota is charged. */
+    beforeBearerQuota?: BeforeBearerQuota;
   } = {},
 ): MiddlewareHandler<AppEnv> {
   const units = options.rateLimitUnits ?? 1;
@@ -229,7 +250,8 @@ export function requireAuth(
     if (bearer !== null) {
       if (options.apiKey !== true) return jsonError(c, 401, 'api_key_not_allowed');
       if (bearer.startsWith(ACCESS_TOKEN_PREFIX)) {
-        const app = await resolveAppToken(c, bearer, units);
+        const app = await resolveAppToken(c, bearer, units, options.beforeBearerQuota);
+        if (app instanceof Response) return app;
         if (!app.ok) {
           if (app.retryAfterMs !== undefined) c.header('Retry-After', String(Math.max(1, Math.ceil(app.retryAfterMs / 1000))));
           c.header('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
@@ -241,7 +263,14 @@ export function requireAuth(
         }
         return next();
       }
-      const auth = await resolveApiKey(c, bearer, units);
+      const auth = await resolveApiKey(
+        c,
+        bearer,
+        units,
+        options.beforeBearerQuota,
+        options.agentKeys === true,
+      );
+      if (auth instanceof Response) return auth;
       if (auth === null) return jsonError(c, 401, 'invalid_api_key');
       if ('rateLimited' in auth) {
         c.header('Retry-After', String(Math.max(1, Math.ceil(auth.retryAfterMs / 1000))));
@@ -265,10 +294,11 @@ export function requireAuth(
 
 function buildTenantContext(
   tenant: { id: string; slug: string; name: string },
+  mcpDisabledAt: number | null,
   role: TenantContext['role'],
   permissions: ReadonlySet<Permission>,
 ): TenantContext {
-  return { tenant, role, permissions, can: (p) => permissions.has(p) };
+  return { tenant, mcpDisabledAt, role, permissions, can: (p) => permissions.has(p) };
 }
 
 /**
@@ -311,12 +341,12 @@ async function bindTenant(
   const userId = auth.kind === 'app' ? null : auth.kind === 'api_key' ? auth.apiKey.createdBy : auth.user.id;
   const found = await findTenantWithRole(c.env.DB, slug, userId);
   if (found === null) return jsonError(c, 404, 'tenant_not_found');
-  const { tenant, role } = found;
+  const { tenant, role, mcpDisabledAt } = found;
 
   if (auth.kind === 'app') {
     if (auth.app.tenantId !== tenant.id) return jsonError(c, 404, 'tenant_not_found');
     const permissions = new Set(auth.app.scopes.filter((s): s is Permission => PERMISSION_SET.has(s)));
-    c.set('tenant', buildTenantContext(tenant, 'viewer', permissions));
+    c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, 'viewer', permissions));
     return next();
   }
 
@@ -328,12 +358,12 @@ async function bindTenant(
       auth.apiKey.scopes as readonly Permission[],
       ROLE_PERMISSIONS[creatorRole],
     );
-    c.set('tenant', buildTenantContext(tenant, creatorRole, permissions));
+    c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, creatorRole, permissions));
     return next();
   }
 
   if (role === null) return jsonError(c, 404, 'tenant_not_found');
-  c.set('tenant', buildTenantContext(tenant, role, new Set(ROLE_PERMISSIONS[role])));
+  c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, role, new Set(ROLE_PERMISSIONS[role])));
   if (auth.user.lastTenantId !== tenant.id) {
     await defer(c, setLastTenant(c.env.DB, auth.user.id, tenant.id));
   }

@@ -53,13 +53,25 @@ async function authenticate(c: Context<AppEnv>, rateLimitUnits: number): Promise
   const noop = () => Promise.resolve();
   // The F11.9 release gate must pass before production accepts agent keys.
   const agentKeys = c.env.ENVIRONMENT === 'dev' || c.env.ENVIRONMENT === 'test';
-  const auth = await requireAuth({
+  const failure = await requireAuth({
     apiKey: true,
     agentKeys,
     rateLimitUnits,
     recordAppMetrics: false,
+    beforeBearerQuota: async (ctx, caller) => {
+      ctx.set('auth', caller);
+      const failure = await requireTenant()(ctx, noop);
+      if (failure instanceof Response) return failure;
+      if (getTenant(ctx).mcpDisabledAt === null) return null;
+      return ctx.json(
+        {
+          error: 'mcp_disabled',
+          message: 'MCP access is disabled for this workspace. Ask a workspace owner or admin to enable it.',
+        },
+        403,
+      );
+    },
   })(c, noop);
-  const failure = auth instanceof Response ? auth : await requireTenant()(c, noop);
   if (!(failure instanceof Response)) return null;
   if (failure.status === 401)
     failure.headers.set('WWW-Authenticate', 'Bearer realm="amabledata", error="invalid_token"');
@@ -184,10 +196,10 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
     const failure = await authenticate(c, messages.filter(chargesQuota).length);
     if (failure !== null) return failure;
 
+    const caller = { auth: getAuth(c), tenant: getTenant(c) };
     const ops = catalog();
     const tools = buildTools(ops);
     prepareToolSchemas(tools);
-    const caller = { auth: getAuth(c), tenant: getTenant(c) };
     const requestId = crypto.randomUUID();
     const record =
       caller.auth.kind === 'api_key'

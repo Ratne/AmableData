@@ -777,23 +777,53 @@ export async function findTenantWithRole(
   db: D1Database,
   slug: string,
   userId: string | null,
-): Promise<{ tenant: TenantRow; role: Role | null } | null> {
+): Promise<{ tenant: TenantRow; role: Role | null; mcpDisabledAt: number | null } | null> {
   const row = await db
     .prepare(
-      `SELECT x.id, x.slug, x.name, m.role FROM (
-         SELECT id, slug, name FROM tenants WHERE slug = ?
+      `SELECT x.id, x.slug, x.name, x.mcp_disabled_at, m.role FROM (
+         SELECT id, slug, name, mcp_disabled_at FROM tenants WHERE slug = ?
          UNION ALL
-         SELECT t.id, t.slug, t.name FROM tenant_slug_aliases a JOIN tenants t ON t.id = a.tenant_id WHERE a.slug = ?
+         SELECT t.id, t.slug, t.name, t.mcp_disabled_at
+         FROM tenant_slug_aliases a JOIN tenants t ON t.id = a.tenant_id WHERE a.slug = ?
          LIMIT 1
        ) x LEFT JOIN memberships m ON m.tenant_id = x.id AND m.user_id = ?`,
     )
     .bind(slug, slug, userId)
-    .first<TenantRow & { role: string | null }>();
+    .first<TenantRow & { role: string | null; mcp_disabled_at: number | null }>();
   if (row === null) return null;
   return {
     tenant: { id: row.id, slug: row.slug, name: row.name },
     role: row.role !== null && isRole(row.role) ? row.role : null,
+    mcpDisabledAt: row.mcp_disabled_at,
   };
+}
+
+export async function setTenantMcpAccess(
+  db: D1Database,
+  input: { tenantId: string; enabled: boolean; actorUserId: string; ip: string | null; now: number },
+): Promise<void> {
+  const { tenantId, enabled, actorUserId, ip, now } = input;
+  await db.batch([
+    db
+      .prepare(
+        'UPDATE tenants SET mcp_disabled_at = ? WHERE id = ? AND (mcp_disabled_at IS NULL) != ?',
+      )
+      .bind(enabled ? null : now, tenantId, enabled ? 1 : 0),
+    auditStatement(
+      db,
+      {
+        tenantId,
+        actorUserId,
+        actorType: 'user',
+        action: enabled ? 'tenant.mcp_access_enabled' : 'tenant.mcp_access_disabled',
+        target: tenantId,
+        details: null,
+        ip,
+        now,
+      },
+      true,
+    ),
+  ]);
 }
 
 export async function findTenantById(db: D1Database, id: string) {

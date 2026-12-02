@@ -139,6 +139,7 @@ export const tenants = sqliteTable('tenants', {
   slug: text('slug').notNull().unique(),
   name: text('name').notNull(),
   createdAt: integer('created_at').notNull(),
+  mcpDisabledAt: integer('mcp_disabled_at'),
 });
 
 /** Former slugs of renamed tenants, still resolved by public links and the API. */
