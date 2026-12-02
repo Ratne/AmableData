@@ -1,3 +1,4 @@
+import type { ApiKeyKind } from '@amable/auth';
 import type { Permission, Role } from '@amable/core';
 import type { AuthServices } from '../auth/services';
 import type { Env } from '../env';
@@ -24,6 +25,9 @@ interface AuthApiKey {
   readonly tenantId: string;
   readonly scopes: readonly string[];
   readonly createdBy: string;
+  readonly kind: ApiKeyKind;
+  readonly policy: string | null;
+  readonly expiresAt: number | null;
 }
 
 /** A marketplace app acting through its install's access token. */

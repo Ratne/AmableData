@@ -1,3 +1,4 @@
+import { createD1MigrationStore, installationMigrations, runMigrations } from '@amable/db';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createShimD1 } from './helpers/d1-shim';
 
@@ -61,6 +62,44 @@ function countingD1() {
 }
 
 describe('ensureInstallationMigrated', () => {
+  it('migrates existing API key and audit rows from schema 16', async () => {
+    const { db } = createShimD1();
+    const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
+    expect(await runMigrations(store, installationMigrations.filter((m) => m.id <= 16))).toBe(16);
+    await db
+      .prepare("INSERT INTO tenants (id, slug, name, created_at) VALUES ('tenant', 'acme', 'Acme', 1)")
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO api_keys (id, tenant_id, name, prefix, key_hash, created_at)
+         VALUES ('legacy', 'tenant', 'Legacy', 'fixture-prefix', 'fixture-hash', 1)`,
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO audit_log (id, tenant_id, action, created_at)
+         VALUES ('audit', 'tenant', 'fixture.created', 1)`,
+      )
+      .run();
+
+    expect(await ensureInstallationMigrated(db)).toBeGreaterThanOrEqual(17);
+    const key = await db
+      .prepare(
+        `SELECT kind, description, expires_at, revoked_by, agent_policy FROM api_keys
+         WHERE id = 'legacy'`,
+      )
+      .first();
+    expect(key).toEqual({
+      kind: 'api',
+      description: null,
+      expires_at: null,
+      revoked_by: null,
+      agent_policy: null,
+    });
+    const audit = await db.prepare("SELECT actor_key_id FROM audit_log WHERE id = 'audit'").first();
+    expect(audit).toEqual({ actor_key_id: null });
+  });
+
   it('does not make a request wait on another request still migrating', async () => {
     const first = stalledD1();
     const firstRun = ensureInstallationMigrated(first.db);

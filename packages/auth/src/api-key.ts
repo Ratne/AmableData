@@ -1,11 +1,13 @@
 import { randomToken, sha256Hex } from './crypto';
 
 /**
- * API keys: `amb_live_<43 chars>`; only the SHA-256 hash and a short visible
+ * API keys use `amb_live_` or `amb_agent_`; only the SHA-256 hash and a short visible
  * prefix are stored. The full key is returned exactly once at creation.
  */
 export const API_KEY_PREFIX = 'amb_live_';
-const VISIBLE_PREFIX_LENGTH = API_KEY_PREFIX.length + 6;
+const AGENT_API_KEY_PREFIX = 'amb_agent_';
+
+export type ApiKeyKind = 'api' | 'agent';
 
 export interface GeneratedApiKey {
   readonly key: string;
@@ -13,13 +15,16 @@ export interface GeneratedApiKey {
   readonly hash: string;
 }
 
-export async function generateApiKey(): Promise<GeneratedApiKey> {
-  const key = `${API_KEY_PREFIX}${randomToken(32)}`;
-  return { key, prefix: key.slice(0, VISIBLE_PREFIX_LENGTH), hash: await sha256Hex(key) };
+export async function generateApiKey(kind: ApiKeyKind = 'api'): Promise<GeneratedApiKey> {
+  const marker = kind === 'agent' ? AGENT_API_KEY_PREFIX : API_KEY_PREFIX;
+  const key = `${marker}${randomToken(32)}`;
+  return { key, prefix: key.slice(0, marker.length + 6), hash: await sha256Hex(key) };
 }
 
 export function looksLikeApiKey(value: string): boolean {
-  return value.startsWith(API_KEY_PREFIX) && value.length > VISIBLE_PREFIX_LENGTH + 20;
+  return [API_KEY_PREFIX, AGENT_API_KEY_PREFIX].some(
+    (prefix) => value.startsWith(prefix) && value.length > prefix.length + 26,
+  );
 }
 
 export function hashApiKey(key: string): Promise<string> {

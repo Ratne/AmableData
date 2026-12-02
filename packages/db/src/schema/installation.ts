@@ -217,28 +217,40 @@ export const apiKeys = sqliteTable('api_keys', {
   /** Visible key prefix, e.g. "amb_live_x3…" — the full key is only shown once. */
   prefix: text('prefix').notNull(),
   keyHash: text('key_hash').notNull(),
+  kind: text('kind', { enum: ['api', 'agent'] }).notNull().default('api'),
+  description: text('description'),
+  expiresAt: integer('expires_at'),
+  agentPolicy: text('agent_policy'),
   /** JSON array of permission strings, never broader than the creator's role. */
   scopes: text('scopes').notNull().default('[]'),
   createdBy: text('created_by'),
   createdAt: integer('created_at').notNull(),
   revokedAt: integer('revoked_at'),
+  revokedBy: text('revoked_by'),
   lastUsedAt: integer('last_used_at'),
 });
 
-export const auditLog = sqliteTable('audit_log', {
-  id: text('id').primaryKey(),
-  /** NULL for platform-level events. */
-  tenantId: text('tenant_id'),
-  actorUserId: text('actor_user_id'),
-  action: text('action').notNull(),
-  target: text('target'),
-  /** JSON payload — never secrets or full personal data. */
-  details: text('details'),
-  createdAt: integer('created_at').notNull(),
-  /** 'user' | 'api_key' | 'system' | 'support'. */
-  actorType: text('actor_type'),
-  ip: text('ip'),
-});
+export const auditLog = sqliteTable(
+  'audit_log',
+  {
+    id: text('id').primaryKey(),
+    /** NULL for platform-level events. */
+    tenantId: text('tenant_id'),
+    actorUserId: text('actor_user_id'),
+    actorKeyId: text('actor_key_id'),
+    action: text('action').notNull(),
+    target: text('target'),
+    /** JSON payload — never secrets or full personal data. */
+    details: text('details'),
+    createdAt: integer('created_at').notNull(),
+    /** 'user' | 'api_key' | 'system' | 'support'. */
+    actorType: text('actor_type'),
+    ip: text('ip'),
+  },
+  (table) => [
+    index('idx_audit_log_tenant_key_created').on(table.tenantId, table.actorKeyId, table.createdAt),
+  ],
+);
 
 export const installationMeta = sqliteTable('installation_meta', {
   key: text('key').primaryKey(),

@@ -275,7 +275,14 @@ tenantAdminRoutes.post(
 tenantAdminRoutes.delete('/api-keys/:id', requirePermission('api_keys:manage'), requireStepUp(), async (c) => {
   const { tenant } = getTenant(c);
   const id = c.req.param('id');
-  if (!(await revokeApiKey(c.env.DB, tenant.id, id, c.get('services').now()))) {
+  const revoked = await revokeApiKey(
+    c.env.DB,
+    tenant.id,
+    id,
+    c.get('services').now(),
+    getSessionAuth(c).user.id,
+  );
+  if (!revoked) {
     return jsonError(c, 404, 'api_key_not_found');
   }
   await audit(c, 'tenant.api_key_revoked', { target: id });

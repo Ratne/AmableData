@@ -1,3 +1,4 @@
+import type { ApiKeyKind } from '@amable/auth';
 import { ROLES, type Role } from '@amable/core';
 import { ulid } from 'ulid';
 
@@ -1029,6 +1030,11 @@ export interface ApiKeyRow {
   createdAt: number;
   lastUsedAt: number | null;
   revokedAt: number | null;
+  kind: ApiKeyKind;
+  description: string | null;
+  expiresAt: number | null;
+  revokedBy: string | null;
+  policy: string | null;
 }
 
 interface RawApiKey {
@@ -1041,6 +1047,11 @@ interface RawApiKey {
   created_at: number;
   last_used_at: number | null;
   revoked_at: number | null;
+  kind: ApiKeyKind;
+  description: string | null;
+  expires_at: number | null;
+  revoked_by: string | null;
+  agent_policy: string | null;
 }
 
 function parseScopes(json: string): string[] {
@@ -1063,6 +1074,11 @@ function mapApiKey(raw: RawApiKey): ApiKeyRow {
     createdAt: raw.created_at,
     lastUsedAt: raw.last_used_at,
     revokedAt: raw.revoked_at,
+    kind: raw.kind,
+    description: raw.description,
+    expiresAt: raw.expires_at,
+    revokedBy: raw.revoked_by,
+    policy: raw.agent_policy,
   };
 }
 
@@ -1076,13 +1092,18 @@ export async function insertApiKey(
     scopes: readonly string[];
     createdBy: string;
     now: number;
+    kind?: ApiKeyKind;
+    description?: string | null;
+    expiresAt?: number | null;
+    policy?: string | null;
   },
 ) {
   const id = ulid(input.now);
   await db
     .prepare(
-      `INSERT INTO api_keys (id, tenant_id, name, prefix, key_hash, scopes, created_by, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO api_keys (id, tenant_id, name, prefix, key_hash, scopes, created_by, created_at,
+         kind, description, expires_at, agent_policy)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       id,
@@ -1093,15 +1114,22 @@ export async function insertApiKey(
       JSON.stringify(input.scopes),
       input.createdBy,
       input.now,
+      input.kind ?? 'api',
+      input.description ?? null,
+      input.expiresAt ?? null,
+      input.policy ?? null,
     )
     .run();
   return id;
 }
 
-export async function findApiKeyByHash(db: D1Database, hash: string) {
+export async function findApiKeyByHash(db: D1Database, hash: string, now: number) {
   const raw = await db
-    .prepare(`SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL`)
-    .bind(hash)
+    .prepare(
+      `SELECT * FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL
+         AND (expires_at IS NULL OR expires_at > ?)`,
+    )
+    .bind(hash, now)
     .first<RawApiKey>();
   return raw === null ? null : mapApiKey(raw);
 }
@@ -1114,12 +1142,19 @@ export async function listApiKeys(db: D1Database, tenantId: string) {
   return result.results.map(mapApiKey);
 }
 
-export async function revokeApiKey(db: D1Database, tenantId: string, id: string, now: number) {
+export async function revokeApiKey(
+  db: D1Database,
+  tenantId: string,
+  id: string,
+  now: number,
+  revokedBy: string,
+) {
   const result = await db
     .prepare(
-      `UPDATE api_keys SET revoked_at = ? WHERE tenant_id = ? AND id = ? AND revoked_at IS NULL`,
+      `UPDATE api_keys SET revoked_at = ?, revoked_by = ?
+       WHERE tenant_id = ? AND id = ? AND revoked_at IS NULL`,
     )
-    .bind(now, tenantId, id)
+    .bind(now, revokedBy, tenantId, id)
     .run();
   return result.meta.changes === 1;
 }
@@ -1141,6 +1176,7 @@ export interface AuditEntry {
   actorType: 'user' | 'api_key' | 'app' | 'system' | 'support';
   /** Marketplace app acting through its token (audit_log.actor_app_id). */
   actorAppId?: string | null;
+  actorKeyId?: string | null;
   action: string;
   target: string | null;
   details: Record<string, string | number | boolean | null> | null;
@@ -1151,8 +1187,8 @@ export interface AuditEntry {
 export async function insertAudit(db: D1Database, entry: AuditEntry) {
   await db
     .prepare(
-      `INSERT INTO audit_log (id, tenant_id, actor_user_id, actor_type, actor_app_id, action, target, details,
-         ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO audit_log (id, tenant_id, actor_user_id, actor_type, actor_app_id, actor_key_id, action,
+         target, details, ip, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       ulid(entry.now),
@@ -1160,6 +1196,7 @@ export async function insertAudit(db: D1Database, entry: AuditEntry) {
       entry.actorUserId,
       entry.actorType,
       entry.actorAppId ?? null,
+      entry.actorKeyId ?? null,
       entry.action,
       entry.target,
       entry.details === null ? null : JSON.stringify(entry.details),
@@ -1176,7 +1213,7 @@ export async function listAudit(
 ) {
   const result = await db
     .prepare(
-      `SELECT id, actor_user_id, actor_type, actor_app_id, action, target, details, ip, created_at
+      `SELECT id, actor_user_id, actor_type, actor_app_id, actor_key_id, action, target, details, ip, created_at
        FROM audit_log WHERE tenant_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`,
     )
     .bind(tenantId, input.before ?? Number.MAX_SAFE_INTEGER, input.limit)
@@ -1185,6 +1222,7 @@ export async function listAudit(
       actor_user_id: string | null;
       actor_type: string | null;
       actor_app_id: string | null;
+      actor_key_id: string | null;
       action: string;
       target: string | null;
       details: string | null;
@@ -1196,6 +1234,7 @@ export async function listAudit(
     actorUserId: r.actor_user_id,
     actorType: r.actor_type,
     actorAppId: r.actor_app_id,
+    actorKeyId: r.actor_key_id,
     action: r.action,
     target: r.target,
     details: r.details,

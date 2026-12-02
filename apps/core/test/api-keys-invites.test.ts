@@ -1,5 +1,7 @@
+import { generateApiKey, looksLikeApiKey } from '@amable/auth';
 import { afterEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../src/auth/services';
+import { insertApiKey } from '../src/auth/store';
 import {
   addMember,
   createHarness,
@@ -25,6 +27,53 @@ async function setup() {
 }
 
 describe('API keys', () => {
+  it('recognizes distinct API and agent key prefixes', async () => {
+    const api = await generateApiKey();
+    const agent = await generateApiKey('agent');
+    expect(api.prefix.startsWith('amb_live_')).toBe(true);
+    expect(agent.prefix.startsWith('amb_agent_')).toBe(true);
+    expect(looksLikeApiKey(api.key)).toBe(true);
+    expect(looksLikeApiKey(agent.key)).toBe(true);
+  });
+
+  it('keeps agent credentials inactive before MCP policy enforcement', async () => {
+    const { h, acme, admin } = await setup();
+    const { key, hash, prefix } = await generateApiKey('agent');
+    await insertApiKey(h.env.DB, {
+      tenantId: acme.id,
+      name: 'policy fixture',
+      prefix,
+      hash,
+      scopes: ['audit:read'],
+      createdBy: admin.id,
+      now: h.clock.now,
+      kind: 'agent',
+    });
+    const denied = await h.client().get('/api/t/acme/audit', { authorization: `Bearer ${key}` });
+    expect(denied.status).toBe(401);
+    expect(denied.body.error).toBe('invalid_api_key');
+  });
+
+  it('rejects a key from the instant it expires', async () => {
+    const { h, client } = await setup();
+    await stepUp(h, client);
+    const created = await client.post('/api/t/acme/api-keys', {
+      name: 'expires',
+      scopes: ['audit:read'],
+    });
+    expect(created.status).toBe(201);
+    await h.env.DB.prepare('UPDATE api_keys SET expires_at = ? WHERE id = ?')
+      .bind(h.clock.now + 1, created.body.id as string)
+      .run();
+
+    const auth = { authorization: `Bearer ${created.body.key as string}` };
+    expect((await h.client().get('/api/t/acme/audit', auth)).status).toBe(200);
+    h.clock.advance(1);
+    const expired = await h.client().get('/api/t/acme/audit', auth);
+    expect(expired.status).toBe(401);
+    expect(expired.body.error).toBe('invalid_api_key');
+  });
+
   it('requires a step-up to create one', async () => {
     const { client } = await setup();
     const res = await client.post('/api/t/acme/api-keys', { name: 'n', scopes: ['contacts:read'] });
@@ -56,7 +105,7 @@ describe('API keys', () => {
   });
 
   it('authenticates tenant routes within its scopes, only on its own tenant', async () => {
-    const { h, client } = await setup();
+    const { h, client, admin } = await setup();
     await stepUp(h, client);
     const created = await client.post('/api/t/acme/api-keys', { name: 'k', scopes: ['audit:read'] });
     const auth = { authorization: `Bearer ${created.body.key as string}`, origin: '' };
@@ -87,6 +136,10 @@ describe('API keys', () => {
     // Revocation is immediate.
     await client.delete(`/api/t/acme/api-keys/${created.body.id as string}`);
     expect((await anon.get('/api/t/acme/audit', auth)).status).toBe(401);
+    const revoked = await h.env.DB.prepare('SELECT revoked_by FROM api_keys WHERE id = ?')
+      .bind(created.body.id as string)
+      .first<{ revoked_by: string }>();
+    expect(revoked?.revoked_by).toBe(admin.id);
   });
 
   it('shrinks with the creator: a demoted creator caps the key at the new role', async () => {

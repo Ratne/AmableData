@@ -52,11 +52,12 @@ async function resolveApiKey(
   token: string,
 ): Promise<AuthContext | { rateLimited: true; retryAfterMs: number } | null> {
   if (!looksLikeApiKey(token)) return null;
-  const key = await findApiKeyByHash(c.env.DB, await hashApiKey(token));
-  if (key === null || key.createdBy === null) return null;
+  const services = c.get('services');
+  const key = await findApiKeyByHash(c.env.DB, await hashApiKey(token), services.now());
+  // Agent credentials require MCP policy enforcement before they can be used.
+  if (key === null || key.createdBy === null || key.kind !== 'api') return null;
   const creator = await findUserById(c.env.DB, key.createdBy);
   if (creator === null || creator.disabledAt !== null) return null;
-  const services = c.get('services');
   const limit = await services.apiLimiter.consume(RATE_RULES.apiKey, key.id);
   if (!limit.allowed) return { rateLimited: true, retryAfterMs: limit.retryAfterMs };
   await defer(c, touchApiKey(c.env.DB, key.id, services.now()));
@@ -76,6 +77,9 @@ async function resolveApiKey(
       tenantId: key.tenantId,
       scopes: key.scopes.filter((s) => PERMISSION_SET.has(s)),
       createdBy: key.createdBy,
+      kind: key.kind,
+      policy: key.policy,
+      expiresAt: key.expiresAt,
     },
   };
 }
