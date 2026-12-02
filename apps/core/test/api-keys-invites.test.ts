@@ -293,7 +293,7 @@ describe('API keys', () => {
     expect(looksLikeApiKey(agent.key)).toBe(true);
   });
 
-  it('keeps agent credentials inactive before MCP policy enforcement', async () => {
+  it('keeps agent credentials outside REST tenant administration', async () => {
     const { h, acme, admin } = await setup();
     const { key, hash, prefix } = await generateApiKey('agent');
     await insertApiKey(h.env.DB, {
@@ -307,8 +307,8 @@ describe('API keys', () => {
       kind: 'agent',
     });
     const denied = await h.client().get('/api/t/acme/audit', { authorization: `Bearer ${key}` });
-    expect(denied.status).toBe(401);
-    expect(denied.body.error).toBe('invalid_api_key');
+    expect(denied.status).toBe(403);
+    expect(denied.body.error).toBe('agent_key_mcp_only');
   });
 
   it('rejects a key from the instant it expires', async () => {

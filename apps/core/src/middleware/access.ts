@@ -60,12 +60,14 @@ async function resolveApiKey(
   c: Context<AppEnv>,
   token: string,
   units: number,
-): Promise<AuthContext | { rateLimited: true; retryAfterMs: number } | null> {
+): Promise<
+  Extract<AuthContext, { kind: 'api_key' }> | { rateLimited: true; retryAfterMs: number } | null
+> {
   if (!looksLikeApiKey(token)) return null;
   const services = c.get('services');
   const key = await findApiKeyByHash(c.env.DB, await hashApiKey(token), services.now());
-  // Agent credentials require MCP policy enforcement before they can be used.
-  if (key === null || key.createdBy === null || key.kind !== 'api') return null;
+  if (key === null || key.createdBy === null || (key.kind !== 'api' && key.kind !== 'agent'))
+    return null;
   const creator = await findUserById(c.env.DB, key.createdBy);
   if (creator === null || creator.disabledAt !== null) return null;
   const retryAfterMs = await consumeApiQuota(c, key.id, units);
@@ -212,7 +214,12 @@ export async function withAppApiMetrics(
  * when `apiKey: true`. 401 otherwise.
  */
 export function requireAuth(
-  options: { apiKey?: boolean; rateLimitUnits?: number; recordAppMetrics?: boolean } = {},
+  options: {
+    apiKey?: boolean;
+    agentKeys?: boolean;
+    rateLimitUnits?: number;
+    recordAppMetrics?: boolean;
+  } = {},
 ): MiddlewareHandler<AppEnv> {
   const units = options.rateLimitUnits ?? 1;
   return async (c, next) => {
@@ -240,6 +247,8 @@ export function requireAuth(
         c.header('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
         return jsonError(c, 429, 'rate_limited');
       }
+      if (auth.apiKey.kind === 'agent' && options.agentKeys !== true)
+        return jsonError(c, 403, 'agent_key_mcp_only');
       c.set('auth', auth);
       return next();
     }
