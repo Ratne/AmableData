@@ -8,6 +8,7 @@ import {
 import { AGENT_FORBIDDEN_SCOPES, PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Role } from '@amable/core';
 import { resolveLocale, t } from '@amable/i18n';
 import { Hono, type Context } from 'hono';
+import { isValid as isUlid } from 'ulid';
 import { z } from 'zod';
 import {
   getAuth,
@@ -435,11 +436,21 @@ tenantAdminRoutes.delete('/api-keys/:id', requirePermission('api_keys:manage'), 
 // --- audit log ------------------------------------------------------------------------------
 
 tenantAdminRoutes.get('/audit', requirePermission('audit:read'), async (c) => {
+  const cursor = c.req.query('cursor')?.toUpperCase() ?? null;
+  const actorKeyId = c.req.query('actor_key_id')?.toUpperCase() ?? null;
+  if (cursor !== null && (!isUlid(cursor) || cursor[0]! > '7'))
+    return jsonError(c, 422, 'invalid_cursor');
+  if (actorKeyId !== null && !isUlid(actorKeyId)) {
+    return jsonError(c, 422, 'validation_failed', { fields: ['actor_key_id'] });
+  }
   const before = Number(c.req.query('before'));
-  const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 200);
+  const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit'))) || 50, 1), 200);
   const entries = await listAudit(c.env.DB, getTenant(c).tenant.id, {
     before: Number.isFinite(before) && before > 0 ? before : null,
-    limit,
+    cursor,
+    actorKeyId,
+    limit: limit + 1,
   });
-  return c.json({ entries });
+  const nextCursor = entries.length > limit ? entries[limit - 1]!.id : null;
+  return c.json({ entries: entries.slice(0, limit), next_cursor: nextCursor });
 });

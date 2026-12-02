@@ -4,7 +4,16 @@ import { app } from '../src/app';
 import { overrideAuthServices } from '../src/auth/services';
 import { contentSecurityPolicy } from '../src/middleware/spa';
 import type { Env } from '../src/env';
-import { createHarness, ORIGIN, seedUser, TEST_PASSWORD } from './helpers/harness';
+import {
+  addMember,
+  createHarness,
+  login,
+  ORIGIN,
+  seedTenant,
+  seedUser,
+  stepUp,
+  TEST_PASSWORD,
+} from './helpers/harness';
 import { createShimD1 } from './helpers/d1-shim';
 
 afterEach(() => overrideAuthServices(null));
@@ -145,6 +154,58 @@ describe('rate limiting and Turnstile', () => {
 });
 
 describe('audit log', () => {
+  it('distinguishes keys from the same creator and pages across the same millisecond', async () => {
+    const h = await createHarness();
+    const tenant = await seedTenant(h, 'acme');
+    const user = await seedUser(h, { email: 'key-audit@example.test' });
+    await addMember(h, user.id, tenant.id, 'owner');
+    const owner = await login(h, user.email);
+    await stepUp(h, owner);
+    const first = await owner.post('/api/t/acme/api-keys', { name: 'Checkout A', scopes: ['checkouts:write'] });
+    const second = await owner.post('/api/t/acme/api-keys', { name: 'Checkout B', scopes: ['checkouts:write'] });
+    expect([first.status, second.status]).toEqual([201, 201]);
+    for (const [index, apiKey] of [first, second, first].entries()) {
+      const created = await h.client().post(
+        '/api/v2/t/acme/checkouts',
+        { name: `Draft ${index}` },
+        { authorization: `Bearer ${apiKey.body.key as string}` },
+      );
+      expect(created.status).toBe(201);
+    }
+
+    const epoch = h.clock.now;
+    const filtered = `/api/t/acme/audit?actor_key_id=${first.body.id as string}&limit=1`;
+    const page = await owner.get(filtered);
+    expect(page.status).toBe(200);
+    const entries = page.body.entries as Array<{ id: string }>;
+    expect(entries).toEqual([
+      expect.objectContaining({
+        action: 'checkouts.created',
+        actorUserId: user.id,
+        actorKeyId: first.body.id,
+        actorKeyName: 'Checkout A',
+        createdAt: epoch,
+      }),
+    ]);
+    expect(page.body.next_cursor).toBe(entries[0]?.id);
+    const next = await owner.get(`${filtered}&cursor=${page.body.next_cursor as string}`);
+    expect(next.status).toBe(200);
+    expect(next.body.entries).toEqual([
+      expect.objectContaining({
+        id: expect.not.stringMatching(entries[0]!.id),
+        actorKeyId: first.body.id,
+        createdAt: epoch,
+      }),
+    ]);
+    expect(next.body.next_cursor).toBeNull();
+    const ownSecond = await owner.get(`/api/t/acme/audit?actor_key_id=${second.body.id as string}`);
+    expect(ownSecond.body.entries).toEqual([
+      expect.objectContaining({ actorUserId: user.id, actorKeyId: second.body.id, actorKeyName: 'Checkout B' }),
+    ]);
+    expect((await owner.get('/api/t/acme/audit?cursor=invalid')).status).toBe(422);
+    expect((await owner.get(`/api/t/acme/audit?cursor=${'Z'.repeat(26)}`)).status).toBe(422);
+  });
+
   it('records logins and failures without secrets', async () => {
     const h = await createHarness();
     const user = await seedUser(h, { email: 'audit@example.com' });

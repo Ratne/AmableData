@@ -1,6 +1,6 @@
 import type { ApiKeyKind } from '@amable/auth';
 import { ROLES, type Role } from '@amable/core';
-import { ulid } from 'ulid';
+import { decodeTime, ulid } from 'ulid';
 
 /**
  * D1 data access for the auth layer — parameterized statements only. Columns
@@ -1278,20 +1278,37 @@ export async function insertAudit(db: D1Database, entry: AuditEntry) {
 export async function listAudit(
   db: D1Database,
   tenantId: string,
-  input: { before: number | null; limit: number },
+  input: { before: number | null; cursor: string | null; actorKeyId: string | null; limit: number },
 ) {
+  const where = ['a.tenant_id = ?'];
+  const params: (string | number)[] = [tenantId];
+  if (input.actorKeyId !== null) {
+    where.push('a.actor_key_id = ?');
+    params.push(input.actorKeyId);
+  }
+  if (input.before !== null) {
+    where.push('a.created_at < ?');
+    params.push(input.before);
+  }
+  if (input.cursor !== null) {
+    where.push('(a.created_at, a.id) < (?, ?)');
+    params.push(decodeTime(input.cursor), input.cursor);
+  }
   const result = await db
     .prepare(
-      `SELECT id, actor_user_id, actor_type, actor_app_id, actor_key_id, action, target, details, ip, created_at
-       FROM audit_log WHERE tenant_id = ? AND created_at < ? ORDER BY created_at DESC LIMIT ?`,
+      `SELECT a.id, a.actor_user_id, a.actor_type, a.actor_app_id, a.actor_key_id,
+         k.name AS actor_key_name, a.action, a.target, a.details, a.ip, a.created_at
+       FROM audit_log a LEFT JOIN api_keys k ON k.id = a.actor_key_id AND k.tenant_id = a.tenant_id
+       WHERE ${where.join(' AND ')} ORDER BY a.created_at DESC, a.id DESC LIMIT ?`,
     )
-    .bind(tenantId, input.before ?? Number.MAX_SAFE_INTEGER, input.limit)
+    .bind(...params, input.limit)
     .all<{
       id: string;
       actor_user_id: string | null;
       actor_type: string | null;
       actor_app_id: string | null;
       actor_key_id: string | null;
+      actor_key_name: string | null;
       action: string;
       target: string | null;
       details: string | null;
@@ -1304,6 +1321,7 @@ export async function listAudit(
     actorType: r.actor_type,
     actorAppId: r.actor_app_id,
     actorKeyId: r.actor_key_id,
+    actorKeyName: r.actor_key_name,
     action: r.action,
     target: r.target,
     details: r.details,

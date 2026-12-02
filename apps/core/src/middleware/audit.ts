@@ -33,6 +33,7 @@ export async function audit(
           ? 'system'
           : 'user',
     ...(auth?.kind === 'app' ? { actorAppId: auth.app.appId } : {}),
+    ...(auth?.kind === 'api_key' ? { actorKeyId: auth.apiKey.id } : {}),
     action,
     target: options.target ?? null,
     details: options.details ?? null,
