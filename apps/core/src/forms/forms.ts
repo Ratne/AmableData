@@ -55,7 +55,7 @@ export function storedDefinition(row: Pick<FormRow, 'definition'>): FormDefiniti
   return result.success ? result.data : formDefinitionSchema.parse({});
 }
 
-function assertCrmRefs(ctx: CrmContext, definition: FormDefinition): void {
+export function assertCrmRefs(ctx: CrmContext, definition: FormDefinition): void {
   if (definition.crm.tag_ids.length > 0) {
     assertTags(ctx, definition.crm.tag_ids, 'definition.crm.tag_ids');
   }

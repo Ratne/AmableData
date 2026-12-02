@@ -805,6 +805,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "250805d04b01ec1e5231e10038e5d3705ba6baf25aff00cc29b81dfe535739db",
     "name": "describe_form_builder",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Validate a form and simulate a submission",
+    },
+    "inputSchemaSha256": "bd3fe8749abcf5d4411878407c594a8700ebb8a3a4a394a901b20a0b22615a39",
+    "name": "validate_form",
+  },
 ]
 `;
 

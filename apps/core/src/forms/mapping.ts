@@ -3,6 +3,7 @@ import type {
   Contact,
   ContactEmailInput,
   ContactPhoneInput,
+  CreateContactInput,
   CustomFieldValueInput,
   UpdateContactInput,
 } from '@amable/api-types';
@@ -212,6 +213,53 @@ function addressInput(address: MappedValues['address']): AddressInput | null {
   return Object.keys(address).length === 0 ? null : { type: 'other', ...address };
 }
 
+function newContactInput(
+  ctx: CrmContext,
+  mapped: MappedValues,
+  crm: FormCrmSettings,
+  tracking: SubmissionTracking,
+  tagIds: string[],
+): CreateContactInput & { source_type: 'form' } {
+  const address = addressInput(mapped.address);
+  const utm = utmOf(tracking);
+  const leadSource = existingLeadSource(ctx, crm.lead_source_id);
+  return {
+    ...mapped.scalars,
+    ...(mapped.email === null ? {} : { emails: [{ email: mapped.email }] }),
+    ...(mapped.phone === null ? {} : { phones: [{ number: mapped.phone }] }),
+    ...(address === null ? {} : { addresses: [address] }),
+    ...(Object.keys(utm).length === 0 ? {} : { utm }),
+    ...(Object.keys(mapped.custom).length === 0 ? {} : { custom_fields: mapped.custom }),
+    ...(leadSource === null ? {} : { lead_source_id: leadSource }),
+    ...(crm.owner_id === null ? {} : { owner_id: crm.owner_id }),
+    ...(mapped.marketingConsent ? { marketable_status: 'single_opt_in' } : {}),
+    ...(tagIds.length === 0 ? {} : { tag_ids: tagIds }),
+    source_type: 'form',
+  };
+}
+
+export function previewContactMapping(
+  ctx: CrmContext,
+  definition: FormDefinition,
+  values: SubmissionValues,
+  unsafe: readonly FormField[],
+  ordinaryValueKeys: readonly string[],
+) {
+  const warnings: string[] = [];
+  const crm = definition.crm;
+  if (!crm.create_contacts) return { contact: null, warnings };
+  const mapped = collect(ctx, definition, values, warnings, unsafe, ordinaryValueKeys);
+  if (mapped.email === null && mapped.phone === null) return { contact: null, warnings };
+  const tagIds = existingTags(ctx, crm.tag_ids, warnings);
+  return {
+    contact: {
+      ...newContactInput(ctx, mapped, crm, {}, tagIds),
+      ...(mapped.companyName === null ? {} : { company_name: mapped.companyName }),
+    },
+    warnings,
+  };
+}
+
 const EMAIL_LABELS = new Set(['work', 'personal', 'other']);
 const PHONE_TYPES = new Set(['mobile', 'work', 'home', 'fax', 'other']);
 
@@ -312,22 +360,9 @@ export function applyToContact(
     (mapped.phone === null ? null : findContactByPhone(ctx, mapped.phone));
 
   if (existingId === null) {
-    const address = addressInput(mapped.address);
-    const utm = utmOf(tracking);
-    const leadSource = existingLeadSource(ctx, crm.lead_source_id);
     const contact = createContact(ctx, {
-      ...mapped.scalars,
+      ...newContactInput(ctx, mapped, crm, tracking, tagIds),
       ...(mapped.companyName === null ? {} : { company_id: findOrCreateCompanyByName(ctx, mapped.companyName) }),
-      ...(mapped.email === null ? {} : { emails: [{ email: mapped.email }] }),
-      ...(mapped.phone === null ? {} : { phones: [{ number: mapped.phone }] }),
-      ...(address === null ? {} : { addresses: [address] }),
-      ...(Object.keys(utm).length === 0 ? {} : { utm }),
-      ...(Object.keys(mapped.custom).length === 0 ? {} : { custom_fields: mapped.custom }),
-      ...(leadSource === null ? {} : { lead_source_id: leadSource }),
-      ...(crm.owner_id === null ? {} : { owner_id: crm.owner_id }),
-      ...(mapped.marketingConsent ? { marketable_status: 'single_opt_in' as const } : {}),
-      ...(tagIds.length === 0 ? {} : { tag_ids: tagIds }),
-      source_type: 'form',
     }, { requireAll: false });
     return { contactId: contact.id, created: true, warnings };
   }

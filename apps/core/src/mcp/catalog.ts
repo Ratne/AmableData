@@ -67,6 +67,7 @@ const READ_ONLY_POSTS = new Set([
   'POST /automations/validate',
   'POST /automations/{id}/validate',
   'POST /pages/validate',
+  'POST /forms/validate',
   'POST /liquid/preview',
   'POST /email/preview',
   'POST /reports/run',

@@ -3,6 +3,7 @@ import * as connections from './connections';
 import * as forms from './forms';
 import { estimateSensitiveMappings } from './sensitive-mapping-estimate';
 import * as submissions from './submissions';
+import { validateFormDefinition } from './validate-definition';
 
 /**
  * Forms operations of the TenantDb (merged into `crmOps`). Synchronous, one
@@ -12,6 +13,7 @@ import * as submissions from './submissions';
 export const formsOps = {
   'forms.list': forms.listForms,
   'forms.get': forms.getForm,
+  'forms.validate': validateFormDefinition,
   'forms.create': forms.createForm,
   'forms.update': forms.updateForm,
   'forms.delete': forms.deleteForm,

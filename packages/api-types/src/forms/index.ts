@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { idSchema, timestampSchema } from '../crm/common';
+import { createContactSchema } from '../crm/contacts';
 
 /**
  * Forms REST v2 schemas: forms (definition JSON validated server-side by
@@ -82,6 +83,32 @@ export const formEmbedSchema = z.object({
 export type FormEmbed = z.infer<typeof formEmbedSchema>;
 
 export const formIdParamSchema = z.object({ formId: idSchema });
+
+export const formSampleValuesSchema = z.record(
+  z.string().max(64),
+  z.union([z.string().max(10_000), z.number(), z.boolean(), z.array(z.string().max(200)).max(200), z.null()]),
+);
+
+const sampleFormValues = formSampleValuesSchema.optional().describe('Synthetic values keyed by form field key.');
+export const validateFormSchema = z.union([
+  z.strictObject({ definition: formDefinitionJsonSchema, sample_values: sampleFormValues }),
+  z.strictObject({ form_id: idSchema.describe('Validate the saved definition for this form ID.'), sample_values: sampleFormValues }),
+]);
+
+const formValidationIssueSchema = z.object({ path: z.string(), message: z.string() });
+
+export const validateFormResultSchema = z.object({
+  valid: z.boolean().describe('Whether the definition can be saved. Sample errors are separate.'),
+  errors: z.array(formValidationIssueSchema),
+  warnings: z.array(formValidationIssueSchema),
+  normalized: formDefinitionJsonSchema.nullable(),
+  sample: z.object({
+    visible_fields: z.array(z.string()),
+    field_errors: z.record(z.string(), z.string()),
+    contact: createContactSchema.extend({ company_name: z.string().optional(), source_type: z.literal('form') }).nullable().describe('Proposed new contact. The simulation does not look up or predict changes to existing contacts.'),
+    warnings: z.array(z.string()),
+  }).optional(),
+});
 
 // ------------------------------------------------------------ submissions
 

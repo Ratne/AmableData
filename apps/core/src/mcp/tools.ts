@@ -19,7 +19,7 @@ import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
-import { formSubmissionsHint } from './tools/forms';
+import { formSubmissionsHint, validateFormTool } from './tools/forms';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -106,7 +106,7 @@ function errorHint(
   return null;
 }
 
-async function runOperation(
+export async function runOperation(
   op: CatalogOperation,
   input: DispatchInput,
   ctx: ToolContext,
@@ -1072,6 +1072,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     validateAutomationTool,
     emailReferenceTool,
     formBuilderTool,
+    validateFormTool(catalog),
   ];
   cachedTools = { catalog, tools };
   return tools;
