@@ -17,6 +17,7 @@ import {
 import { crmRoute, json, jsonBody } from '../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
 import { callMail } from '../email/http';
+import { sendTestEmail } from '../email/test-send';
 import { audit, getAuth, type AppEnv } from '../middleware';
 
 /** Broadcast REST v2 routes, relative to /api/v2/t/{slug}. */
@@ -110,11 +111,7 @@ export function registerBroadcastRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) =>
       c.json(
-        await callMail(c, 'broadcasts.testSend', {
-          id: c.req.valid('param').id,
-          data: c.req.valid('json'),
-          callerId: getAuth(c).user.id,
-        }),
+        await sendTestEmail(c, 'broadcasts.testSend', c.req.valid('param').id, c.req.valid('json')),
         200,
       ),
   );

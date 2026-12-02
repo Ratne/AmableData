@@ -12,6 +12,8 @@ import type {
   UpdateBroadcastInput,
 } from '@amable/api-types';
 import type { EmailSendContent, EmailSendRequest, QuotaDecision } from '@amable/core';
+import { stripExternalEmailResources } from '@amable/email-render';
+import type { CrmActor } from '../crm/context';
 import type { MailRecipientFacts } from '../crm/mail-reads';
 import {
   decodeCursor,
@@ -24,6 +26,7 @@ import {
   type TenantUser,
 } from '../email/context';
 import { loadTemplateContent } from '../email/library';
+import { isWorkspaceEmailAsset } from '../email/preview-assets';
 import {
   compileContent,
   recipientContext,
@@ -34,6 +37,7 @@ import {
 import { fromAddress, getSetting, sendGate, suspension, tenantTimeZone, warmupState, sentToday } from '../email/settings';
 import { readOutboundHold, SCHEDULED_SEND_RECHECK_MS } from '../email/scheduled-send-hold';
 import { suppressedSet } from '../email/suppressions';
+import { acceptTestDelivery, claimTestDelivery, testDeliveryBatch, type TestDeliveryBatch, type TestDeliveryKey } from '../email/test-delivery';
 import { frozenStats, liveLinks, liveTotals } from './frozen';
 import { chunks, placeholders } from '../crm/db/sql';
 import { getBroadcastRow, type BroadcastRow } from './store';
@@ -652,78 +656,110 @@ export function broadcastStats(deps: MailDeps, input: { id: string }): Broadcast
  * `[Test]` subject, no tracking and a non-functional unsubscribe link.
  * Allowed before the sending domain is verified (plan rule), not while suspended.
  */
+export interface TestSendRenderPolicy {
+  readonly contactActor: CrmActor;
+  readonly workspaceAssetBase: string | null;
+  readonly idempotency?: TestDeliveryKey;
+}
+
 export async function testSend(
   deps: MailDeps,
   input: {
-    content: BroadcastContent;
+    content: () => Promise<BroadcastContent>;
     userIds: readonly string[];
     contactId: string | null;
+    renderPolicy?: TestSendRenderPolicy | undefined;
   },
-): Promise<{ sent: { email: string; message_id: string }[] }> {
+): Promise<{ sent: { email: string; message_id: string }[]; uncertain?: true }> {
+  const batch = testDeliveryBatch(deps, input.renderPolicy?.idempotency);
+  const unique = [...new Set(input.userIds)];
+  const sent = batch.previous
+    .filter((row) => row.sent_at !== null)
+    .map((row) => ({ email: row.email, message_id: row.id }));
+  if (batch.previous.some((row) => row.sent_at === null)) return { sent, uncertain: true };
+  if (sent.length === unique.length) return { sent };
+
   if (suspension(deps).suspended) {
     throw new MailError('sending_suspended', 409, BLOCK_MESSAGES['sending_suspended'] ?? 'suspended');
   }
-  const unique = [...new Set(input.userIds)];
   const members = await deps.users.members(unique);
   if (members.length !== unique.length) {
     throw new MailError('not_tenant_member', 403, 'test emails can only go to members of this tenant');
   }
+  const content = await input.content();
   const sending = await deps.sending();
   let contactCtx: Record<string, unknown> | null = null;
   if (input.contactId !== null) {
-    const [data] = await deps.crm.contactsForSend([input.contactId]);
+    const [data] = await deps.crm.contactsForSend([input.contactId], input.renderPolicy?.contactActor);
     if (data === undefined) throw new MailError('not_found', 404, `contact ${input.contactId} not found`);
     const owners = data.contact.owner_id === null ? [] : await deps.users.users([data.contact.owner_id]);
     contactCtx = recipientContext(data, owners[0] ?? null);
   }
-  const sent: { email: string; message_id: string }[] = [];
   for (const member of members) {
-    sent.push(await sendTestTo(deps, input.content, member, contactCtx, sending.trackingOrigin, sending.providerTenantId));
+    if (batch.previous.some((row) => row.contact_id === `user:${member.id}`)) continue;
+    let receipt;
+    try {
+      receipt = await sendTestTo(
+        deps,
+        batch,
+        content,
+        member,
+        contactCtx,
+        sending.trackingOrigin,
+        sending.providerTenantId,
+        input.renderPolicy?.workspaceAssetBase ?? null,
+      );
+    } catch (error) {
+      if (sent.length === 0) throw error;
+      return { sent, uncertain: true };
+    }
+    if (receipt === null) return { sent, uncertain: true };
+    sent.push(receipt);
   }
   return { sent };
 }
 
 async function sendTestTo(
   deps: MailDeps,
+  batch: TestDeliveryBatch,
   content: BroadcastContent,
   member: TenantUser,
   contactCtx: Record<string, unknown> | null,
   origin: string,
   providerTenantId: string | null,
-): Promise<{ email: string; message_id: string }> {
+  workspaceAssetBase: string | null,
+): Promise<{ email: string; message_id: string } | null> {
   const context: Record<string, unknown> = {
     ...(contactCtx ?? sampleContext(member)),
     unsubscribe_url: `${origin.replace(/\/+$/, '')}/unsub/test`,
   };
   context['snippets'] = await renderSnippets(deps, content.content.snippetKeys, context);
   const rendered = await content.content.renderer.render(context);
-  const subject = `[Test] ${rendered.subject}`;
-  const id = deps.newId();
-  const result = await deps.provider.sendEmail({
-    from: fromAddress(deps, content.fromName),
-    to: member.email,
-    subject,
-    html: rendered.html,
-    text: rendered.text,
-    replyTo: content.replyTo ?? getSetting(deps, 'reply_to'),
-    providerTenantId,
-    idempotencyKey: id,
-    metadata: { tenant_id: deps.tenantId, message_id: id, test: 'true' },
-  });
-  const now = deps.now();
-  deps.db.run(
-    `INSERT INTO mail_messages (id, request_id, contact_id, email, subject, status, source_type, provider_message_id,
-                                attempts, sent_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'sent', 'test', ?, 1, ?, ?, ?)`,
-    id,
-    `test:${id}`,
-    `user:${member.id}`,
-    normalizeEmail(member.email),
-    subject,
-    result.messageId,
-    now,
-    now,
-    now,
+  const html = workspaceAssetBase === null ? rendered.html : stripExternalEmailResources(
+    rendered.html,
+    (url) => isWorkspaceEmailAsset(url, workspaceAssetBase),
   );
+  const subject = `[Test] ${rendered.subject}`;
+  const claim = claimTestDelivery(deps, batch, member, subject);
+  if (claim.state === 'uncertain') return null;
+  if (claim.state === 'confirmed') return { email: claim.email, message_id: claim.id };
+  const { id } = claim;
+  try {
+    const result = await deps.provider.sendEmail({
+      from: fromAddress(deps, content.fromName),
+      to: member.email,
+      subject,
+      html,
+      text: rendered.text,
+      replyTo: content.replyTo ?? getSetting(deps, 'reply_to'),
+      providerTenantId,
+      idempotencyKey: id,
+      metadata: { tenant_id: deps.tenantId, message_id: id, test: 'true' },
+    });
+    if (!result.accepted) return null;
+    acceptTestDelivery(deps, id, result.messageId);
+  } catch {
+    return null;
+  }
   return { email: member.email, message_id: id };
 }

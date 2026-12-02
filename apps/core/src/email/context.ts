@@ -5,6 +5,7 @@ import type {
   EmailSendRequest,
   QuotaGuard,
 } from '@amable/core';
+import type { CrmActor } from '../crm/context';
 import type { SqlDb } from '../crm/db/sql';
 import type { BridgedEmailEvent } from '../crm/email-events';
 import type { MailRecipientFacts, MailSendContact } from '../crm/mail-reads';
@@ -36,7 +37,7 @@ export interface CrmReader {
   /** At most 500 ids per call. */
   recipientFacts(ids: string[]): Promise<MailRecipientFacts[]>;
   /** At most 500 ids per call; deleted contacts are omitted. */
-  contactsForSend(ids: string[]): Promise<MailSendContact[]>;
+  contactsForSend(ids: string[], actor?: CrmActor): Promise<MailSendContact[]>;
   setMarketableStatus(contactId: string, status: Contact['marketable_status']): Promise<void>;
   setOpenTrackingOptOut(contactId: string, optOut: boolean): Promise<void>;
   /** Email events into the CRM outbox + timeline (TenantDb `mail.recordEvents`, at most 200). */

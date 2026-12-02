@@ -7,6 +7,7 @@ import {
   type QuotaGuard,
 } from '@amable/core';
 import { monotonicFactory } from 'ulid';
+import type { CrmActor } from '../../src/crm/context';
 import type { MailRecipientFacts, MailSendContact } from '../../src/crm/mail-reads';
 import type { MailDeps, SendingState, TenantUser } from '../../src/email/context';
 import { mailMigrations } from '../../src/email/db/migrations';
@@ -91,8 +92,8 @@ export function createMailWorld(options: { verified?: boolean; crm?: TestTenant 
     { id: 'user_mkt', email: 'marketer@acme.test', name: 'Mark Eter' },
   ];
   // CRM ops through the test tenant, cloned like the RPC boundary.
-  const runCrm = <T>(op: string, input: unknown): T =>
-    structuredClone(crm.op(op as never, structuredClone(input) as never)) as T;
+  const runCrm = <T>(op: string, input: unknown, actor?: CrmActor): T =>
+    structuredClone(crm.op(op as never, structuredClone(input) as never, actor)) as T;
 
   const deps: MailDeps = {
     db,
@@ -107,7 +108,8 @@ export function createMailWorld(options: { verified?: boolean; crm?: TestTenant 
       esignDeliveryStates: () => Promise.resolve([]),
       segmentMemberIds: (segment) => Promise.resolve(runCrm<string[]>('mail.segmentMemberIds', { segment })),
       recipientFacts: (ids) => Promise.resolve(runCrm<MailRecipientFacts[]>('mail.recipientFacts', { ids })),
-      contactsForSend: (ids) => Promise.resolve(runCrm<MailSendContact[]>('mail.contactsForSend', { ids })),
+      contactsForSend: (ids, actor) =>
+        Promise.resolve(runCrm<MailSendContact[]>('mail.contactsForSend', { ids }, actor)),
       setMarketableStatus: (contactId: string, status: Contact['marketable_status']) => {
         runCrm('contacts.update', { id: contactId, data: { marketable_status: status } });
         return Promise.resolve();

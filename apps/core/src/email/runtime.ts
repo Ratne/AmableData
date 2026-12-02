@@ -147,8 +147,8 @@ export function crmReader(env: Env, tenantId: string): CrmReader {
     async recipientFacts(ids) {
       return unwrap<MailRecipientFacts[]>(await stub().crm('mail.recipientFacts', SYSTEM_ACTOR, { ids }));
     },
-    async contactsForSend(ids) {
-      return unwrap<MailSendContact[]>(await stub().crm('mail.contactsForSend', SYSTEM_ACTOR, { ids }));
+    async contactsForSend(ids, actor = SYSTEM_ACTOR) {
+      return unwrap<MailSendContact[]>(await stub().crm('mail.contactsForSend', actor, { ids }));
     },
     async setMarketableStatus(contactId: string, status: Contact['marketable_status']) {
       unwrap(await stub().crm('contacts.update', SYSTEM_ACTOR, { id: contactId, data: { marketable_status: status } }));

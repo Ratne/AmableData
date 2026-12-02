@@ -13,6 +13,13 @@ import * as suppressions from './suppressions';
 import * as tracking from './tracking';
 import { handleProviderWebhook } from './webhooks';
 
+interface TestSendOperation {
+  id: string;
+  data: TestSendInput;
+  callerId: string;
+  renderPolicy?: broadcasts.TestSendRenderPolicy;
+}
+
 /**
  * Every operation of the email domain, reachable through the single MailDb RPC
  * entry point `mail(op, input)`. Inputs come from the verified REST layer (or
@@ -25,12 +32,12 @@ const mailOps = {
   'templates.create': library.createTemplate,
   'templates.update': library.updateTemplate,
   'templates.delete': library.deleteTemplate,
-  'templates.testSend': async (deps: MailDeps, input: { id: string; data: TestSendInput; callerId: string }) => {
-    const tpl = await library.loadTemplateContent(deps, input.id, null);
+  'templates.testSend': async (deps: MailDeps, input: TestSendOperation) => {
     return broadcasts.testSend(deps, {
-      content: tpl,
+      content: () => library.loadTemplateContent(deps, input.id, null),
       userIds: input.data.user_ids ?? [input.callerId],
       contactId: input.data.contact_id ?? null,
+      renderPolicy: input.renderPolicy,
     });
   },
   'snippets.list': (deps: MailDeps, _input: Record<string, never>) => library.listSnippets(deps),
@@ -72,12 +79,12 @@ const mailOps = {
   'broadcasts.resume': broadcasts.resumeBroadcast,
   'broadcasts.cancel': broadcasts.cancelBroadcast,
   'broadcasts.stats': broadcasts.broadcastStats,
-  'broadcasts.testSend': async (deps: MailDeps, input: { id: string; data: TestSendInput; callerId: string }) => {
-    const content = await broadcasts.broadcastContent(deps, getBroadcastRow(deps, input.id));
+  'broadcasts.testSend': async (deps: MailDeps, input: TestSendOperation) => {
     return broadcasts.testSend(deps, {
-      content,
+      content: () => broadcasts.broadcastContent(deps, getBroadcastRow(deps, input.id)),
       userIds: input.data.user_ids ?? [input.callerId],
       contactId: input.data.contact_id ?? null,
+      renderPolicy: input.renderPolicy,
     });
   },
   'broadcasts.tick': (deps: MailDeps, _input: Record<string, never>) => broadcasts.broadcastTick(deps),

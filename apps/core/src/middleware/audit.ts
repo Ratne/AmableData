@@ -13,6 +13,8 @@ export async function audit(
   c: Context<AppEnv>,
   action: string,
   options: {
+    /** A stable event ID lets a retried operation recover the audit without a second event. */
+    id?: string;
     target?: string | null;
     details?: AuditDetails | null;
     /** Overrides for flows without an authenticated context (login, reset…). */
@@ -23,6 +25,7 @@ export async function audit(
   const auth = c.get('auth');
   const tenant = c.get('tenant');
   await insertAudit(c.env.DB, {
+    ...(options.id === undefined ? {} : { id: options.id }),
     tenantId: options.tenantId !== undefined ? options.tenantId : (tenant?.tenant.id ?? null),
     actorUserId:
       options.actorUserId !== undefined ? options.actorUserId : (auth?.user.id ?? null),

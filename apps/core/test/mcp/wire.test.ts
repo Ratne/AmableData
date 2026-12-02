@@ -307,12 +307,18 @@ describe('MCP wire contract', () => {
     }
 
     const full = await list(fullKey);
-    expect(full).toHaveLength(74);
+    expect(full).toHaveLength(75);
+    const structuredTools = [
+      'whoami',
+      'validate_automation',
+      'describe_email_builder',
+      'describe_form_builder',
+      'validate_form',
+      'send_test_email',
+    ];
     for (const tool of full) {
       const fields = ['annotations', 'description', 'inputSchema', 'name', 'title'];
-      if (['whoami', 'validate_automation', 'describe_email_builder', 'describe_form_builder', 'validate_form'].includes(tool.name)) {
-        fields.push('outputSchema');
-      }
+      if (structuredTools.includes(tool.name)) fields.push('outputSchema');
       expect(Object.keys(tool).sort()).toEqual(fields.sort());
     }
     expect(

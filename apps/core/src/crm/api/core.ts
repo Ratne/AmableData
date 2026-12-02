@@ -153,6 +153,12 @@ const SEALED_IDEMPOTENCY_BODY = 'sealed-idempotency:';
 const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,255}$/;
 /** Responses worth replaying: success and deterministic client errors. */
 const NON_REPLAYABLE = new Set([401, 403, 429]);
+const transientOutcomes = new WeakSet<Request>();
+
+/** Leave a transient response retryable when the operation owns a durable receipt. */
+export function doNotReplayIdempotentResponse(request: Request): void {
+  transientOutcomes.add(request);
+}
 
 /**
  * `Idempotency-Key` support for every POST: the first request runs and its
@@ -207,6 +213,9 @@ export function idempotency(): MiddlewareHandler<AppEnv> {
       );
     }
     await next();
+    // The operation may still finish through the handler that owns its durable claim.
+    // Keep the reservation and request hash until that handler settles or the lock expires.
+    if (transientOutcomes.delete(c.req.raw)) return;
     const status = c.res.status;
     if (status >= 500 || NON_REPLAYABLE.has(status)) {
       await callCrm(c, 'idempotency.abort', { key });

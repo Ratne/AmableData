@@ -1,4 +1,9 @@
-import { emailTemplateSchema } from '@amable/api-types';
+import {
+  emailTemplateSchema,
+  idSchema,
+  testSendResponseSchema,
+  testSendSchema,
+} from '@amable/api-types';
 import { z } from 'zod';
 import type { JsonObject } from '../catalog';
 import {
@@ -7,7 +12,7 @@ import {
   emailReferenceItems,
   EMAIL_REFERENCE_TITLE,
 } from '../reference/email';
-import { text, type McpTool } from '../tools';
+import { runOperation, text, type McpTool } from '../tools';
 
 const referenceArgs = z.strictObject({
   item: z
@@ -101,3 +106,82 @@ export const emailTemplateSpecs = [
     omitResponseFields: ['body'],
   },
 ] as const;
+
+const testEmailOptions = {
+  ...testSendSchema.shape,
+  idempotency_key: z
+    .string()
+    .min(1)
+    .max(255)
+    .optional()
+    .describe('Reuse the same key to retry without sending a second test email.'),
+};
+const testEmailArgs = z
+  .strictObject({
+    ...testEmailOptions,
+    template_id: idSchema.optional().describe('Template to send as a test.'),
+    broadcast_id: idSchema.optional().describe('Broadcast to send as a test.'),
+  })
+  .refine(
+    ({ template_id, broadcast_id }) => (template_id === undefined) !== (broadcast_id === undefined),
+  );
+const testEmailTitle = 'Send a test email';
+
+export const sendTestEmailTool: McpTool = {
+  definition: {
+    name: 'send_test_email',
+    title: testEmailTitle,
+    description:
+      'Send an email marked [Test] for a template or broadcast. Omit user_ids to test only in the key creator’s inbox. Explicit recipients must be workspace members and require outbound; contact_id requires contacts:read. If delivery is uncertain, check the inbox before starting another test.',
+    inputSchema: {
+      ...(z.toJSONSchema(testEmailArgs) as JsonObject),
+      oneOf: [{ required: ['template_id'] }, { required: ['broadcast_id'] }],
+    },
+    outputSchema: z.toJSONSchema(testSendResponseSchema) as JsonObject,
+    annotations: {
+      title: testEmailTitle,
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    },
+  },
+  outputValidator: testSendResponseSchema,
+  operation: null,
+  visibleTo: (granted) => granted.has('templates:write') || granted.has('broadcasts:write'),
+  async run(args, ctx) {
+    const parsed = testEmailArgs.safeParse(args);
+    if (!parsed.success) {
+      return text(
+        { error: 'invalid_arguments', message: 'Provide either template_id or broadcast_id.' },
+        true,
+      );
+    }
+    const { user_ids, contact_id, idempotency_key } = parsed.data;
+    const { template_id, broadcast_id } = parsed.data;
+    const id = template_id ?? broadcast_id!;
+    const operationId =
+      template_id !== undefined
+        ? 'email.post_email_templates_id_test'
+        : 'email.post_broadcasts_id_test';
+    const operation = ctx.catalog.byId.get(operationId);
+    if (operation === undefined) throw new Error(`mcp: missing ${operationId}`);
+    const result = await runOperation(
+      operation,
+      {
+        pathParams: { id },
+        body: {
+          ...(user_ids === undefined ? {} : { user_ids }),
+          ...(contact_id === undefined ? {} : { contact_id }),
+        },
+        idempotencyKey: idempotency_key,
+      },
+      ctx,
+    );
+    if (result.isError) return result;
+    return {
+      ...result,
+      structuredContent: testSendResponseSchema.parse(JSON.parse(result.content[0]!.text)),
+    };
+  },
+};

@@ -1266,6 +1266,7 @@ export async function touchApiKey(db: D1Database, id: string, now: number) {
 // --- audit ----------------------------------------------------------------------------------
 
 export interface AuditEntry {
+  id?: string;
   tenantId: string | null;
   actorUserId: string | null;
   actorType: 'user' | 'api_key' | 'app' | 'system' | 'support';
@@ -1284,10 +1285,11 @@ function auditStatement(db: D1Database, entry: AuditEntry, whenChanged = false) 
     .prepare(
       `INSERT INTO audit_log (id, tenant_id, actor_user_id, actor_type, actor_app_id, actor_key_id, action,
          target, details, ip, created_at)
-       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${whenChanged ? ' WHERE changes() = 1' : ''}`,
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${whenChanged ? ' WHERE changes() = 1' : ''}
+       ${entry.id === undefined ? '' : 'ON CONFLICT(id) DO NOTHING'}`,
     )
     .bind(
-      ulid(entry.now),
+      entry.id ?? ulid(entry.now),
       entry.tenantId,
       entry.actorUserId,
       entry.actorType,

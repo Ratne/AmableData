@@ -45,7 +45,7 @@ describe.each([
       expect(client.getNegotiatedProtocolVersion()).toBe(revision);
       expect(client.getServerVersion()).toMatchObject({ name: 'amabledata', version: '1.0.0' });
       const { tools } = await client.listTools();
-      expect(tools).toHaveLength(74);
+      expect(tools).toHaveLength(75);
       expect(tools.map(({ name }) => name)).toContain('create_contact');
 
       const created = await client.callTool({

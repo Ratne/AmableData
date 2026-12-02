@@ -13,7 +13,12 @@ import {
   botBreakdownFilterError,
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
-import { emailReferenceTool, emailTemplateSpecs, previewEmailSpec } from './tools/email';
+import {
+  emailReferenceTool,
+  emailTemplateSpecs,
+  previewEmailSpec,
+  sendTestEmailTool,
+} from './tools/email';
 import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
@@ -101,8 +106,7 @@ function errorHint(
     return 'Conflict with the current state (revision, status or a duplicate): re-read the record and retry.';
   if (status === 422)
     return 'Validation failed: see details, then fix the arguments (describe_operation shows the schema).';
-  if (status === 429)
-    return 'Rate limit reached (600 requests per minute per key): wait retry_after seconds.';
+  if (status === 429) return 'Rate limit reached. Wait before retrying.';
   return null;
 }
 
@@ -175,6 +179,14 @@ export async function runOperation(
   const body = (typeof data === 'object' && data !== null ? data : { message: data }) as JsonObject;
   const code = typeof body['error'] === 'string' ? body['error'] : null;
   const missing = Array.isArray(body['missing']) ? body['missing'].map(String) : null;
+  const retryMs = body['retryAfterMs'];
+  const retryAfter =
+    result.retryAfter ??
+    (result.status === 429 && typeof retryMs === 'number' ? Math.ceil(retryMs / 1000) : null);
+  const hint =
+    result.status === 429 && retryAfter !== null
+      ? `Rate limit reached. Wait ${retryAfter} seconds before retrying.`
+      : errorHint(result.status, code, missing);
   return text(
     {
       status: result.status,
@@ -182,10 +194,8 @@ export async function runOperation(
       ...(op.module === 'email' && body['details'] === undefined && body['info'] !== undefined
         ? { details: body['info'] }
         : {}),
-      ...(result.retryAfter === null ? {} : { retry_after: result.retryAfter }),
-      ...(errorHint(result.status, code, missing) === null
-        ? {}
-        : { hint: errorHint(result.status, code, missing) }),
+      ...(retryAfter === null ? {} : { retry_after: retryAfter }),
+      ...(hint === null ? {} : { hint }),
     },
     true,
   );
@@ -1073,6 +1083,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     emailReferenceTool,
     formBuilderTool,
     validateFormTool(catalog),
+    sendTestEmailTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

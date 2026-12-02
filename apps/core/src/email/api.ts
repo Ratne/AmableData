@@ -32,6 +32,7 @@ import { audit, getAuth, type AppEnv } from '../middleware';
 import { callMail } from './http';
 import { hideRenderedEmailSubject } from './subject-visibility';
 import { emailPreviewContext } from './liquid-api';
+import { sendTestEmail } from './test-send';
 
 /** Email REST v2 routes (templates, snippets, suppressions, messages, settings), relative to /api/v2/t/{slug}. */
 export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -123,11 +124,7 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) =>
       c.json(
-        await callMail(c, 'templates.testSend', {
-          id: c.req.valid('param').id,
-          data: c.req.valid('json'),
-          callerId: getAuth(c).user.id,
-        }),
+        await sendTestEmail(c, 'templates.testSend', c.req.valid('param').id, c.req.valid('json')),
         200,
       ),
   );
