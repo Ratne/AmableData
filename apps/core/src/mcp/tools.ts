@@ -448,7 +448,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     name: 'upload_media',
     operation: 'PUT /media',
     title: 'Upload an image for the pages',
-    hint: 'Returns url: use it in media controls ({ url }) or in <img src> of HTML pages.',
+    hint: 'Returns url: use it in media controls ({ url }) or in <img src> of HTML pages. The MCP request limit is 4 MiB. A 3 MiB file already fills it in base64 before JSON overhead.',
   },
 ];
 

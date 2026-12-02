@@ -382,6 +382,72 @@ describe('MCP wire contract', () => {
     });
   });
 
+  it('rejects a declared body over 4 MiB before parsing JSON', async () => {
+    const res = await app.request(
+      `${ORIGIN}${MCP}`,
+      {
+        method: 'POST',
+        headers: {
+          ...bearer(fullKey),
+          'content-type': 'application/json',
+          'content-length': String(4 * 1024 * 1024 + 1),
+        },
+        body: '{',
+      },
+      h.env,
+    );
+    expect(res.status).toBe(413);
+    expect(res.headers.get('content-type')).toMatch(/^application\/json\b/);
+    expect(await res.json()).toMatchObject({
+      jsonrpc: '2.0',
+      id: null,
+      error: { message: expect.stringContaining('4 MiB') },
+    });
+  });
+
+  it.each([
+    [0, 200],
+    [1, 413],
+  ])('counts actual body bytes without Content-Length at 4 MiB + %i', async (extra, status) => {
+    const body = JSON.stringify(rpc('ping', { padding: 'é' }));
+    const bytes = new TextEncoder().encode(body).byteLength;
+    const request = new Request(`${ORIGIN}${MCP}`, {
+      method: 'POST',
+      headers: { ...bearer(fullKey), 'content-type': 'application/json' },
+      body: ' '.repeat(4 * 1024 * 1024 - bytes + extra) + body,
+    });
+    expect(request.headers.get('content-length')).toBeNull();
+    const response = await app.request(request, undefined, h.env);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-type')).toMatch(/^application\/json\b/);
+    if (extra === 0) {
+      expect(await response.json()).toEqual({ jsonrpc: '2.0', id: 'request', result: {} });
+    } else {
+      expect(await response.json()).toMatchObject({
+        id: null,
+        error: { message: expect.stringContaining('4 MiB') },
+      });
+    }
+  });
+
+  it('accepts 20 batch messages and rejects 21 with a JSON error', async () => {
+    const messages = Array.from({ length: 21 }, (_, id) => rpc('ping', {}, id));
+    const boundary = await h.client().post(MCP, messages.slice(0, 20), bearer(fullKey));
+    expect(boundary.status).toBe(200);
+    expect(boundary.body).toEqual(
+      messages.slice(0, 20).map(({ id }) => ({ jsonrpc: '2.0', id, result: {} })),
+    );
+
+    const over = await h.client().post(MCP, messages, bearer(fullKey));
+    expect(over.status).toBe(400);
+    expect(over.headers.get('content-type')).toMatch(/^application\/json\b/);
+    expect(over.body).toMatchObject({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: expect.stringContaining('20 messages') },
+    });
+  });
+
   it.each([
     [{ jsonrpc: '2.0', id: 'request' }, 400, null, -32600],
     [rpc('unknown/method'), 200, 'request', -32601],

@@ -1,7 +1,9 @@
 import {
   createMcpHandler,
+  DEFAULT_MAX_REQUEST_BODY_SIZE,
   isLegacyRequest,
   ProtocolErrorCode,
+  readRequestBody,
   WebStandardStreamableHTTPServerTransport,
 } from '@modelcontextprotocol/server';
 import type { Context, Hono } from 'hono';
@@ -15,6 +17,7 @@ import { prepareToolSchemas } from './factory';
 /** Newest first; an unknown client version gets the newest one. */
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
+const MAX_BATCH_MESSAGES = 20;
 type JsonRpcId = string | number | null;
 
 interface JsonRpcRequest {
@@ -152,12 +155,26 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
   app.post('/mcp/t/:slug', async (c) => {
     let payload: unknown;
     try {
-      payload = await c.req.json();
+      const body = await readRequestBody(c.req.raw, DEFAULT_MAX_REQUEST_BODY_SIZE);
+      if (body.tooLarge) {
+        return c.json(
+          {
+            jsonrpc: '2.0',
+            id: null,
+            error: { code: -32000, message: 'Request body must not exceed 4 MiB' },
+          },
+          413,
+        );
+      }
+      payload = JSON.parse(body.text);
     } catch {
       return invalidRpc(c, -32700, 'Parse error');
     }
     const batch = Array.isArray(payload) ? payload : null;
     const messages: unknown[] = batch ?? [payload];
+    if (messages.length > MAX_BATCH_MESSAGES) {
+      return invalidRpc(c, -32600, `Batch must not exceed ${MAX_BATCH_MESSAGES} messages`);
+    }
     if (messages.length === 0 || !messages.every(hasRpcEnvelope)) {
       return invalidRpc(c, -32600, 'Invalid JSON-RPC request');
     }
