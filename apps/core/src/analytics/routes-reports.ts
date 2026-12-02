@@ -32,6 +32,7 @@ import { getTenant, requirePermission, tenantDb, type AppEnv } from '../middlewa
 import type { CrmResult } from '../crm/ops';
 import type { CrmJourneyFacts } from './crm-ops';
 import { contactJourney } from './journey';
+import { restrictEmailActivitySubjects } from '../email/subject-visibility';
 import { runTenantSync } from './runtime';
 import {
   clearEmail,
@@ -294,7 +295,8 @@ export function registerReportRoutes(api: OpenAPIHono<AppEnv>): void {
       })) as CrmResult<CrmJourneyFacts>;
       if (!facts.ok) throw new CrmError('validation_failed', facts.error.message);
       if (!facts.value.exists) throw new CrmError('not_found', 'contact not found');
-      return c.json(await contactJourney(ns, tenantId, contactId, facts.value, limit), 200);
+      const visible = { ...facts.value, activities: restrictEmailActivitySubjects(c, facts.value.activities) };
+      return c.json(await contactJourney(ns, tenantId, contactId, visible, limit), 200);
     },
   );
 

@@ -23,6 +23,7 @@ import type { Context } from 'hono';
 import { restrictFormActivityFields } from '../../forms/api/shared';
 import { callEngine } from '../../automation/api/routes';
 import { callMail } from '../../email/http';
+import { restrictEmailActivitySubjects } from '../../email/subject-visibility';
 import { validateAndApply } from '../../apps/validate-hook';
 import { defer, getAuth, getTenant, type AppEnv } from '../../middleware';
 import { callCrm, crmRoute, json, jsonBody } from './core';
@@ -275,7 +276,10 @@ export function registerContactRoutes(app: OpenAPIHono<AppEnv>): void {
         id: c.req.valid('param').id,
         ...c.req.valid('query'),
       });
-      return c.json({ ...timeline, data: restrictFormActivityFields(c, timeline.data) }, 200);
+      return c.json({
+        ...timeline,
+        data: restrictEmailActivitySubjects(c, restrictFormActivityFields(c, timeline.data)),
+      }, 200);
     },
   );
 

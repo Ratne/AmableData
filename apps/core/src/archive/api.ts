@@ -9,6 +9,7 @@ import type { Permission } from '@amable/core';
 import type { Context } from 'hono';
 import { callCrm, crmRoute, json } from '../crm/api/core';
 import { callMail } from '../email/http';
+import { restrictEmailActivitySubjects } from '../email/subject-visibility';
 import { restrictFormActivityFields } from '../forms/api/shared';
 import { csvStream } from '../reports/csv';
 import { audit, type AppEnv } from '../middleware';
@@ -64,7 +65,7 @@ async function archivedTimeline(c: Ctx, subject: Subject, id: string, before: st
   const lastMonth = page.at(-1)?.month ?? null;
   const more = months.length > page.length || truncated;
   return {
-    data: restrictFormActivityFields(c, data.slice(0, TIMELINE_MAX_EVENTS)),
+    data: restrictEmailActivitySubjects(c, restrictFormActivityFields(c, data.slice(0, TIMELINE_MAX_EVENTS))),
     next_before: more ? lastMonth : null,
   };
 }

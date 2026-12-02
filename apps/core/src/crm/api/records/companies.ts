@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import { restrictEmailActivitySubjects } from '../../../email/subject-visibility';
 import {
   activitySchema,
   companySchema,
@@ -97,14 +98,13 @@ export function registerCompaniesRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema, query: pageQuerySchema },
       responses: { 200: json(pageOf(activitySchema), 'Activities, newest first') },
     }),
-    async (c) =>
-      c.json(
-        await callCrm(c, 'timeline', {
-          subject: 'company',
-          id: c.req.valid('param').id,
-          ...c.req.valid('query'),
-        }),
-        200,
-      ),
+    async (c) => {
+      const timeline = await callCrm(c, 'timeline', {
+        subject: 'company',
+        id: c.req.valid('param').id,
+        ...c.req.valid('query'),
+      });
+      return c.json({ ...timeline, data: restrictEmailActivitySubjects(c, timeline.data) }, 200);
+    },
   );
 }

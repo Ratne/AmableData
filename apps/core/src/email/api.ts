@@ -30,6 +30,7 @@ import { crmRoute, json, jsonBody } from '../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
 import { audit, getAuth, type AppEnv } from '../middleware';
 import { callMail } from './http';
+import { hideRenderedEmailSubject } from './subject-visibility';
 import { emailPreviewContext } from './liquid-api';
 
 /** Email REST v2 routes (templates, snippets, suppressions, messages, settings), relative to /api/v2/t/{slug}. */
@@ -247,11 +248,18 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema, query: pageQuerySchema },
       responses: { 200: json(emailMessagePageSchema, 'A page of messages, newest first') },
     }),
-    async (c) =>
-      c.json(
-        await callMail(c, 'messages.byContact', { contactId: c.req.valid('param').id, ...c.req.valid('query') }),
+    async (c) => {
+      const page = await callMail(c, 'messages.byContact', {
+        contactId: c.req.valid('param').id,
+        ...c.req.valid('query'),
+      });
+      return c.json(
+        hideRenderedEmailSubject(c)
+          ? { ...page, data: page.data.map((message) => ({ ...message, subject: null })) }
+          : page,
         200,
-      ),
+      );
+    },
   );
   app.openapi(
     crmRoute('emails:send_single', {
@@ -281,7 +289,10 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema },
       responses: { 200: json(emailMessageSchema, 'The message') },
     }),
-    async (c) => c.json(await callMail(c, 'messages.get', c.req.valid('param')), 200),
+    async (c) => {
+      const message = await callMail(c, 'messages.get', c.req.valid('param'));
+      return c.json(hideRenderedEmailSubject(c) ? { ...message, subject: null } : message, 200);
+    },
   );
   app.openapi(
     crmRoute('contacts:read', {
