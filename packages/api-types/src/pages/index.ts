@@ -98,6 +98,34 @@ export const landingPageDetailSchema = landingPageSchema.extend({
 });
 export type LandingPageDetail = z.infer<typeof landingPageDetailSchema>;
 
+export const validatePageSchema = z
+  .strictObject({
+    document: builderDocumentJsonSchema.optional(),
+    page_id: idSchema
+      .describe('Validate this page’s saved draft. Supply either page_id or document.')
+      .optional(),
+  })
+  .refine((value) => (value.document === undefined) !== (value.page_id === undefined), {
+    message: 'Supply either document or page_id.',
+  });
+export type ValidatePageInput = z.infer<typeof validatePageSchema>;
+
+const pageIssueSchema = z.object({ path: z.string(), message: z.string() });
+export const pageWarningSchema = pageIssueSchema.extend({ hint: z.string() });
+export const validatePageResponseSchema = z.object({
+  valid: z.boolean(),
+  errors: z.array(pageIssueSchema),
+  warnings: z.array(pageWarningSchema),
+  stats: z.object({
+    nodes: z.number().int(),
+    depth: z.number().int(),
+    bytes: z.number().int().describe('UTF-8 bytes of the normalized document, or zero when invalid.'),
+    fonts: z.array(z.string()),
+    embeds: z.array(z.string()),
+    has_raw_html: z.boolean(),
+  }),
+});
+
 export const listPagesQuerySchema = z.object({
   ...listQuery,
   q: z.string().trim().max(200).optional(),

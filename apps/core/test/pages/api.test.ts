@@ -1,5 +1,7 @@
 import { ROLES, type Role } from '@amable/core';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import * as analyticsRuntime from '../../src/analytics/runtime';
+import { fakeEngineNamespace } from '../automation/helpers';
 import { app } from '../../src/app';
 import { EditLock } from '../../src/edit-lock/lock';
 import { fakeEditSessions } from '../helpers/edit-lock';
@@ -245,6 +247,96 @@ describe('pages REST v2', () => {
     const preview = await clients.viewer.get(`${BASE}/pages/${pageId}/preview`);
     expect(String(preview.body['html'])).toContain('<h2 class="b-heading">Hi</h2>');
     expect(String(preview.body['html'])).toContain('<meta name="robots" content="noindex,nofollow"/>');
+  });
+
+  it('validates input or stored drafts without changing the saved revision', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Validate draft',
+      path: '/validate-draft',
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body['id']);
+    const path = `${BASE}/pages/${id}`;
+    const validate = `${BASE}/pages/validate`;
+    const document = { body: [{ id: 'hero', type: 'container', settings: { _direction: 'row' } }] };
+    const checked = await clients.viewer.post(validate, { document });
+    expect(checked).toMatchObject({
+      status: 200,
+      body: {
+        valid: true,
+        errors: [],
+        warnings: [
+          {
+            path: 'document.body.0.settings._direction',
+            hint: 'Move "_direction" to styles[].props.',
+          },
+        ],
+        stats: { nodes: 1, depth: 1, has_raw_html: false },
+      },
+    });
+    expect(await clients.viewer.post(validate, { page_id: id })).toMatchObject({
+      status: 200,
+      body: { valid: true },
+    });
+    const invalid = { body: [{ id: 'x', type: 'unknown-widget' }] };
+    const save = await owner.request('PUT', `${path}/draft`, {
+      document: invalid,
+      base_revision: 1,
+    });
+    expect(save.status).toBe(422);
+    expect(await clients.viewer.post(validate, { document: invalid })).toMatchObject({
+      status: 200,
+      body: { valid: false, errors: save.body['details'], warnings: [] },
+    });
+    expect(await owner.get(path)).toMatchObject({ status: 200, body: { draft_revision: 1 } });
+    expect((await clients.viewer.post(validate, { page_id: id, document })).status).toBe(422);
+    expect((await clients.viewer.post(validate, {})).status).toBe(422);
+    expect((await clients.viewer.post(validate, { page_id: 'missing' })).status).toBe(404);
+  });
+
+  it('does not store idempotency results or start background jobs for page validation', async () => {
+    const owner = clients.owner;
+    await stepUp(h, owner);
+    const key = await owner.post('/api/t/acme/api-keys', {
+      name: 'Page validation fixture',
+      scopes: ['pages:read'],
+    });
+    expect(key.status).toBe(201);
+
+    const sync = vi.spyOn(analyticsRuntime, 'runTenantSync').mockResolvedValue(null);
+    const engine = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
+    const kick = vi.fn().mockResolvedValue(undefined);
+    const getEngine = engine.get.bind(engine);
+    const lookup = vi.spyOn(engine, 'get').mockImplementation(
+      (id, options) => Object.assign(getEngine(id, options), { kick }),
+    );
+    const env = { ...h.env, ENGINE: engine, ANALYTICS: {} as Harness['env']['ANALYTICS'] };
+    const pending: Promise<unknown>[] = [];
+    const executionCtx = { waitUntil: (promise: Promise<unknown>) => pending.push(promise) };
+    const validate = (body: object) => app.request(`${ORIGIN}${BASE}/pages/validate`, {
+      method: 'POST',
+      headers: {
+        authorization: `Bearer ${String(key.body['key'])}`,
+        'content-type': 'application/json',
+        'idempotency-key': 'page-validation-fixture',
+      },
+      body: JSON.stringify(body),
+    }, env, executionCtx as unknown as ExecutionContext);
+    try {
+      const saved = await validate({ page_id: pageId });
+      expect(saved.status).toBe(200);
+      expect(await saved.json()).toMatchObject({ valid: true });
+      const inline = await validate({ document: { body: [{ id: 'hero', type: 'container' }] } });
+      expect(inline.status).toBe(200);
+      expect(await inline.json()).toMatchObject({ valid: true, stats: { nodes: 1 } });
+      expect(sync).not.toHaveBeenCalled();
+      expect(kick).not.toHaveBeenCalled();
+    } finally {
+      await Promise.all(pending);
+      lookup.mockRestore();
+      sync.mockRestore();
+    }
   });
 
   it('rejects invalid publish and restore bodies and accepts an omitted body', async () => {

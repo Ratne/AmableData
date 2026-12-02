@@ -22,12 +22,29 @@ export type BuilderValidation =
   | { ok: true; document: BuilderDocument }
   | { ok: false; issues: BuilderIssue[] };
 
+function firstTooDeep(nodes: unknown, path: string, depth: number): string | undefined {
+  if (!Array.isArray(nodes) || nodes.length === 0) return undefined;
+  if (depth > BUILDER_LIMITS.maxDepth) return path + ".0";
+  for (const [i, node] of nodes.entries()) {
+    if (node === null || typeof node !== "object") continue;
+    const below = firstTooDeep(node.children, path + "." + i + ".children", depth + 1);
+    if (below !== undefined) return below;
+  }
+  return undefined;
+}
+
 /**
  * Validate stored/incoming JSON as a builder document: the Zod schema plus the
  * structural rules the schema cannot express (known widget types, unique node
  * ids, only containers/popups have children, size and depth limits).
  */
 export function validateBuilderDocument(json: unknown): BuilderValidation {
+  // Bound recursion before the recursive schema sees the input tree.
+  const body = typeof json === "object" && json !== null && "body" in json ? json.body : undefined;
+  const tooDeep = firstTooDeep(body, "body", 1);
+  if (tooDeep !== undefined) {
+    return { ok: false, issues: [{ path: tooDeep, message: `nesting deeper than ${BUILDER_LIMITS.maxDepth}` }] };
+  }
   const parsed = builderDocumentSchema.safeParse(json);
   if (!parsed.success) {
     return {
@@ -41,7 +58,7 @@ export function validateBuilderDocument(json: unknown): BuilderValidation {
   const issues: BuilderIssue[] = [];
   const ids = new Set<string>();
   let count = 0;
-  const walk = (nodes: ElementNode[], path: string, depth: number) => {
+  const walk = (nodes: ElementNode[], path: string) => {
     nodes.forEach((n, i) => {
       const at = `${path}.${i}`;
       count++;
@@ -53,14 +70,10 @@ export function validateBuilderDocument(json: unknown): BuilderValidation {
       if (n.children.length > 0 && def && !def.isContainer) {
         issues.push({ path: `${at}.children`, message: `"${n.type}" cannot have children` });
       }
-      if (depth > BUILDER_LIMITS.maxDepth) {
-        issues.push({ path: at, message: `nesting deeper than ${BUILDER_LIMITS.maxDepth}` });
-        return;
-      }
-      walk(n.children, `${at}.children`, depth + 1);
+      walk(n.children, `${at}.children`);
     });
   };
-  walk(parsed.data.body, "body", 1);
+  walk(parsed.data.body, "body");
   if (count > BUILDER_LIMITS.maxNodes) {
     issues.push({ path: "body", message: `more than ${BUILDER_LIMITS.maxNodes} nodes` });
   }

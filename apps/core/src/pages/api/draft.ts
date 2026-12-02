@@ -4,14 +4,35 @@ import {
   pagePreviewSchema,
   savePageDraftResponseSchema,
   savePageDraftSchema,
+  validatePageResponseSchema,
+  validatePageSchema,
 } from '@amable/api-types';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { getTenant, type AppEnv } from '../../middleware';
 import { edgeOrigin } from '../../env';
-import { pagesTag, pageIdParam, renderDraft } from './shared';
+import { errorJson, pagesTag, pageIdParam, renderDraft } from './shared';
 
 export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
+  router.openapi(
+    crmRoute('pages:read', {
+      method: 'post',
+      path: '/pages/validate',
+      tags: pagesTag,
+      summary: 'Check a supplied page document or a saved draft without saving it',
+      request: { body: jsonBody(validatePageSchema) },
+      responses: {
+        200: json(validatePageResponseSchema, 'Validation errors, authoring warnings and document statistics'),
+        404: errorJson('Page not found'),
+        422: errorJson('Supply exactly one of document and page_id'),
+      },
+    }),
+    async (c) => {
+      const slug = getTenant(c).tenant.slug;
+      const workspaceMediaBase = `${edgeOrigin(c.env)}/m/${slug}/`;
+      return c.json(await callCrm(c, 'pages.validate', { ...c.req.valid('json'), workspaceMediaBase }), 200);
+    },
+  );
   router.openapi(
     crmRoute('pages:write', {
       method: 'put',

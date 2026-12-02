@@ -5,11 +5,13 @@ import type {
   PageVersion,
   PublishPageInput,
   UpdatePageInput,
+  ValidatePageInput,
 } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
 import {
   emptyBuilderDocument,
   isHtmlDocument,
+  lintBuilderDocument,
   sanitizeBuilderDocument,
   utf8Bytes,
   validatePageDocument,
@@ -142,6 +144,46 @@ export function parseDocument(input: unknown, path = 'document'): PageDocument {
     throw new CrmError('payload_too_large', `document larger than ${MAX_DOCUMENT_BYTES} bytes`);
   }
   return clean;
+}
+
+export function validatePage(
+  ctx: CrmContext,
+  input: ValidatePageInput & { workspaceMediaBase: string },
+) {
+  const raw =
+    input.page_id === undefined
+      ? input.document
+      : parseJson<unknown>(getPageRow(ctx, input.page_id).draft, null);
+  let document: PageDocument;
+  try {
+    document = parseDocument(raw);
+  } catch (error) {
+    if (
+      !(error instanceof CrmError) ||
+      !['validation_failed', 'payload_too_large'].includes(error.code)
+    )
+      throw error;
+    return {
+      valid: false,
+      errors: error.details ?? [{ path: 'document', message: error.message }],
+      warnings: [],
+      stats: {
+        nodes: 0,
+        depth: 0,
+        bytes: 0,
+        fonts: [],
+        embeds: [],
+        has_raw_html: isHtmlDocument(raw),
+      },
+    };
+  }
+  const { warnings, stats } = lintBuilderDocument(document, input.workspaceMediaBase);
+  return {
+    valid: true,
+    errors: [],
+    warnings: warnings.map((warning) => ({ ...warning, path: `document.${warning.path}` })),
+    stats,
+  };
 }
 
 function storedDocument(json: string): PageDocument {

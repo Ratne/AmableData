@@ -599,6 +599,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Validate a page document or saved draft",
+    },
+    "inputSchemaSha256": "8d57e96d70cabd448e463b1b5092e7e0cf82f0697ad7e845870d4f57dc797950",
+    "name": "validate_page",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": false,
       "openWorldHint": false,
       "readOnlyHint": false,

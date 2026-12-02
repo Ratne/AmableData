@@ -16,6 +16,7 @@ import * as pages from './pages';
 export const pagesOps = {
   'pages.list': pages.listPages,
   'pages.get': pages.getPage,
+  'pages.validate': pages.validatePage,
   'pages.create': pages.createPage,
   'pages.update': pages.updatePage,
   'pages.delete': pages.deletePage,

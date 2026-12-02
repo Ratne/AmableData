@@ -868,6 +868,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         q: 'Catalog',
         columns: ['given_name', 'custom.reference'],
       },
+      'publishing.post_pages_validate': { page_id: String(page['id']) },
       'email.post_liquid_preview': {
         template: '{{ contact.custom.reference }}',
         contact_id: contactId,

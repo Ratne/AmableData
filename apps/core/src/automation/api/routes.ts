@@ -45,7 +45,7 @@ import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../e
 import { registerFolderRoutes } from '../../folders/routes';
 import type { Env } from '../../env';
 import type { AutomationOpInput, AutomationOpName, AutomationOpOutput } from '../ops';
-import { isAutomationPreviewRequest } from './preview-request';
+import { isReadOnlyPreviewPost } from '../../crm/api/read-only-post';
 
 /** Stub of the tenant's Engine DO (tenant id comes from the verified context only). */
 function engineStub(env: Env, tenantId: string): DurableObjectStub<Engine> {
@@ -119,7 +119,7 @@ function automationKick(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     if (c.req.method === 'GET' || c.req.method === 'HEAD' || c.res.status >= 400) return;
-    if (isAutomationPreviewRequest(c.req.method, c.req.path)) return;
+    if (isReadOnlyPreviewPost(c.req.method, c.req.path)) return;
     const tenant = c.get('tenant');
     if (tenant === undefined) return;
     try {

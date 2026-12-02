@@ -14,6 +14,7 @@ import {
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 import { emailReferenceTool } from './tools/email';
+import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
@@ -470,6 +471,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   { name: 'list_reports', operation: 'GET /reports', title: 'List reports' },
   { name: 'run_report', operation: 'POST /reports/{reportId}/run', title: 'Run a report' },
   { name: 'list_pages', operation: 'GET /pages', title: 'List landing pages' },
+  pageValidationSpec,
   {
     name: 'create_page',
     operation: 'POST /pages',

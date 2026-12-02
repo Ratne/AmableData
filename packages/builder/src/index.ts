@@ -12,4 +12,5 @@ export * from './phosphor';
 export * from './widgets';
 export * from './render';
 export * from './validate';
+export * from './lint';
 export * from './gateway';
