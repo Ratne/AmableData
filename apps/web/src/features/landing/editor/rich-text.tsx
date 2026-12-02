@@ -3,6 +3,7 @@ import { Button } from '@amable/ui/ui/button';
 import { Bold, Code2, Italic, Link2, List, ListOrdered, RemoveFormatting, Underline } from 'lucide-react';
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { useI18n } from '../../../i18n';
+import { sanitizePastedHtml } from './paste-html';
 
 type Command = 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList' | 'removeFormat' | 'createLink';
 
@@ -118,6 +119,15 @@ export function RichTextField({ value, onChange, disabled }: { value: string; on
           className={cn('min-h-24 px-2 py-1.5 text-sm outline-none [&_a]:underline [&_ol]:list-decimal [&_ol]:pl-5 [&_ul]:list-disc [&_ul]:pl-5', disabled && 'opacity-60')}
           onInput={emit}
           onBlur={emit}
+          onPaste={(e) => {
+            // Text copied from other sites carries their CSS and classes: keep only text and basic structure.
+            e.preventDefault();
+            const html = e.clipboardData.getData('text/html');
+            const text = e.clipboardData.getData('text/plain');
+            if (html) document.execCommand('insertHTML', false, sanitizePastedHtml(html));
+            else if (text) document.execCommand('insertText', false, text);
+            emit();
+          }}
         />
       )}
     </div>
