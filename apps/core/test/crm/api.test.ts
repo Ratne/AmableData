@@ -39,6 +39,36 @@ beforeAll(async () => {
 });
 
 describe('REST v2 access control', () => {
+  it('lists workspace members with email only for callers with users:manage', async () => {
+    await stepUp(h, owner);
+    const makeKey = async (scopes: string[]) => {
+      const key = await owner.post('/api/t/acme/api-keys', { name: 'Directory test', scopes });
+      expect(key.status).toBe(201);
+      return { authorization: `Bearer ${String(key.body['key'])}` };
+    };
+    const client = h.client();
+    const scoped = await makeKey(['contacts:read']);
+    const manager = await makeKey(['contacts:read', 'users:manage']);
+    const unrelated = await makeKey(['tasks:read']);
+    const response = await client.get(`${BASE}/members`, scoped);
+    expect(response.status).toBe(200);
+    expect(response.body['data']).toEqual(
+      expect.arrayContaining([expect.objectContaining({ name: null, role: 'owner' })]),
+    );
+    expect(response.body['data']).toHaveLength(3);
+    expect(JSON.stringify(response.body)).not.toMatch(/email|example\.com/);
+    const managed = await client.get(`${BASE}/members`, manager);
+    expect(managed.body['data']).toEqual(
+      expect.arrayContaining([expect.objectContaining({ email: 'owner@example.com', name: null })]),
+    );
+    expect((await client.get(`${BASE}/members`, unrelated)).status).toBe(403);
+    expect((await client.get('/api/v2/t/other/members', scoped)).status).toBe(404);
+    const { body } = await client.get('/api/v2/openapi.json');
+    expect(body['paths']).toMatchObject({
+      '/members': { get: { 'x-amable-permission': 'contacts:read' } },
+    });
+  });
+
   it('requires authentication', async () => {
     const res = await h.client().get(`${BASE}/contacts`);
     expect(res.status).toBe(401);

@@ -10,6 +10,7 @@ import {
   type JsonObject,
 } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
+import { listMembersSpec } from './tools/crm';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -450,6 +451,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     title: 'Upload an image for the pages',
     hint: 'Returns url: use it in media controls ({ url }) or in <img src> of HTML pages. The MCP request limit is 4 MiB. A 3 MiB file already fills it in base64 before JSON overhead.',
   },
+  listMembersSpec,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {

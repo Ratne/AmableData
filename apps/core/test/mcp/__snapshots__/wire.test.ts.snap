@@ -684,6 +684,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "ebff626032440ea5ce51ee318d18ebe69cd8817a0a51b71699c9628fca9b309f",
     "name": "upload_media",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List workspace members",
+    },
+    "inputSchemaSha256": "83a6300ef679e11e0d7f1de12a09aa898eb406f09f8fe5b61bf48220955d0651",
+    "name": "list_members",
+  },
 ]
 `;
 
@@ -700,5 +711,6 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > rea
   "search_companies",
   "global_search",
   "list_tasks",
+  "list_members",
 ]
 `;
