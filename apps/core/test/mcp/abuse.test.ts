@@ -1,8 +1,24 @@
-import { beforeAll, expect, it } from 'vitest';
+import { generateApiKey } from '@amable/auth';
+import type { Permission } from '@amable/core';
+import { Hono } from 'hono';
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { app } from '../../src/app';
+import {
+  insertApiKey,
+  removeMembership,
+  revokeApiKey,
+  updateMembershipRole,
+} from '../../src/auth/store';
+import { catalog } from '../../src/mcp/catalog';
+import { dispatch, type DispatchTarget } from '../../src/mcp/dispatch';
+import { mountMcpServer } from '../../src/mcp/server';
+import { buildTools } from '../../src/mcp/tools';
+import { authServices, type AppEnv } from '../../src/middleware';
 import {
   addMember,
   createHarness,
   login,
+  ORIGIN,
   seedTenant,
   seedUser,
   stepUp,
@@ -54,3 +70,267 @@ it.each(['2025', '2026'] as const)(
     }
   },
 );
+
+const operations = catalog();
+const curated = buildTools(operations).flatMap(({ definition, operation }) =>
+  operation === null ? [] : [{ name: definition.name, operation }],
+);
+const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+const toolCall = (name: string, args = {}, id = name) => ({
+  jsonrpc: '2.0',
+  id,
+  method: 'tools/call',
+  params: { name, arguments: args },
+});
+
+interface ToolResult {
+  content: [{ type: 'text'; text: string }];
+  isError: boolean;
+}
+
+async function agentKey(
+  h: Harness,
+  tenantId: string,
+  creatorId: string,
+  scopes: readonly Permission[],
+  expiresAt?: number,
+) {
+  const { key, hash, prefix } = await generateApiKey('agent');
+  const id = await insertApiKey(h.env.DB, {
+    tenantId,
+    createdBy: creatorId,
+    name: 'F11.2 fixture',
+    kind: 'agent',
+    policy: '{}',
+    now: h.clock.now,
+    scopes,
+    hash,
+    prefix,
+    expiresAt: expiresAt ?? null,
+  });
+  return { key, id };
+}
+
+describe('MCP defensive authorization', () => {
+  const classes = [
+    ['publish', 'publishing.post_pages_id_publish'],
+    ['outbound', 'email.post_contacts_id_emails'],
+    ['irreversible', 'crm.post_orders_id_payments'],
+    ['money', 'crm.post_orders_id_refunds'],
+    ['admin', 'crm.post_pipelines'],
+    ['secret', 'crm.get_automations_id_signing_secret'],
+  ] as const;
+  const local = new Hono<AppEnv>();
+  const dispatched: string[] = [];
+  let keyA: string;
+  let keyB: string;
+
+  local.use('*', authServices());
+  mountMcpServer(local, () => async (request) => {
+    const slug = new URL(request.url).pathname.split('/')[4]!;
+    dispatched.push(slug);
+    return Response.json({ content: `fixture-data-for-${slug}` });
+  });
+
+  beforeAll(async () => {
+    const [a, b] = await Promise.all([seedTenant(h, 'fixture-a'), seedTenant(h, 'fixture-b')]);
+    const creator = await seedUser(h, { email: 'mcp-fixture-owner@example.test' });
+    await addMember(h, creator.id, a.id, 'owner');
+    await addMember(h, creator.id, b.id, 'owner');
+    const scopes = new Set<Permission>(['contacts:read']);
+    for (const [, id] of classes) {
+      const { permission, permissionAny } = operations.byId.get(id)!;
+      if (permission !== null) scopes.add(permission);
+      for (const alternative of permissionAny ?? []) scopes.add(alternative);
+    }
+    keyA = (await agentKey(h, a.id, creator.id, [...scopes])).key;
+    keyB = (await agentKey(h, b.id, creator.id, [...scopes])).key;
+  });
+
+  beforeEach(() => {
+    dispatched.length = 0;
+  });
+
+  const post = (slug: string, key: string, body: unknown) =>
+    local.request(
+      `${ORIGIN}/mcp/t/${slug}`,
+      {
+        method: 'POST',
+        headers: { ...bearer(key), 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      },
+      h.env,
+    );
+
+  const allowed = (slug: string, id = 'search_contacts') => ({
+    jsonrpc: '2.0',
+    id,
+    result: {
+      isError: false,
+      content: [{ type: 'text', text: JSON.stringify({ content: `fixture-data-for-${slug}` }) }],
+    },
+  });
+
+  it('binds every curated tool and call_operation to the key workspace', async () => {
+    const search = toolCall('search_contacts');
+    for (const [slug, ownKey] of [
+      ['fixture-a', keyA],
+      ['fixture-b', keyB],
+    ] as const) {
+      const response = await post(slug, ownKey, search);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual(allowed(slug));
+    }
+    expect(dispatched.splice(0)).toEqual(['fixture-a', 'fixture-b']);
+
+    const calls = [
+      ...curated.map(({ name }) => toolCall(name)),
+      toolCall('call_operation', { id: 'crm.get_contacts' }),
+    ];
+    for (const call of calls) {
+      const response = await post('fixture-b', keyA, call);
+      expect.soft(response.status, call.id).toBe(404);
+      expect.soft(await response.json(), call.id).toEqual({ error: 'tenant_not_found' });
+    }
+    expect(dispatched.splice(0)).toEqual([]);
+  });
+
+  it.each(classes)('keeps %s denied in single calls and a mixed batch', async (riskClass, id) => {
+    const operation = operations.byId.get(id)!;
+    const pathParams = Object.fromEntries(
+      operation.pathParams.map(({ name }) => [name, 'fixture']),
+    );
+    const calls = [
+      ...curated
+        .filter((tool) => tool.operation === operation)
+        .map(({ name }) => toolCall(name, pathParams)),
+      toolCall('call_operation', { id, path_params: pathParams }),
+    ];
+    const error = riskClass === 'secret' ? 'secret_operation_not_allowed' : 'risk_class_disabled';
+    const singles = [];
+    for (const call of calls) {
+      const response = await post('fixture-a', keyA, call);
+      expect(response.status).toBe(200);
+      const envelope = (await response.json()) as { result: ToolResult };
+      expect(envelope).toEqual({
+        jsonrpc: '2.0',
+        id: call.id,
+        result: { isError: true, content: [{ type: 'text', text: expect.any(String) }] },
+      });
+      expect(JSON.parse(envelope.result.content[0].text)).toMatchObject({
+        error,
+        class: riskClass,
+      });
+      singles.push(envelope);
+    }
+    expect(dispatched.splice(0)).toEqual([]);
+
+    const batch = await post('fixture-a', keyA, [
+      toolCall('search_contacts', {}, 'allowed-first'),
+      ...calls,
+      toolCall('search_contacts', {}, 'allowed-last'),
+    ]);
+    expect(batch.status).toBe(200);
+    expect(await batch.json()).toEqual([
+      allowed('fixture-a', 'allowed-first'),
+      ...singles,
+      allowed('fixture-a', 'allowed-last'),
+    ]);
+    expect(dispatched.splice(0)).toEqual(['fixture-a', 'fixture-a']);
+  });
+});
+
+it('requires every catalog operation path parameter before dispatch', async () => {
+  const target: DispatchTarget = {
+    origin: ORIGIN,
+    slug: 'fixture-a',
+    requestId: null,
+    authorization: '',
+    fetcher: async () => {
+      throw new Error('incomplete path reached the fetcher');
+    },
+  };
+  for (const operation of operations.operations) {
+    if (operation.transport === 'websocket') continue;
+    for (const missing of operation.pathParams) {
+      const pathParams = Object.fromEntries(
+        operation.pathParams
+          .filter(({ name }) => name !== missing.name)
+          .map(({ name }) => [name, 'fixture']),
+      );
+      await expect(dispatch(target, operation, { pathParams }), operation.id).rejects.toMatchObject(
+        {
+          code: 'missing_path_param',
+          message: expect.stringContaining(`"${missing.name}"`),
+        },
+      );
+    }
+  }
+});
+
+describe('MCP agent key lifecycle', () => {
+  let tenantId: string;
+  let ownerId: string;
+  let creatorId: string;
+  const path = '/api/mcp/t/fixture-lifecycle';
+  const read = toolCall('search_contacts');
+  const write = toolCall('create_contact', { given_name: 'Lifecycle fixture' });
+  const issue = (issuedBy: string, expiresAt?: number) =>
+    agentKey(h, tenantId, issuedBy, ['contacts:read', 'contacts:write'], expiresAt);
+  const call = (key: string, request = read) => h.client().post(path, request, bearer(key));
+  const expectValid = async (key: string) => {
+    const response = await call(key);
+    expect(response.status).toBe(200);
+    expect(response.body.result).toMatchObject({ isError: false });
+  };
+  const expectInvalid = async (key: string) => {
+    const response = await call(key);
+    expect(response.status).toBe(401);
+    expect(response.body).toEqual({ error: 'invalid_api_key' });
+    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer\b/);
+  };
+
+  beforeAll(async () => {
+    tenantId = (await seedTenant(h, 'fixture-lifecycle')).id;
+    ownerId = (await seedUser(h, { email: 'mcp-lifecycle-owner@example.test' })).id;
+    creatorId = (await seedUser(h, { email: 'mcp-lifecycle-creator@example.test' })).id;
+    await addMember(h, ownerId, tenantId, 'owner');
+    await addMember(h, creatorId, tenantId, 'owner');
+  });
+
+  it('rejects the same agent key at its expiration', async () => {
+    const { key } = await issue(ownerId, h.clock.now + 1);
+    await expectValid(key);
+    h.clock.advance(1);
+    await expectInvalid(key);
+  });
+
+  it('rejects the same agent key after revocation', async () => {
+    const { key, id } = await issue(ownerId);
+    await expectValid(key);
+    expect(await revokeApiKey(h.env.DB, tenantId, id, h.clock.now, ownerId)).toBe(true);
+    await expectInvalid(key);
+  });
+
+  it('applies creator demotion and removal to an already issued agent key', async () => {
+    const { key } = await issue(creatorId);
+    await expectValid(key);
+    const created = await call(key, write);
+    expect(created.status).toBe(200);
+    expect(created.body.result).toMatchObject({ isError: false });
+
+    expect(await updateMembershipRole(h.env.DB, tenantId, creatorId, 'viewer')).toBe(true);
+    await expectValid(key);
+    const denied = await call(key, write);
+    expect(denied.status).toBe(200);
+    const result = denied.body.result as ToolResult;
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'forbidden',
+      missing: ['contacts:write'],
+    });
+
+    expect(await removeMembership(h.env.DB, tenantId, creatorId)).toBe(true);
+    await expectInvalid(key);
+  });
+});
