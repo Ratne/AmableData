@@ -34,6 +34,13 @@ export async function decryptSubmission(
   const parsed = JSON.parse(await box.decrypt(ciphertext, submissionAd(tenantId, submissionId))) as Partial<SubmissionContent>;
   return {
     values: parsed.values ?? {},
+    ...(Object.hasOwn(parsed, 'ordinaryValueKeys')
+      ? {
+          ordinaryValueKeys: Array.isArray(parsed.ordinaryValueKeys)
+            ? parsed.ordinaryValueKeys.filter((key) => typeof key === 'string')
+            : [],
+        }
+      : {}),
     tracking: parsed.tracking ?? {},
     meta: submissionMetaSchema.parse(parsed.meta ?? {}),
   };

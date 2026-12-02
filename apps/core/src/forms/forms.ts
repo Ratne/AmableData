@@ -13,6 +13,7 @@ import {
   type FormDefinition,
 } from '@amable/forms';
 import type { CrmContext } from '../crm/context';
+import { loadFieldDefs } from '../crm/custom-fields/repo';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { assertRef } from '../crm/refs';
@@ -236,15 +237,60 @@ export function restoreForm(ctx: CrmContext, input: { id: string }): Form {
   return getForm(ctx, { id: row.id });
 }
 
+/** Classifies fields using their form flag and mapped contact field's current definition. */
+export function classifySubmissionFields(ctx: CrmContext, fields: FormDefinition['fields']) {
+  const custom = new Map<string, ReturnType<typeof loadFieldDefs>[number]>(
+    fields.some((field) => field.map_to?.startsWith('custom.'))
+      ? loadFieldDefs(ctx, 'contact').map((field) => [`custom.${field.key}`, field] as const)
+      : [],
+  );
+  const sensitive: string[] = [];
+  const ordinary: string[] = [];
+  const legacyOrdinary: Record<string, number> = Object.create(null);
+  for (const field of fields) {
+    const mapped = field.map_to?.startsWith('custom.') ? custom.get(field.map_to) : undefined;
+    if (field.sensitive || mapped?.sensitive) {
+      sensitive.push(field.key);
+      continue;
+    }
+    if (field.map_to?.startsWith('custom.') && mapped === undefined) continue;
+    ordinary.push(field.key);
+    if (mapped === undefined || mapped.createdAt === mapped.updatedAt)
+      legacyOrdinary[field.key] = mapped?.createdAt ?? 0;
+  }
+  return { sensitive, ordinary, legacyOrdinary };
+}
+
+/** A missing or unreadable definition cannot establish which submitted keys were ordinary. */
+export function submissionFieldPolicy(ctx: CrmContext, input: { formId: string }) {
+  const row = ctx.db.all<FormRow>(`SELECT * FROM form_forms WHERE id = ?`, input.formId)[0];
+  if (row === undefined) return null;
+  const { ordinary, legacyOrdinary } = classifySubmissionFields(ctx, storedDefinition(row).fields);
+  return {
+    ordinary,
+    legacyOrdinary: row.created_at === row.updated_at ? legacyOrdinary : {},
+    formCreatedAt: row.created_at,
+  };
+}
+
 /** Form as seen by the public: only active, non-archived forms exist. */
 export function publicForm(
   ctx: CrmContext,
-  input: { id: string },
-): { id: string; name: string; definition: FormDefinition } {
+  input: { id: string; includeSubmissionPolicy?: boolean },
+) {
   const row = ctx.db.all<FormRow>(
     `SELECT * FROM form_forms WHERE id = ? AND deleted_at IS NULL AND archived_at IS NULL AND status = 'active'`,
     input.id,
   )[0];
   if (row === undefined) throw new CrmError('not_found', 'form not found');
-  return { id: row.id, name: row.name, definition: storedDefinition(row) };
+  const definition = storedDefinition(row);
+  const ordinaryValueKeys = input.includeSubmissionPolicy
+    ? classifySubmissionFields(ctx, definition.fields).ordinary
+    : undefined;
+  return {
+    id: row.id,
+    name: row.name,
+    definition,
+    ...(ordinaryValueKeys === undefined ? {} : { ordinaryValueKeys }),
+  };
 }

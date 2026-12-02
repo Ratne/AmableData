@@ -40,6 +40,7 @@ export function preAuthenticated(): MiddlewareHandler<AppEnv> {
 
     c.set('auth', caller.auth);
     c.set('tenant', caller.tenant);
+    c.set('mcpDispatch', true);
     registerMcpCacheMask(request, responseSecrets);
     if (caller.auth.kind === 'app') return withAppApiMetrics(c, caller.auth.app, next);
     return next();

@@ -147,6 +147,7 @@ export async function callCrm<K extends CrmOpName>(
 
 // ------------------------------------------------------------- idempotency
 
+const SEALED_IDEMPOTENCY_BODY = 'sealed-idempotency:';
 const IDEMPOTENCY_KEY_RE = /^[\x21-\x7e]{1,255}$/;
 /** Responses worth replaying: success and deterministic client errors. */
 const NON_REPLAYABLE = new Set([401, 403, 429]);
@@ -172,8 +173,15 @@ export function idempotency(): MiddlewareHandler<AppEnv> {
     const body = await c.req.raw.clone().text();
     const requestHash = await sha256Hex(`${c.req.method} ${new URL(c.req.url).pathname}\n${body}`);
     const begin = await callCrm(c, 'idempotency.begin', { key, requestHash });
+    const ad = `idempotency:${getTenant(c).tenant.id}:${key}:${requestHash}`;
+    const box = c.get('services').secretBox;
+    const encryption = c.get('idempotentResponseEncryption');
     if (begin.state === 'replay') {
-      return new Response(begin.body, {
+      const replay =
+        encryption !== undefined && begin.body.startsWith(SEALED_IDEMPOTENCY_BODY)
+          ? await box.decrypt(begin.body.slice(SEALED_IDEMPOTENCY_BODY.length), ad)
+          : begin.body;
+      return new Response(replay, {
         status: begin.status,
         headers: { 'content-type': 'application/json', 'idempotent-replayed': 'true' },
       });
@@ -201,7 +209,11 @@ export function idempotency(): MiddlewareHandler<AppEnv> {
     if (status >= 500 || NON_REPLAYABLE.has(status)) {
       await callCrm(c, 'idempotency.abort', { key });
     } else {
-      const body = maskCachedMcpResponse(c.req.raw, await c.res.clone().text());
+      const response = await c.res.clone().text();
+      const body =
+        encryption === 'read_write' && c.res.ok
+          ? SEALED_IDEMPOTENCY_BODY + (await box.encrypt(response, ad))
+          : maskCachedMcpResponse(c.req.raw, response);
       await callCrm(c, 'idempotency.complete', { key, status, body });
     }
   };

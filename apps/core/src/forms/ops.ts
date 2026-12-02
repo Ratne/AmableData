@@ -18,6 +18,7 @@ export const formsOps = {
   'forms.archive': forms.archiveForm,
   'forms.restore': forms.restoreForm,
   'forms.public': forms.publicForm,
+  'forms.submissionFieldPolicy': forms.submissionFieldPolicy,
   // submissions
   'forms.storeSubmission': submissions.storeSubmission,
   'forms.loadSubmission': submissions.loadSubmission,

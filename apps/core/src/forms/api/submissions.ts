@@ -1,4 +1,5 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
+import type { MiddlewareHandler } from 'hono';
 import {
   archivedMonthsSchema,
   archivedSubmissionsParamSchema,
@@ -24,10 +25,28 @@ import type { DeliveryRow, SubmissionRow } from '../submissions';
 import {
   submissionsTag,
   serializeSubmission,
+  readSubmissionPolicy,
+  restrictReprocessedSubmission,
+  restrictSubmissionValues,
   requireContactsRead,
   serializeContactSubmission,
   serializeContactSubmissionDetail,
 } from './shared';
+
+/** Keeps replay bodies encrypted at rest and applies the MCP policy to both fresh and cached DTOs. */
+export const protectSubmissionReprocess: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (c.req.method !== 'POST') return next();
+  const restricted = restrictSubmissionValues(c);
+  c.set('idempotentResponseEncryption', restricted ? 'read_write' : 'read');
+  if (!restricted) return next();
+  await next();
+  if (!c.res.ok) return;
+  const submission = formSubmissionSchema.parse(await c.res.json());
+  const body = await restrictReprocessedSubmission(c, submission);
+  const headers = new Headers(c.res.headers);
+  headers.delete('content-length');
+  c.res = Response.json(body, { status: c.res.status, headers });
+};
 
 export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -40,12 +59,14 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
       responses: { 200: json(pageOf(formSubmissionSchema), 'Submissions') },
     }),
     async (c) => {
+      const { formId } = c.req.valid('param');
       const page = await callCrm(c, 'forms.listSubmissions', {
-        formId: c.req.valid('param').formId,
+        formId,
         ...c.req.valid('query'),
       });
+      const policy = await readSubmissionPolicy(c, formId);
       const data = await Promise.all(
-        page.rows.map((r) => serializeSubmission(c, r.submission, r.deliveries)),
+        page.rows.map((r) => serializeSubmission(c, r.submission, r.deliveries, policy)),
       );
       return c.json({ data, next_cursor: page.next_cursor }, 200);
     },
@@ -62,7 +83,8 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { formId, submissionId } = c.req.valid('param');
       const found = await callCrm(c, 'forms.getSubmission', { formId, id: submissionId });
-      return c.json(await serializeSubmission(c, found.submission, found.deliveries), 200);
+      const policy = await readSubmissionPolicy(c, formId);
+      return c.json(await serializeSubmission(c, found.submission, found.deliveries, policy), 200);
     },
   );
   router.openapi(
@@ -114,12 +136,14 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
           rows.push(row);
         }
       }
+      const policy = rows.length > 0 ? await readSubmissionPolicy(c, formId) : undefined;
       const data = await Promise.all(
         rows.map((row) =>
           serializeSubmission(
             c,
             row as unknown as SubmissionRow,
             Array.isArray(row['deliveries']) ? (row['deliveries'] as DeliveryRow[]) : [],
+            policy,
           ),
         ),
       );
@@ -209,7 +233,10 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
         details: { form_id: formId },
       });
       const found = await callCrm(c, 'forms.getSubmission', { formId, id: submissionId });
-      return c.json(await serializeSubmission(c, found.submission, found.deliveries), 200);
+      return c.json(
+        await serializeSubmission(c, found.submission, found.deliveries, undefined),
+        200,
+      );
     },
   );
 }

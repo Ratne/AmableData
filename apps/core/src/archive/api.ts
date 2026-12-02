@@ -9,6 +9,7 @@ import type { Permission } from '@amable/core';
 import type { Context } from 'hono';
 import { callCrm, crmRoute, json } from '../crm/api/core';
 import { callMail } from '../email/http';
+import { restrictFormActivityFields } from '../forms/api/shared';
 import { csvStream } from '../reports/csv';
 import { audit, type AppEnv } from '../middleware';
 import { contactPartition } from './model';
@@ -62,7 +63,10 @@ async function archivedTimeline(c: Ctx, subject: Subject, id: string, before: st
   }
   const lastMonth = page.at(-1)?.month ?? null;
   const more = months.length > page.length || truncated;
-  return { data: data.slice(0, TIMELINE_MAX_EVENTS), next_before: more ? lastMonth : null };
+  return {
+    data: restrictFormActivityFields(c, data.slice(0, TIMELINE_MAX_EVENTS)),
+    next_before: more ? lastMonth : null,
+  };
 }
 
 /** Archived timeline routes of contacts, companies and opportunities (CRM router). */

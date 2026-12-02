@@ -13,7 +13,7 @@ import { emit } from '../crm/events';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
 import { getContactRow } from '../crm/contacts';
 import { decodeCursor, paginate, parseJson } from '../crm/util';
-import { getFormRow, storedDefinition } from './forms';
+import { classifySubmissionFields, getFormRow, storedDefinition } from './forms';
 import { applyToContact, type SubmissionTracking } from './mapping';
 
 export interface SubmissionRow {
@@ -59,6 +59,8 @@ export interface DeliveryRow {
 /** Decrypted content of a submission (what `ciphertext` holds). */
 export interface SubmissionContent {
   values: SubmissionValues;
+  /** Keys known to be ordinary when this encrypted payload was accepted. */
+  ordinaryValueKeys?: string[];
   tracking: Record<string, string>;
   meta: SubmissionMeta;
 }
@@ -417,18 +419,11 @@ export function getContactSubmission(
   if (meta === undefined) throw notFound('submission', input.submissionId);
   const { definition, ...rest } = meta;
   const fields = definition === null ? [] : storedDefinition({ definition }).fields;
-  const sensitiveCustom = new Set(
-    loadFieldDefs(ctx, 'contact')
-      .filter((d) => d.sensitive)
-      .map((d) => `custom.${d.key}`),
-  );
   return {
     meta: rest,
     submission: submissionRow(ctx, input.submissionId),
     fields,
-    sensitiveKeys: fields
-      .filter((f) => f.sensitive || (f.map_to !== null && sensitiveCustom.has(f.map_to)))
-      .map((f) => f.key),
+    sensitiveKeys: classifySubmissionFields(ctx, fields).sensitive,
   };
 }
 

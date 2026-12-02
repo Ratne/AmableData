@@ -66,6 +66,8 @@ export type AppEnv = {
     schemaVersion: number;
     requestId: string;
     services: AuthServices;
+    mcpDispatch?: true;
+    idempotentResponseEncryption?: 'read' | 'read_write';
     auth: AuthContext | undefined;
     tenant: TenantContext | undefined;
   };

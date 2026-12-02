@@ -115,8 +115,8 @@ function domainAllowed(
   return allowed.some((domain) => host === domain || host.endsWith(`.${domain}`));
 }
 
-async function loadPublic(ctx: GatewayContext, formId: string) {
-  return ctx.crm('forms.public', { id: formId });
+async function loadPublic(ctx: GatewayContext, formId: string, includeSubmissionPolicy = false) {
+  return ctx.crm('forms.public', { id: formId, includeSubmissionPolicy });
 }
 
 async function config(ctx: GatewayContext, input: unknown): Promise<Output<'forms.config'>> {
@@ -171,7 +171,7 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   const { formId, payload: rawPayload } = parse(submitInputSchema, input);
   const payload = parse(submitPayloadSchema, rawPayload);
   const runtime = await formsRuntime(ctx.env);
-  const form = await loadPublic(ctx, formId);
+  const form = await loadPublic(ctx, formId, true);
   const definition = form.definition;
   const submissionId = ulid(runtime.now());
 
@@ -218,6 +218,7 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   };
   const ciphertext = await encryptSubmission(runtime.secretBox, ctx.tenant.id, submissionId, {
     values: validation.values,
+    ordinaryValueKeys: form.ordinaryValueKeys ?? [],
     tracking,
     meta,
   });

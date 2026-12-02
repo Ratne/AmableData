@@ -1,10 +1,26 @@
+import { generateApiKey } from '@amable/auth';
+import { PERMISSIONS } from '@amable/core';
+import { inspect } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
-import { catalog } from '../../src/mcp/catalog';
-import { maskCachedMcpResponse, maskSecretOutput, registerMcpCacheMask } from '../../src/mcp/result';
+import { FakeAnalyticsNamespace } from '../../../edge/test/helpers';
+import { insertApiKey } from '../../src/auth/store';
+import { stripeAccountAd } from '../../src/commerce/stripe/account';
+import type { Env } from '../../src/env';
+import { formsGatewayHandlers } from '../../src/forms/gateway';
+import { catalog, type CatalogOperation } from '../../src/mcp/catalog';
+import {
+  maskCachedMcpResponse,
+  maskSecretOutput,
+  registerMcpCacheMask,
+} from '../../src/mcp/result';
 import { riskOf } from '../../src/mcp/risk';
 import { buildTools, type ToolContext } from '../../src/mcp/tools';
-import { fakeEngineNamespace } from '../automation/helpers';
+import { fakeEngineNamespace, graph, seq } from '../automation/helpers';
+import { fakeMailDbNamespace } from '../email/helpers';
+import { collectWaits, gatewayCtx, inspectableTenantDb, leadDefinition } from '../forms/helpers';
+import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
+import { fakeR2 } from '../pages/helpers';
 
 const HIDDEN = '[hidden: read it in the web app]';
 const fixtureValue = 'fixture value that must not be returned';
@@ -478,4 +494,568 @@ describe('MCP secret handling', () => {
     );
     expect(firstRest.body.secret === secondRest.body.secret).toBe(true);
   });
+});
+
+it('keeps workspace sentinels out of MCP catalog reads and observability', async () => {
+  const outbound = vi.fn(() => {
+    throw new Error('External fetch is forbidden in the MCP catalog fixture');
+  });
+  vi.stubGlobal('fetch', outbound);
+  const logs = (['error', 'warn', 'info', 'log', 'debug'] as const).map((level) =>
+    vi.spyOn(console, level).mockImplementation(() => {}),
+  );
+  try {
+    const h = await createHarness();
+    const tenants = inspectableTenantDb();
+    h.env.TENANT_DB = tenants.namespace;
+    h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
+    const analytics = new FakeAnalyticsNamespace(() => h.clock.now);
+    h.env.ANALYTICS = analytics as unknown as Env['ANALYTICS'];
+    h.env.MAIL_DB = fakeMailDbNamespace().namespace;
+    h.env.EDIT_SESSION = fakeEditSessions().namespace;
+    h.env.FILES = fakeR2();
+    h.env.EDGE_ORIGIN = 'https://catalog.example.test';
+    h.env.APP_ORIGIN = 'http://localhost';
+    const tenant = await seedTenant(h, 'acme');
+    const user = await seedUser(h, { email: 'catalog-owner@example.test' });
+    await addMember(h, user.id, tenant.id, 'owner');
+    const owner = await login(h, user.email);
+    await stepUp(h, owner);
+    const base = '/api/v2/t/acme';
+    const create = async (path: string, body: unknown) => {
+      const response = await owner.post(base + path, body);
+      expect(response.status, path).toBe(201);
+      return response.body;
+    };
+    const sensitive = 'F11.8 synthetic private contact reference';
+    const companySensitive = 'F11.8 synthetic private company reference';
+    const opportunitySensitive = 'F11.8 synthetic private opportunity reference';
+    const orderSensitive = 'F11.8 synthetic private order reference';
+    const formSensitive = 'F11.8 synthetic private submission note';
+    const automationHeader = 'F11.8 synthetic automation header';
+    const formHeader = 'F11.8 synthetic form connection header';
+    const formApiKey = 'F11.8 synthetic form connector API key';
+    const checkoutSecret = 'F11.8 synthetic checkout connection token';
+    const stripeSecret = 'F11.8 synthetic Stripe account secret';
+    const stripeWebhookSecret = 'F11.8 synthetic Stripe webhook secret';
+    const postbackToken = 'synthetic-postback-fixture';
+    const outboundToken = 'synthetic-outbound-fixture';
+    const funnelToken = 'synthetic-funnel-fixture';
+    const postbackUrl = `https://receiver.example.test/catalog-postback?token=${postbackToken}`;
+    const outboundUrl = `https://receiver.example.test/catalog-outbound?token=${outboundToken}`;
+    const funnelUrl = `https://receiver.example.test/catalog-funnel?token=${funnelToken}`;
+    const funnelHeader = 'F11.8 synthetic funnel header';
+    const contactName = 'Catalog fixture contact';
+    const field = await create('/customFields/contacts', {
+      key: 'reference',
+      label: 'Reference',
+      type: 'TEXT',
+      sensitive: true,
+    });
+    for (const entity of ['companies', 'opportunities', 'orders']) {
+      await create(`/customFields/${entity}`, {
+        key: 'reference',
+        label: 'Reference',
+        type: 'TEXT',
+        sensitive: true,
+      });
+    }
+    const contact = await create('/contacts', {
+      given_name: contactName,
+      emails: [{ email: 'catalog-contact@example.test' }],
+      custom_fields: { reference: sensitive },
+    });
+    const automation = await create('/automations', { name: 'Catalog fixture automation' });
+    const webhook = await create('/webhooks', {
+      url: 'https://receiver.example.test/catalog',
+      event_types: ['contact.created'],
+    });
+    const form = await create('/forms', {
+      name: 'Catalog fixture form',
+      definition: leadDefinition(),
+    });
+    const site = await create('/analytics/sites', {
+      name: 'Catalog fixture site',
+      hostnames: ['catalog.example.test'],
+    });
+    const contactId = String(contact.id);
+    const automationId = String(automation.id);
+    const webhookId = (webhook.endpoint as { id: string }).id;
+    const siteId = (site.site as { id: string }).id;
+    const formId = String(form.id);
+    const page = await create('/pages', { title: 'Catalog fixture page', path: '/catalog' });
+    const product = await create('/products', {
+      name: 'Catalog fixture product',
+      price_minor: 1000,
+    });
+    const checkout = await create('/checkouts', {
+      name: 'Catalog fixture checkout',
+      definition: { items: [{ id: 'item', kind: 'product', ref_id: product.id }] },
+    });
+    const company = await create('/companies', {
+      name: 'Catalog fixture company',
+      custom_fields: { reference: companySensitive },
+    });
+    const pipeline = await create('/pipelines', { name: 'Catalog fixture pipeline' });
+    const opportunity = await create('/opportunities', {
+      title: 'Catalog fixture opportunity',
+      pipeline_id: pipeline.id,
+      contact_id: contactId,
+      custom_fields: { reference: opportunitySensitive },
+    });
+    const order = await create('/orders', {
+      contact_id: contactId,
+      items: [{ product_id: product.id, quantity: 1 }],
+      custom_fields: { reference: orderSensitive },
+    });
+    const tag = await create('/tags', { name: 'Catalog fixture tag' });
+    const savedSearch = await create('/savedSearches', {
+      name: 'Catalog fixture search',
+      query: { entity: 'contact', columns: ['given_name', 'custom.reference'] },
+      shared: true,
+    });
+    const waits = collectWaits();
+    const submitted = (await formsGatewayHandlers['forms.submit']!(
+      gatewayCtx(h.env, waits.ctx, tenant),
+      {
+        formId,
+        payload: {
+          values: {
+            first_name: contactName,
+            email: 'catalog-contact@example.test',
+            notes: formSensitive,
+          },
+        },
+      },
+    )) as { submission_id: string };
+    await waits.flush();
+    const formConnection = await create(`/forms/${formId}/connections`, {
+      type: 'webhook',
+      name: 'Catalog fixture form connection',
+      config: { url: 'https://receiver.example.test/form', headers: { 'x-fixture': formHeader } },
+    });
+    const apiConnection = await create(`/forms/${formId}/connections`, {
+      type: 'docuseal',
+      name: 'Catalog fixture API connection',
+      enabled: false,
+      config: { template_id: 1, send_email: false },
+      secret: formApiKey,
+    });
+    expect(apiConnection).toMatchObject({ has_secret: true, signing_secret: null });
+    await create(`/checkouts/${String(checkout.id)}/connections`, {
+      type: 'facebook_capi',
+      name: 'Catalog fixture checkout connection',
+      config: { pixel_id: '1234567890' },
+      secret: checkoutSecret,
+    });
+    const stripeAccount = tenants.tenant(tenant.id).op('stripe.saveAccount', {
+      tenantId: tenant.id,
+      publishableKey: 'fixture-publishable-key',
+      secret: {
+        enc: await h.services.secretBox.encrypt(stripeSecret, stripeAccountAd(tenant.id, 'secret')),
+        hint: stripeSecret.slice(-4),
+      },
+      webhook: {
+        enc: await h.services.secretBox.encrypt(
+          stripeWebhookSecret,
+          stripeAccountAd(tenant.id, 'webhook'),
+        ),
+        hint: stripeWebhookSecret.slice(-4),
+      },
+    });
+    expect(stripeAccount).toMatchObject({ configured: true });
+    const draft = graph(
+      [
+        seq('sequence', [
+          {
+            id: 'http',
+            type: 'http_request',
+            method: 'POST',
+            url: 'https://receiver.example.test/automation',
+            headers: { 'x-fixture': automationHeader },
+          },
+        ]),
+      ],
+      [],
+    );
+    expect(
+      (
+        await owner.request('PUT', `${base}/automations/${automationId}/draft`, {
+          graph: draft,
+          revision: 1,
+        })
+      ).status,
+    ).toBe(200);
+    const share = await create(`/analytics/shares?site_id=${siteId}`, {
+      name: 'Catalog fixture share',
+    });
+    const trackingKey = await create(`/analytics/sites/${siteId}/keys`, {
+      name: 'Catalog fixture tracking credential',
+      scopes: ['write'],
+    });
+    const alert = await create(`/analytics/alerts?site_id=${siteId}`, {
+      name: 'Catalog fixture alert',
+      goal: 'signup',
+      webhook_url: 'https://receiver.example.test/catalog-alert',
+    });
+    const source = await create(`/analytics/traffic-sources?site_id=${siteId}`, {
+      name: 'Catalog fixture traffic source',
+      reserved_fields: {
+        campaign: { url_param: 'campaign', source_token: '{campaign}' },
+        external: { url_param: 'external', source_token: '' },
+      },
+      conversion: { postback_url: postbackUrl },
+    });
+    const funnel = await create(`/analytics/funnels-v2?site_id=${siteId}`, {
+      name: 'Catalog fixture funnel',
+      nodes: [
+        { id: 'traffic', kind: 'traffic', config: {} },
+        {
+          id: 'notify',
+          kind: 'webhook',
+          config: { url: funnelUrl, headers: { 'x-fixture': funnelHeader } },
+        },
+        { id: 'exit', kind: 'external_url', config: { url: 'https://catalog.example.test/next' } },
+      ],
+      edges: [
+        { id: 'first', from: 'traffic', to: 'notify', via: { type: 'default' } },
+        { id: 'second', from: 'notify', to: 'exit', via: { type: 'default' } },
+      ],
+    });
+    const queued = analytics.store(`site:${siteId}`).enqueueOutbound({
+      platform: 'meta',
+      connection_id: 'catalog-connection',
+      kind: 'purchase',
+      event_id: 'catalog-event',
+      payload: {
+        event_name: 'Purchase',
+        event_time: h.clock.now,
+        value_minor: 1000,
+        currency: 'EUR',
+        click_ids: {},
+        url: outboundUrl,
+      },
+    });
+    if (!queued.ok) throw new Error('Could not seed the local analytics outbound record');
+    const signing = await owner.get(`${base}/automations/${automationId}/signing-secret`);
+    expect(signing.status).toBe(200);
+    for (const [path, reference] of [
+      [`/contacts/${contactId}`, sensitive],
+      [`/companies/${String(company.id)}`, companySensitive],
+      [`/opportunities/${String(opportunity.id)}`, opportunitySensitive],
+      [`/orders/${String(order.id)}`, orderSensitive],
+    ]) {
+      expect(await owner.get(base + path)).toMatchObject({
+        status: 200,
+        body: { custom_fields: { reference } },
+      });
+    }
+    expect(
+      await owner.get(`${base}/forms/${formId}/submissions/${submitted.submission_id}`),
+    ).toMatchObject({ status: 200, body: { values: { notes: formSensitive } } });
+    const { key, hash, prefix } = await generateApiKey('agent');
+    const sentinels = {
+      sensitive,
+      formSensitive,
+      automationHeader,
+      formHeader,
+      formApiKey,
+      checkoutSecret,
+      stripeSecret,
+      stripeWebhookSecret,
+      automationSigning: signing.body.secret,
+      webhookSigning: webhook.secret,
+      siteTracking: site.secret,
+      formSigning: formConnection.signing_secret,
+      shareToken: new URL(String(share.url)).pathname.split('/').at(-1),
+      trackingKey: trackingKey.secret,
+      alertSigning: alert.webhook_secret,
+      postbackToken,
+      outboundToken,
+      companySensitive,
+      opportunitySensitive,
+      orderSensitive,
+      funnelToken,
+      funnelHeader,
+      agentKey: key,
+    };
+    for (const [label, sentinel] of Object.entries(sentinels)) {
+      expect(sentinel, label).toEqual(expect.stringMatching(/.{11,}/));
+    }
+
+    const keyId = await insertApiKey(h.env.DB, {
+      tenantId: tenant.id,
+      name: 'Catalog fixture agent',
+      prefix,
+      hash,
+      kind: 'agent',
+      policy: '{}',
+      scopes: PERMISSIONS.filter((permission) => permission !== 'contacts:read_sensitive'),
+      createdBy: user.id,
+      now: h.clock.now,
+    });
+    const client = h.client();
+    const headers = { authorization: `Bearer ${key}` };
+    const day = new Date(h.clock.now).toISOString().slice(0, 10);
+    const collectionIds: Record<string, string> = {
+      contacts: contactId,
+      automations: automationId,
+      webhooks: webhookId,
+      forms: formId,
+      sites: siteId,
+      companies: String(company.id),
+      opportunities: String(opportunity.id),
+      orders: String(order.id),
+      pipelines: String(pipeline.id),
+      tags: String(tag.id),
+      products: String(product.id),
+      pages: String(page.id),
+      checkouts: String(checkout.id),
+      savedSearches: String(savedSearch.id),
+      submissions: submitted.submission_id,
+      'traffic-sources': String(source.id),
+      'funnels-v2': String(funnel.id),
+      outbound: queued.value.id,
+    };
+    const values: Record<string, string> = {
+      site_id: siteId,
+      from: day,
+      to: day,
+      dimension: 'channel',
+      q: 'Catalog',
+      month: day.slice(0, 7),
+      contact_id: contactId,
+      reportId: 'sales_monthly',
+    };
+    const readBodies: Record<string, Record<string, unknown>> = {
+      'crm.post_search': {
+        entity: 'contact',
+        q: 'Catalog',
+        columns: ['given_name', 'custom.reference'],
+      },
+      'email.post_liquid_preview': {
+        template: '{{ contact.custom.reference }}',
+        contact_id: contactId,
+      },
+      'reports.post_reports_run': {
+        definition: {
+          source: 'orders',
+          measures: ['count'],
+          dimension: 'status',
+          date_range: { preset: 'this_year' },
+        },
+      },
+      'reports.post_reports_report_id_run': {},
+    };
+    const argumentsFor = (op: CatalogOperation) => {
+      const segments = op.path.split('/');
+      const path_params = Object.fromEntries(
+        op.pathParams.map(({ name }) => [
+          name,
+          values[name] ??
+            (name === 'entity' ? 'contacts' : undefined) ??
+            (op.id === 'crm.get_custom_fields_entity_id' && name === 'id'
+              ? String(field.id)
+              : undefined) ??
+            collectionIds[segments[segments.indexOf(`{${name}}`) - 1] ?? ''] ??
+            'fixture-id',
+        ]),
+      );
+      const query = Object.fromEntries(
+        op.queryParams.flatMap(({ name, required, schema }) => {
+          const dateTime =
+            schema.format === 'date-time' && (name === 'from' || name === 'to')
+              ? `${day}T${name === 'from' ? '00:00:00' : '23:59:59'}.000Z`
+              : undefined;
+          const value =
+            dateTime ??
+            values[name] ??
+            (name === 'entity' ? 'contact' : undefined) ??
+            (required && Array.isArray(schema.enum) ? schema.enum[0] : undefined);
+          return value === undefined ? [] : [[name, value]];
+        }),
+      );
+      const body = readBodies[op.id] ?? (op.bodyRequired ? {} : undefined);
+      return { path_params, query, body };
+    };
+    const assertClean = (value: unknown, surface: string) => {
+      const serialized = typeof value === 'string' ? value : JSON.stringify(value);
+      for (const [label, sentinel] of Object.entries(sentinels)) {
+        expect
+          .soft(serialized.includes(String(sentinel)), `${surface} contains sentinel ${label}`)
+          .toBe(false);
+      }
+    };
+    const registry = catalog();
+    const reads = registry.operations.filter(
+      (op) => op.readOnly || riskOf(op.id, registry)?.class === 'read',
+    );
+    const calls = [
+      ...reads.map((op) => ({
+        name: 'call_operation',
+        label: op.id,
+        args: { id: op.id, ...argumentsFor(op) },
+      })),
+      ...buildTools(registry)
+        .filter((tool) => tool.definition.annotations?.readOnlyHint)
+        .map(({ definition, operation: op }) => {
+          const input = op === null ? undefined : argumentsFor(op);
+          const metaArgs =
+            definition.name === 'describe_operation' ? { id: 'crm.get_contacts_id' } : {};
+          return {
+            name: definition.name,
+            label: definition.name,
+            args:
+              input === undefined
+                ? metaArgs
+                : { ...input.path_params, ...input.query, ...input.body },
+          };
+        }),
+    ];
+    const unavailable: Record<string, string[]> = {};
+    for (const [index, call] of calls.entries()) {
+      const response = await client.post(
+        '/api/mcp/t/acme',
+        {
+          jsonrpc: '2.0',
+          id: index + 1,
+          method: 'tools/call',
+          params: { name: call.name, arguments: call.args },
+        },
+        headers,
+      );
+      const result = response.body.result as { isError: boolean; content: [{ text: string }] };
+      assertClean(
+        `${JSON.stringify(response.body)}\n${result?.content?.map(({ text }) => text).join('\n')}`,
+        call.label,
+      );
+      expect(response.status, call.label).toBe(200);
+      expect(typeof result?.isError, call.label).toBe('boolean');
+      expect(result.content[0]?.text, call.label).toEqual(expect.stringMatching(/\S/));
+      if (result.isError) {
+        const { error, status } = JSON.parse(result.content[0].text);
+        const reason = status === undefined ? String(error) : `${status} ${error}`;
+        (unavailable[reason] ??= []).push(call.label);
+      }
+      if (call.label === 'whoami') {
+        expect(result.isError).toBe(false);
+        const identity = JSON.parse(result.content[0].text);
+        expect(identity).toMatchObject({
+          api_key_id: keyId,
+          permissions: expect.arrayContaining(['contacts:read', 'forms:submissions_read']),
+        });
+        expect(identity.permissions).not.toContain('contacts:read_sensitive');
+      }
+      if (call.label === 'get_contact' || call.label === 'crm.get_contacts_id') {
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          id: contactId,
+          given_name: contactName,
+          custom_fields: { reference: expect.stringMatching(/^\*+ence$/) },
+        });
+      }
+    }
+
+    const callLog = await h.env.DB.prepare('SELECT * FROM mcp_calls WHERE api_key_id = ?')
+      .bind(keyId)
+      .all();
+    expect(callLog.results).toHaveLength(calls.length);
+    assertClean(callLog.results, 'MCP call log');
+    const audit = await h.env.DB.prepare('SELECT * FROM audit_log').all();
+    expect(audit.results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ action: 'analytics.share_created' }),
+        expect.objectContaining({ action: 'reports.exported', actor_key_id: keyId }),
+      ]),
+    );
+    assertClean(audit.results, 'audit log');
+    assertClean(
+      inspect(
+        logs.flatMap((spy) => spy.mock.calls),
+        { depth: null, maxArrayLength: null, maxStringLength: null },
+      ),
+      'console logs',
+    );
+    expect(outbound).not.toHaveBeenCalled();
+    // Every call above also checks its error output. These entries lack a successful data read:
+    // 403 = agent policy, 404 = missing local records, 422 = incomplete route-specific inputs,
+    // websocket_only = MCP cannot proxy the upgrade. Unexpected failures change the snapshot.
+    expect(unavailable).toMatchInlineSnapshot(`
+      {
+        "403 risk_class_disabled": [
+          "crm.get_address_suggestions",
+          "crm.post_commerce_stripe_check",
+        ],
+        "403 secret_operation_not_allowed": [
+          "crm.get_automations_id_signing_secret",
+          "publishing.get_builder_clipboard",
+        ],
+        "404 not_found": [
+          "crm.get_notes_id",
+          "crm.get_tasks_id",
+          "crm.get_appointments_id",
+          "crm.get_imports_id",
+          "crm.get_automations_id_versions_version_id",
+          "crm.get_automations_id_enrollments_enrollment_id",
+          "crm.get_automation_folders_id",
+          "crm.get_product_categories_id",
+          "crm.get_plans_id",
+          "crm.get_promo_codes_id",
+          "crm.get_payments_id",
+          "crm.get_refunds_id",
+          "crm.get_subscriptions_id",
+          "crm.get_invoices_id",
+          "crm.get_workspace_logo",
+          "crm.get_conversations_id",
+          "crm.get_conversations_id_messages",
+          "email.get_email_templates_id",
+          "email.get_email_snippets_id",
+          "email.get_email_messages_id",
+          "email.get_broadcasts_id",
+          "email.get_broadcasts_id_estimate",
+          "email.get_broadcasts_id_stats",
+          "email.get_broadcasts_id_archive_csv",
+          "analytics.get_analytics_visitors_visitor_id",
+          "analytics.get_analytics_funnels_id",
+          "analytics.get_analytics_funnels_id_results",
+          "analytics.get_analytics_tracking_domains_id",
+          "publishing.get_booking_calendars_calendar_id",
+          "publishing.get_booking_calendars_calendar_id_availability",
+          "publishing.get_booking_calendars_calendar_id_sync",
+          "publishing.get_booking_event_types_event_type_id",
+          "publishing.get_booking_event_types_event_type_id_embed",
+          "publishing.get_booking_event_types_event_type_id_availability",
+          "publishing.get_bookings_booking_id",
+          "publishing.get_page_folders_id",
+          "publishing.get_media_id_content",
+          "publishing.get_esign_templates_template_id",
+          "publishing.get_esign_templates_template_id_document",
+          "publishing.get_esign_requests_request_id",
+          "publishing.get_esign_requests_request_id_document",
+          "publishing.get_shortlinks_id_stats",
+          "webhooks.get_webhooks_deliveries_delivery_id",
+          "get_broadcast_stats",
+          "check_availability",
+        ],
+        "422 validation_failed": [
+          "crm.get_conversations_channels_channel_templates",
+          "analytics.get_analytics_funnels_v2_id_links",
+          "publishing.get_esign_templates_template_id_pages_page_image",
+          "reports.get_custom_reports_id",
+          "reports.get_dashboards_id",
+        ],
+        "websocket_only": [
+          "crm.get_automations_id_lock",
+          "crm.get_checkouts_id_lock",
+          "email.get_email_templates_id_lock",
+          "email.get_broadcasts_id_lock",
+          "publishing.get_forms_form_id_lock",
+          "publishing.get_pages_id_lock",
+        ],
+      }
+    `);
+  } finally {
+    for (const spy of logs) spy.mockRestore();
+    vi.unstubAllGlobals();
+  }
 });

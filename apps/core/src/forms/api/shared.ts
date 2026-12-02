@@ -1,4 +1,5 @@
 import type {
+  Activity,
   AppConnectorConfig,
   ConnectorType,
   ContactSubmission,
@@ -9,6 +10,8 @@ import type {
 } from '@amable/api-types';
 import { displayValue, type SubmissionValue } from '@amable/forms';
 import type { Context } from 'hono';
+import { callCrm, CrmHttpError } from '../../crm/api/core';
+import type { CrmOpOutput } from '../../crm/ops';
 import { maskValue } from '../../crm/custom-fields/validate';
 import { CrmError, invalidMany } from '../../crm/errors';
 import { toIso } from '../../crm/util';
@@ -22,6 +25,7 @@ import {
   parseWarnings,
   type ContactSubmissionDetailRow,
   type DeliveryRow,
+  type SubmissionContent,
   type SubmissionRow,
 } from '../submissions';
 
@@ -66,8 +70,10 @@ async function openSubmission(
   values: Record<string, unknown>;
   tracking: Record<string, string>;
   error: string | null;
+  ordinaryValueKeys?: SubmissionContent['ordinaryValueKeys'] | null;
 }> {
-  if (submission.ciphertext === '') return { values: {}, tracking: {}, error: submission.error };
+  if (submission.ciphertext === '')
+    return { values: {}, tracking: {}, error: submission.error, ordinaryValueKeys: null };
   try {
     const content = await decryptSubmission(
       c.get('services').secretBox,
@@ -75,23 +81,117 @@ async function openSubmission(
       submission.id,
       submission.ciphertext,
     );
-    return { values: content.values, tracking: content.tracking, error: submission.error };
+    return {
+      values: content.values,
+      tracking: content.tracking,
+      error: submission.error,
+      ordinaryValueKeys: content.ordinaryValueKeys,
+    };
   } catch {
     return {
       values: {},
       tracking: {},
       error: submission.error ?? 'submission could not be decrypted',
+      ordinaryValueKeys: null,
     };
   }
+}
+
+type SubmissionFieldPolicy = CrmOpOutput<'forms.submissionFieldPolicy'>;
+
+export function restrictSubmissionValues(c: Ctx): boolean {
+  return c.get('mcpDispatch') === true && !getTenant(c).can('contacts:read_sensitive');
+}
+
+/** Activity snapshots do not carry the field policy of the submitted values. */
+export function restrictFormActivityFields(c: Ctx, activities: Activity[]): Activity[] {
+  return restrictSubmissionValues(c)
+    ? activities.map((activity) =>
+        activity.type === 'form.submitted' && Object.hasOwn(activity.data, 'fields')
+          ? { ...activity, data: { ...activity.data, fields: {} } }
+          : activity,
+      )
+    : activities;
+}
+
+export async function readSubmissionPolicy(
+  c: Ctx,
+  formId: string,
+): Promise<SubmissionFieldPolicy | undefined> {
+  return restrictSubmissionValues(c)
+    ? callCrm(c, 'forms.submissionFieldPolicy', { formId })
+    : undefined;
+}
+
+function visibleSubmissionKeys(
+  policy: SubmissionFieldPolicy,
+  createdAt: number,
+  ordinaryValueKeys: SubmissionContent['ordinaryValueKeys'] | null,
+): ReadonlySet<string> {
+  if (policy === null || ordinaryValueKeys === null) return new Set();
+  if (ordinaryValueKeys !== undefined) {
+    const ordinaryAtAcceptance = new Set(ordinaryValueKeys);
+    return new Set(policy.ordinary.filter((key) => ordinaryAtAcceptance.has(key)));
+  }
+  // Old ciphertext has no field policy. Use only definitions that predate the
+  // submission with no recorded edit. Unknown fields are kept private.
+  return new Set(
+    Object.entries(policy.legacyOrdinary)
+      .filter(([, since]) => Math.max(since, policy.formCreatedAt) < createdAt)
+      .map(([key]) => key),
+  );
+}
+
+function restrictFormSubmission(
+  submission: FormSubmission,
+  visible: ReadonlySet<string>,
+): FormSubmission {
+  return {
+    ...submission,
+    values: Object.fromEntries(
+      Object.entries(submission.values).filter(([key]) => visible.has(key)),
+    ),
+    // Diagnostics are free-form and can quote submitted values.
+    error: null,
+    warnings: [],
+    deliveries: submission.deliveries.map((delivery) => ({
+      ...delivery,
+      request: null,
+      response: null,
+    })),
+  };
+}
+
+/** Reprocess replies and replays use the same policy for their stored submission. */
+export async function restrictReprocessedSubmission(
+  c: Ctx,
+  submission: FormSubmission,
+): Promise<FormSubmission> {
+  const found = await callCrm(c, 'forms.getSubmission', {
+    formId: submission.form_id,
+    id: submission.id,
+  }).catch((error: unknown) => {
+    if (error instanceof CrmHttpError && error.shape.status === 404) return null;
+    throw error;
+  });
+  const policy = await readSubmissionPolicy(c, submission.form_id);
+  if (found === null || policy === undefined) return restrictFormSubmission(submission, new Set());
+  const { values, ordinaryValueKeys } = await openSubmission(c, found.submission);
+  const visible = visibleSubmissionKeys(policy, found.submission.created_at, ordinaryValueKeys);
+  return restrictFormSubmission(
+    submission,
+    new Set([...visible].filter((key) => Object.hasOwn(values, key))),
+  );
 }
 
 export async function serializeSubmission(
   c: Ctx,
   submission: SubmissionRow,
   deliveries: DeliveryRow[],
+  policy: SubmissionFieldPolicy | undefined,
 ): Promise<FormSubmission> {
-  const { values, tracking, error } = await openSubmission(c, submission);
-  return {
+  const { values, tracking, error, ordinaryValueKeys } = await openSubmission(c, submission);
+  const dto: FormSubmission = {
     id: submission.id,
     form_id: submission.form_id,
     status: submission.status,
@@ -118,6 +218,12 @@ export async function serializeSubmission(
     processed_at: toIso(submission.processed_at),
     deliveries: deliveries.map(serializeDelivery),
   };
+  return policy === undefined
+    ? dto
+    : restrictFormSubmission(
+        dto,
+        visibleSubmissionKeys(policy, submission.created_at, ordinaryValueKeys),
+      );
 }
 
 /** The contact routes are read through the forms permissions; the contact itself must be readable too. */
@@ -159,7 +265,12 @@ export async function serializeContactSubmissionDetail(
   found: ContactSubmissionDetailRow,
 ): Promise<ContactSubmissionDetail> {
   const { submission, fields } = found;
-  const { values, tracking, error } = await openSubmission(c, submission);
+  const { values, tracking, error, ordinaryValueKeys } = await openSubmission(c, submission);
+  const policy = await readSubmissionPolicy(c, submission.form_id);
+  const visible =
+    policy === undefined
+      ? undefined
+      : visibleSubmissionKeys(policy, submission.created_at, ordinaryValueKeys);
   const mask = !getTenant(c).can('contacts:read_sensitive');
   const sensitive = new Set(found.sensitiveKeys);
   const byKey = new Map(fields.map((f) => [f.key, f]));
@@ -172,12 +283,14 @@ export async function serializeContactSubmissionDetail(
     const value = values[key];
     if (!isSubmissionValue(value)) continue;
     const field = byKey.get(key);
-    const masked = mask && sensitive.has(key);
+    const masked = visible === undefined ? mask && sensitive.has(key) : !visible.has(key);
     entries.push({
       key,
       label: field?.label || key,
       value: masked
-        ? (maskValue(value) ?? '')
+        ? visible === undefined
+          ? (maskValue(value) ?? '')
+          : ''
         : typeof value === 'boolean'
           ? value
           : displayValue(field, value),
@@ -186,8 +299,8 @@ export async function serializeContactSubmissionDetail(
   }
   return {
     ...serializeContactSubmission(found.meta),
-    error,
-    warnings: parseWarnings(submission),
+    error: visible === undefined ? error : null,
+    warnings: visible === undefined ? parseWarnings(submission) : [],
     entries,
     tracking,
     source: {

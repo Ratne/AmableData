@@ -20,6 +20,7 @@ import {
   type Contact,
 } from '@amable/api-types';
 import type { Context } from 'hono';
+import { restrictFormActivityFields } from '../../forms/api/shared';
 import { callEngine } from '../../automation/api/routes';
 import { callMail } from '../../email/http';
 import { validateAndApply } from '../../apps/validate-hook';
@@ -268,15 +269,14 @@ export function registerContactRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema, query: pageQuerySchema },
       responses: { 200: json(pageOf(activitySchema), 'Activities, newest first') },
     }),
-    async (c) =>
-      c.json(
-        await callCrm(c, 'timeline', {
-          subject: 'contact',
-          id: c.req.valid('param').id,
-          ...c.req.valid('query'),
-        }),
-        200,
-      ),
+    async (c) => {
+      const timeline = await callCrm(c, 'timeline', {
+        subject: 'contact',
+        id: c.req.valid('param').id,
+        ...c.req.valid('query'),
+      });
+      return c.json({ ...timeline, data: restrictFormActivityFields(c, timeline.data) }, 200);
+    },
   );
 
   app.openapi(

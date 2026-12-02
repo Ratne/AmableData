@@ -33,6 +33,7 @@ import { mountReportsApi } from './reports/routes';
 import { mountDevelopersApi } from './developers/mount';
 import { mountMcpServer, selfFetcher } from './mcp/server';
 import { preAuthenticated } from './mcp/preauth';
+import { protectSubmissionReprocess } from './forms/api/submissions';
 import { mountOpsApi } from './ops/routes';
 import { ensureInstallationMigrated } from './migrate';
 import { mountPlatformApi } from './platform/mount';
@@ -87,6 +88,10 @@ mountAutomationApi(app);
 // Web analytics: CRM → analytics sync after mutating v2 requests (before the CRM routes).
 app.use('/v2/t/:slug/*', analyticsKick());
 // CRM REST v2 under /api/v2/t/:slug (same central guards) + /api/v2/openapi.json.
+app.use(
+  '/v2/t/:slug/forms/:formId/submissions/:submissionId/reprocess',
+  protectSubmissionReprocess,
+);
 mountCrmApi(app);
 // Marketplace apps' REST surface and the GDPR routes that reach every app (same v2 guards).
 app.route('/v2/t/:slug/apps', appApiRoutes);
