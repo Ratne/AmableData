@@ -297,6 +297,26 @@ describe('sensitive values and ordinary CRM fields', () => {
     vaultId = create('vault', true);
   });
 
+  it.each([['job_title'], ['email'], ['company_name'], ['address.line1'], ['custom.plain'], ['custom.missing']] as const)(
+    'rejects a new sensitive mapping to %s',
+    (target) => {
+      const definition = withField(secretField(target)).fields.filter((f) => f.id === 'sec');
+      expect(() => t.op('forms.create', { name: 'New', definition: { fields: definition } })).toThrow(
+        expect.objectContaining({
+          shape: expect.objectContaining({
+            code: 'validation_failed',
+            details: [
+              {
+                path: 'definition.fields.0.map_to',
+                message: expect.stringMatching(/"private_note" is sensitive/),
+              },
+            ],
+          }),
+        }),
+      );
+    },
+  );
+
   it('accepts sensitive mappings to sensitive custom fields and ordinary mappings anywhere', () => {
     const saved = t.op('forms.update', {
       id: form.id,
@@ -306,6 +326,31 @@ describe('sensitive values and ordinary CRM fields', () => {
     const result = submit({ email: 'a@example.test', private_note: secret, p: 'ordinary' });
     expect(t.op('contacts.get', { id: result.contactId ?? '' }).custom_fields).toEqual({ vault: secret, plain: 'ordinary' });
     expect(JSON.parse(submissionOf(result.id).warnings)).toEqual([]);
+  });
+
+  it('keeps unrelated edits of a historical mapping possible, not changes to the mapping itself', () => {
+    const historical = withField(secretField('job_title'));
+    storeHistorical(historical);
+    const save = (definition: unknown) =>
+      t.op('forms.update', { id: form.id, data: { definition: definition as typeof historical } });
+
+    expect(t.op('forms.update', { id: form.id, data: { name: 'Renamed' } }).name).toBe('Renamed');
+    save({ ...withField(secretField('job_title', { label: 'New label' })), settings: { submit_label: 'Send' } });
+    expect(() => save(withField(secretField('website')))).toThrow(/validation_failed/);
+    expect(() => save(withField(secretField('job_title', { id: 'other' })))).toThrow(/validation_failed/);
+    expect(() => t.op('forms.duplicate', { id: form.id })).toThrow(/validation_failed/);
+    save(withField(secretField('custom.vault')));
+    // The fixed mapping is the new baseline: the historical one cannot come back.
+    expect(() => save(withField(secretField('job_title')))).toThrow(/validation_failed/);
+    expect(t.op('forms.duplicate', { id: form.id }).status).toBe('inactive');
+  });
+
+  it('rejects marking a field sensitive while it is mapped to an ordinary attribute', () => {
+    const open = withField(secretField('job_title', { sensitive: false }));
+    t.op('forms.update', { id: form.id, data: { definition: open } });
+    expect(() =>
+      t.op('forms.update', { id: form.id, data: { definition: withField(secretField('job_title')) } }),
+    ).toThrow(/validation_failed/);
   });
 
   it('skips only the unsafe writes of a historical form and keeps the existing CRM values', () => {

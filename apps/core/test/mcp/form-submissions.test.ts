@@ -256,7 +256,8 @@ it('keeps ordinary values after a policy change when their acceptance snapshot s
     ...definition,
     fields: definition.fields.map((field) => ({
       ...field,
-      sensitive: field.key === 'email',
+      // A sensitive field cannot stay mapped to an ordinary CRM attribute.
+      ...(field.key === 'email' ? { sensitive: true, map_to: null } : {}),
     })),
   };
   expect((await owner.patch(`${base}/forms/${formId}`, { definition: changed })).status).toBe(200);
@@ -285,9 +286,20 @@ it('masks a value saved to a sensitive custom field unless the MCP key can read 
   expect(JSON.stringify(restricted)).not.toContain(values.reference);
 });
 
-it('reprocesses a historical unsafe mapping through MCP without writing it', async () => {
-  const { h, owner, db, formId, fieldId, definition, submit, headersFor, call, operation } =
-    await setup();
+it('refuses an unsafe mapping through MCP and reprocesses a historical one without writing it', async () => {
+  const {
+    h,
+    owner,
+    db,
+    formId,
+    fieldId,
+    definition,
+    submit,
+    headersFor,
+    call,
+    operation,
+    requestTool,
+  } = await setup();
   const unsafe = {
     ...definition,
     fields: definition.fields.map((field) =>
@@ -296,6 +308,17 @@ it('reprocesses a historical unsafe mapping through MCP without writing it', asy
     crm: { update_policy: 'overwrite' as const },
   };
   const headers = await headersFor();
+  const refused = await requestTool(
+    'call_operation',
+    { id: 'publishing.post_forms', body: { name: 'Unsafe', definition: unsafe } },
+    headers,
+  );
+  expect(refused.body.result).toMatchObject({ isError: true });
+  const index = unsafe.fields.findIndex((field) => field.key === 'notes');
+  expect(JSON.stringify(refused.body.result)).toContain(
+    `definition.fields.${String(index)}.map_to`,
+  );
+
   // Held before processing, then its form carries a mapping saved before the rule
   // and the custom field it was sent to becomes ordinary.
   const submissionId = await submit({ hp: 'autofilled' });

@@ -87,6 +87,25 @@ export function unsafeMappings(
   return suspects.filter((field) => !allowed.has(field.map_to));
 }
 
+/** Rejects new or changed unsafe mappings; one already stored as is never blocks unrelated edits. */
+function assertSafeMappings(
+  ctx: CrmContext,
+  fields: FormDefinition['fields'],
+  stored: FormDefinition['fields'] = [],
+): void {
+  const unsafe = unsafeMappings(ctx, fields).filter(
+    (field) =>
+      !stored.some((old) => old.id === field.id && old.map_to === field.map_to && old.sensitive),
+  );
+  if (unsafe.length === 0) return;
+  throw invalidMany(
+    unsafe.map((field) => ({
+      path: `definition.fields.${String(fields.indexOf(field))}.map_to`,
+      message: `"${field.key}" is sensitive: map it to a custom field marked as sensitive, or remove the mapping`,
+    })),
+  );
+}
+
 export function getFormRow(ctx: CrmContext, id: string): FormRow {
   const row = ctx.db.all<FormRow>(`SELECT * FROM form_forms WHERE id = ? AND deleted_at IS NULL`, id)[0];
   if (row === undefined) throw notFound('form', id);
@@ -173,6 +192,7 @@ export function createForm(
   const definition =
     input.definition === undefined ? defaultFormDefinition(input.locale ?? 'en') : parseDefinition(input.definition);
   assertCrmRefs(ctx, definition);
+  assertSafeMappings(ctx, definition.fields);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
@@ -204,6 +224,7 @@ export function updateForm(ctx: CrmContext, input: { id: string; data: UpdateFor
   if (input.data.definition !== undefined) {
     const definition = parseDefinition(input.data.definition);
     assertCrmRefs(ctx, definition);
+    assertSafeMappings(ctx, definition.fields, storedDefinition(row).fields);
     sets.push('definition = ?');
     values.push(JSON.stringify(definition));
   }
@@ -231,6 +252,7 @@ export function deleteForm(ctx: CrmContext, input: { id: string }): { id: string
 /** Copies name and definition; connections (and their secrets) are not copied. */
 export function duplicateForm(ctx: CrmContext, input: { id: string; name?: string }): Form {
   const row = getFormRow(ctx, input.id);
+  assertSafeMappings(ctx, storedDefinition(row).fields);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
