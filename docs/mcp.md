@@ -12,7 +12,8 @@ DNS records. This applies to every kind on the shared connect and disconnect
 routes. Agent keys also need `outbound` for operations that connect, check or
 disconnect Analytics tracking domains, delete Analytics sites, or connect and
 disconnect advertising accounts through a provider. All refunds through MCP,
-including manual refunds, require both `money` and `outbound` for agent keys.
+including manual refunds, require both `money` and `outbound` for agent keys. Changes
+to sender settings used by queued email require both `admin` and `outbound`.
 
 CRM writes made with an agent key without `outbound` still save changes and
 update the workspace timeline and analytics. Events from those writes skip

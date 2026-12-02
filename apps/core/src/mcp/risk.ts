@@ -445,7 +445,11 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'outbound',
     reason: 'Send one email to a contact (queued; same checks as automations).',
   },
-  'email.patch_email_settings': { class: 'admin', reason: 'Update sender settings.' },
+  'email.patch_email_settings': {
+    class: 'admin',
+    reason: 'Update sender settings used by queued deliveries.',
+    external: true,
+  },
   'email.post_email_settings_resume': {
     class: 'admin',
     reason: 'Lift an automatic sending suspension.',

@@ -213,6 +213,7 @@ describe('MCP agent policy', () => {
     ['analytics.post_analytics_ads_connections_platform_cancel', 'admin'],
     ['analytics.delete_analytics_ads_connections_id', 'admin'],
     ['crm.post_orders_id_refunds', 'money'],
+    ['email.patch_email_settings', 'admin'],
   ] as const;
 
   function externalOperationInput(id: string) {
@@ -227,6 +228,9 @@ describe('MCP agent policy', () => {
         : {}),
       ...(id === 'crm.post_orders_id_refunds'
         ? { body: { amount_minor: 100, stripe: false } }
+        : {}),
+      ...(id === 'email.patch_email_settings'
+        ? { body: { reply_to: 'support@example.test' } }
         : {}),
     };
   }
