@@ -1,6 +1,6 @@
 import { isHtmlDocument, type BuilderDocumentInput, type ElementNode, type PageDocument } from '@amable/builder';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createTestTenant, type TestTenant } from '../crm/helpers';
+import { createTestTenant, outbox as allEvents, type TestTenant } from '../crm/helpers';
 
 let t: TestTenant;
 
@@ -46,6 +46,58 @@ function errorCode(fn: () => unknown): string {
 }
 
 describe('pages ops', () => {
+  it('leaves the draft, live version, version history and events unchanged on stale revisions', () => {
+    const page = t.op('pages.create', {
+      title: 'Revisions',
+      path: '/revisions',
+      document: doc('First'),
+    });
+    expect(
+      t.op('pages.saveDraft', { id: page.id, document: doc('Second'), base_revision: 1 }),
+    ).toEqual({
+      ok: true,
+      draft_revision: 2,
+    });
+    expect(t.op('pages.publish', { id: page.id, base_revision: 1 })).toEqual({
+      ok: false,
+      error: 'stale_draft',
+      draft_revision: 2,
+    });
+    expect(t.op('pages.get', { id: page.id })).toMatchObject({
+      status: 'draft',
+      draft_revision: 2,
+    });
+    expect(t.op('pages.versions', { id: page.id }).data).toEqual([]);
+    expect(allEvents(t)).toEqual([]);
+
+    const published = t.op('pages.publish', { id: page.id, base_revision: 2 });
+    if ('ok' in published) throw new Error('Expected the current draft to be published');
+    expect(published.version.version).toBe(1);
+    expect(
+      t.op('pages.saveDraft', { id: page.id, document: doc('Third'), base_revision: 2 }),
+    ).toEqual({
+      ok: true,
+      draft_revision: 3,
+    });
+    const afterSave = t.op('pages.get', { id: page.id });
+    const events = allEvents(t);
+    expect(events.map((event) => event.type)).toEqual(['page.published']);
+    expect(
+      t.op('pages.restoreVersion', {
+        id: page.id,
+        versionId: published.version.id,
+        base_revision: 2,
+      }),
+    ).toEqual({
+      ok: false,
+      error: 'stale_draft',
+      draft_revision: 3,
+    });
+    expect(t.op('pages.get', { id: page.id })).toEqual(afterSave);
+    expect(t.op('pages.versions', { id: page.id }).data).toEqual([published.version]);
+    expect(allEvents(t)).toEqual(events);
+  });
+
   it('creates pages with a normalized path, unique per host', () => {
     const page = t.op('pages.create', { title: 'Launch', path: 'Promo//Spring/' });
     expect(page).toMatchObject({ path: '/promo/spring', host: null, status: 'draft', draft_revision: 1 });
@@ -78,10 +130,12 @@ describe('pages ops', () => {
   it('publishes versions, emits page.published / page.unpublished and restores versions', () => {
     const page = t.op('pages.create', { title: 'P', path: '/launch', document: doc('First') });
     const first = t.op('pages.publish', { id: page.id, note: 'v1' });
+    if ('ok' in first) throw new Error('Expected the first draft to be published');
     expect(first.version).toMatchObject({ version: 1, note: 'v1', published_by: 'user_1' });
     expect(first.page).toMatchObject({ status: 'published', published_version_id: first.version.id });
     t.op('pages.saveDraft', { id: page.id, document: doc('Second'), base_revision: 1 });
     const second = t.op('pages.publish', { id: page.id });
+    if ('ok' in second) throw new Error('Expected the next draft to be published');
     expect(second.version.version).toBe(2);
     expect(outbox('page.published')).toEqual([
       { pageId: page.id, versionId: first.version.id, version: 1, path: '/launch', host: null },
@@ -94,6 +148,7 @@ describe('pages ops', () => {
     expect(body(resolved?.document)[0]?.children[0]?.settings['title']).toBe('Second');
 
     const restored = t.op('pages.restoreVersion', { id: page.id, versionId: first.version.id });
+    if ('ok' in restored) throw new Error('Expected the published version to be restored');
     expect(restored.draft_revision).toBe(3);
     expect(body(restored.draft)[0]?.children[0]?.settings['title']).toBe('First');
     // The live page is unchanged until the next publish.

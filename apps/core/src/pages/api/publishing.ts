@@ -1,14 +1,70 @@
 import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
+  errorResponseSchema,
   landingPageDetailSchema,
   pageVersionSchema,
   publishPageResponseSchema,
   publishPageSchema,
+  restorePageVersionSchema,
 } from '@amable/api-types';
+import { HTTPException } from 'hono/http-exception';
 import { callCrm, crmRoute, json } from '../../crm/api/core';
+import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
-import { audit, type AppEnv } from '../../middleware';
-import { pagesTag, pageIdParam, versionParam, withUrl } from './shared';
+import { audit, HttpError, type AppEnv } from '../../middleware';
+import { pagesTag, pageIdParam, versionParam, withUrl, type Ctx } from './shared';
+
+// Preserve the media types accepted by Hono's automatic JSON parser.
+const JSON_CONTENT_TYPE = /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
+
+function optionalJsonBody(schema: z.ZodObject) {
+  // Hono's automatic JSON parser returns 400 for malformed JSON. These routes return 422.
+  const document = z.toJSONSchema(schema, { target: 'openapi-3.0', io: 'input' }) as {
+    type: 'object';
+  };
+  return {
+    required: false,
+    content: { 'application/json': { schema: document } },
+  };
+}
+
+async function readOptionalJson<S extends z.ZodType>(c: Ctx, schema: S): Promise<z.infer<S>> {
+  const text = await c.req.text();
+  let value: unknown;
+  try {
+    value = text === '' ? {} : JSON.parse(text);
+  } catch {
+    throw new HttpError(422, 'invalid_json');
+  }
+  const result = schema.safeParse(value);
+  if (!result.success) {
+    throw invalidMany(
+      result.error.issues.map((issue) => ({
+        path: issue.path.map(String).join('.') || 'json',
+        message: issue.message,
+      })),
+    );
+  }
+  if (text !== '' && !JSON_CONTENT_TYPE.test(c.req.header('content-type') ?? ''))
+    throw new HTTPException(415, { message: 'Unsupported Media Type' });
+  return result.data;
+}
+
+const STALE_DRAFT_RESPONSE = json(
+  errorResponseSchema.extend({ draft_revision: z.number().int() }),
+  'The draft moved on (`stale_draft`)',
+);
+
+function staleDraft(c: Ctx, draftRevision: number) {
+  return c.json(
+    {
+      error: 'stale_draft',
+      message: `the draft is at revision ${draftRevision}`,
+      draft_revision: draftRevision,
+    },
+    409,
+  );
+}
 
 export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -19,23 +75,20 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
       summary: 'Publish the current draft as a new version',
       request: {
         params: pageIdParam,
-        body: { required: false, content: { 'application/json': { schema: publishPageSchema } } },
+        body: optionalJsonBody(publishPageSchema),
       },
       responses: {
         200: json(publishPageResponseSchema, 'Published page and version'),
+        409: STALE_DRAFT_RESPONSE,
         ...LOCKED_RESPONSE,
       },
     }),
     async (c) => {
-      const raw: unknown = await c.req.json().catch(() => ({}));
-      const parsed = publishPageSchema.safeParse(raw ?? {});
-      const note = parsed.success ? parsed.data.note : undefined;
+      const body = await readOptionalJson(c, publishPageSchema);
       const { id } = c.req.valid('param');
       await assertEditable(c, 'pages', id);
-      const result = await callCrm(c, 'pages.publish', {
-        id,
-        ...(note === undefined ? {} : { note }),
-      });
+      const result = await callCrm(c, 'pages.publish', { id, ...body });
+      if ('ok' in result) return staleDraft(c, result.draft_revision);
       await audit(c, 'pages.page_published', {
         target: id,
         details: { version: result.version.version },
@@ -77,16 +130,20 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/{id}/versions/{versionId}/restore',
       tags: pagesTag,
       summary: 'Replace the draft with a published version (publish again to go live)',
-      request: { params: versionParam },
-      responses: { 200: json(landingPageDetailSchema, 'The page'), ...LOCKED_RESPONSE },
+      request: { params: versionParam, body: optionalJsonBody(restorePageVersionSchema) },
+      responses: {
+        200: json(landingPageDetailSchema, 'The page'),
+        409: STALE_DRAFT_RESPONSE,
+        ...LOCKED_RESPONSE,
+      },
     }),
     async (c) => {
       const { id, versionId } = c.req.valid('param');
+      const body = await readOptionalJson(c, restorePageVersionSchema);
       await assertEditable(c, 'pages', id);
-      return c.json(
-        withUrl(c, await callCrm(c, 'pages.restoreVersion', { id, versionId })) as never,
-        200,
-      );
+      const result = await callCrm(c, 'pages.restoreVersion', { id, versionId, ...body });
+      if ('ok' in result) return staleDraft(c, result.draft_revision);
+      return c.json(withUrl(c, result) as never, 200);
     },
   );
 }

@@ -150,7 +150,13 @@ export const pageVersionSchema = z.object({
 });
 export type PageVersion = z.infer<typeof pageVersionSchema>;
 
-export const publishPageSchema = z.strictObject({ note: z.string().trim().max(500).optional() });
+export const restorePageVersionSchema = z.strictObject({
+  base_revision: savePageDraftSchema.shape.base_revision.optional(),
+});
+
+export const publishPageSchema = restorePageVersionSchema.extend({
+  note: z.string().trim().max(500).optional(),
+});
 export type PublishPageInput = z.infer<typeof publishPageSchema>;
 
 export const publishPageResponseSchema = z.object({ page: landingPageSchema, version: pageVersionSchema });

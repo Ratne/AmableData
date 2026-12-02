@@ -3,6 +3,7 @@ import type {
   LandingPage,
   ListPagesQuery,
   PageVersion,
+  PublishPageInput,
   UpdatePageInput,
 } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
@@ -451,9 +452,13 @@ export function importPage(
 
 // ------------------------------------------------------- draft & versions
 
-export type SaveDraftResult =
-  | { ok: true; draft_revision: number }
-  | { ok: false; error: 'stale_draft'; draft_revision: number };
+type StaleDraft = { ok: false; error: 'stale_draft'; draft_revision: number };
+
+export type SaveDraftResult = { ok: true; draft_revision: number } | StaleDraft;
+
+function staleDraft(draft_revision: number): StaleDraft {
+  return { ok: false, error: 'stale_draft', draft_revision };
+}
 
 /** Optimistic concurrency: the save applies only on top of `base_revision`. */
 export function saveDraft(
@@ -462,7 +467,7 @@ export function saveDraft(
 ): SaveDraftResult {
   const row = getPageRow(ctx, input.id);
   if (row.draft_revision !== input.base_revision) {
-    return { ok: false, error: 'stale_draft', draft_revision: row.draft_revision };
+    return staleDraft(row.draft_revision);
   }
   const document = parseDocument(input.document);
   const revision = row.draft_revision + 1;
@@ -479,9 +484,12 @@ export function saveDraft(
 /** Snapshots the (re-validated) draft with the current SEO/settings as the next version and makes it live. */
 export function publishPage(
   ctx: CrmContext,
-  input: { id: string; note?: string | undefined },
-): { page: PageRecord; version: PageVersion } {
+  input: { id: string } & PublishPageInput,
+): { page: PageRecord; version: PageVersion } | StaleDraft {
   const row = getPageRow(ctx, input.id);
+  if (input.base_revision !== undefined && row.draft_revision !== input.base_revision) {
+    return staleDraft(row.draft_revision);
+  }
   const document = parseDocument(parseJson<unknown>(row.draft, {}), 'draft');
   const last = ctx.db.all<{ v: number | null }>(
     `SELECT MAX(version) AS v FROM page_versions WHERE page_id = ?`,
@@ -538,8 +546,14 @@ export function listVersions(ctx: CrmContext, input: { id: string }): { data: Pa
 }
 
 /** Replaces the draft with a published version's document (new draft revision). */
-export function restoreVersion(ctx: CrmContext, input: { id: string; versionId: string }): PageDetailRecord {
+export function restoreVersion(
+  ctx: CrmContext,
+  input: { id: string; versionId: string; base_revision?: number | undefined },
+): PageDetailRecord | StaleDraft {
   const row = getPageRow(ctx, input.id);
+  if (input.base_revision !== undefined && row.draft_revision !== input.base_revision) {
+    return staleDraft(row.draft_revision);
+  }
   const version = ctx.db.all<VersionRow>(
     `SELECT * FROM page_versions WHERE id = ? AND page_id = ?`,
     input.versionId,

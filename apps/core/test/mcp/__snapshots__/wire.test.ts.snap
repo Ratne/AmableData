@@ -659,7 +659,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Publish the draft of a page",
     },
-    "inputSchemaSha256": "d43d1106722af3e449159f6a23ed97267e664ec023986f07f0fe4f3f0a51c649",
+    "inputSchemaSha256": "fcd81d0abdb949bdabd1c9ef089d6b96abbd86cae1b807500cd3eac23560470b",
     "name": "publish_page",
   },
   {

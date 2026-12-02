@@ -11,9 +11,11 @@ import {
   ORIGIN,
   seedTenant,
   seedUser,
+  stepUp,
   type Harness,
   type TestClient,
 } from '../helpers/harness';
+import { mcpClient } from '../mcp/helpers';
 import { fakeR2 } from './helpers';
 
 const BASE = '/api/v2/t/acme';
@@ -200,6 +202,107 @@ describe('pages REST v2', () => {
     expect(String(preview.body['html'])).toContain('<h2 class="b-heading">Hi</h2>');
     expect(String(preview.body['html'])).toContain('<meta name="robots" content="noindex,nofollow"/>');
   });
+
+  it('rejects invalid publish and restore bodies and accepts an omitted body', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, { title: 'Body check', path: '/body-check' });
+    expect(created.status).toBe(201);
+    const path = `${BASE}/pages/${String(created.body['id'])}`;
+    const publishPath = `${path}/publish`;
+    const invalidJson = { 'content-type': 'application/json' };
+    expect((await raw(owner, 'POST', publishPath, '{', invalidJson)).status).toBe(422);
+    expect((await raw(owner, 'POST', publishPath, '{')).status).toBe(422);
+    expect((await raw(owner, 'POST', publishPath, '{}')).status).toBe(415);
+    expect((await owner.post(publishPath, { note: 123 })).status).toBe(422);
+    expect((await owner.post(publishPath, null)).status).toBe(422);
+    expect((await owner.get(`${path}/versions`)).body['data']).toEqual([]);
+
+    const published = await owner.request('POST', publishPath);
+    expect(published).toMatchObject({ status: 200, body: { version: { version: 1 } } });
+    expect(
+      await owner.post(
+        publishPath,
+        { note: 'vendor JSON' },
+        { 'content-type': 'application/vnd.amable+json; charset=utf-8' },
+      ),
+    ).toMatchObject({ status: 200, body: { version: { version: 2, note: 'vendor JSON' } } });
+    const version = published.body['version'] as { id: string };
+    const restorePath = `${path}/versions/${version.id}/restore`;
+    expect((await raw(owner, 'POST', restorePath, '{', invalidJson)).status).toBe(422);
+    expect((await raw(owner, 'POST', restorePath, '{')).status).toBe(422);
+    expect((await owner.post(restorePath, { base_revision: '1' })).status).toBe(422);
+    expect((await owner.post(restorePath, { note: 'unexpected' })).status).toBe(422);
+    expect((await owner.get(path)).body['draft_revision']).toBe(1);
+    expect(await owner.request('POST', restorePath)).toMatchObject({
+      status: 200,
+      body: { draft_revision: 2 },
+    });
+  });
+
+  it('reports the current revision when publish or restore sees a stale draft', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Revision check',
+      path: '/revision-check',
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body['id']);
+    const path = `${BASE}/pages/${id}`;
+    const publishPath = `${path}/publish`;
+    const document = { editorKind: 'canvas', body: [] };
+    expect(
+      await owner.request('PUT', `${path}/draft`, { document, base_revision: 1 }),
+    ).toMatchObject({
+      status: 200,
+      body: { draft_revision: 2 },
+    });
+    expect(await owner.post(publishPath, { base_revision: 1 })).toMatchObject({
+      status: 409,
+      body: { error: 'stale_draft', draft_revision: 2 },
+    });
+
+    await stepUp(h, owner);
+    const issued = await owner.post('/api/t/acme/api-keys', {
+      name: 'Page revision fixture',
+      scopes: ['pages:read', 'pages:write', 'pages:publish'],
+    });
+    expect(issued.status).toBe(201);
+    const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+    try {
+      await connect();
+      const result = await client.callTool({
+        name: 'publish_page',
+        arguments: { id, base_revision: 1 },
+      });
+      expect(result.isError).toBe(true);
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected a text tool error');
+      expect(JSON.parse(content.text)).toMatchObject({
+        status: 409,
+        error: 'stale_draft',
+        draft_revision: 2,
+      });
+    } finally {
+      await client.close();
+    }
+
+    expect((await owner.get(`${path}/versions`)).body['data']).toEqual([]);
+    const published = await owner.post(publishPath, { base_revision: 2, note: 'reviewed' });
+    expect(published).toMatchObject({
+      status: 200,
+      body: { version: { version: 1, note: 'reviewed' } },
+    });
+    const version = published.body['version'] as { id: string };
+    const restorePath = `${path}/versions/${version.id}/restore`;
+    expect(await owner.post(restorePath, { base_revision: 1 })).toMatchObject({
+      status: 409,
+      body: { error: 'stale_draft', draft_revision: 2 },
+    });
+    expect(await owner.post(restorePath, { base_revision: 2 })).toMatchObject({
+      status: 200,
+      body: { draft_revision: 3 },
+    });
+  }, 15_000);
 
   it('stores raw HTML pages untouched and previews them as written', async () => {
     const html = '<!doctype html><html><head><title>Raw</title></head><body><p onclick="x()">Raw</p><script>x=1</script></body></html>';
