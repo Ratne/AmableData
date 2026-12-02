@@ -145,6 +145,34 @@ describe('submission → contact mapping', () => {
     expect(timeline.data.map((a) => a.type)).toContain('form.submitted');
   });
 
+  it.each([undefined, ['email', 'budget']])(
+    'omits fields with a deleted CRM destination from the event (snapshot %j)',
+    (snapshot) => {
+      t.db.run("DELETE FROM crm_custom_fields WHERE key = 'budget'");
+      const { id } = submit({ email: 'ada@example.test', budget: 10 }, {}, form.id, snapshot);
+      const event = outbox(t).find((e) => e.type === 'form.submitted');
+      expect(event?.payload).toMatchObject({ submissionId: id, fields: { email: 'ada@example.test' } });
+      expect(event?.payload.fields).not.toHaveProperty('budget');
+    },
+  );
+
+  it('does not turn a sensitive consent into ordinary CRM marketing status', () => {
+    const definition = leadDefinition();
+    const privateConsent = t.op('forms.create', {
+      name: 'Private consent',
+      definition: {
+        ...definition,
+        fields: definition.fields?.map((field) =>
+          field.key === 'news' ? { ...field, sensitive: true, map_to: null } : field,
+        ),
+      },
+    });
+    const first = submit({ email: 'ada@example.test', news: true }, {}, privateConsent.id);
+    expect(t.op('contacts.get', { id: first.contactId ?? '' }).marketable_status).toBe('unknown');
+    const second = submit({ email: 'ada@example.test', news: true }, {}, form.id, ['email']);
+    expect(t.op('contacts.get', { id: second.contactId ?? '' }).marketable_status).toBe('unknown');
+  });
+
   it('updates the contact found by email without overwriting values (fill_empty)', () => {
     const existing = t.op('contacts.create', {
       given_name: 'Augusta',

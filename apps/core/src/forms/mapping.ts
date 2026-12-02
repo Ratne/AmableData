@@ -23,6 +23,7 @@ import { placeholders } from '../crm/db/sql';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
 import { normalizeCustomFieldValue } from '../crm/custom-fields/validate';
 import { applyTagsToContact } from '../crm/tags';
+import { isSensitiveValue } from './forms';
 
 /**
  * Submission → CRM contact: collects the mapped values, matches an existing
@@ -73,6 +74,7 @@ function collect(
   values: SubmissionValues,
   warnings: string[],
   unsafe: readonly FormField[],
+  ordinaryValueKeys?: readonly string[],
 ): MappedValues {
   const mapped: MappedValues = {
     email: null,
@@ -86,7 +88,12 @@ function collect(
   const customDefs = new Map(loadFieldDefs(ctx, 'contact').map((d) => [d.key, d]));
   for (const field of definition.fields) {
     const value = values[field.key];
-    if (field.kind === 'consent' && field.marketing && value === true) mapped.marketingConsent = true;
+    if (field.kind === 'consent' && field.marketing && value === true) {
+      const target = field.map_to?.startsWith(CUSTOM_MAP_PREFIX)
+        ? customDefs.get(field.map_to.slice(CUSTOM_MAP_PREFIX.length))
+        : undefined;
+      if (!isSensitiveValue(field, ordinaryValueKeys) && !target?.sensitive) mapped.marketingConsent = true;
+    }
     if (value === undefined || field.map_to === null) continue;
     const target = field.map_to;
     if (unsafe.includes(field)) {
@@ -291,11 +298,12 @@ export function applyToContact(
   values: SubmissionValues,
   tracking: SubmissionTracking,
   unsafe: readonly FormField[] = [],
+  ordinaryValueKeys?: readonly string[],
 ): ContactMappingResult {
   const warnings: string[] = [];
   const crm = definition.crm;
   if (!crm.create_contacts) return { contactId: null, created: false, warnings };
-  const mapped = collect(ctx, definition, values, warnings, unsafe);
+  const mapped = collect(ctx, definition, values, warnings, unsafe, ordinaryValueKeys);
   if (mapped.email === null && mapped.phone === null) return { contactId: null, created: false, warnings };
 
   const tagIds = existingTags(ctx, crm.tag_ids, warnings);

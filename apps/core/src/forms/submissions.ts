@@ -10,7 +10,6 @@ import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
-import { loadFieldDefs } from '../crm/custom-fields/repo';
 import { getContactRow } from '../crm/contacts';
 import { decodeCursor, paginate, parseJson } from '../crm/util';
 import {
@@ -206,16 +205,11 @@ function eventFields(
   values: SubmissionValues,
   ordinaryValueKeys: SubmissionContent['ordinaryValueKeys'],
 ): Record<string, string> {
-  const sensitiveCustom = new Set(
-    loadFieldDefs(ctx, 'contact')
-      .filter((d) => d.sensitive)
-      .map((d) => `custom.${d.key}`),
-  );
+  const ordinary = new Set(classifySubmissionFields(ctx, definition.fields).ordinary);
   const out: Record<string, string> = {};
   for (const field of definition.fields) {
     const value = values[field.key];
-    if (value === undefined || isSensitiveValue(field, ordinaryValueKeys)) continue;
-    if (field.map_to !== null && sensitiveCustom.has(field.map_to)) continue;
+    if (value === undefined || !ordinary.has(field.key) || isSensitiveValue(field, ordinaryValueKeys)) continue;
     if (Object.keys(out).length >= EVENT_FIELDS_LIMIT) break;
     out[field.key] = displayValue(field, value).slice(0, EVENT_FIELD_MAX);
   }
@@ -259,6 +253,7 @@ export function applySubmission(
     input.values,
     tracking,
     unsafeMappings(ctx, definition.fields, input.ordinaryValueKeys),
+    input.ordinaryValueKeys,
   );
   const source: PublicSourceFacts = {
     utmSource: row.utm_source,
