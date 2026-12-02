@@ -531,6 +531,31 @@ describe('MCP wire contract', () => {
     }
   });
 
+  it.each([false, true])('limits JSON container depth to 128 (batch: %s)', async (batch) => {
+    const makeRequest = (depth: number) => {
+      // The message and params add two levels. A batch adds its outer array.
+      const nested = Array.from({ length: depth - (batch ? 3 : 2) }).reduce<unknown>(
+        (value, _, index) => (index % 2 === 0 ? [value] : { value }),
+        'A quote " followed by literal brackets [{{[ and a backslash \\',
+      );
+      const ping = rpc('ping', { nested });
+      return batch ? [ping] : ping;
+    };
+
+    const accepted = await h.client().post(MCP, makeRequest(128), bearer(fullKey));
+    expect(accepted.status).toBe(200);
+    const result = { jsonrpc: '2.0', id: 'request', result: {} };
+    expect(accepted.body).toEqual(batch ? [result] : result);
+
+    const rejected = await h.client().post(MCP, makeRequest(129), bearer(fullKey));
+    expect(rejected.status).toBe(400);
+    expect(rejected.body).toEqual({
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'JSON nesting must not exceed 128 levels' },
+    });
+  });
+
   it('accepts 20 batch messages and rejects 21 with a JSON error', async () => {
     const messages = Array.from({ length: 21 }, (_, id) => rpc('ping', {}, id));
     const boundary = await h.client().post(MCP, messages.slice(0, 20), bearer(fullKey));

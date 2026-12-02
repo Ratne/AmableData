@@ -20,6 +20,8 @@ import { riskOf } from './risk';
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
 const MODERN_PROTOCOL_VERSION = '2026-07-28';
 const MAX_BATCH_MESSAGES = 20;
+// Leaves room for page documents (32 builder nodes deep) and the enclosing RPC message.
+const MAX_JSON_DEPTH = 128;
 type JsonRpcId = string | number | null;
 
 interface JsonRpcRequest {
@@ -27,6 +29,27 @@ interface JsonRpcRequest {
   readonly id?: JsonRpcId;
   readonly method: string;
   readonly params?: Record<string, unknown>;
+}
+
+/** Counts container nesting without calling recursively. The JSON is already parsed. */
+function exceedsJsonDepth(text: string): boolean {
+  let depth = 0;
+  let inString = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (inString) {
+      if (char === '\\') index += 1;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === '[' || char === '{') {
+      depth += 1;
+      if (depth > MAX_JSON_DEPTH) return true;
+    } else if (char === ']' || char === '}') {
+      depth -= 1;
+    }
+  }
+  return false;
 }
 
 function hasRpcEnvelope(value: unknown): value is JsonRpcRequest {
@@ -181,6 +204,9 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
         );
       }
       payload = JSON.parse(body.text);
+      if (exceedsJsonDepth(body.text)) {
+        return invalidRpc(c, -32600, `JSON nesting must not exceed ${MAX_JSON_DEPTH} levels`);
+      }
     } catch {
       return invalidRpc(c, -32700, 'Parse error');
     }
