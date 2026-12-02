@@ -12,6 +12,11 @@ import {
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
 import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
 import { riskAnnotations, riskOf } from './risk';
+import {
+  analyticsFilterQuery,
+  analyticsFiltersProperty,
+  botBreakdownFilterError,
+} from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 
 interface ToolAnnotations {
@@ -257,6 +262,7 @@ interface CuratedSpec {
   readonly title: string;
   readonly hint?: string;
   readonly query?: readonly string[];
+  readonly analyticsFilters?: true;
 }
 
 /** The everyday flows, one tool each; everything else goes through call_operation. */
@@ -406,16 +412,20 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     name: 'analytics_overview',
     operation: 'GET /analytics/overview',
     title: 'Website KPIs over a range',
+    analyticsFilters: true,
   },
   {
     name: 'analytics_timeseries',
     operation: 'GET /analytics/timeseries',
     title: 'Website metrics per interval',
+    analyticsFilters: true,
   },
   {
     name: 'analytics_breakdown',
     operation: 'GET /analytics/breakdown/{dimension}',
     title: 'Top pages, sources, campaigns, countries…',
+    analyticsFilters: true,
+    hint: 'The bot and bot_category breakdowns use dates only.',
   },
   { name: 'list_reports', operation: 'GET /reports', title: 'List reports' },
   { name: 'run_report', operation: 'POST /reports/{reportId}/run', title: 'Run a report' },
@@ -481,8 +491,16 @@ function permissionLine(op: CatalogOperation): string {
 function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
   const op = operationByKey(catalog, spec.operation);
   const risk = riskOf(op.id, catalog);
-  const layout = argumentLayout(op, spec.query);
-  const description = [op.summary, op.description, spec.hint ?? '']
+  const query = spec.analyticsFilters
+    ? op.queryParams.map(({ name }) => name).filter((name) => !name.startsWith('filter_'))
+    : spec.query;
+  const layout = argumentLayout(op, query);
+  const properties = layout.schema['properties'] as JsonObject;
+  if (spec.analyticsFilters) properties['filters'] = analyticsFiltersProperty;
+  const detail = spec.analyticsFilters
+    ? 'Pass filters as an object such as { "campaign": "~spring" }. Dates are local days in the selected or site time zone. The default range is the last 7 days.'
+    : op.description;
+  const description = [op.summary, detail, spec.hint ?? '']
     .filter((s) => s !== '')
     .join(' ')
     .concat(permissionLine(op), ` (REST: ${op.method} ${op.path})`);
@@ -499,7 +517,29 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
     },
     operation: op,
     visibleTo: (granted) => risk !== undefined && isAvailable(op, granted),
-    run: (args, ctx) => runOperation(op, inputFromArgs(layout, args), ctx),
+    run: async (args, ctx) => {
+      const unknown = Object.keys(args).filter((name) => !Object.hasOwn(properties, name));
+      if (unknown.length > 0) {
+        const accepted = Object.keys(properties);
+        const guidance =
+          accepted.length === 0
+            ? 'This tool takes no arguments.'
+            : `Choose from ${accepted.join(', ')}.`;
+        return text(
+          {
+            error: 'validation_failed',
+            message: `Unknown arguments ${unknown.join(', ')}. ${guidance}`,
+          },
+          true,
+        );
+      }
+      const input = inputFromArgs(layout, args);
+      if (!spec.analyticsFilters) return runOperation(op, input, ctx);
+      const filters = analyticsFilterQuery(args['filters'], args['dimension']);
+      if (filters.message !== undefined)
+        return text({ error: 'validation_failed', message: filters.message }, true);
+      return runOperation(op, { ...input, query: { ...input.query, ...filters.query } }, ctx);
+    },
   };
 }
 
@@ -742,19 +782,26 @@ const callTool: McpTool = {
   },
   operation: null,
   visibleTo: () => true,
-  run: (args, ctx) => {
+  run: async (args, ctx) => {
     const id = stringArg(args, 'id') ?? '';
     const op = ctx.catalog.byId.get(id);
     if (op === undefined) {
-      return Promise.resolve(
-        text({ error: 'unknown_operation', id, hint: 'Find the id with search_operations.' }, true),
+      return text(
+        { error: 'unknown_operation', id, hint: 'Find the id with search_operations.' },
+        true,
       );
+    }
+    const pathParams = objectArg(args, 'path_params');
+    const query = objectArg(args, 'query');
+    if (op.method === 'GET' && op.path === '/analytics/breakdown/{dimension}') {
+      const message = botBreakdownFilterError(pathParams?.['dimension'], query);
+      if (message !== undefined) return text({ error: 'validation_failed', message }, true);
     }
     return runOperation(
       op,
       {
-        pathParams: objectArg(args, 'path_params'),
-        query: objectArg(args, 'query'),
+        pathParams,
+        query,
         body: args['body'],
         bodyBase64: stringArg(args, 'body_base64'),
         contentType: stringArg(args, 'content_type'),

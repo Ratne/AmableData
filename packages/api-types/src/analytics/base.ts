@@ -448,10 +448,22 @@ export const analyticsBreakdownSchema = z.object({
 });
 export type AnalyticsBreakdown = z.infer<typeof analyticsBreakdownSchema>;
 
+const filterDescription =
+  'Filter value, up to 255 characters excluding an optional leading ! (is not) or ~ (contains). Repeat the parameter to combine filters, up to 20 across all dimensions.';
+
+function filterQueryParams(description: string) {
+  const schema = z
+    .union([z.string(), z.array(z.string())])
+    .describe(description)
+    .optional();
+  return Object.fromEntries(
+    ANALYTICS_FILTER_DIMENSIONS.map((dimension) => [`filter_${dimension}`, schema]),
+  ) as Record<`filter_${AnalyticsFilterDimension}`, typeof schema>;
+}
+
 /**
- * REST query string of `/analytics/{overview,timeseries,breakdown/*}`. Filters use
- * `filter_<dimension>=<value>` (is), `filter_<dimension>=!<value>` (is not) and
- * `filter_<dimension>=~<value>` (contains). Defaults: the last 7 days.
+ * Shared REST date and site parameters. Some reports use only the date range.
+ * Defaults: the last 7 days.
  */
 export const analyticsQueryParamsSchema = z.looseObject({
   site_id: z.string().min(1).max(64),
@@ -461,11 +473,21 @@ export const analyticsQueryParamsSchema = z.looseObject({
 });
 export type AnalyticsQueryParams = z.infer<typeof analyticsQueryParamsSchema>;
 
-export const analyticsTimeseriesParamsSchema = analyticsQueryParamsSchema.extend({
+/**
+ * Filters for `/analytics/{overview,timeseries,breakdown/*}`. Filters use
+ * `filter_<dimension>=<value>` (is), `filter_<dimension>=!<value>` (is not) and
+ * `filter_<dimension>=~<value>` (contains).
+ */
+export const analyticsOverviewParamsSchema = analyticsQueryParamsSchema.extend(
+  filterQueryParams(filterDescription),
+);
+
+export const analyticsTimeseriesParamsSchema = analyticsOverviewParamsSchema.extend({
   interval: z.enum(ANALYTICS_INTERVALS).default('day'),
 });
 
 export const analyticsBreakdownParamsSchema = analyticsQueryParamsSchema.extend({
+  ...filterQueryParams(`${filterDescription} The bot and bot_category breakdowns use dates only.`),
   limit: z.coerce.number().int().min(1).max(1000).default(50),
   /** Attribution model for source dimensions (default: the site's). */
   model: z.enum(ATTRIBUTION_MODELS).optional(),

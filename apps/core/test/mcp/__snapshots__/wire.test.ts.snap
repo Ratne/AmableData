@@ -538,7 +538,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Website KPIs over a range",
     },
-    "inputSchemaSha256": "fe69dbd2d7378fb3b3db4284ba0e15b658f4d2c30d4e86b55e748ac82bb52714",
+    "inputSchemaSha256": "64c6e2db5a1d787e235292fab05281cb88ebe968f076233a07715ca620075028",
     "name": "analytics_overview",
   },
   {
@@ -549,7 +549,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Website metrics per interval",
     },
-    "inputSchemaSha256": "b45cfbba5ba53c616cdd131d9cd7bb5171ae4951e77e81a6afcfba2972591a24",
+    "inputSchemaSha256": "5cb6cc5e2a79d0d149667a06fdbeff83141ed02b0f0517cb122ff7c26e4ee9f3",
     "name": "analytics_timeseries",
   },
   {
@@ -560,7 +560,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Top pages, sources, campaigns, countries…",
     },
-    "inputSchemaSha256": "b64584d0bbbfaacf6f6c1316f2426853a0932d52e8a3a3e66229588a2491e7ba",
+    "inputSchemaSha256": "1c90527c050248c7428fa2b25a4c2c99fd8ed47c9c9f51fc3d8f14ce15c66953",
     "name": "analytics_breakdown",
   },
   {

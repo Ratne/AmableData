@@ -4,8 +4,8 @@ import {
   ANALYTICS_BREAKDOWN_DIMENSIONS,
   analyticsBreakdownParamsSchema,
   analyticsBreakdownSchema,
+  analyticsOverviewParamsSchema,
   analyticsOverviewSchema,
-  analyticsQueryParamsSchema,
   analyticsTimeseriesParamsSchema,
   analyticsTimeseriesSchema,
   createSiteSchema,
@@ -265,7 +265,7 @@ analyticsApi.openapi(
     tags,
     summary: 'KPIs of a site over a range',
     description: filterNote,
-    request: { query: analyticsQueryParamsSchema },
+    request: { query: analyticsOverviewParamsSchema },
     responses: { 200: json(analyticsOverviewSchema, 'Overview') },
   }),
   async (c) => {
