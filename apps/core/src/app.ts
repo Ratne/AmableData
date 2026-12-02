@@ -34,6 +34,7 @@ import { mountDevelopersApi } from './developers/mount';
 import { mountMcpServer, selfFetcher } from './mcp/server';
 import { preAuthenticated } from './mcp/preauth';
 import { protectSubmissionReprocess } from './forms/api/submissions';
+import { mountSensitiveMappingEstimate } from './forms/sensitive-mapping-estimate-route';
 import { mountOpsApi } from './ops/routes';
 import { ensureInstallationMigrated } from './migrate';
 import { mountPlatformApi } from './platform/mount';
@@ -46,6 +47,7 @@ app.onError(handleError);
 app.use('*', apiSecurityHeaders());
 // CORS only on the API-key surface (/api/v2); session routes stay closed.
 app.use('*', apiCors());
+mountSensitiveMappingEstimate(app);
 
 // Boot-time migrations: the first request after a deploy applies every pending
 // installation migration; afterwards this middleware costs nothing (memoized).

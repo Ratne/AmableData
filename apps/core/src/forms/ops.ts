@@ -1,6 +1,7 @@
 import type { CrmContext } from '../crm/context';
 import * as connections from './connections';
 import * as forms from './forms';
+import { estimateSensitiveMappings } from './sensitive-mapping-estimate';
 import * as submissions from './submissions';
 
 /**
@@ -19,6 +20,7 @@ export const formsOps = {
   'forms.restore': forms.restoreForm,
   'forms.public': forms.publicForm,
   'forms.submissionFieldPolicy': forms.submissionFieldPolicy,
+  'forms.estimateSensitiveMappings': estimateSensitiveMappings,
   // submissions
   'forms.storeSubmission': submissions.storeSubmission,
   'forms.loadSubmission': submissions.loadSubmission,

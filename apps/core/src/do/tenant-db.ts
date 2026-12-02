@@ -35,9 +35,8 @@ import { armPointInTime } from './point-in-time';
  * TenantDb — one SQLite-backed Durable Object per tenant (addressed by tenant id).
  * Holds all CRM data of that tenant; total isolation, no noisy neighbors.
  *
- * Migrations run at first access: the constructor executes every pending tenant
- * migration inside blockConcurrencyWhile, so no request or RPC can ever observe a
- * stale schema — including the first wake after a fleet-wide deploy.
+ * Normal RPCs and alarms initialize the database under blockConcurrencyWhile.
+ * The metadata estimate can read its existing schema without initializing it.
  */
 /** Ops after which signature timers may have moved (automation steps create requests through `automation.once`). */
 function affectsEsignSchedule(op: string): boolean {
@@ -50,22 +49,27 @@ export class TenantDb extends DurableObject<Env> {
   private schemaVersion = 0;
   private readonly crmDb: SqlDb;
   private searchMode: SearchMode = 'fts5';
+  private initialization?: Promise<void>;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.crmDb = createDoSqlDb(ctx.storage);
-    ctx.blockConcurrencyWhile(async () => {
+  }
+
+  private initialize(): Promise<void> {
+    return (this.initialization ??= this.ctx.blockConcurrencyWhile(async () => {
       this.schemaVersion = await runMigrations(
-        createDoSqliteMigrationStore(ctx.storage, { metaTable: 'tenant_meta' }),
+        createDoSqliteMigrationStore(this.ctx.storage, { metaTable: 'tenant_meta' }),
         tenantMigrations,
       );
       // FTS5 index over crm_search_documents (falls back to trigram + LIKE).
       this.searchMode = ensureSearchIndex(this.crmDb);
-    });
+    }));
   }
 
   /** Highest applied tenant migration id. */
-  getSchemaVersion(): number {
+  async getSchemaVersion(): Promise<number> {
+    await this.initialize();
     return this.schemaVersion;
   }
 
@@ -74,7 +78,8 @@ export class TenantDb extends DurableObject<Env> {
    * core worker can reach this DO, and only through `tenantDb(c)` after the
    * auth + tenant + permission guards; `actor` comes from that verified context.
    */
-  crm(op: string, actor: CrmActor, input: unknown): CrmResult<unknown> {
+  async crm(op: string, actor: CrmActor, input: unknown): Promise<CrmResult<unknown>> {
+    if (op !== 'forms.estimateSensitiveMappings') await this.initialize();
     const result = runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, actor, op, input);
     if (
       result.ok &&
@@ -92,6 +97,7 @@ export class TenantDb extends DurableObject<Env> {
    * next-wake computation in `armAlarm` rather than calling setAlarm.
    */
   override async alarm(): Promise<void> {
+    await this.initialize();
     await withAlarmReporting(this.env, 'tenant-db', this.ctx, async () => {
       const result = runCrmOp(
         { db: this.crmDb, searchMode: this.searchMode },
@@ -242,7 +248,8 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /** Event archive (apps/core/src/archive): the retention cron and the archive read routes only. */
-  archive(op: string, input: unknown): ArchiveOpResult<unknown> {
+  async archive(op: string, input: unknown): Promise<ArchiveOpResult<unknown>> {
+    await this.initialize();
     const host: ArchiveHost = {
       db: this.crmDb,
       streams: TENANT_ARCHIVE_STREAMS,
@@ -254,12 +261,14 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /** Size of this object's SQLite database (bytes), for the owner diagnostics. */
-  storageInfo(): { bytes: number } {
+  async storageInfo(): Promise<{ bytes: number }> {
+    await this.initialize();
     return { bytes: this.ctx.storage.sql.databaseSize };
   }
 
   /** Workspace counts for the anonymous usage telemetry (apps/core/src/platform/usage-telemetry.ts). */
-  usageCounts(): TenantUsageCounts {
+  async usageCounts(): Promise<TenantUsageCounts> {
+    await this.initialize();
     return tenantUsageCounts(this.crmDb);
   }
 
@@ -268,37 +277,45 @@ export class TenantDb extends DurableObject<Env> {
   });
 
   /** Backup RPCs (apps/core/src/backup), reached only by the owner-guarded backup routes and the cron. */
-  backupInfo(): BackupDbInfo {
+  async backupInfo(): Promise<BackupDbInfo> {
+    await this.initialize();
     return this.backup.info();
   }
 
-  backupDump(cursor: DumpCursor | null): DumpPage {
+  async backupDump(cursor: DumpCursor | null): Promise<DumpPage> {
+    await this.initialize();
     return this.backup.dump(cursor);
   }
 
   /** Point-in-time recovery (apps/core/src/platform/restore.ts), signed control plane call only. */
-  pointInTimeArm(atMs: number): Promise<string> {
+  async pointInTimeArm(atMs: number): Promise<string> {
+    await this.initialize();
     return armPointInTime(this.ctx.storage, atMs);
   }
 
-  pointInTimeApply(): void {
+  async pointInTimeApply(): Promise<void> {
+    await this.initialize();
     this.ctx.abort('point-in-time restore');
   }
 
-  backupWipe(): void {
+  async backupWipe(): Promise<void> {
+    await this.initialize();
     this.backup.wipe();
   }
 
-  backupRestore(table: string, rows: BackupRow[]): number {
+  async backupRestore(table: string, rows: BackupRow[]): Promise<number> {
+    await this.initialize();
     return this.backup.restore(table, rows);
   }
 
-  backupRestored(): void {
+  async backupRestored(): Promise<void> {
+    await this.initialize();
     this.armAlarm();
   }
 
   /** Dev-only: fills the tenant with fake CRM data (idempotent). */
-  crmDevSeed(): CrmSeedSummary {
+  async crmDevSeed(): Promise<CrmSeedSummary> {
+    await this.initialize();
     if (this.env.ENVIRONMENT !== 'dev') {
       throw new Error('crmDevSeed is only available when ENVIRONMENT=dev');
     }
@@ -306,7 +323,8 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /** Dev-only: a year of e-commerce history on top of the CRM seed (idempotent). */
-  commerceDevSeed(): CommerceSeedSummary {
+  async commerceDevSeed(): Promise<CommerceSeedSummary> {
+    await this.initialize();
     if (this.env.ENVIRONMENT !== 'dev') {
       throw new Error('commerceDevSeed is only available when ENVIRONMENT=dev');
     }
@@ -319,7 +337,8 @@ export class TenantDb extends DurableObject<Env> {
    * Dev-only seeding helper (local `pnpm seed`). Upserts key/value placeholder
    * rows into tenant_meta.
    */
-  devSeed(entries: Record<string, string>): number {
+  async devSeed(entries: Record<string, string>): Promise<number> {
+    await this.initialize();
     if (this.env.ENVIRONMENT !== 'dev') {
       throw new Error('devSeed is only available when ENVIRONMENT=dev');
     }
@@ -337,7 +356,8 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /** Reads back tenant_meta rows — used by the seed flow to verify DO state. */
-  listMeta(): { key: string; value: string }[] {
+  async listMeta(): Promise<{ key: string; value: string }[]> {
+    await this.initialize();
     return this.ctx.storage.sql
       .exec<{ key: string; value: string }>(`SELECT key, value FROM tenant_meta ORDER BY key`)
       .toArray();

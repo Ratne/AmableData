@@ -20,3 +20,18 @@ called a tool and its outcome. It excludes tool arguments and results.
 
 See the [security policy](../SECURITY.md#form-submission-privacy-in-mcp) for the
 handling of sensitive form submission data.
+
+## Estimate historical sensitive form mappings
+
+A workspace owner with a recently verified second factor can run
+`POST /api/t/:slug/forms/sensitive-mapping-estimate` using their browser
+session. The installation and workspace schemas must already exist. The
+route records one audit entry and returns counts by standard
+or custom CRM destination. Counts below five appear as `meno di 5`.
+
+The estimate includes archived forms and processed submission metadata still
+in SQLite. It excludes submissions moved to R2. The processing timestamp
+determines which side of the form's last edit each submission falls on.
+Counts cover current incompatible definitions. They are upper bounds for
+potentially affected records in that scope and do not show whether a
+particular value was written.

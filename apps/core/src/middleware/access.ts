@@ -168,7 +168,7 @@ type SessionResolution =
   | { ok: true; auth: AuthContext }
   | { ok: false; code: 'unauthenticated' | 'session_expired' };
 
-async function resolveSession(c: Context<AppEnv>): Promise<SessionResolution> {
+async function resolveSession(c: Context<AppEnv>, readOnly = false): Promise<SessionResolution> {
   const token = readSessionToken(c);
   if (token === undefined || token.length < 20 || token.length > 128) {
     return { ok: false, code: 'unauthenticated' };
@@ -178,14 +178,14 @@ async function resolveSession(c: Context<AppEnv>): Promise<SessionResolution> {
   if (session === null) return { ok: false, code: 'unauthenticated' };
   const now = c.get('services').now();
   if (sessionState(session, now) !== 'valid') {
-    await deleteSessionByHash(c.env.DB, hash);
+    if (!readOnly) await deleteSessionByHash(c.env.DB, hash);
     return { ok: false, code: 'session_expired' };
   }
   if (user === null || user.disabledAt !== null) {
-    await deleteSessionByHash(c.env.DB, hash);
+    if (!readOnly) await deleteSessionByHash(c.env.DB, hash);
     return { ok: false, code: 'unauthenticated' };
   }
-  const slide = slideSession(session, now);
+  const slide = readOnly ? null : slideSession(session, now);
   if (slide !== null) await defer(c, touchSession(c.env.DB, hash, slide.lastSeenAt, slide.expiresAt));
   return {
     ok: true,
@@ -239,6 +239,8 @@ export function requireAuth(
     agentKeys?: boolean;
     rateLimitUnits?: number;
     recordAppMetrics?: boolean;
+    /** Resolve the session without sliding or cleaning it up. */
+    readOnlySession?: boolean;
     /** A bearer gate that runs after credential validation and before shared quota is charged. */
     beforeBearerQuota?: BeforeBearerQuota;
   } = {},
@@ -282,7 +284,7 @@ export function requireAuth(
       c.set('auth', auth);
       return next();
     }
-    const resolved = await resolveSession(c);
+    const resolved = await resolveSession(c, options.readOnlySession);
     if (!resolved.ok) {
       clearSessionCookie(c);
       return jsonError(c, 401, resolved.code);
@@ -306,14 +308,16 @@ function buildTenantContext(
  * belongs to that tenant). Unknown tenant and "not a member" are the same 404,
  * so tenants cannot be enumerated. The tenant id is never taken from the client.
  */
-export function requireTenant(): MiddlewareHandler<AppEnv> {
+export function requireTenant(
+  { rememberSelection = true }: { rememberSelection?: boolean } = {},
+): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const auth = c.get('auth');
     if (auth === undefined) throw new Error('requireTenant() used without requireAuth()');
     if (c.get('tenant') !== undefined) return next();
     const slug = c.req.param('slug');
     if (slug === undefined || !SLUG_RE.test(slug)) return jsonError(c, 404, 'tenant_not_found');
-    return bindTenant(c, auth, slug, next);
+    return bindTenant(c, auth, slug, next, rememberSelection);
   };
 }
 
@@ -337,6 +341,7 @@ async function bindTenant(
   auth: AuthContext,
   slug: string,
   next: () => Promise<void>,
+  rememberSelection = true,
 ) {
   const userId = auth.kind === 'app' ? null : auth.kind === 'api_key' ? auth.apiKey.createdBy : auth.user.id;
   const found = await findTenantWithRole(c.env.DB, slug, userId);
@@ -364,7 +369,7 @@ async function bindTenant(
 
   if (role === null) return jsonError(c, 404, 'tenant_not_found');
   c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, role, new Set(ROLE_PERMISSIONS[role])));
-  if (auth.user.lastTenantId !== tenant.id) {
+  if (rememberSelection && auth.user.lastTenantId !== tenant.id) {
     await defer(c, setLastTenant(c.env.DB, auth.user.id, tenant.id));
   }
   return next();
