@@ -17,6 +17,8 @@ import type { CSSProperties, ReactNode } from 'react';
 import { Fragment } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
+  acceptsEmailImage,
+  acceptsEmailLink,
   attrBoolean,
   attrEnum,
   attrNullableString,
@@ -54,8 +56,6 @@ interface Ctx {
 }
 
 const TEXT_ALIGNS = ['left', 'center', 'right', 'justify'] as const;
-const SAFE_URL_RE = /^(https?:|mailto:|tel:)/i;
-const SAFE_IMAGE_RE = /^https?:/i;
 
 function textAlign(node: TiptapNode): CSSProperties['textAlign'] | undefined {
   const value = node.attrs?.['textAlign'];
@@ -66,17 +66,15 @@ function textAlign(node: TiptapNode): CSSProperties['textAlign'] | undefined {
 
 /** Link targets: literal http(s)/mailto/tel, or Liquid output resolved per recipient and re-checked by the sanitizer. */
 function safeHref(value: string | null, ctx: Ctx): string | undefined {
-  if (value === null) return undefined;
+  if (value === null || !acceptsEmailLink(value)) return undefined;
   const trimmed = value.trim();
-  if (/\{\{/.test(trimmed)) return ctx.tokens.mixed(trimmed);
-  return SAFE_URL_RE.test(trimmed) ? trimmed : undefined;
+  return trimmed.includes('{{') ? ctx.tokens.mixed(trimmed) : trimmed;
 }
 
 function safeImageSrc(value: string | null, ctx: Ctx): string | undefined {
-  if (value === null) return undefined;
+  if (value === null || !acceptsEmailImage(value)) return undefined;
   const trimmed = value.trim();
-  if (/\{\{/.test(trimmed)) return ctx.tokens.mixed(trimmed);
-  return SAFE_IMAGE_RE.test(trimmed) ? trimmed : undefined;
+  return trimmed.includes('{{') ? ctx.tokens.mixed(trimmed) : trimmed;
 }
 
 function applyMark(mark: TiptapMark, child: ReactNode, ctx: Ctx, key: number): ReactNode {

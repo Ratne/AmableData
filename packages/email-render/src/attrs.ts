@@ -42,6 +42,15 @@ export function attrEnum<T extends string>(
 const COLOR_RE = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i;
 const RGB_RE = /^rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\)$/i;
 
+/** URL forms the HTML serializer accepts before Liquid and recipient sanitization. */
+export function acceptsEmailLink(value: string): boolean {
+  return value.includes('{{') || /^(https?:|mailto:|tel:)/i.test(value.trim());
+}
+
+export function acceptsEmailImage(value: string): boolean {
+  return value.includes('{{') || /^https?:/i.test(value.trim());
+}
+
 /** Only literal hex/rgb colors reach inline CSS. */
 export function safeColor(value: string | null | undefined, fallback: string): string {
   if (typeof value !== 'string') return fallback;
