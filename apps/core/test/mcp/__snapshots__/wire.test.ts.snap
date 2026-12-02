@@ -279,9 +279,9 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Create an order",
     },
@@ -290,9 +290,9 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Record a payment on an order",
     },
@@ -303,7 +303,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Refund an order (full or partial)",
     },
@@ -336,7 +336,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Cancel a subscription",
     },
@@ -358,7 +358,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Send one email to a contact",
     },
@@ -402,7 +402,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Fire an API goal of the automations for a contact",
     },
@@ -413,7 +413,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Enroll a contact in an automation",
     },
@@ -468,7 +468,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Book on behalf of a contact",
     },
@@ -490,7 +490,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Reply in a conversation (or add an internal note)",
     },
@@ -501,7 +501,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "annotations": {
       "destructiveHint": false,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Send a document for e-signature",
     },
@@ -620,9 +620,9 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Update title, path, domain, SEO or settings of a page",
     },
@@ -653,9 +653,9 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   },
   {
     "annotations": {
-      "destructiveHint": false,
+      "destructiveHint": true,
       "idempotentHint": false,
-      "openWorldHint": false,
+      "openWorldHint": true,
       "readOnlyHint": false,
       "title": "Publish the draft of a page",
     },

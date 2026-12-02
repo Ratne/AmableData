@@ -10,6 +10,7 @@ import {
   type JsonObject,
 } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
+import { riskAnnotations, riskOf } from './risk';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
 
 interface ToolAnnotations {
@@ -106,6 +107,9 @@ async function runOperation(
   input: DispatchInput,
   ctx: ToolContext,
 ): Promise<ToolResult> {
+  if (riskOf(op.id, ctx.catalog) === undefined) {
+    return text({ error: 'operation_unavailable', id: op.id }, true);
+  }
   let result;
   try {
     result = await dispatch(ctx.target, op, input);
@@ -473,6 +477,7 @@ function permissionLine(op: CatalogOperation): string {
 
 function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
   const op = operationByKey(catalog, spec.operation);
+  const risk = riskOf(op.id, catalog);
   const layout = argumentLayout(op, spec.query);
   const description = [op.summary, op.description, spec.hint ?? '']
     .filter((s) => s !== '')
@@ -486,23 +491,22 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
       inputSchema: layout.schema,
       annotations: {
         title: spec.title,
-        readOnlyHint: op.readOnly,
-        destructiveHint: op.destructive,
-        idempotentHint: op.idempotent,
-        openWorldHint: false,
+        ...riskAnnotations(risk, op),
       },
     },
     needsCaller: false,
     operation: op,
-    visibleTo: (granted) => isAvailable(op, granted),
+    visibleTo: (granted) => risk !== undefined && isAvailable(op, granted),
     run: (args, ctx) => runOperation(op, inputFromArgs(layout, args), ctx),
   };
 }
 
 // --- meta tools ----------------------------------------------------------------------------
 
-function summaryOf(op: CatalogOperation, granted: ReadonlySet<Permission>) {
+function summaryOf(op: CatalogOperation, granted: ReadonlySet<Permission>, registry: Catalog) {
   const missing = missingPermissions(op, granted);
+  const risk = riskOf(op.id, registry);
+  const classified = risk !== undefined;
   return {
     id: op.id,
     method: op.method,
@@ -510,9 +514,10 @@ function summaryOf(op: CatalogOperation, granted: ReadonlySet<Permission>) {
     summary: op.summary,
     permission: op.permission,
     ...(op.permissionAny === null ? {} : { permission_any: op.permissionAny }),
-    available: missing.length === 0,
+    available: classified && missing.length === 0,
+    ...(classified ? {} : { reason: 'Operation has no risk classification.' }),
     ...(missing.length === 0 ? {} : { missing }),
-    read_only: op.readOnly,
+    read_only: op.readOnly || risk?.class === 'read',
     destructive: op.destructive,
     ...(op.transport === 'json' ? {} : { transport: op.transport }),
   };
@@ -580,6 +585,8 @@ const searchTool: McpTool = {
   run: (args, ctx) => {
     const { tenant } = requireCaller(ctx);
     const granted = tenant.permissions;
+    const available = (op: CatalogOperation) =>
+      riskOf(op.id, ctx.catalog) !== undefined && isAvailable(op, granted);
     const query = stringArg(args, 'query') ?? '';
     const module = stringArg(args, 'module');
     const includeUnavailable = args['include_unavailable'] === true;
@@ -596,7 +603,7 @@ const searchTool: McpTool = {
               id: m.id,
               title: m.title,
               operations: ops.length,
-              available: ops.filter((o) => isAvailable(o, granted)).length,
+              available: ops.filter(available).length,
               tags: [...new Set(ops.flatMap((o) => o.tags))].sort(),
             };
           }),
@@ -605,12 +612,12 @@ const searchTool: McpTool = {
       );
     }
     const found = searchOperations(ctx.catalog.operations, query, module);
-    const visible = includeUnavailable ? found : found.filter((o) => isAvailable(o, granted));
+    const visible = includeUnavailable ? found : found.filter(available);
     const hidden = found.length - visible.length;
     return Promise.resolve(
       text({
         total: visible.length,
-        operations: visible.slice(0, limit).map((o) => summaryOf(o, granted)),
+        operations: visible.slice(0, limit).map((o) => summaryOf(o, granted, ctx.catalog)),
         ...(hidden > 0 ? { hidden_without_permission: hidden } : {}),
       }),
     );
@@ -655,7 +662,7 @@ const describeTool: McpTool = {
     const layout = argumentLayout(op);
     return Promise.resolve(
       text({
-        ...summaryOf(op, tenant.permissions),
+        ...summaryOf(op, tenant.permissions, ctx.catalog),
         module: op.module,
         tags: op.tags,
         description: op.description,
