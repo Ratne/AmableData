@@ -13,6 +13,7 @@ import {
   botBreakdownFilterError,
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
+import { emailReferenceTool } from './tools/email';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
@@ -1014,6 +1015,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     ...CURATED_TOOLS.map((spec) => curatedTool(spec, catalog)),
     searchReferenceTool,
     validateAutomationTool,
+    emailReferenceTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

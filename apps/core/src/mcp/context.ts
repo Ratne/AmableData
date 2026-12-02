@@ -18,7 +18,7 @@ export type McpRequestContext = DispatchTarget &
   };
 
 export function buildRequestServer(context: McpRequestContext, legacyMethod?: string) {
-  const server = buildServer(legacyMethod);
+  const server = buildServer(legacyMethod, context.caller.tenant.permissions);
   registerTools(
     server,
     context.tools,

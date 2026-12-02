@@ -150,6 +150,9 @@ function legacyPayload(message: JsonRpcRequest): JsonRpcRequest {
       params: { name: params?.['name'], arguments: params?.['arguments'] ?? {} },
     };
   }
+  if (envelope.method === 'resources/list' || envelope.method === 'resources/read') {
+    return { ...envelope, params: params ?? {} };
+  }
   return envelope;
 }
 

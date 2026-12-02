@@ -111,7 +111,7 @@ describe('MCP wire contract', () => {
 
   it('accepts minimal initialize and batches containing initialize without advertising empty surfaces', async () => {
     const initialize = rpc('initialize', { protocolVersion: '2025-06-18' }, 'init');
-    const single = await h.client().post(MCP, initialize, bearer(fullKey));
+    const single = await h.client().post(MCP, initialize, bearer(readKey));
     expect(single.status).toBe(200);
     expect(single.body).toEqual({
       jsonrpc: '2.0',
@@ -123,7 +123,7 @@ describe('MCP wire contract', () => {
         instructions: expect.any(String),
       },
     });
-    const batch = await h.client().post(MCP, [initialize, rpc('ping')], bearer(fullKey));
+    const batch = await h.client().post(MCP, [initialize, rpc('ping')], bearer(readKey));
     expect(batch.status).toBe(200);
     expect(batch.body).toEqual([single.body, { jsonrpc: '2.0', id: 'request', result: {} }]);
   });
@@ -307,10 +307,12 @@ describe('MCP wire contract', () => {
     }
 
     const full = await list(fullKey);
-    expect(full).toHaveLength(65);
+    expect(full).toHaveLength(66);
     for (const tool of full) {
       const fields = ['annotations', 'description', 'inputSchema', 'name', 'title'];
-      if (tool.name === 'whoami' || tool.name === 'validate_automation') fields.push('outputSchema');
+      if (['whoami', 'validate_automation', 'describe_email_builder'].includes(tool.name)) {
+        fields.push('outputSchema');
+      }
       expect(Object.keys(tool).sort()).toEqual(fields.sort());
     }
     expect(
@@ -441,7 +443,7 @@ describe('MCP wire contract', () => {
 
     const batch = await h
       .client()
-      .post(MCP, [rpc('ping', {}, 'a'), note, rpc('resources/list', {}, 2)], bearer(fullKey));
+      .post(MCP, [rpc('ping', {}, 'a'), note, rpc('resources/list', {}, 2)], bearer(readKey));
     expect(batch.status).toBe(200);
     expect(batch.headers.get('content-type')).toMatch(/^application\/json\b/);
     expect(batch.body).toEqual([
@@ -655,7 +657,7 @@ describe('MCP wire contract', () => {
     ['resources/list', { resources: [] }],
     ['prompts/list', { prompts: [] }],
   ])('returns an empty result for %s', async (method, result) => {
-    const res = await h.client().post(MCP, rpc(method), bearer(fullKey));
+    const res = await h.client().post(MCP, rpc(method), bearer(readKey));
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ jsonrpc: '2.0', id: 'request', result });
   });
