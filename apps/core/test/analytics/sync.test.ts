@@ -23,7 +23,7 @@ interface World {
   engine: AutomationInboundEvent[];
   alerts: AlertDelivery[];
   ports: SyncPorts;
-  emit(type: string, payload: Record<string, unknown>, at?: number): void;
+  emit(type: string, payload: Record<string, unknown>, at?: number, suppressOutbound?: true): void;
 }
 
 function world(): World {
@@ -55,13 +55,15 @@ function world(): World {
       },
       now: () => clock.now,
     },
-    emit(type, payload, at = clock.now) {
+    emit(type, payload, at = clock.now, suppressOutbound) {
       t.db.run(
-        `INSERT INTO crm_outbox (id, type, payload, actor_type, actor_id, occurred_at) VALUES (?, ?, ?, 'system', NULL, ?)`,
+        `INSERT INTO crm_outbox (id, type, payload, actor_type, actor_id, occurred_at, suppress_outbound)
+         VALUES (?, ?, ?, 'system', NULL, ?, ?)`,
         nextId(at),
         type,
         JSON.stringify(payload),
         at,
+        suppressOutbound === true ? 1 : 0,
       );
     },
   };
@@ -104,6 +106,61 @@ describe('CRM → analytics sync', () => {
     expect(revenue(w)).toBe(4000);
     const goals = site(w).breakdown(range, 'goal', 10);
     expect(goals.ok && goals.value.rows.map((r) => r.value).sort()).toEqual(['payment', 'trial_started']);
+  });
+
+  it('keeps internal revenue and conversions while delivering only unrestricted CRM alerts', async () => {
+    const siteStore = site(w);
+    for (const goal of ['payment', 'trial_started']) {
+      const alert = siteStore.createAlert(
+        {
+          name: goal,
+          goal,
+          enabled: true,
+          email_recipients: [],
+          webhook_url: 'https://receiver.example.test/analytics',
+        },
+        null,
+      );
+      expect(alert.alert.goal).toBe(goal);
+    }
+    const rule = siteStore.createConversionRule({
+      name: 'Trial conversion',
+      trigger: 'goal',
+      value: 'trial_started',
+      count: 'every',
+    });
+    expect(rule.ok).toBe(true);
+
+    const payment = { contactId: 'c1', visitorId: 'visitor-1', amountMinor: 2000, currency: 'EUR' };
+    const trial = { contactId: 'c1', visitorId: 'visitor-1' };
+    w.emit('payment.recorded', { ...payment, paymentId: 'pay-local' }, T0 + MIN, true);
+    w.emit('payment.recorded', { ...payment, paymentId: 'pay-regular' }, T0 + 2 * MIN);
+    w.emit('subscription.trial_started', { ...trial, subscriptionId: 'sub-local' }, T0 + MIN, true);
+    w.emit('subscription.trial_started', { ...trial, subscriptionId: 'sub-regular' }, T0 + 2 * MIN);
+
+    expect(await syncTenant(w.ports, TENANT)).toMatchObject({
+      outboxEvents: 4,
+      facts: 4,
+      alertsDelivered: 2,
+    });
+    expect(revenue(w)).toBe(4000);
+    expect(siteStore.conversionReport(range)).toMatchObject({
+      ok: true,
+      value: { totals: { conversions: 2 } },
+    });
+    expect(w.alerts.map(({ payload }) => payload)).toEqual([
+      expect.objectContaining({
+        goal: 'payment',
+        count: 1,
+        first_at: new Date(T0 + 2 * MIN).toISOString(),
+      }),
+      expect.objectContaining({
+        goal: 'trial_started',
+        count: 1,
+        first_at: new Date(T0 + 2 * MIN).toISOString(),
+      }),
+    ]);
+    expect(w.engine).toEqual([]);
   });
 
   it('links visitors from bookings; unknown visitors and missing ids link nothing', async () => {

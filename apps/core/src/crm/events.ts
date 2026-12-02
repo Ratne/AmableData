@@ -24,14 +24,15 @@ export function emit<K extends OutboxEventType>(
   const actorType = ctx.actor.type;
   const actorId = ctx.actor.id;
   ctx.db.run(
-    `INSERT INTO crm_outbox (id, type, payload, actor_type, actor_id, occurred_at)
-     VALUES (?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO crm_outbox (id, type, payload, actor_type, actor_id, occurred_at, suppress_outbound)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
     id,
     type,
     JSON.stringify(payload),
     actorType,
     actorId,
     occurredAt,
+    ctx.actor.suppressOutbound === true ? 1 : 0,
   );
 
   const refs = refsOf(payload);
@@ -79,12 +80,13 @@ interface OutboxRow {
   actor_type: EventActor['type'];
   actor_id: string | null;
   occurred_at: number;
+  suppress_outbound: number;
 }
 
 /** Oldest undispatched events, in emission order (at-least-once delivery). */
 export function pendingEvents(ctx: CrmContext, input: { limit?: number }): OutboxEvent[] {
   const rows = ctx.db.all<OutboxRow>(
-    `SELECT id, type, payload, actor_type, actor_id, occurred_at
+    `SELECT id, type, payload, actor_type, actor_id, occurred_at, suppress_outbound
      FROM crm_outbox WHERE dispatched_at IS NULL ORDER BY id LIMIT ?`,
     Math.min(Math.max(input.limit ?? 100, 1), 1000),
   );
@@ -101,6 +103,7 @@ export function pendingEvents(ctx: CrmContext, input: { limit?: number }): Outbo
         type: row.type,
         occurredAt: toIso(row.occurred_at),
         actor: { type: row.actor_type, id: row.actor_id },
+        ...(row.suppress_outbound === 1 ? { suppressOutbound: true } : {}),
         payload: parseJson<Record<string, unknown>>(row.payload, {}),
       }) as OutboxEvent,
   );

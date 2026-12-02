@@ -14,6 +14,8 @@ export interface CrmActor {
   id: string | null;
   /** False for roles without `contacts:read_sensitive` (sensitive fields masked). */
   canReadSensitive: boolean;
+  /** Verified MCP agent origin with no effective outbound permission. */
+  suppressOutbound?: true;
 }
 
 export interface CrmContext {

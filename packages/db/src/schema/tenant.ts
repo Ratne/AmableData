@@ -294,6 +294,7 @@ export const crmOutbox = sqliteTable('crm_outbox', {
   occurredAt: integer('occurred_at').notNull(),
   dispatchedAt: integer('dispatched_at'),
   attempts: integer('attempts').notNull(),
+  suppressOutbound: integer('suppress_outbound').notNull().default(0),
 });
 
 export const crmSavedSearches = sqliteTable('crm_saved_searches', {

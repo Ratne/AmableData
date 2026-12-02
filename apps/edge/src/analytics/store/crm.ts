@@ -30,6 +30,7 @@ export type CrmFact =
       amountMinor: number;
       currency: string;
       renewal: boolean;
+      suppressOutbound?: true;
       ts: number;
     }
   | {
@@ -48,6 +49,7 @@ export type CrmFact =
       contactId: string | null;
       visitorId: string;
       params: Record<string, string | number | boolean> | null;
+      suppressOutbound?: true;
       ts: number;
     }
   | { kind: 'merge'; id: string; fromContactIds: string[]; toContactId: string; ts: number };
@@ -171,14 +173,16 @@ function applyPayment(
       JSON.stringify({ transaction_id: f.transactionId, order_id: f.orderId ?? '' }),
     );
     // CRM payments already reach automations through the outbox: alerts only.
-    afterGoal(
-      db,
-      out,
-      { vid: visitor, ts: f.ts, name: 'payment', path: null, hostname: null, data: null },
-      null,
-      null,
-      false,
-    );
+    if (f.suppressOutbound !== true) {
+      afterGoal(
+        db,
+        out,
+        { vid: visitor, ts: f.ts, name: 'payment', path: null, hostname: null, data: null },
+        null,
+        null,
+        false,
+      );
+    }
   }
   if (session !== null) {
     db.run(
@@ -247,15 +251,17 @@ function applyGoal(
   if (session !== null)
     db.run(`UPDATE sessions SET goals = goals + 1, bounce = 0 WHERE id = ?`, session);
   markDirty(db, f.ts);
-  // Lifecycle goals come from outbox events the engine already receives: alerts only.
-  afterGoal(
-    db,
-    out,
-    { vid: f.visitorId, ts: f.ts, name: f.name, path: null, hostname: null, data: f.params },
-    null,
-    null,
-    false,
-  );
+  // Lifecycle goals reach the engine through the outbox. Only alert delivery needs this guard.
+  if (f.suppressOutbound !== true) {
+    afterGoal(
+      db,
+      out,
+      { vid: f.visitorId, ts: f.ts, name: f.name, path: null, hostname: null, data: f.params },
+      null,
+      null,
+      false,
+    );
+  }
   if (goal !== undefined) {
     convertGoal(db, out, currency, Date.now(), {
       visitorId: f.visitorId,

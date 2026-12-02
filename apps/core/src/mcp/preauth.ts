@@ -3,6 +3,7 @@ import { findTenantBySlug } from '../auth/store';
 import { withAppApiMetrics } from '../middleware/access';
 import type { AppEnv, AuthContext, TenantContext } from '../middleware/context';
 import { registerMcpCacheMask } from './result';
+import { agentPolicy } from './risk';
 
 export interface VerifiedCaller {
   readonly auth: AuthContext;
@@ -41,6 +42,8 @@ export function preAuthenticated(): MiddlewareHandler<AppEnv> {
     c.set('auth', caller.auth);
     c.set('tenant', caller.tenant);
     c.set('mcpDispatch', true);
+    const policy = agentPolicy(caller.auth);
+    if (policy !== null && policy.outbound !== 'allow') c.set('suppressOutbound', true);
     registerMcpCacheMask(request, responseSecrets);
     if (caller.auth.kind === 'app') return withAppApiMetrics(c, caller.auth.app, next);
     return next();

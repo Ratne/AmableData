@@ -40,6 +40,7 @@ interface OutboxRow {
   actor_type: OutboxEvent['actor']['type'];
   actor_id: string | null;
   occurred_at: number;
+  suppress_outbound: number;
 }
 
 /** Lower id bound re-reading the last seconds before a cursor timestamp (ULIDs sort by time). */
@@ -59,7 +60,8 @@ function outboxSince(
   const limit = Math.min(Math.max(input.limit ?? 200, 1), 500);
   const lower = input.after;
   const rows = ctx.db.all<OutboxRow>(
-    `SELECT id, type, payload, actor_type, actor_id, occurred_at FROM crm_outbox
+    `SELECT id, type, payload, actor_type, actor_id, occurred_at, suppress_outbound
+     FROM crm_outbox
      WHERE id > ? ORDER BY id LIMIT ?`,
     lower,
     limit,
@@ -77,6 +79,7 @@ function outboxSince(
             type: r.type,
             occurredAt: toIso(r.occurred_at),
             actor: { type: r.actor_type, id: r.actor_id },
+            ...(r.suppress_outbound === 1 ? { suppressOutbound: true } : {}),
             payload: parseJson<Record<string, unknown>>(r.payload, {}),
           }) as OutboxEvent,
       ),

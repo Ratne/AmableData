@@ -28,6 +28,7 @@ import { t0026WebRegistry } from './0026_web_registry';
 import { t0027WebSales } from './0027_web_sales';
 import { t0028WebSuppressions } from './0028_web_suppressions';
 import { t0029CheckoutConnections } from './0029_checkout_connections';
+import { t0030OutboxOrigin } from './0030_outbox_origin';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -63,4 +64,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0027WebSales,
   t0028WebSuppressions,
   t0029CheckoutConnections,
+  t0030OutboxOrigin,
 ];

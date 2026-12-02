@@ -63,6 +63,65 @@ describe('goal matching from the outbox', () => {
     );
   });
 
+  it('keeps suppressed events in the timeline without enrolling or publishing them', async () => {
+    const published: string[] = [];
+    const h = createEngineHarness({
+      webhooks: {
+        publish: async (events) => {
+          published.push(...events.map(({ id }) => id));
+        },
+      },
+    });
+    const trigger = h.tag('Entry tag');
+    const done = h.tag('Sequence ran');
+    const id = await h.publish(
+      graph(
+        [goal('g', [{ type: 'tag_applied', tag_ids: [trigger] }]), seq('s', [tagStep('t1', done)])],
+        [edge('g', 's')],
+      ),
+    );
+    const blocked = h.contact('Restricted fixture');
+    const allowed = h.contact('Ordinary fixture');
+    await h.flush();
+    published.splice(0);
+
+    h.tenant.op(
+      'contacts.applyTags',
+      { id: blocked, data: { tag_ids: [trigger] } },
+      {
+        type: 'api_key',
+        id: 'synthetic-restricted-key',
+        canReadSensitive: false,
+        suppressOutbound: true,
+      },
+    );
+    h.tenant.op('contacts.applyTags', { id: allowed, data: { tag_ids: [trigger] } });
+    const suppressed = h.tenant.op('events.pending', {}).find((event) => event.suppressOutbound);
+    const allowedEvent = h.tenant.op('events.pending', {}).find((event) => !event.suppressOutbound);
+    expect(suppressed?.type).toBe('contact.tag_applied');
+    expect(allowedEvent?.type).toBe('contact.tag_applied');
+
+    await h.flush();
+    expect(published).not.toContain(suppressed?.id);
+    expect(published).toContain(allowedEvent?.id);
+    expect(enrollments(h, id)).toEqual([{ contact_id: allowed, status: 'completed' }]);
+    expect(h.tagsOf(blocked)).toEqual([trigger]);
+    expect(h.tagsOf(allowed)).toEqual(expect.arrayContaining([trigger, done]));
+    expect(h.tenant.op('timeline', { subject: 'contact', id: blocked, limit: 10 }).data).toEqual(
+      expect.arrayContaining([expect.objectContaining({ type: 'contact.tag_applied' })]),
+    );
+    expect(h.tenant.op('events.pending', {})).toEqual([]);
+    expect(
+      h.db.all(
+        'SELECT enrollment_id, message FROM eng_logs WHERE automation_id = ? AND contact_id = ?',
+        id,
+        blocked,
+      ),
+    ).toEqual([
+      { enrollment_id: null, message: 'Event ignored: agent key has no outbound permission.' },
+    ]);
+  });
+
   it('dedupes redelivered events by id (at-least-once outbox)', async () => {
     const h = createEngineHarness();
     const trigger = h.tag('Lead');

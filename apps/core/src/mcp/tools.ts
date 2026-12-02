@@ -130,11 +130,12 @@ async function runOperation(
       );
     }
   }
+  const policy = agentPolicy(ctx.caller?.auth);
   const denied = operationDenial(
     op,
     risk,
     ctx.caller?.tenant.permissions,
-    agentPolicy(ctx.caller?.auth),
+    policy,
     riskClass,
   );
   if (denied !== null) {
@@ -151,7 +152,16 @@ async function runOperation(
   }
   if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
-  if (result.ok) return text(data ?? { ok: true, status: result.status });
+  if (result.ok) {
+    const output = text(data ?? { ok: true, status: result.status });
+    if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
+      output.content.push({
+        type: 'text',
+        text: 'Automation starts and external webhooks are disabled for this key.',
+      });
+    }
+    return output;
+  }
   const body = (typeof data === 'object' && data !== null ? data : { message: data }) as JsonObject;
   const code = typeof body['error'] === 'string' ? body['error'] : null;
   const missing = Array.isArray(body['missing']) ? body['missing'].map(String) : null;

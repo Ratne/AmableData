@@ -233,7 +233,11 @@ async function streamCsvImport(c: Context<AppEnv>, importId: string) {
     const current = batch;
     batch = [];
     const result = await callCrm(c, 'imports.rows', { importId, header, rows: current, firstRowNumber });
-    if (result.created_contacts.length > 0 && getAuth(c).kind !== 'app') {
+    if (
+      result.created_contacts.length > 0 &&
+      getAuth(c).kind !== 'app' &&
+      c.get('suppressOutbound') !== true
+    ) {
       validators ??= await hasBatchValidators(c.env, getTenant(c).tenant.id);
       if (validators) await queueImportValidation(c.env, getTenant(c).tenant.id, result.created_contacts);
     }

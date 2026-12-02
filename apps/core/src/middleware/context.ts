@@ -67,6 +67,7 @@ export type AppEnv = {
     requestId: string;
     services: AuthServices;
     mcpDispatch?: true;
+    suppressOutbound?: true;
     idempotentResponseEncryption?: 'read' | 'read_write';
     auth: AuthContext | undefined;
     tenant: TenantContext | undefined;

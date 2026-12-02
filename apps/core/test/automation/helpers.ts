@@ -11,7 +11,7 @@ import {
   type AutomationOpName,
   type AutomationOpOutput,
 } from '../../src/automation/ops';
-import { ENGINE_ACTOR, type FetchFn } from '../../src/automation/ports';
+import { ENGINE_ACTOR, type EnginePorts, type FetchFn } from '../../src/automation/ports';
 import type { SqlDb, SqlValue } from '../../src/crm/db/sql';
 import { runCrmOp, type CrmResult } from '../../src/crm/ops';
 import type { Env } from '../../src/env';
@@ -72,7 +72,9 @@ function withParamLimit<T extends SqlDb>(db: T): T {
   };
 }
 
-export function createEngineHarness(options: { apps?: AppActionPort } = {}): EngineHarness {
+export function createEngineHarness(
+  options: { apps?: AppActionPort; webhooks?: EnginePorts['webhooks'] } = {},
+): EngineHarness {
   const tenant = createTestTenant();
   const clock = tenant.clock;
   const tenantDb = withParamLimit(tenant.db);
@@ -138,6 +140,7 @@ export function createEngineHarness(options: { apps?: AppActionPort } = {}): Eng
     },
     secretBox: () => createSecretBox(TEST_ENCRYPTION_KEY),
     ...(options.apps === undefined ? {} : { apps: options.apps }),
+    ...(options.webhooks === undefined ? {} : { webhooks: options.webhooks }),
     now: () => clock.now,
     newId: () => nextId(clock.now),
   });

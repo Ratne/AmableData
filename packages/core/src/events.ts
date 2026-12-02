@@ -305,6 +305,8 @@ export type OutboxEvent = {
     readonly type: K;
     readonly occurredAt: string;
     readonly actor: EventActor;
+    /** Suppresses outbound reactions without changing the domain payload. */
+    readonly suppressOutbound?: true;
     readonly payload: OutboxEventPayloads[K];
   };
 }[OutboxEventType];

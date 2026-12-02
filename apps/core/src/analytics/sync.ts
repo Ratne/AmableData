@@ -334,6 +334,7 @@ async function factsFromOutbox(
           amountMinor: num(p['amountMinor']),
           currency: str(p['currency']) ?? 'EUR',
           renewal: p['renewal'] === true,
+          ...(e.suppressOutbound === true ? { suppressOutbound: true } : {}),
           ts,
         });
         break;
@@ -388,6 +389,7 @@ async function factsFromOutbox(
           contactId,
           visitorId: target.visitorId,
           params,
+          ...(e.suppressOutbound === true ? { suppressOutbound: true } : {}),
           ts,
         });
       }

@@ -50,7 +50,7 @@ export interface EnginePorts {
    * it (no key configured) secrets are stored as generated.
    */
   readonly secretBox?: () => Promise<SecretBox | null>;
-  /** Outgoing webhooks: every event seen by the bus is offered for fan-out (at-least-once). */
+  /** Outgoing webhooks: permitted events are offered for fan-out (at-least-once). */
   readonly webhooks?: WebhookPublisher;
   /** Actions of installed apps (`app_action` steps); without it those steps are skipped. */
   readonly apps?: AppActionPort;

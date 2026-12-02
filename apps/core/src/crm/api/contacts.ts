@@ -41,7 +41,7 @@ async function optional<T>(read: () => Promise<T>): Promise<T | null> {
 
 /** Apps validate their own writes; everyone else's emails/phones go through contact.validate. */
 async function validateLater(c: Context<AppEnv>, contact: Contact): Promise<void> {
-  if (getAuth(c).kind === 'app') return;
+  if (getAuth(c).kind === 'app' || c.get('suppressOutbound') === true) return;
   const email = (contact.emails.find((e) => e.is_primary) ?? contact.emails[0])?.email ?? null;
   const phone = contact.phones[0]?.number ?? null;
   if (email === null && phone === null) return;

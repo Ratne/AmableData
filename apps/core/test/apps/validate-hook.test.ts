@@ -1,6 +1,9 @@
+import { generateApiKey } from '@amable/auth';
+import type { Permission } from '@amable/core';
 import { formDefinitionSchema, submissionMetaSchema } from '@amable/forms';
 import { afterEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../../src/auth/services';
+import { insertApiKey } from '../../src/auth/store';
 import { installById } from '../../src/apps/store';
 import {
   BREAKER_THRESHOLD,
@@ -18,6 +21,7 @@ import { formsRuntime, tenantOp } from '../../src/forms/runtime';
 import { appConnector, appConnectorCatalog, appConnectorIssues } from '../../src/forms/connectors/app';
 import type { ConnectorContext } from '../../src/forms/connectors/types';
 import type { AppConnectorConfig } from '@amable/api-types';
+import { addMember, seedUser } from '../helpers/harness';
 import { createAppsHarness, resetAppsHarness, type AppsHarness } from './helpers';
 import { installApp, type InstalledApp } from './oauth-helpers';
 
@@ -53,6 +57,43 @@ async function contactOf(installed: InstalledApp, id: string) {
     contact.tag_ids.includes(t.id),
   );
   return { ...contact, tags };
+}
+
+async function mcpWriter(
+  h: AppsHarness,
+  outbound: boolean,
+  scopes: readonly Permission[],
+) {
+  const creator = await seedUser(h, { email: `agent-${String(outbound)}@example.test` });
+  await addMember(h, creator.id, 't_acme', 'owner');
+  const { key, hash, prefix } = await generateApiKey('agent');
+  await insertApiKey(h.env.DB, {
+    tenantId: 't_acme',
+    createdBy: creator.id,
+    name: 'Validation policy fixture',
+    hash,
+    prefix,
+    scopes,
+    kind: 'agent',
+    policy: JSON.stringify({ irreversible: 'allow', ...(outbound ? { outbound: 'allow' } : {}) }),
+    now: h.clock.now,
+  });
+  return async (args: Record<string, unknown>) => {
+    const response = await h.client().post(
+      '/api/mcp/t/acme',
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'call_operation', arguments: args },
+      },
+      { authorization: `Bearer ${key}` },
+    );
+    expect(response.status).toBe(200);
+    const result = response.body.result as { isError: boolean; content: [{ text: string }] };
+    expect(result.isError).toBe(false);
+    return JSON.parse(result.content[0].text) as { id: string };
+  };
 }
 
 describe('contact.validate hook', () => {
@@ -100,6 +141,33 @@ describe('contact.validate hook', () => {
     expect(fixed.status).toBe(200);
     expect(hookCalls()).toBe(2);
     expect((await contactOf(installed, id)).custom_fields['app_emailable_email_status']).toBe('deliverable');
+  });
+
+  it('keeps MCP writes local when the verified agent key lacks outbound', async () => {
+    const { h, installed, hookCalls } = await setup();
+    const restricted = await mcpWriter(h, false, ['contacts:write']);
+    const created = await restricted({
+      id: 'crm.post_contacts',
+      body: { given_name: 'Local fixture', emails: [{ email: 'local@example.test' }] },
+    });
+    await restricted({
+      id: 'crm.patch_contacts_id',
+      path_params: { id: created.id },
+      body: { emails: [{ email: 'updated@example.test' }] },
+    });
+    expect(hookCalls()).toBe(0);
+    expect((await installed.owner.get(`/api/v2/t/acme/contacts/${created.id}`)).body).toMatchObject({
+      emails: [{ email: 'updated@example.test' }],
+    });
+    const permitted = await mcpWriter(h, true, ['contacts:write']);
+    const ordinary = await permitted({
+      id: 'crm.post_contacts',
+      body: { given_name: 'Permitted fixture', emails: [{ email: 'ordinary@example.test' }] },
+    });
+    expect(hookCalls()).toBe(1);
+    expect((await contactOf(installed, ordinary.id)).custom_fields['app_emailable_email_status']).toBe(
+      'valid',
+    );
   });
 
   it('fails open and opens the circuit breaker after repeated failures', async () => {
@@ -219,6 +287,36 @@ describe('contact.validate hook', () => {
     expect(h.calls.filter((c) => c.url.endsWith('/hooks/validate-batch')).length).toBe(before + 1);
     expect((await contactOf(installed, ids[0]!)).tags.map((t) => t.name)).toContain('Email non valida');
     expect((await contactOf(installed, ids[1]!)).custom_fields['app_emailable_email_status']).toBe('valid');
+  });
+
+  it('enqueues batch validation only when the verified agent key allows outbound', async () => {
+    const h = await createAppsHarness();
+    await installApp(h, {
+      extensions: {
+        contact_validate: {
+          fields: ['email'],
+          endpoint: '/hooks/validate',
+          batch_endpoint: '/hooks/validate-batch',
+        },
+      },
+    });
+    const batchCount = () =>
+      h.queue.filter((message) => String(message.kind) === IMPORT_VALIDATE_KIND).length;
+    const before = batchCount();
+    for (const outbound of [false, true]) {
+      const call = await mcpWriter(h, outbound, ['contacts:import']);
+      const job = await call({
+        id: 'crm.post_imports',
+        body: { entity: 'contact', mapping: { Name: 'given_name', Email: 'email' } },
+      });
+      const result = await call({
+        id: 'crm.put_imports_id_csv',
+        path_params: { id: job.id },
+        body: `Name,Email\nLocal fixture,import-${String(outbound)}@example.test\n`,
+      });
+      expect(result).toMatchObject({ status: 'completed', created: 1, failed: 0 });
+      expect(batchCount()).toBe(before + (outbound ? 1 : 0));
+    }
   });
 
   it('runs a queued import batch in the webhooks-out consumer', async () => {

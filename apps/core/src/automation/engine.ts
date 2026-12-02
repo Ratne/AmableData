@@ -765,23 +765,29 @@ export class AutomationEngine implements StepHost {
         if (events.length === 0) break;
         for (const event of events) {
           this.db.transaction(() =>
-            this.handleEvent({
+            this.handleEvent(
+              {
+                id: event.id,
+                type: event.type,
+                occurredAt: event.occurredAt,
+                payload: event.payload as unknown as Readonly<Record<string, unknown>>,
+              },
+              event.suppressOutbound === true,
+            ),
+          );
+          handled += 1;
+        }
+        const publishable = events.filter((event) => event.suppressOutbound !== true);
+        if (publishable.length > 0) {
+          await this.ports.webhooks?.publish(
+            publishable.map((event) => ({
               id: event.id,
               type: event.type,
               occurredAt: event.occurredAt,
               payload: event.payload as unknown as Readonly<Record<string, unknown>>,
-            }),
+            })),
           );
-          handled += 1;
         }
-        await this.ports.webhooks?.publish(
-          events.map((event) => ({
-            id: event.id,
-            type: event.type,
-            occurredAt: event.occurredAt,
-            payload: event.payload as unknown as Readonly<Record<string, unknown>>,
-          })),
-        );
         await crmCall(this.ports.crm, 'events.ack', { ids: events.map((e) => e.id) });
         if (events.length < OUTBOX_BATCH) break;
       }
@@ -796,7 +802,7 @@ export class AutomationEngine implements StepHost {
   }
 
   /** Matches one event against the goals of every published automation. Runs inside a transaction. */
-  handleEvent(event: EngineEvent): {
+  handleEvent(event: EngineEvent, suppressOutbound = false): {
     duplicate: boolean;
     matched: Array<{ automationId: string; nodeId: string }>;
   } {
@@ -846,6 +852,17 @@ export class AutomationEngine implements StepHost {
         if (triggerMatches(ref.trigger, event)) nodes.set(ref.node.id, ref.node);
       }
       for (const node of nodes.values()) {
+        if (suppressOutbound) {
+          this.log(
+            { id: enrollment?.id ?? null, automation_id: automation.id, contact_id: contactId },
+            'step_skipped',
+            node.id,
+            null,
+            'Event ignored: agent key has no outbound permission.',
+            {},
+          );
+          continue;
+        }
         if (this.achieveGoal(automation, node.id, contactId, `${event.type} (${event.id})`)) {
           matched.push({ automationId: automation.id, nodeId: node.id });
         }
@@ -1715,7 +1732,7 @@ export class AutomationEngine implements StepHost {
   }
 
   private log(
-    enrollment: Pick<EnrollmentRow, 'id' | 'automation_id' | 'contact_id'>,
+    enrollment: Pick<EnrollmentRow, 'automation_id' | 'contact_id'> & { id: string | null },
     kind: LogKind,
     nodeId: string | null,
     stepId: string | null,

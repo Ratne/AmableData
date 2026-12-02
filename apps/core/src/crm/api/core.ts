@@ -131,6 +131,7 @@ export function actorOf(c: Context<AppEnv>): CrmActor {
     type: auth.kind === 'session' ? 'user' : auth.kind,
     id: auth.user.id,
     canReadSensitive: tenant.can('contacts:read_sensitive'),
+    ...(c.get('suppressOutbound') === true ? { suppressOutbound: true } : {}),
   };
 }
 
