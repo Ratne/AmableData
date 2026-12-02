@@ -191,13 +191,32 @@ export const createEsignTemplateSchema = z.strictObject({
 });
 export type CreateEsignTemplateInput = z.input<typeof createEsignTemplateSchema>;
 
+// Zod keeps defaults inside optional fields, so remove them before making the PATCH schema partial.
+const patchSettingsSchema = z
+  .strictObject({
+    require_otp: esignSettingsSchema.shape.require_otp.removeDefault(),
+    expire_days: esignSettingsSchema.shape.expire_days.removeDefault(),
+    reminders: z
+      .strictObject({
+        enabled: esignRemindersSchema.shape.enabled.removeDefault(),
+        first_after_days: esignRemindersSchema.shape.first_after_days.removeDefault(),
+        every_days: esignRemindersSchema.shape.every_days.removeDefault(),
+        max: esignRemindersSchema.shape.max.removeDefault(),
+      })
+      .partial(),
+    email_subject: esignSettingsSchema.shape.email_subject.removeDefault(),
+    email_message: esignSettingsSchema.shape.email_message.removeDefault(),
+    locale: esignSettingsSchema.shape.locale.removeDefault(),
+  })
+  .partial();
+
 export const updateEsignTemplateSchema = z.strictObject({
   name: z.string().trim().min(1).max(200).optional(),
   status: z.enum(ESIGN_TEMPLATE_STATUSES).optional(),
   parties: partiesInput.optional(),
   signing_order: z.enum(['parallel', 'sequential']).optional(),
   fields: fieldsInput.optional(),
-  settings: esignSettingsSchema.partial().optional(),
+  settings: patchSettingsSchema.optional(),
 });
 export type UpdateEsignTemplateInput = z.input<typeof updateEsignTemplateSchema>;
 

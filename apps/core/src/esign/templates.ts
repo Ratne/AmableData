@@ -185,10 +185,16 @@ export function updateTemplate(
     fields = fields.filter((f) => kept.has(f.party_id));
   }
   checkFields(parties, fields, pages.length);
+  const currentSettings = settingsOf(row.settings);
+  const patch = input.data.settings;
   const settings =
-    input.data.settings === undefined
-      ? settingsOf(row.settings)
-      : esignSettingsSchema.parse({ ...settingsOf(row.settings), ...input.data.settings });
+    patch === undefined
+      ? currentSettings
+      : esignSettingsSchema.parse({
+          ...currentSettings,
+          ...patch,
+          reminders: { ...currentSettings.reminders, ...patch.reminders },
+        });
   const status = input.data.status ?? row.status;
   if (status === 'active' && !templateReady(pages, parties, fields)) {
     throw new CrmError(

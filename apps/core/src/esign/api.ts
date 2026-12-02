@@ -42,9 +42,11 @@ type Ctx = Context<AppEnv>;
 const templatesTag = ['E-signature templates'];
 const requestsTag = ['E-signature requests'];
 const errorJson = (description: string) => json(errorResponseSchema, description);
-const binaryBody = (type: string) => ({
+const binaryBody = (...types: string[]) => ({
   required: true,
-  content: { [type]: { schema: z.string().openapi({ format: 'binary' }) } },
+  content: Object.fromEntries(
+    types.map((type) => [type, { schema: z.string().openapi({ format: 'binary' }) }]),
+  ),
 });
 
 /** Requests whose audit events the archive may have moved to R2 (see apps/core/src/archive/streams.ts). */
@@ -305,7 +307,7 @@ export function registerEsignRoutes(router: OpenAPIHono<AppEnv>): void {
       request: {
         params: esignPageParamSchema,
         query: uploadEsignPageImageQuerySchema,
-        body: binaryBody('image/webp'),
+        body: binaryBody(...Object.keys(PAGE_IMAGE_TYPES)),
       },
       responses: {
         200: json(esignTemplateSchema, 'The template'),
