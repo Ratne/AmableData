@@ -13,7 +13,7 @@ import {
   botBreakdownFilterError,
 } from './tools/analytics';
 import { listMembersSpec, searchReferenceTool } from './tools/crm';
-import { emailReferenceTool, previewEmailSpec } from './tools/email';
+import { emailReferenceTool, emailTemplateSpecs, previewEmailSpec } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
 import { validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
@@ -110,6 +110,7 @@ async function runOperation(
   op: CatalogOperation,
   input: DispatchInput,
   ctx: ToolContext,
+  project?: (data: unknown) => unknown,
 ): Promise<ToolResult> {
   const risk = riskOf(op.id, ctx.catalog);
   const details = ctx.callDetails;
@@ -160,7 +161,9 @@ async function runOperation(
   if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) {
-    const output = text(data ?? { ok: true, status: result.status });
+    const output = text(
+      (project === undefined ? data : project(data)) ?? { ok: true, status: result.status },
+    );
     if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
       output.content.push({
         type: 'text',
@@ -299,6 +302,8 @@ interface CuratedSpec {
   readonly hint?: string;
   readonly query?: readonly string[];
   readonly analyticsFilters?: true;
+  readonly responseFields?: readonly string[];
+  readonly omitResponseFields?: readonly string[];
 }
 
 /** The everyday flows, one tool each; everything else goes through call_operation. */
@@ -516,6 +521,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   },
   listMembersSpec,
   previewEmailSpec,
+  ...emailTemplateSpecs,
 ];
 
 function operationByKey(catalog: Catalog, key: string): CatalogOperation {
@@ -541,6 +547,15 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
   const layout = argumentLayout(op, query);
   const properties = layout.schema['properties'] as JsonObject;
   if (spec.analyticsFilters) properties['filters'] = analyticsFiltersProperty;
+  if (spec.responseFields !== undefined) {
+    properties['fields'] = {
+      type: 'array',
+      minItems: 1,
+      maxItems: spec.responseFields.length,
+      items: { type: 'string', enum: [...spec.responseFields] },
+      description: 'Optional fields to return. Omit to return the complete record.',
+    };
+  }
   const detail = spec.analyticsFilters
     ? 'Pass filters as an object such as { "campaign": "~spring" }. Dates are local days in the selected or site time zone. The default range is the last 7 days.'
     : op.description;
@@ -578,7 +593,36 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
         );
       }
       const input = inputFromArgs(layout, args);
-      if (!spec.analyticsFilters) return runOperation(op, input, ctx);
+      if (!spec.analyticsFilters) {
+        const fields = spec.responseFields === undefined ? undefined : args['fields'];
+        if (
+          fields !== undefined &&
+          (!Array.isArray(fields) ||
+            fields.length === 0 ||
+            fields.length > (spec.responseFields?.length ?? 0) ||
+            fields.some(
+              (field) => typeof field !== 'string' || spec.responseFields?.includes(field) !== true,
+            ))
+        ) {
+          return text(
+            { error: 'validation_failed', message: 'Select one or more valid output fields.' },
+            true,
+          );
+        }
+        if (fields === undefined && spec.omitResponseFields === undefined) {
+          return runOperation(op, input, ctx);
+        }
+        return runOperation(op, input, ctx, (data) => {
+          if (data === null || typeof data !== 'object' || Array.isArray(data)) return data;
+          return Object.fromEntries(
+            Object.entries(data).filter(
+              ([field]) =>
+                (fields === undefined || fields.includes(field)) &&
+                !spec.omitResponseFields?.includes(field),
+            ),
+          );
+        });
+      }
       const filters = analyticsFilterQuery(args['filters'], args['dimension']);
       if (filters.message !== undefined)
         return text({ error: 'validation_failed', message: filters.message }, true);

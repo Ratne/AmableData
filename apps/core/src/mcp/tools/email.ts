@@ -1,3 +1,4 @@
+import { emailTemplateSchema } from '@amable/api-types';
 import { z } from 'zod';
 import type { JsonObject } from '../catalog';
 import {
@@ -65,3 +66,38 @@ export const previewEmailSpec = {
   title: 'Preview an email',
   hint: 'Use before saving or sending a draft. Request text by default and HTML when needed. For an agent without outbound permission, embedded resources outside the workspace are removed.',
 };
+
+const editWarning =
+  'Edits can change messages in active automations or scheduled broadcasts. On HTTP 423, stop and tell the user who holds the edit lock.';
+const compiledWarning =
+  'A compiled template can still have Liquid errors; call preview_email first.';
+
+export const emailTemplateSpecs = [
+  {
+    name: 'list_email_templates',
+    operation: 'GET /emailTemplates',
+    title: 'List email templates',
+    hint: 'Returns template metadata. Follow next_cursor for more or use get_email_template for the document.',
+  },
+  {
+    name: 'get_email_template',
+    operation: 'GET /emailTemplates/{id}',
+    title: 'Get an email template',
+    hint: 'By default returns the document and metadata. Select fields to keep the result small.',
+    responseFields: Object.keys(emailTemplateSchema.shape),
+  },
+  {
+    name: 'create_email_template',
+    operation: 'POST /emailTemplates',
+    title: 'Create an email template',
+    hint: `Use describe_email_builder for the document format. ${compiledWarning} Returns template metadata.`,
+    omitResponseFields: ['body'],
+  },
+  {
+    name: 'update_email_template',
+    operation: 'PATCH /emailTemplates/{id}',
+    title: 'Update an email template',
+    hint: `${editWarning} ${compiledWarning} Returns template metadata.`,
+    omitResponseFields: ['body'],
+  },
+] as const;

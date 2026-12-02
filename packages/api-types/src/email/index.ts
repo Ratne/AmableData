@@ -21,20 +21,20 @@ const emailAddressSchema = z.email().max(254);
 // ------------------------------------------------------------- templates
 
 export const createEmailTemplateSchema = z.strictObject({
-  name: z.string().trim().min(1).max(200),
-  subject: z.string().trim().max(300).default(''),
-  body: richTextSchema,
-  from_name: optText(100),
-  reply_to: emailAddressSchema.nullable().optional(),
+  name: z.string().trim().min(1).max(200).describe('Template name shown in the workspace.'),
+  subject: z.string().trim().max(300).default('').describe('Subject line; supports Liquid.'),
+  body: richTextSchema.describe('Tiptap email document. See describe_email_builder for supported nodes.'),
+  from_name: optText(100).describe('Display name for this template. Null uses the workspace default.'),
+  reply_to: emailAddressSchema.nullable().optional().describe('Reply-to address for this template. Null uses the workspace default.'),
 });
 export type CreateEmailTemplateInput = z.infer<typeof createEmailTemplateSchema>;
 
 export const updateEmailTemplateSchema = z.strictObject({
-  name: z.string().trim().min(1).max(200).optional(),
-  subject: z.string().trim().max(300).optional(),
-  body: richTextSchema.optional(),
-  from_name: optText(100),
-  reply_to: emailAddressSchema.nullable().optional(),
+  name: createEmailTemplateSchema.shape.name.optional(),
+  subject: z.string().trim().max(300).optional().describe('New subject line; supports Liquid.'),
+  body: richTextSchema.optional().describe('Replacement Tiptap document. Omit to keep the current body.'),
+  from_name: createEmailTemplateSchema.shape.from_name,
+  reply_to: createEmailTemplateSchema.shape.reply_to,
 });
 export type UpdateEmailTemplateInput = z.infer<typeof updateEmailTemplateSchema>;
 

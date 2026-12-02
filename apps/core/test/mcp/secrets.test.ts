@@ -615,6 +615,11 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     const siteId = (site.site as { id: string }).id;
     const formId = String(form.id);
     const page = await create('/pages', { title: 'Catalog fixture page', path: '/catalog' });
+    const template = await create('/emailTemplates', {
+      name: 'Catalog fixture template',
+      subject: 'Fixture',
+      body: { type: 'doc' },
+    });
     const product = await create('/products', {
       name: 'Catalog fixture product',
       price_minor: 1000,
@@ -831,6 +836,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     const headers = { authorization: `Bearer ${key}` };
     const day = new Date(h.clock.now).toISOString().slice(0, 10);
     const collectionIds: Record<string, string> = {
+      emailTemplates: String(template.id),
       contacts: contactId,
       automations: automationId,
       webhooks: webhookId,
@@ -1131,7 +1137,6 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "crm.get_workspace_logo",
           "crm.get_conversations_id",
           "crm.get_conversations_id_messages",
-          "email.get_email_templates_id",
           "email.get_email_snippets_id",
           "email.get_email_messages_id",
           "email.get_broadcasts_id",
