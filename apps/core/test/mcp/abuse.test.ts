@@ -1,7 +1,7 @@
 import { generateApiKey } from '@amable/auth';
 import type { Permission } from '@amable/core';
 import { Hono } from 'hono';
-import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
 import {
   insertApiKey,
@@ -238,6 +238,40 @@ describe('MCP defensive authorization', () => {
     ]);
     expect(dispatched.splice(0)).toEqual(['fixture-a', 'fixture-a']);
   });
+});
+
+it('keeps reference values in their registered catalog path segments', async () => {
+  const prefix = '/api/v2/t/fixture-a';
+  const reference = (parameter: string) => `Riferimento città #24 ${parameter}`;
+  for (const operation of operations.operations) {
+    if (operation.transport === 'websocket' || operation.pathParams.length === 0) continue;
+    const fetcher = vi.fn(async (_request: Request) => new Response(null, { status: 204 }));
+    const target: DispatchTarget = {
+      origin: ORIGIN,
+      slug: 'fixture-a',
+      requestId: null,
+      authorization: '',
+      fetcher,
+    };
+    await dispatch(target, operation, {
+      pathParams: Object.fromEntries(
+        operation.pathParams.map(({ name }) => [name, reference(name)]),
+      ),
+      ...(operation.transport === 'raw_body' ? { body: 'fixture' } : {}),
+    });
+    expect(fetcher, operation.id).toHaveBeenCalledTimes(1);
+    const url = new URL(fetcher.mock.calls[0]![0].url);
+    expect(url.origin, operation.id).toBe(ORIGIN);
+    expect(url.search, operation.id).toBe('');
+    expect(url.hash, operation.id).toBe('');
+    expect(url.pathname.split('/').map(decodeURIComponent), operation.id).toEqual(
+      `${prefix}${operation.path}`
+        .split('/')
+        .map((part) =>
+          part.startsWith('{') && part.endsWith('}') ? reference(part.slice(1, -1)) : part,
+        ),
+    );
+  }
 });
 
 it('requires every catalog operation path parameter before dispatch', async () => {

@@ -87,6 +87,29 @@ describe('MCP internal authentication hand-off', () => {
     },
   );
 
+  it('keeps authority on the original request independently of transport metadata', async () => {
+    const app = new Hono<AppEnv>();
+    app.use('/v2/t/:slug/*', preAuthenticated());
+    app.post('/v2/t/:slug/fixture', (c) => c.body(null, c.get('auth') === caller.auth ? 204 : 401));
+    const original = new Request(`${origin}/v2/t/acme/fixture`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-request-id': 'local-fixture',
+        cookie: 'locale=it',
+      },
+      body: JSON.stringify({ label: 'Synthetic fixture' }),
+    });
+    handOff(original, caller);
+    const transported = new Request(original.url, {
+      method: original.method,
+      headers: Array.from(original.headers),
+      body: await original.clone().text(),
+    });
+    expect((await app.fetch(transported, h.env)).status).toBe(401);
+    expect((await app.fetch(original, h.env)).status).toBe(204);
+  });
+
   it('accepts a verified workspace alias but still checks route permissions', async () => {
     const app = new Hono<AppEnv>();
     app.use('/v2/t/:slug/*', preAuthenticated());
