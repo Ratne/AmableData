@@ -87,7 +87,7 @@ export function formsClient(slug: string) {
         ),
     },
     crm: {
-      customFields: () => get<{ data: CustomField[] }>('/customFields/contact'),
+      customFields: () => get<{ data: CustomField[] }>('/customFields/contacts'),
       leadSources: () => get<{ data: LeadSource[] }>('/leadSources'),
     },
   };

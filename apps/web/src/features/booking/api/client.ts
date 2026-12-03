@@ -88,7 +88,7 @@ export function bookingClient(slug: string) {
         post<Booking>(`/bookings/${id(bookingId)}/reschedule`, { start_at: startAt }),
     },
     crm: {
-      customFields: () => get<{ data: CustomField[] }>('/customFields/contact'),
+      customFields: () => get<{ data: CustomField[] }>('/customFields/contacts'),
     },
   };
 }
