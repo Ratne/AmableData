@@ -15,6 +15,7 @@ import { agentErrorKey, agentKeyStatus, enabledClasses, serverAddress } from '..
 import { devKeys, useDevelopersApi, type ApiKey } from '../api';
 import { Pill, SecretReveal } from '../components';
 import { AgentKeyWizard } from '../agent-key-wizard';
+import { AgentConfiguration, AgentConnectionTest } from '../agent-connection';
 
 const columns = [
   'name',
@@ -104,18 +105,25 @@ export function AgentsPage() {
           )}
           <PageBody className="grid min-w-0 gap-4 pt-4">
             {created ? (
-              <SecretReveal
-                title={created.name}
-                value={created.key}
-                hint={t('dev.agents.created.warning')}
-              />
+              <>
+                <SecretReveal
+                  title={created.name}
+                  value={created.key}
+                  hint={t('dev.agents.created.warning')}
+                />
+                <AgentConfiguration address={address} secret={created.key} />
+                <AgentConnectionTest address={address} secret={created.key} />
+              </>
             ) : selected ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{selected.name}</CardTitle>
-                </CardHeader>
-                {selected.description && <CardContent>{selected.description}</CardContent>}
-              </Card>
+              <>
+                <Card>
+                  <CardHeader>
+                    <CardTitle>{selected.name}</CardTitle>
+                  </CardHeader>
+                  {selected.description && <CardContent>{selected.description}</CardContent>}
+                </Card>
+                <AgentConfiguration address={address} />
+              </>
             ) : (
               <>
                 <Card>

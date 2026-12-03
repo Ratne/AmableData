@@ -249,4 +249,12 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.agents.created.title': 'Chiave agente creata',
   'dev.agents.created.warning': 'Questa chiave viene mostrata una sola volta. Copiala e conservala in un gestore di segreti. Evita di incollarla in chat, ticket o documenti condivisi.',
   'dev.agents.edit.keepExpiry': 'Mantieni la scadenza attuale',
+  'dev.agents.configuration.json': 'Configurazione JSON',
+  'dev.agents.configuration.cli': 'Terminale',
+  'dev.agents.configuration.copyJSON': 'Copia JSON',
+  'dev.agents.configuration.copyCLI': 'Copia comando',
+  'dev.agents.configuration.placeholder': '<CHIAVE_AGENTE>',
+  'dev.agents.configuration.test': 'Prova collegamento',
+  'dev.agents.configuration.connected': 'Collegato, {count} tool disponibili.',
+  'dev.agents.error.connection': 'Il collegamento non è riuscito. Verifica che la chiave sia attiva e riprova.',
 };

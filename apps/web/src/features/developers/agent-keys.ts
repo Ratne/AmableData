@@ -63,6 +63,7 @@ export function agentErrorKey(error: unknown) {
     case 'api_key_changed':
     case 'api_key_not_found':
     case 'mcp_disabled':
+    case 'connection':
     case 'validation_failed':
     case 'step_up_required':
       return `dev.agents.error.${code}` as const;
@@ -104,4 +105,45 @@ export function scopesConfirmed(scopes: readonly Permission[], confirmed: readon
   return scopes.every(
     (scope) => !AGENT_WARNING_SCOPES.includes(scope) || confirmed.includes(scope),
   );
+}
+
+export async function testAgentConnection(address: string, key: string, signal: AbortSignal) {
+  async function rpc(message: object, version?: string) {
+    const headers = new Headers({
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+      authorization: `Bearer ${key}`,
+    });
+    if (version) headers.set('MCP-Protocol-Version', version);
+    const response = await fetch(address, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', ...message }),
+      credentials: 'omit',
+      redirect: 'error',
+      signal,
+    });
+    if (!response.ok) {
+      const body = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      throw { code: body?.error === 'mcp_disabled' ? 'mcp_disabled' : 'connection' };
+    }
+    if (response.status === 202) return null;
+    return (await response.json()) as { result?: { protocolVersion?: unknown; tools?: unknown } };
+  }
+
+  const initialization = await rpc({
+    id: 1,
+    method: 'initialize',
+    params: {
+      protocolVersion: '2025-03-26',
+      capabilities: {},
+      clientInfo: { name: 'workspace-settings', version: '1' },
+    },
+  });
+  const version = initialization?.result?.protocolVersion;
+  if (typeof version !== 'string') throw { code: 'connection' };
+  await rpc({ method: 'notifications/initialized' }, version);
+  const list = await rpc({ id: 2, method: 'tools/list' }, version);
+  if (!Array.isArray(list?.result?.tools)) throw { code: 'connection' };
+  return list.result.tools.length;
 }

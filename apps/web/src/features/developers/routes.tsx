@@ -13,6 +13,7 @@ const apiKeysRoute = createRoute({
 const agentsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: 'settings/agents',
+  remountDeps: ({ params }) => params.tenant,
   component: lazyRouteComponent(() => import('./pages/agents'), 'AgentsPage'),
 });
 

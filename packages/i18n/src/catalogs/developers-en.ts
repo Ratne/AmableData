@@ -246,6 +246,14 @@ export const developersEn = {
   'dev.agents.created.title': 'Agent key created',
   'dev.agents.created.warning': 'This key is shown once. Copy it and store it in a secrets manager. Avoid pasting it into chats, tickets or shared documents.',
   'dev.agents.edit.keepExpiry': 'Keep current expiry',
+  'dev.agents.configuration.json': 'JSON configuration',
+  'dev.agents.configuration.cli': 'Terminal',
+  'dev.agents.configuration.copyJSON': 'Copy JSON',
+  'dev.agents.configuration.copyCLI': 'Copy command',
+  'dev.agents.configuration.placeholder': '<AGENT_KEY>',
+  'dev.agents.configuration.test': 'Test connection',
+  'dev.agents.configuration.connected': 'Connected, {count} tools available.',
+  'dev.agents.error.connection': 'The connection failed. Check whether the key is active and try again.',
 } as const;
 
 export type DevelopersMessageKey = keyof typeof developersEn;
