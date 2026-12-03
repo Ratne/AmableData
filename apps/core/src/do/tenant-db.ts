@@ -10,6 +10,13 @@ import {
   type DumpCursor,
   type DumpPage,
 } from '../backup/sql-dump';
+import {
+  BOOKING_EFFECT_PREFIX,
+  nextBookingEffectDue,
+  pendingBookingIds,
+  recoverBookingEffect,
+} from '../booking/effects';
+import { BOOKING_RESTORE_EPOCH } from '../booking/revision';
 import { affectsChargeSchedule } from '../checkout/ops';
 import { runRenewalCharges } from '../checkout/renewals';
 import { nextSessionCleanup } from '../checkout/sessions';
@@ -81,6 +88,7 @@ export class TenantDb extends DurableObject<Env> {
   private searchMode: SearchMode = 'fts5';
   private initialization?: Promise<void>;
   private auditRetryAt = 0;
+  private readonly bookingEffects = new Map<string, Promise<void>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -134,6 +142,19 @@ export class TenantDb extends DurableObject<Env> {
     return result;
   }
 
+  async flushBookingEffect(bookingId: string): Promise<void> {
+    await this.initialize();
+    const active = this.bookingEffects.get(bookingId);
+    if (active !== undefined) return active;
+    const run = recoverBookingEffect(
+      createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode),
+      this.env,
+      bookingId,
+    ).finally(() => this.bookingEffects.delete(bookingId));
+    this.bookingEffects.set(bookingId, run);
+    return run;
+  }
+
   /**
    * The tenant alarm multiplexes the existing job schedule and audit recovery.
    * The job deadline is durable so an earlier audit wake cannot advance it.
@@ -150,6 +171,14 @@ export class TenantDb extends DurableObject<Env> {
         await drainWriteAudits(this.crmDb, this.env.DB);
       } catch {
         await reportAlarmFailure(this.env, 'write-audit', this.ctx, new AlarmStepError('D1 audit append failed'));
+      }
+      for (const id of pendingBookingIds(this.crmDb, Date.now())) {
+        try {
+          await this.flushBookingEffect(id);
+        } catch {
+          await reportAlarmFailure(this.env, 'booking-effects', this.ctx,
+            new AlarmStepError('Booking effects remain pending'));
+        }
       }
       this.auditRetryAt = Date.now() + AUDIT_RETRY_MS;
       this.scheduleAlarm();
@@ -320,7 +349,8 @@ export class TenantDb extends DurableObject<Env> {
     const now = Date.now();
     const jobs = this.ctx.storage.kv.get<number | null>(JOB_WAKE_KEY) ?? null;
     const audit = hasPendingWriteAudit(this.crmDb) ? this.auditRetryAt : null;
-    const at = Math.min(jobs ?? Infinity, audit ?? Infinity);
+    const booking = nextBookingEffectDue(this.crmDb);
+    const at = Math.min(jobs ?? Infinity, audit ?? Infinity, booking ?? Infinity);
     if (at === Infinity) void this.ctx.storage.deleteAlarm();
     else void this.ctx.storage.setAlarm(Math.max(at, now));
   }
@@ -357,8 +387,8 @@ export class TenantDb extends DurableObject<Env> {
 
   private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
     metaTable: 'tenant_meta',
-    preservedMetaKeys: [OUTBOUND_HOLD_META_KEY],
-    preservedMetaPrefixes: [PENDING_WRITE_AUDIT_PREFIX],
+    preservedMetaKeys: [OUTBOUND_HOLD_META_KEY, BOOKING_RESTORE_EPOCH],
+    preservedMetaPrefixes: [PENDING_WRITE_AUDIT_PREFIX, BOOKING_EFFECT_PREFIX],
     exclude: ['do_migrations', 'mcp_outbound_hold_periods', 'stripe_renewal_attempts'],
   });
 
@@ -389,7 +419,16 @@ export class TenantDb extends DurableObject<Env> {
   async backupBeginRestore(previous?: number): Promise<number | null> {
     await this.initialize();
     const crm = createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode);
-    return this.crmDb.transaction(() => beginOutboundHoldRestore(crm, previous));
+    return this.crmDb.transaction(() => {
+      const restore = beginOutboundHoldRestore(crm, previous);
+      if (restore !== null) {
+        this.crmDb.run(
+          'INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+          BOOKING_RESTORE_EPOCH, String(restore),
+        );
+      }
+      return restore;
+    });
   }
 
   async backupEndRestore(restore: number): Promise<boolean> {

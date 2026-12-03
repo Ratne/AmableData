@@ -28,7 +28,8 @@ export type EsignDeliveryState = 'manual' | 'scheduled' | 'expired';
 
 export interface CrmReader {
   outboundHold(): Promise<OutboundHoldState>;
-  bookingEmailRecipient(bookingId: string, contactId: string): Promise<string | null>;
+  bookingEmailRecipient(bookingId: string, contactId: string, deliveryId?: string, outboundHoldGeneration?: number): Promise<string | null>;
+  bookingEmailFinished(bookingId: string, deliveryId: string): Promise<void>;
   automationEmailExpired(requestedAt: string, notAfter: string): Promise<boolean>;
   esignDeliveryStates(
     deliveries: { requestId: string; deliveryId: string }[],

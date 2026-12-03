@@ -237,9 +237,9 @@ export async function processSends(
   if (generation !== null && !(await stillApproved(deps, generation))) generation = null;
 
   const outcomes: SendOutcome[] = [];
-  for (const item of deliveries) {
+  for (const [index, item] of deliveries.entries()) {
     if ('action' in item) {
-      outcomes.push(item);
+      outcomes.push(await reportBookingCompletion(deps, batch[index]!.request, item));
       continue;
     }
     const { request, scheduled, signature } = item;
@@ -251,10 +251,37 @@ export async function processSends(
     } else {
       outcome = await processOne(deps, request, sending, contacts, owners, scheduled ? generation : null);
     }
-    outcomes.push(outcome);
+    outcomes.push(await reportBookingCompletion(deps, request, outcome));
     await reportUndelivered(deps, request, outcome);
   }
   return outcomes;
+}
+
+async function reportBookingCompletion(
+  deps: MailDeps,
+  request: EmailSendRequest,
+  outcome: SendOutcome,
+): Promise<SendOutcome> {
+  if (outcome.action !== 'ack' || outcome.status === 'parked' ||
+      request.tenantId !== deps.tenantId || request.source.type !== 'transactional' ||
+      request.source.purpose !== 'booking') return outcome;
+  const [prefix, bookingId, kind] = request.id.split(':');
+  if (prefix !== 'booking' || bookingId !== request.source.referenceId ||
+      (kind !== 'confirmation' && kind !== 'rescheduled' && kind !== 'cancelled')) return outcome;
+  const done = deps.db.all(
+    `SELECT 1 FROM mail_messages WHERE request_id = ? AND status <> 'queued'
+     UNION ALL SELECT 1 FROM mail_scheduled_outbox WHERE request_id = ? AND disposition IS NOT NULL LIMIT 1`,
+    request.id,
+    request.id,
+  ).length > 0;
+  if (!done) return outcome;
+  try {
+    await deps.crm.bookingEmailFinished(bookingId, request.id);
+    return outcome;
+  } catch {
+    // The durable terminal state fences provider replays while the receipt is retried.
+    return { id: request.id, action: 'retry', delaySeconds: 60, reason: 'booking_completion_unavailable' };
+  }
 }
 
 const UNDELIVERED = new Set<string>(['skipped', 'failed', 'blocked']);
@@ -364,7 +391,7 @@ async function processOne(
   let email: string | null;
   if (booking) {
     try {
-      const saved = await deps.crm.bookingEmailRecipient(request.source.referenceId, request.contactId);
+      const saved = await deps.crm.bookingEmailRecipient(request.source.referenceId, request.contactId, request.id);
       email = saved === null ? null : normalizeEmail(saved) || null;
     } catch {
       return parkScheduledSend(deps, request);
@@ -444,7 +471,20 @@ async function processOne(
     if (expired === null) return parkScheduledSend(deps, request);
     if (expired) return skipMessage(deps, request, 'expired');
   }
-  if (generation !== null && !(await stillApproved(deps, generation))) {
+  if (booking) {
+    if (generation === null) return parkScheduledSend(deps, request);
+    try {
+      // Check hold, revision and invitee in the same TenantDb read just before sending.
+      const saved = await deps.crm.bookingEmailRecipient(
+        request.source.referenceId, request.contactId, request.id, generation,
+      );
+      if (saved === null || normalizeEmail(saved) !== email) {
+        return skipMessage(deps, request, 'booking_recipient_changed');
+      }
+    } catch {
+      return parkScheduledSend(deps, request);
+    }
+  } else if (generation !== null && !(await stillApproved(deps, generation))) {
     return parkScheduledSend(deps, request);
   }
   if (booking && request.notAfter !== null && Date.parse(request.notAfter) < deps.now()) {

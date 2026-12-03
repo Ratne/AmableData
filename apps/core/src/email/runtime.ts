@@ -145,8 +145,11 @@ export function crmReader(env: Env, tenantId: string): CrmReader {
     async outboundHold() {
       return unwrap(await stub().crm('workspace.outboundHold.status', SYSTEM_ACTOR, {}));
     },
-    async bookingEmailRecipient(bookingId, contactId) {
-      return unwrap(await stub().crm('booking.emailRecipient', SYSTEM_ACTOR, { bookingId, contactId }));
+    async bookingEmailRecipient(bookingId, contactId, deliveryId, outboundHoldGeneration) {
+      return unwrap(await stub().crm('booking.emailRecipient', SYSTEM_ACTOR, { bookingId, contactId, deliveryId, outboundHoldGeneration }));
+    },
+    async bookingEmailFinished(bookingId, deliveryId) {
+      unwrap(await stub().crm('booking.emailFinished', SYSTEM_ACTOR, { bookingId, deliveryId }));
     },
     async automationEmailExpired(requestedAt, notAfter) {
       return unwrap(await stub().crm('workspace.outboundHold.emailExpired', SYSTEM_ACTOR, { requestedAt, notAfter }));

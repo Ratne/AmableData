@@ -1,6 +1,8 @@
 import type { Interval } from '@amable/booking';
+import type { CrmResult } from '../crm/ops';
 import type { EmailSendRequest } from '@amable/core';
 import { DurableObject } from 'cloudflare:workers';
+import { SYSTEM_ACTOR } from '../crm/context';
 import { createDoSqlDb } from '../crm/db/do-sql';
 import type { Env } from '../env';
 import {
@@ -43,7 +45,26 @@ export class BookingCalendar extends DurableObject<Env> {
         if (at === null) await ctx.storage.deleteAlarm();
         else await ctx.storage.setAlarm(at);
       },
+      canWriteEvent: async (id, change) => {
+        const version = change.version;
+        const stub = env.TENANT_DB.get(env.TENANT_DB.idFromName(change.tenantId));
+        const allowed = (await stub.crm('booking.calendarWriteAllowed', SYSTEM_ACTOR, {
+          id, version, removing: change.event === null,
+        })) as CrmResult<boolean>;
+        if (!allowed.ok) throw new Error('Booking calendar write authorization is unavailable');
+        return allowed.value === true;
+      },
       sendEmail: async (request: EmailSendRequest) => {
+        if (request.source.type === 'transactional' && request.source.purpose === 'booking') {
+          const stub = env.TENANT_DB.get(env.TENANT_DB.idFromName(request.tenantId));
+          const recipient = (await stub.crm('booking.emailRecipient', SYSTEM_ACTOR, {
+            bookingId: request.source.referenceId,
+            contactId: request.contactId,
+            deliveryId: request.id,
+          })) as CrmResult<string | null>;
+          if (!recipient.ok) throw new Error('Booking reminder authorization is unavailable');
+          if (recipient.value === null) return;
+        }
         await env.EMAIL_SEND.send(request);
       },
     });

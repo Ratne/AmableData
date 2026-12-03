@@ -5,6 +5,7 @@ import type { CalendarDoRef, CalendarEventData, ReminderJob } from './calendar-c
 import type { CalendarRef } from './calendars';
 import { emailRequest, type BookingMessageVars, type MessageKind } from './messages';
 import { edgeOrigin, type Env } from '../env';
+import { bookingDeliveryId } from './revision';
 
 /**
  * Worker-side steps around the booking ops: external busy time from the
@@ -116,6 +117,12 @@ const KIND_OF: Record<BookingOutcome['kind'], MessageKind> = {
   cancelled: 'cancelled',
 };
 
+export function bookingChangeMessage(outcome: BookingOutcome): { id: string; kind: MessageKind } {
+  const { booking } = outcome;
+  const kind = KIND_OF[outcome.kind];
+  return { id: `booking:${booking.id}:${kind}:${String(booking.reschedule_count)}`, kind };
+}
+
 /** Confirmation / change email + the reminder jobs of a booking (empty after a cancellation). */
 export function messagesFor(input: {
   tenantId: string;
@@ -149,8 +156,7 @@ export function messagesFor(input: {
     vars,
     now: input.now,
   };
-  const kind = KIND_OF[input.outcome.kind];
-  const email = emailRequest({ ...base, id: `booking:${booking.id}:${kind}:${String(booking.reschedule_count)}`, kind, notAfter: null });
+  const email = emailRequest({ ...base, ...bookingChangeMessage(input.outcome), notAfter: null });
   const endsAt = Date.parse(booking.ends_at);
   const reminders =
     booking.status === 'cancelled'
@@ -223,13 +229,18 @@ export async function afterChange(
   });
   if (input.notify && email !== null) {
     try {
-      await env.EMAIL_SEND.send(email);
+      await env.EMAIL_SEND.send({ ...email, id: bookingDeliveryId(email.id, outcome.version.epoch) });
     } catch (error) {
       console.error('[booking] email enqueue failed', outcome.booking.id, error);
     }
   }
   const primary = outcome.booking.calendar_id;
-  const keep = input.notify && (outcome.kind === 'booked' || input.token !== null) ? reminders : [];
+  const keep = input.notify && (outcome.kind === 'booked' || input.token !== null)
+    ? reminders.map((reminder) => {
+        const id = bookingDeliveryId(reminder.id, outcome.version.epoch);
+        return { ...reminder, id, request: { ...reminder.request, id } };
+      })
+    : [];
   const primaryRef = outcome.calendars.find((c) => c.calendarId === primary) ?? null;
   const event = outcome.booking.status === 'cancelled' ? null : calendarEventFor(outcome);
   await Promise.all(
@@ -242,6 +253,7 @@ export async function afterChange(
           tenantId: input.tenantId,
           ref: own ? doRef(input.tenantId, primaryRef) : null,
           event: own ? event : null,
+          version: outcome.version,
         });
       } catch (error) {
         console.error('[booking] calendar update failed', calendarId, error);

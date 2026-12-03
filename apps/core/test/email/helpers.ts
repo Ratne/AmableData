@@ -106,8 +106,11 @@ export function createMailWorld(
     newId: () => nextUlid(clock.now),
     crm: {
       outboundHold: () => Promise.resolve(hold.current),
-      bookingEmailRecipient: (bookingId, contactId) =>
-        Promise.resolve(runCrm<string | null>('booking.emailRecipient', { bookingId, contactId })),
+      bookingEmailRecipient: (bookingId, contactId, deliveryId, outboundHoldGeneration) =>
+        Promise.resolve(runCrm<string | null>('booking.emailRecipient', { bookingId, contactId, deliveryId, outboundHoldGeneration })),
+      bookingEmailFinished: async (bookingId, deliveryId) => {
+        runCrm('booking.emailFinished', { bookingId, deliveryId }, SYSTEM_ACTOR);
+      },
       automationEmailExpired: (_requestedAt, notAfter) => Promise.resolve(Date.parse(notAfter) < clock.now),
       esignDeliveryStates: () => Promise.resolve([]),
       segmentMemberIds: async (segment) => unwrapSegmentMemberIds(

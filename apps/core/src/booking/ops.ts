@@ -1,6 +1,7 @@
 import type { CrmContext } from '../crm/context';
 import * as bookings from './bookings';
 import * as calendars from './calendars';
+import { finishBookingEmail } from './effects';
 import * as eventTypes from './event-types';
 
 /**
@@ -31,7 +32,9 @@ export const bookingOps = {
   'booking.cancel': bookings.cancelBooking,
   'booking.listBookings': bookings.listBookings,
   'booking.getBooking': bookings.getBooking,
+  'booking.calendarWriteAllowed': bookings.calendarWriteAllowed,
   'booking.emailRecipient': bookings.bookingEmailRecipient,
+  'booking.emailFinished': finishBookingEmail,
   'booking.bookingContext': bookings.bookingContext,
   'booking.manageContext': bookings.manageContext,
   // CRM appointments linked to bookings

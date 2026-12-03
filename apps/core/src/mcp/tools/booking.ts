@@ -2,9 +2,36 @@ import { bookingEventTypeSchema } from '@amable/api-types';
 import { z } from 'zod';
 import { maskCredentialText } from '../result';
 import { MAX_RESULT_CHARS, type CuratedSpec } from '../tools';
+import type { DispatchInput } from '../dispatch';
 
-export const createBookingHint =
-  'Creates a CRM appointment and may create or update a contact, send the invitee a confirmation and schedule reminders, and write an external calendar event.';
+function withKey(input: DispatchInput): DispatchInput {
+  return { ...input, idempotencyKey: input.idempotencyKey ?? crypto.randomUUID() };
+}
+
+export const createBookingSpec: CuratedSpec = {
+  name: 'create_booking',
+  operation: 'POST /bookings',
+  title: 'Book on behalf of a contact',
+  hint: 'Creates a CRM appointment and may create or update a contact, notify the invitee and write an external calendar event. The event type language is used unless locale is provided (auto uses English). With notify: false the invitee receives neither reminders nor a manage link. The tool generates a key for this call if omitted. Pass and reuse an explicit idempotency_key for client retries.',
+  prepare: withKey,
+};
+
+export const bookingStatusSpecs = [
+  {
+    name: 'reschedule_booking',
+    operation: 'POST /bookings/{bookingId}/reschedule',
+    title: 'Reschedule a booking',
+    hint: 'Checks availability again. With notify: false the invitee will not receive the new manage link or reminders.',
+    prepare: withKey,
+  },
+  {
+    name: 'cancel_booking',
+    operation: 'POST /bookings/{bookingId}/cancel',
+    title: 'Cancel a booking',
+    hint: 'Cancels the linked CRM appointment and may notify the invitee and remove the external calendar event.',
+    prepare: withKey,
+  },
+] satisfies readonly CuratedSpec[];
 
 const eventTypeIdentity = bookingEventTypeSchema.pick({
   id: true,

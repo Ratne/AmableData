@@ -2,6 +2,8 @@ import type { EmailSendRequest, QuotaCheck } from '@amable/core';
 import { describe, expect, it } from 'vitest';
 import { messagesFor } from '../../src/booking/flow';
 import { emailRequest } from '../../src/booking/messages';
+import { createCrmContext, SYSTEM_ACTOR } from '../../src/crm/context';
+import { holdOutbound } from '../../src/crm/outbound-hold';
 import { parseEmailSendRequest } from '../../src/email/consumer';
 import { resumeParkedSends } from '../../src/email/scheduled-send-hold';
 import { setSetting, WARMUP_CAPS } from '../../src/email/settings';
@@ -78,7 +80,8 @@ describe('transactional sends', () => {
   it('holds queued booking mail for the registered invitee and honours reminder expiry', async () => {
     const world = createMailWorld();
     await configureSender(world);
-    world.hold.current = { generation: 1, held: true };
+    world.deps.crm.outboundHold = async () => world.crm.op('workspace.outboundHold.status', {});
+    holdOutbound(createCrmContext(world.crm.db, SYSTEM_ACTOR, world.crm.mode, { now: () => world.clock.now }));
     const outcome = bookInvitee(world, 'invitee@fixture.test');
     expect(outcome.booking.status).toBe('confirmed');
     const { email, reminders } = messagesFor({
@@ -102,7 +105,7 @@ describe('transactional sends', () => {
     expect(world.provider.sent).toHaveLength(0);
 
     world.clock.now = Date.parse(outcome.booking.starts_at) + 1;
-    world.hold.current = { generation: 1, held: false };
+    world.crm.op('workspace.outboundHold.approve', { generation: 1 });
     await resumeParkedSends(world.deps);
     await world.drain();
     expect(world.provider.sent.map(({ to }) => to)).toEqual(['invitee@fixture.test']);

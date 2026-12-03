@@ -1039,6 +1039,28 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   {
     "annotations": {
       "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Reschedule a booking",
+    },
+    "inputSchemaSha256": "2938e670c37d87d6bcef01afea50b5859c62c2308974fa57d04256ed43e2a779",
+    "name": "reschedule_booking",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Cancel a booking",
+    },
+    "inputSchemaSha256": "a2061368eef5c73277fa66c56e86197ee710cb728adffe73594ea8535b28bf9d",
+    "name": "cancel_booking",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,

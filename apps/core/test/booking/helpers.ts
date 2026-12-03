@@ -23,7 +23,7 @@ export interface FakeCalendars {
 }
 
 /** BOOKING_CALENDAR stand-in: one `CalendarCore` on node:sqlite per DO name. */
-export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (input: string, init?: RequestInit) => Promise<Response>; now?: number } = {}): FakeCalendars {
+export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (input: string, init?: RequestInit) => Promise<Response>; now?: number; canWriteEvent?: ConstructorParameters<typeof CalendarCore>[0]['canWriteEvent'] } = {}): FakeCalendars {
   const cores = new Map<string, CalendarCore>();
   const frames = new Map<string, string[]>();
   const sent: EmailSendRequest[] = [];
@@ -38,6 +38,7 @@ export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (in
         now: () => clock.now,
         oauth: options.oauth ?? devOAuthProvider(() => clock.now),
         fetch: options.fetch ?? (() => Promise.reject(new Error('no network in tests'))),
+        ...(options.canWriteEvent === undefined ? {} : { canWriteEvent: options.canWriteEvent }),
         broadcast: (message) => log.push(message),
         setAlarm: () => Promise.resolve(),
         sendEmail: (request) => {

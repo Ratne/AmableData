@@ -31,7 +31,7 @@ const json = (body: unknown): RequestInit => ({
 
 beforeAll(async () => {
   h = await createHarness();
-  const tenants = inspectableTenantDb();
+  const tenants = inspectableTenantDb(h.env);
   h.env.TENANT_DB = tenants.namespace;
   h.env.EDGE_GATEWAY_SECRET = SECRET;
   h.env.EDGE_ORIGIN = 'https://book.acme.example';

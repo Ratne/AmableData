@@ -1,4 +1,6 @@
 import { insertAudit, type AuditEntry } from '../auth/store';
+import type { BookingOutcome } from '../booking/bookings';
+import { recordBookingEffect, type BookingEffectInput } from '../booking/effects';
 import { maskResponseForCache } from '../mcp/result';
 import type { CrmContext } from './context';
 import { first, type SqlDb } from './db/sql';
@@ -18,6 +20,7 @@ export interface AuditedWrite {
   claim?: IdempotencyClaim;
   status: 200 | 201;
   cacheMask?: readonly string[];
+  bookingEffect?: BookingEffectInput;
 }
 
 export function assertWriteClaim(ctx: CrmContext, claim: IdempotencyClaim | undefined): void {
@@ -38,7 +41,11 @@ export function assertWriteClaim(ctx: CrmContext, claim: IdempotencyClaim | unde
 }
 
 export function commitWriteReceipt(ctx: CrmContext, write: AuditedWrite, result: unknown): void {
-  const resource = result as { id: string };
+  const booking = write.bookingEffect === undefined ? undefined : (result as BookingOutcome);
+  if (booking !== undefined && write.bookingEffect !== undefined) {
+    recordBookingEffect(ctx, booking, write.bookingEffect);
+  }
+  const resource = booking?.booking ?? (result as { id: string });
   const audit = { ...write.audit, target: resource.id };
   if (write.claim !== undefined) {
     const body = maskResponseForCache(JSON.stringify(resource), write.cacheMask);

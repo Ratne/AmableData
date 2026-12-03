@@ -6,6 +6,8 @@ import type { Context, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { ulid } from 'ulid';
 import { insertAudit, type AuditEntry } from '../../auth/store';
+import type { BookingOutcome } from '../../booking/bookings';
+import type { BookingEffectInput } from '../../booking/effects';
 import { maskCachedMcpResponse, mcpCacheMask } from '../../mcp/result';
 import {
   getAuth,
@@ -154,15 +156,18 @@ export async function callCrm<K extends CrmOpName>(
 const idempotencyClaims = new WeakMap<Request, IdempotencyClaim>();
 
 /** Staff mutations that commit their HTTP receipt and audit intent in the same tenant transaction. */
-type AuditedEsignOp = 'esign.requests.create' | 'esign.requests.remind' | 'esign.requests.void';
+type AuditedOp =
+  | 'esign.requests.create' | 'esign.requests.remind' | 'esign.requests.void'
+  | 'booking.book' | 'booking.reschedule' | 'booking.cancel';
 
-export async function callAuditedCrm<K extends AuditedEsignOp>(
+export async function callAuditedCrm<K extends AuditedOp>(
   c: Context<AppEnv>,
   op: K,
   input: CrmOpInput<K>,
   options: Pick<AuditedWrite, 'status'> & {
     action: string;
     details?: AuditEntry['details'];
+    bookingEffect?: BookingEffectInput;
   },
 ): Promise<CrmOpOutput<K>> {
   const entry = auditEntry(c, options.action, { details: options.details ?? null });
@@ -173,6 +178,7 @@ export async function callAuditedCrm<K extends AuditedEsignOp>(
   const write: AuditedWrite = {
     audit,
     status: options.status,
+    ...(options.bookingEffect === undefined ? {} : { bookingEffect: options.bookingEffect }),
     ...(claim === undefined ? {} : { claim }),
     ...(cacheMask === undefined ? {} : { cacheMask }),
   };
@@ -185,7 +191,10 @@ export async function callAuditedCrm<K extends AuditedEsignOp>(
   }
   idempotencyClaims.delete(raw);
   try {
-    await insertAudit(c.env.DB, { ...audit, target: result.value.id });
+    const target = options.bookingEffect === undefined
+      ? (result.value as { id: string }).id
+      : (result.value as BookingOutcome).booking.id;
+    await insertAudit(c.env.DB, { ...audit, target });
     await callCrm(c, 'idempotency.ackAudit', { id: audit.id });
   } catch {
     // The tenant alarm retries the committed audit with the same event ID.

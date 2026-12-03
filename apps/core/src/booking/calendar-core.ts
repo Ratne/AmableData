@@ -59,12 +59,18 @@ export interface CalendarEventData {
   attendee: { email: string; name: string } | null;
 }
 
+export interface BookingCalendarVersion {
+  epoch: number;
+  revision: number;
+}
+
 /** Desired state of a booking's event in this calendar: `event: null` removes it. */
 export interface CalendarEventChange {
   tenantId: string;
   /** This calendar, when the event belongs here; null removes it from wherever it was written. */
   ref: CalendarDoRef | null;
   event: CalendarEventData | null;
+  version?: BookingCalendarVersion;
 }
 
 export interface CalendarEventState {
@@ -85,6 +91,7 @@ export interface CalendarDeps {
   broadcast(message: string): void;
   setAlarm(at: number | null): Promise<void>;
   sendEmail(request: EmailSendRequest): Promise<void>;
+  canWriteEvent?(bookingId: string, change: CalendarEventChange): Promise<boolean>;
 }
 
 /** Busy time older than this is refreshed before answering (callers may ask for fresher). */
@@ -106,6 +113,7 @@ export function googleEventId(bookingId: string): string {
 }
 
 type WriteOutcome = { ok: true } | { ok: false; retry: boolean; error: string; reconnect?: boolean };
+type EventWrite = WriteOutcome | { ok: false; fenced: true };
 
 const MISSING_WRITE_SCOPE = 'missing calendar.events scope: reconnect Google';
 /** How often reading the status re-reads the granted scopes of the stored token. */
@@ -134,6 +142,8 @@ const SCHEMA = [
 ];
 
 export class CalendarCore {
+  private readonly bookingWrites = new Map<string, Promise<void>>();
+
   constructor(private readonly deps: CalendarDeps) {
     for (const statement of SCHEMA) deps.db.run(statement);
   }
@@ -309,14 +319,46 @@ export class CalendarCore {
    * Replaces the pending reminders of a booking (empty list: cancel them),
    * writes its Google event when `change` is given, and bumps the version.
    */
-  async bookingChanged(
+  bookingChanged(
     bookingId: string,
     reminders: readonly ReminderJob[],
     change?: CalendarEventChange,
   ): Promise<number> {
+    return this.orderBookingWrite(bookingId, () => this.applyBookingChange(bookingId, reminders, change));
+  }
+
+  private orderBookingWrite<T>(bookingId: string, run: () => Promise<T>): Promise<T> {
+    const next = (this.bookingWrites.get(bookingId) ?? Promise.resolve()).then(run);
+    const settled = next.then(() => undefined, () => undefined);
+    this.bookingWrites.set(bookingId, settled);
+    return next.finally(() => {
+      if (this.bookingWrites.get(bookingId) === settled) this.bookingWrites.delete(bookingId);
+    });
+  }
+
+  private async applyBookingChange(
+    bookingId: string,
+    reminders: readonly ReminderJob[],
+    change?: CalendarEventChange,
+  ): Promise<number> {
+    const metaKey = `booking-version:${bookingId}`;
+    const incoming = change?.version;
+    if (incoming !== undefined) {
+      const raw = this.meta(metaKey);
+      if (raw !== null) {
+        const current = JSON.parse(raw) as BookingCalendarVersion;
+        if (incoming.epoch < current.epoch ||
+            (incoming.epoch === current.epoch && incoming.revision <= current.revision)) {
+          // A replay can be the first call after the prior staging was interrupted.
+          await this.deps.setAlarm(this.nextAlarm());
+          return this.version();
+        }
+      }
+    }
     const now = this.deps.now();
     let write = false;
     this.deps.db.transaction(() => {
+      if (incoming !== undefined) this.setMeta(metaKey, JSON.stringify(incoming));
       if (change !== undefined) write = this.queueEvent(bookingId, change, now);
       this.deps.db.run(`DELETE FROM reminders WHERE booking_id = ? AND sent_at IS NULL`, bookingId);
       for (const job of reminders) {
@@ -343,13 +385,16 @@ export class CalendarCore {
       bookingId,
     )[0];
     const wanted = change.event !== null && change.ref !== null && change.ref.googleAccountId !== null;
-    if (!wanted && (known === undefined || known.account_id === null)) {
+    if (!wanted && (known === undefined || known.account_id === null) &&
+        this.meta(`booking-calendar-attempt:${bookingId}`) === null) {
       if (known !== undefined) this.deps.db.run(`DELETE FROM calendar_events WHERE booking_id = ?`, bookingId);
       return false;
     }
     this.deps.db.run(
-      `INSERT INTO calendar_events (booking_id, desired, attempts, next_at) VALUES (?, ?, 0, ?)
-       ON CONFLICT(booking_id) DO UPDATE SET desired = excluded.desired, attempts = 0, next_at = excluded.next_at, last_error = NULL`,
+      `INSERT INTO calendar_events (booking_id, desired, attempts, next_at)
+       VALUES (?, ?, 0, ?)
+       ON CONFLICT(booking_id) DO UPDATE SET desired = excluded.desired, attempts = 0,
+         next_at = excluded.next_at, last_error = NULL`,
       bookingId,
       JSON.stringify(change),
       now,
@@ -399,7 +444,7 @@ export class CalendarCore {
     return { ok: false, retry, error: `Google answered ${String(response.status)}` };
   }
 
-  private async upsertGoogleEvent(tenantId: string, accountId: string, calendar: string, bookingId: string, event: CalendarEventData): Promise<WriteOutcome> {
+  private async upsertGoogleEvent(tenantId: string, accountId: string, calendar: string, bookingId: string, event: CalendarEventData, allowed: () => Promise<boolean>, beforeWrite: () => void): Promise<EventWrite> {
     const { token, outcome } = await this.googleToken({ tenantId, accountId });
     if (token === null) return outcome ?? { ok: true };
     const id = googleEventId(bookingId);
@@ -416,17 +461,21 @@ export class CalendarCore {
       extendedProperties: { private: { amableBookingId: bookingId } },
     };
     // Update first: it also revives an event deleted by an earlier cancellation (same id).
+    if (!(await allowed())) return { ok: false, fenced: true };
+    beforeWrite();
     const updated = await this.googleCall(token, 'PUT', `${base}/${id}?sendUpdates=none`, body);
     if (updated.ok) return { ok: true };
     if (updated.status !== 404) return CalendarCore.failure(updated);
+    if (!(await allowed())) return { ok: false, fenced: true };
     const inserted = await this.googleCall(token, 'POST', `${base}?sendUpdates=none`, body);
     return inserted.ok ? { ok: true } : CalendarCore.failure(inserted);
   }
 
-  private async deleteGoogleEvent(tenantId: string, accountId: string, calendar: string, bookingId: string): Promise<WriteOutcome> {
+  private async deleteGoogleEvent(tenantId: string, accountId: string, calendar: string, bookingId: string, allowed: () => Promise<boolean>): Promise<EventWrite> {
     const { token, outcome } = await this.googleToken({ tenantId, accountId });
     if (token === null) return outcome?.ok === false && !outcome.retry ? { ok: true } : (outcome ?? { ok: true });
     const url = `${GOOGLE_CALENDARS_URL}/${encodeURIComponent(calendar)}/events/${googleEventId(bookingId)}?sendUpdates=none`;
+    if (!(await allowed())) return { ok: false, fenced: true };
     const response = await this.googleCall(token, 'DELETE', url);
     return response.ok || response.status === 404 || response.status === 410 ? { ok: true } : CalendarCore.failure(response);
   }
@@ -439,25 +488,38 @@ export class CalendarCore {
     )[0];
     if (row === undefined || row.desired === null) return;
     const change = JSON.parse(row.desired) as CalendarEventChange;
+    const allowed = () => this.deps.canWriteEvent?.(bookingId, change) ?? Promise.resolve(true);
     const ref = change.ref;
     const target =
       change.event !== null && ref !== null && ref.googleAccountId !== null
         ? { tenantId: change.tenantId, accountId: ref.googleAccountId, calendar: ref.googleCalendarId ?? 'primary' }
         : null;
-    let written: { accountId: string | null; calendar: string | null } = { accountId: row.account_id, calendar: row.calendar };
-    let outcome: WriteOutcome = { ok: true };
+    const attemptKey = `booking-calendar-attempt:${bookingId}`;
+    const attempted = this.meta(attemptKey);
+    // A different destination is attempted only after the previous removal was accepted.
+    let written: { accountId: string | null; calendar: string | null } = attempted === null
+      ? { accountId: row.account_id, calendar: row.calendar }
+      : JSON.parse(attempted) as { accountId: string; calendar: string };
+    let outcome: EventWrite = { ok: true };
     try {
-      const moved = row.account_id !== null && (target === null || target.accountId !== row.account_id || target.calendar !== row.calendar);
-      if (moved && row.account_id !== null) {
-        outcome = await this.deleteGoogleEvent(change.tenantId, row.account_id, row.calendar ?? 'primary', bookingId);
+      if (!(await allowed())) outcome = { ok: false, fenced: true };
+      if (outcome.ok && written.accountId !== null && (target === null || target.accountId !== written.accountId || target.calendar !== written.calendar)) {
+        outcome = await this.deleteGoogleEvent(change.tenantId, written.accountId, written.calendar ?? 'primary', bookingId, allowed);
         if (outcome.ok) written = { accountId: null, calendar: null };
       }
       if (outcome.ok && target !== null && change.event !== null) {
-        outcome = await this.upsertGoogleEvent(target.tenantId, target.accountId, target.calendar, bookingId, change.event);
+        outcome = await this.upsertGoogleEvent(target.tenantId, target.accountId, target.calendar, bookingId, change.event, allowed, () => {
+          // Persist the possible event location immediately before remote I/O.
+          this.setMeta(attemptKey, JSON.stringify({ accountId: target.accountId, calendar: target.calendar }));
+        });
         if (outcome.ok) written = { accountId: target.accountId, calendar: target.calendar };
       }
     } catch (error) {
       outcome = { ok: false, retry: true, error: error instanceof Error ? error.message : 'calendar write failed' };
+    }
+    if (!outcome.ok && 'fenced' in outcome) {
+      this.deps.db.run('UPDATE calendar_events SET next_at = ? WHERE booking_id = ?', this.deps.now() + 60_000, bookingId);
+      return;
     }
     const attempts = row.attempts + 1;
     if (outcome.ok) {
@@ -472,6 +534,7 @@ export class CalendarCore {
           bookingId,
         );
       }
+      this.deps.db.run('DELETE FROM meta WHERE key = ?', attemptKey);
       return;
     }
     const retry = outcome.retry && attempts < EVENT_RETRY_MS.length + 1;
@@ -515,9 +578,16 @@ export class CalendarCore {
     let sent = 0;
     for (const job of this.pendingReminders().filter((r) => r.fireAt <= now)) {
       try {
-        await this.deps.sendEmail(job.request);
-        this.deps.db.run(`UPDATE reminders SET sent_at = ? WHERE id = ?`, now, job.id);
-        sent += 1;
+        await this.orderBookingWrite(job.bookingId, async () => {
+          const pending = this.deps.db.all(
+            'SELECT 1 FROM reminders WHERE id = ? AND sent_at IS NULL AND fire_at <= ?',
+            job.id, now,
+          ).length > 0;
+          if (!pending) return;
+          await this.deps.sendEmail(job.request);
+          this.deps.db.run(`UPDATE reminders SET sent_at = ? WHERE id = ?`, now, job.id);
+          sent += 1;
+        });
       } catch (error) {
         console.error('[booking] reminder send failed', job.id, error);
       }
@@ -527,7 +597,9 @@ export class CalendarCore {
       `SELECT booking_id FROM calendar_events WHERE desired IS NOT NULL AND next_at <= ? ORDER BY next_at LIMIT 50`,
       now,
     );
-    for (const { booking_id: bookingId } of dueEvents) await this.writeEvent(bookingId);
+    for (const { booking_id: bookingId } of dueEvents) {
+      await this.orderBookingWrite(bookingId, () => this.writeEvent(bookingId));
+    }
     const next = this.nextAlarm();
     await this.deps.setAlarm(next !== null && next <= now ? now + 60_000 : next);
     return sent;

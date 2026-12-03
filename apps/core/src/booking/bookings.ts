@@ -1,4 +1,7 @@
 import type { Appointment, Booking, BookingEventType, ListBookingsQuery, Page } from '@amable/api-types';
+import { readOutboundHold, requireOutboundHoldGeneration } from '../crm/outbound-hold';
+import { bookingEpoch, bookingVersion } from './revision';
+import type { BookingCalendarVersion } from './calendar-core';
 import {
   checkSlot,
   computeSlots,
@@ -273,6 +276,7 @@ export interface BookingOutcome {
   /** Calendar DOs whose availability changed (booking hosts + first host of every event type sharing them). */
   notifyCalendarIds: string[];
   previous: { startsAt: string; endsAt: string } | null;
+  version: BookingCalendarVersion;
 }
 
 function notifyIdsFor(ctx: CrmContext, calendarIds: readonly string[]): string[] {
@@ -299,10 +303,12 @@ function outcome(
   const row = bookingRow(ctx, { id: bookingId });
   const ids = calendarIdsOf(row);
   const calendars = calendarRows(ctx, ids);
+  const booking = bookingToApi(row);
   return {
     kind,
     changed,
-    booking: bookingToApi(row),
+    booking,
+    version: bookingVersion(ctx.db, booking),
     eventType: eventTypeToApi(getEventTypeRow(ctx, row.event_type_id)),
     calendars: calendars.map(calendarRef),
     notifyCalendarIds: notifyIdsFor(ctx, [...ids, ...leftCalendarIds]),
@@ -681,16 +687,47 @@ export function getBooking(ctx: CrmContext, input: { id: string }): Booking {
   return bookingToApi(bookingRow(ctx, { id: input.id }));
 }
 
-/** Use the saved invitee for booking mail, including envelopes queued by older workers. */
+/** Use the saved invitee and omit effects belonging to a superseded booking revision. */
 export function bookingEmailRecipient(
   ctx: CrmContext,
-  input: { bookingId: string; contactId: string },
+  input: { bookingId: string; contactId: string; deliveryId?: string; outboundHoldGeneration?: number },
 ): string | null {
-  return ctx.db.all<{ invitee_email: string }>(
-    'SELECT invitee_email FROM booking_bookings WHERE id = ? AND contact_id = ?',
+  if (input.outboundHoldGeneration !== undefined) {
+    requireOutboundHoldGeneration(ctx, input.outboundHoldGeneration);
+  }
+  const row = ctx.db.all<{ invitee_email: string; reschedule_count: number; status: Booking['status'] }>(
+    'SELECT invitee_email, reschedule_count, status FROM booking_bookings WHERE id = ? AND contact_id = ?',
     input.bookingId,
     input.contactId,
-  )[0]?.invitee_email ?? null;
+  )[0];
+  if (row === undefined || readOutboundHold(ctx).restoring !== undefined) return null;
+  const currentEpoch = bookingEpoch(ctx.db);
+  const [type, bookingId, kind, ...parts] = input.deliveryId?.split(':') ?? [];
+  if (type !== 'booking') return currentEpoch === 0 ? row.invitee_email : null;
+  if (bookingId !== input.bookingId || kind === undefined) return null;
+  const last = parts.at(-1);
+  const versioned = last?.startsWith('r') === true;
+  const epoch = versioned ? Number(last?.slice(1)) : 0;
+  const revision = Number(parts.at(versioned ? -2 : -1));
+  if (epoch !== currentEpoch || revision !== row.reschedule_count ||
+      (kind === 'cancelled') !== (row.status === 'cancelled')) return null;
+  return row.invitee_email;
+}
+
+export function calendarWriteAllowed(
+  ctx: CrmContext,
+  input: { id: string; version?: BookingCalendarVersion | undefined; removing: boolean },
+): boolean {
+  const epoch = bookingEpoch(ctx.db);
+  if (readOutboundHold(ctx).restoring !== undefined) return false;
+  if (input.version === undefined) return epoch === 0;
+  if (input.version.epoch !== epoch) return false;
+  const row = ctx.db.all<{ reschedule_count: number; status: Booking['status'] }>(
+    'SELECT reschedule_count, status FROM booking_bookings WHERE id = ?', input.id,
+  )[0];
+  return row === undefined
+    ? input.removing
+    : bookingVersion(ctx.db, row).revision === input.version.revision;
 }
 
 /** Booking behind a manage link, with what the worker needs to render or change it. */

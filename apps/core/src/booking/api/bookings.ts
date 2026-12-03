@@ -8,11 +8,50 @@ import {
   pageOf,
   rescheduleBookingSchema,
 } from '@amable/api-types';
-import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
+import type { Context } from 'hono';
+import { callAuditedCrm, callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalid } from '../../crm/errors';
-import { audit, type AppEnv } from '../../middleware';
+import type { CrmOpInput } from '../../crm/ops';
+import { getTenant, tenantDb, type AppEnv } from '../../middleware';
+import { bookingTokenContext } from '../effects';
 import { newManageToken } from '../flow';
-import { bookingsTag, finishChange, busyFor, startOf } from './shared';
+import { bookingsTag, busyFor, startOf } from './shared';
+
+type AuditedBookingOp = 'booking.book' | 'booking.cancel' | 'booking.reschedule';
+
+async function writeBooking<K extends AuditedBookingOp>(
+  c: Context<AppEnv>,
+  op: K,
+  input: CrmOpInput<K>,
+  options: {
+    token: string | null;
+    notify: boolean;
+    action: string;
+    status: 200 | 201;
+    details?: { event_type_id: string };
+  },
+) {
+  const tenant = getTenant(c).tenant;
+  const encryptedToken =
+    options.token === null || !options.notify
+      ? null
+      : await c.get('services').secretBox.encrypt(options.token, bookingTokenContext(tenant.id));
+  const result = await callAuditedCrm(c, op, input, {
+    action: options.action,
+    status: options.status,
+    ...(options.details === undefined ? {} : { details: options.details }),
+    bookingEffect: {
+      tenantId: tenant.id,
+      tenantSlug: tenant.slug,
+      notify: options.notify,
+      encryptedToken,
+    },
+  });
+  await tenantDb(c)
+    .flushBookingEffect(result.booking.id)
+    .catch(() => undefined);
+  return result.booking;
+}
 
 export function registerBookingsRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -42,40 +81,48 @@ export function registerBookingsRoutes(router: OpenAPIHono<AppEnv>): void {
       const start = startOf(body.start_at, 'start_at');
       const busy = await busyFor(c, eventType.id, [], start, eventType.duration_minutes);
       const { token, hash } = await newManageToken();
-      const outcome = await callCrm(c, 'booking.book', {
-        eventTypeId: eventType.id,
-        start,
-        timeZone: body.time_zone,
-        locale: body.locale ?? 'en',
-        invitee: {
-          given_name: body.given_name,
-          family_name: body.family_name ?? '',
-          email: body.email,
-          phone: body.phone ?? '',
+      const booking = await writeBooking(
+        c,
+        'booking.book',
+        {
+          eventTypeId: eventType.id,
+          start,
+          timeZone: body.time_zone,
+          locale:
+            body.locale ??
+            (c.get('mcpDispatch') === true && eventType.locale === 'it' ? 'it' : 'en'),
+          invitee: {
+            given_name: body.given_name,
+            family_name: body.family_name ?? '',
+            email: body.email,
+            phone: body.phone ?? '',
+          },
+          answers: body.answers ?? {},
+          source: {
+            utm_source: null,
+            utm_medium: null,
+            utm_campaign: null,
+            utm_term: null,
+            utm_content: null,
+            referrer: null,
+            page_url: null,
+            page_id: null,
+          },
+          visitorId: null,
+          manageTokenHash: hash,
+          externalBusy: busy,
+          channel: 'staff',
+          ...(body.calendar_id === undefined ? {} : { calendarId: body.calendar_id }),
         },
-        answers: body.answers ?? {},
-        source: {
-          utm_source: null,
-          utm_medium: null,
-          utm_campaign: null,
-          utm_term: null,
-          utm_content: null,
-          referrer: null,
-          page_url: null,
-          page_id: null,
+        {
+          token,
+          notify: body.notify !== false,
+          action: 'booking.booking_created',
+          status: 201,
+          details: { event_type_id: eventType.id },
         },
-        visitorId: null,
-        manageTokenHash: hash,
-        externalBusy: busy,
-        channel: 'staff',
-        ...(body.calendar_id === undefined ? {} : { calendarId: body.calendar_id }),
-      });
-      await finishChange(c, outcome, token, body.notify !== false);
-      await audit(c, 'booking.booking_created', {
-        target: outcome.booking.id,
-        details: { event_type_id: eventType.id },
-      });
-      return c.json(outcome.booking, 201);
+      );
+      return c.json(booking, 201);
     },
   );
   router.openapi(
@@ -112,14 +159,22 @@ export function registerBookingsRoutes(router: OpenAPIHono<AppEnv>): void {
           parsed.error.issues[0]?.path.join('.') ?? 'body',
           parsed.error.issues[0]?.message ?? 'invalid',
         );
-      const outcome = await callCrm(c, 'booking.cancel', {
-        id: bookingId,
-        by: 'staff',
-        ...(parsed.data.reason === undefined ? {} : { reason: parsed.data.reason }),
-      });
-      await finishChange(c, outcome, null, parsed.data.notify !== false);
-      await audit(c, 'booking.booking_cancelled', { target: bookingId });
-      return c.json(outcome.booking, 200);
+      const booking = await writeBooking(
+        c,
+        'booking.cancel',
+        {
+          id: bookingId,
+          by: 'staff',
+          ...(parsed.data.reason === undefined ? {} : { reason: parsed.data.reason }),
+        },
+        {
+          token: null,
+          notify: parsed.data.notify !== false,
+          action: 'booking.booking_cancelled',
+          status: 200,
+        },
+      );
+      return c.json(booking, 200);
     },
   );
   router.openapi(
@@ -144,16 +199,24 @@ export function registerBookingsRoutes(router: OpenAPIHono<AppEnv>): void {
         current.eventType.duration_minutes,
       );
       const { token, hash } = await newManageToken();
-      const outcome = await callCrm(c, 'booking.reschedule', {
-        id: bookingId,
-        start,
-        externalBusy: busy,
-        by: 'staff',
-        newTokenHash: hash,
-      });
-      await finishChange(c, outcome, token, body.notify !== false);
-      await audit(c, 'booking.booking_rescheduled', { target: bookingId });
-      return c.json(outcome.booking, 200);
+      const booking = await writeBooking(
+        c,
+        'booking.reschedule',
+        {
+          id: bookingId,
+          start,
+          externalBusy: busy,
+          by: 'staff',
+          newTokenHash: hash,
+        },
+        {
+          token,
+          notify: body.notify !== false,
+          action: 'booking.booking_rescheduled',
+          status: 200,
+        },
+      );
+      return c.json(booking, 200);
     },
   );
 }

@@ -33,7 +33,7 @@ import {
   simulationTool,
   validateAutomationTool,
 } from './tools/automations';
-import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
+import { bookingEventTypeSpecs, bookingStatusSpecs, createBookingSpec } from './tools/booking';
 import { listEsignTemplatesSpec, sendEsignRequestSpec } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
 import { formRecordSpecs, formSubmissionsSpec, validateFormTool } from './tools/forms';
@@ -577,12 +577,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     operation: 'GET /bookingEventTypes/{eventTypeId}/availability',
     title: 'Bookable slots of an event type',
   },
-  {
-    name: 'create_booking',
-    operation: 'POST /bookings',
-    title: 'Book on behalf of a contact',
-    hint: createBookingHint,
-  },
+  createBookingSpec,
   {
     name: 'list_conversations',
     operation: 'GET /conversations',
@@ -1194,6 +1189,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     sendTestEmailTool,
     ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
     ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
+    ...bookingStatusSpecs.map((spec) => curatedTool(spec, catalog)),
     curatedTool(listEsignTemplatesSpec, catalog),
     ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
     describeAutomationTool,

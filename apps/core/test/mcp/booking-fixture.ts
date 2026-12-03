@@ -10,7 +10,7 @@ export const bookingBase = '/api/v2/t/acme';
 
 export async function setupBookingMcp(scopes: Permission[], policy?: string) {
   const h = await createHarness();
-  const tenants = inspectableTenantDb();
+  const tenants = inspectableTenantDb(h.env);
   const calendars = fakeCalendars();
   const emails = fakeEmailQueue();
   h.env.TENANT_DB = tenants.namespace;
@@ -49,10 +49,10 @@ export async function setupBookingMcp(scopes: Permission[], policy?: string) {
     };
     return { isError: result.isError, data: JSON.parse(result.content[0].text) };
   };
-  const createCalendar = async () => {
+  const createCalendar = async (hostUserId = creator.id) => {
     const calendar = await owner.post(`${bookingBase}/bookingCalendars`, {
       name: 'Fixture host',
-      host_user_id: creator.id,
+      host_user_id: hostUserId,
       time_zone: ROME,
     });
     expect(calendar.status).toBe(201);
@@ -60,6 +60,7 @@ export async function setupBookingMcp(scopes: Permission[], policy?: string) {
   };
   return {
     h,
+    tenant,
     key,
     owner,
     creator,
@@ -69,5 +70,6 @@ export async function setupBookingMcp(scopes: Permission[], policy?: string) {
     emails,
     calendars,
     db: tenants.tenant(tenant.id).db,
+    bookTenant: tenants.tenant(tenant.id),
   };
 }

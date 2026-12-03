@@ -1,10 +1,20 @@
 import { afterEach, expect, it, vi } from 'vitest';
+import { OAUTH_SCOPES } from '@amable/core';
+import { getAuthServices } from '../../src/auth/services';
+import type { BackupRow } from '../../src/backup/format';
+import { BOOKING_EFFECT_PREFIX, bookingTokenContext, nextBookingEffectDue } from '../../src/booking/effects';
+import { newManageToken } from '../../src/booking/flow';
+import { SYSTEM_ACTOR } from '../../src/crm/context';
+import type { CrmResult } from '../../src/crm/ops';
+import { fakeCalendars, fakeEmailQueue, nextMonday, ROME, SOURCE } from '../booking/helpers';
 import * as renewals from '../../src/checkout/renewals';
 import type { SqlValue } from '../../src/crm/db/sql';
 import { TenantDb } from '../../src/do/tenant-db';
+import { processSends } from '../../src/email/pipeline';
 import * as signatureDue from '../../src/esign/due';
 import * as signatures from '../../src/esign/runner';
 import { createNodeSqlDb, USER_ACTOR } from '../crm/helpers';
+import { configureSender, createMailWorld } from '../email/helpers';
 import { createHarness } from '../helpers/harness';
 
 vi.mock('cloudflare:workers', () => ({
@@ -186,4 +196,210 @@ it('keeps audit-only alarms from running legacy jobs before the previous deadlin
   await tenant().alarm();
   expect(runEsign).toHaveBeenCalledTimes(1);
   expect(runRenewal).toHaveBeenCalledTimes(1);
+});
+
+it.each(['unstarted', 'calendar-retry', 'mail-pending'])('preserves pending Booking across restore: %s', async (stage) => {
+  const partlyApplied = stage === 'calendar-retry';
+  const queued = stage !== 'unstarted';
+  const now = Date.now();
+  vi.spyOn(Date, 'now').mockReturnValue(now);
+  const { h, db, tenant } = await fixture();
+  const stub = tenant();
+  const providerCalls: string[] = [];
+  let googleHasEvent = false;
+  const calendars = fakeCalendars({
+    now,
+    canWriteEvent: async (id, change) => {
+      const result = await stub.crm('booking.calendarWriteAllowed', USER_ACTOR, {
+        id, version: change.version, removing: change.event === null,
+      });
+      return result.ok && result.value === true;
+    },
+    oauth: {
+      available: true,
+      startConnect: () => Promise.reject(new Error('unused')),
+      finishConnect: () => Promise.reject(new Error('unused')),
+      getAccessToken: async () => ({
+        accessToken: 'restore-provider-fixture',
+        expiresAt: now + 60_000,
+        scopes: [OAUTH_SCOPES.calendar],
+        stub: false,
+      }),
+      revoke: async () => {},
+    },
+    fetch: async (_url, init) => {
+      providerCalls.push(init?.method ?? 'GET');
+      if (init?.method === 'PUT') {
+        return googleHasEvent ? Response.json({}) : new Response(null, { status: 404 });
+      }
+      googleHasEvent = true;
+      return partlyApplied ? new Response(null, { status: 503 }) : Response.json({});
+    },
+  });
+  const mail = fakeEmailQueue();
+  h.env.BOOKING_CALENDAR = calendars.namespace;
+  h.env.EMAIL_SEND = mail.queue;
+  const tenantId = 'booking-restore-fixture';
+  const calendar = (await stub.crm('booking.createCalendar', USER_ACTOR, {
+    name: 'Restore host fixture',
+    host_user_id: 'fixture-host',
+    time_zone: ROME,
+  })) as CrmResult<{ id: string }>;
+  if (!calendar.ok) throw new Error('test calendar was not created');
+  expect(
+    await stub.crm('booking.setCalendarGoogle', USER_ACTOR, {
+      id: calendar.value.id,
+      accountId: 'fixture-calendar-account',
+      email: 'fixture-host@example.test',
+    }),
+  ).toMatchObject({ ok: true });
+  const event = (await stub.crm('booking.createEventType', USER_ACTOR, {
+    slug: 'restore-fixture',
+    title: 'Restore fixture',
+    duration_minutes: 30,
+    host_calendar_ids: [calendar.value.id],
+    notifications: [{ when: 'before', offset_minutes: 60 }],
+  })) as CrmResult<{ id: string }>;
+  if (!event.ok) throw new Error('test event type was not created');
+  const { token, hash } = await newManageToken();
+  const encryptedToken = await (
+    await getAuthServices(h.env)
+  ).secretBox.encrypt(token, bookingTokenContext(tenantId));
+  const result = (await stub.crm(
+    'booking.book',
+    {
+      ...USER_ACTOR,
+      auditedWrite: {
+        audit: record('booking-restore-audit'),
+        status: 201,
+        bookingEffect: { tenantId, tenantSlug: 'fixture', encryptedToken, notify: true },
+      },
+    },
+    {
+      eventTypeId: event.value.id,
+      start: nextMonday(now, 10),
+      timeZone: ROME,
+      locale: 'en',
+      invitee: {
+        given_name: 'Guest',
+        family_name: '',
+        email: 'booking-restore@example.test',
+        phone: '',
+      },
+      answers: {},
+      source: SOURCE,
+      visitorId: null,
+      manageTokenHash: hash,
+      externalBusy: {},
+      channel: 'staff',
+    },
+  )) as CrmResult<{ booking: { id: string; contact_id: string } }>;
+  if (!result.ok) throw new Error('test booking was not created');
+  const { id, contact_id: contactId } = result.value.booking;
+  const pending = () =>
+    db.all<{ value: string }>(
+      'SELECT value FROM tenant_meta WHERE key = ?',
+      BOOKING_EFFECT_PREFIX + id,
+    )[0];
+  const receipt = () =>
+    stub.crm('booking.emailRecipient', USER_ACTOR, {
+      bookingId: id,
+      contactId,
+      deliveryId: `booking:${id}:confirmation:0`,
+    });
+  expect(await receipt()).toMatchObject({ ok: true, value: 'booking-restore@example.test' });
+  if (queued) {
+    await stub.flushBookingEffect(id);
+    const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
+    expect(calendarCore?.eventState(id)).toMatchObject({
+      pending: partlyApplied,
+      lastError: partlyApplied ? 'Google answered 503' : null,
+    });
+    expect(providerCalls).toEqual(['PUT', 'POST']);
+    expect(mail.messages).toHaveLength(1);
+    expect(pending()).toBeDefined();
+    if (!partlyApplied) expect(nextBookingEffectDue(db)).toBeNull();
+    vi.mocked(Date.now).mockReturnValue(now + 60_001);
+    await stub.flushBookingEffect(id);
+    expect(providerCalls).toEqual(['PUT', 'POST']);
+    expect(mail.messages).toHaveLength(1);
+  }
+  const restore = await stub.backupBeginRestore();
+  if (restore === null) throw new Error('test restore not started');
+  const exported = new Map<string, BackupRow[]>();
+  let cursor = null;
+  do {
+    const page = await stub.backupDump(cursor, restore);
+    for (const { table, row } of page.rows) {
+      const rows = exported.get(table) ?? [];
+      rows.push(row);
+      exported.set(table, rows);
+    }
+    cursor = page.next;
+  } while (cursor !== null);
+  const dump = JSON.stringify([...exported]);
+  expect(dump.includes(encryptedToken) || dump.includes(token)).toBe(false);
+  await stub.backupWipe(restore);
+  for (const [table, rows] of exported) await stub.backupRestore(table, rows, restore);
+  await stub.backupRestore(
+    'tenant_meta',
+    [{ key: BOOKING_EFFECT_PREFIX + 'fixture-stale', value: JSON.stringify({ encryptedToken }) }],
+    restore,
+  );
+  await stub.backupRestored(restore);
+  await stub.backupEndRestore(restore);
+  expect(
+    db.all('SELECT key FROM tenant_meta WHERE key GLOB ?', BOOKING_EFFECT_PREFIX + '*'),
+  ).toEqual([{ key: BOOKING_EFFECT_PREFIX + id }]);
+  expect(await receipt()).toMatchObject({ ok: true, value: null });
+  const mailWorld = createMailWorld({ tenantId });
+  await configureSender(mailWorld);
+  const callCrm = async <T>(op: string, input: unknown): Promise<T> => {
+    const reply = (await stub.crm(op, SYSTEM_ACTOR, input)) as CrmResult<T>;
+    if (!reply.ok) throw new Error(reply.error.code);
+    return reply.value;
+  };
+  mailWorld.deps.crm.outboundHold = () => callCrm('workspace.outboundHold.status', {});
+  mailWorld.deps.crm.contactsForSend = (ids) => callCrm('mail.contactsForSend', { ids });
+  mailWorld.deps.crm.bookingEmailRecipient = (bookingId, contactId, deliveryId) =>
+    callCrm('booking.emailRecipient', { bookingId, contactId, deliveryId });
+  mailWorld.deps.crm.bookingEmailFinished = (bookingId, deliveryId) =>
+    callCrm('booking.emailFinished', { bookingId, deliveryId });
+  const waiting = mail.messages.map((request) => ({ request, queueAttempts: 1 }));
+  if (queued) {
+    expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'parked' }]);
+  }
+  calendars.clock.now += 60_001;
+  const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
+  await calendarCore?.fireDue();
+  await tenant().flushBookingEffect(id);
+  expect(nextBookingEffectDue(db)).toBeNull();
+  expect(mailWorld.provider.sent).toEqual([]);
+  expect(mail.messages).toHaveLength(queued ? 1 : 0);
+  expect(calendars.cores.size).toBe(queued ? 1 : 0);
+  expect(providerCalls).toEqual(queued ? ['PUT', 'POST'] : []);
+
+  const state = (await stub.crm('workspace.outboundHold.status', USER_ACTOR, {})) as CrmResult<{
+    generation: number;
+  }>;
+  if (!state.ok) throw new Error('test restore hold status unavailable');
+  expect(
+    await stub.crm('workspace.outboundHold.approve', USER_ACTOR, {
+      generation: state.value.generation,
+    }),
+  ).toMatchObject({ ok: true });
+  if (queued) {
+    expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'skipped' }]);
+    expect(pending()).toBeDefined();
+  }
+  vi.mocked(Date.now).mockReturnValue(now + 120_002);
+  await tenant().alarm();
+  await tenant().alarm();
+  expect(pending()).toBeUndefined();
+  expect(mailWorld.provider.sent).toEqual([]);
+  expect(mail.messages).toHaveLength(queued ? 1 : 0);
+  expect(providerCalls).toEqual(queued ? ['PUT', 'POST', 'PUT'] : ['PUT', 'POST']);
+  expect(calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.eventState(id)).toMatchObject({ pending: false });
+  const reminders = calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.pendingReminders();
+  expect(reminders).toMatchObject([{ bookingId: id, id: expect.stringMatching(/:r\d+$/) }]);
 });

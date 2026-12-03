@@ -1,10 +1,10 @@
 import { OAUTH_SCOPES, type OAuthScope, type OAuthTokenProvider } from '@amable/core';
 import { describe, expect, it } from 'vitest';
 import type { BookingOutcome } from '../../src/booking/bookings';
-import { BOOKING_MAX_AGE_MS, googleEventId, SLOTS_MAX_AGE_MS, type CalendarEventChange } from '../../src/booking/calendar-core';
+import { BOOKING_MAX_AGE_MS, CalendarCore, googleEventId, SLOTS_MAX_AGE_MS, type CalendarEventChange } from '../../src/booking/calendar-core';
 import { calendarEventFor, messagesFor } from '../../src/booking/flow';
 import { fillBookingVars, textToDoc } from '../../src/booking/messages';
-import { createTestTenant } from '../crm/helpers';
+import { createNodeSqlDb, createTestTenant } from '../crm/helpers';
 import { fakeCalendars, nextMonday, seedBooking, SOURCE } from './helpers';
 
 const REF = { tenantId: 'ten_1', calendarId: 'cal_1', hostUserId: 'user_alice', googleAccountId: null, googleCalendarId: null };
@@ -340,4 +340,184 @@ describe('BookingCalendar core', () => {
     expect(await stub.status({ ...ref, googleAccountId: 'acc_2' })).toMatchObject({ needsReconnect: true });
     expect(tokenReads).toBe(3);
   });
+});
+
+it.each([200, 503])('reconciles an old host after an in-flight create returns %s', async (status) => {
+  let start!: () => void;
+  let finish!: () => void;
+  const started = new Promise<void>((resolve) => { start = resolve; });
+  const finishing = new Promise<void>((resolve) => { finish = resolve; });
+  const remote = new Set<string>();
+  const oauth: OAuthTokenProvider = {
+    available: true,
+    startConnect: () => Promise.reject(new Error('unused')),
+    finishConnect: () => Promise.reject(new Error('unused')),
+    getAccessToken: async () => ({
+      accessToken: 'test-calendar-provider', expiresAt: Date.now() + 60_000,
+      scopes: [OAUTH_SCOPES.calendar], stub: false,
+    }),
+    revoke: () => Promise.resolve(),
+  };
+  const calendars = fakeCalendars({
+    oauth,
+    async fetch(_url, init) {
+      if (init?.method === 'PUT') return new Response(null, { status: 404 });
+      if (init?.method === 'POST') {
+        start();
+        await finishing;
+        remote.add('event');
+        return new Response(null, { status });
+      }
+      if (init?.method === 'DELETE') remote.delete('event');
+      return Response.json({});
+    },
+  });
+  const { outcome } = bookedOutcome();
+  const bookingId = outcome.booking.id;
+  const host = calendars.namespace.get(calendars.namespace.idFromName('ten_1:cal_1'));
+  const added = host.bookingChanged(bookingId, [], {
+    tenantId: 'ten_1',
+    ref: { ...REF, googleAccountId: 'fixture-account' },
+    event: calendarEventFor(outcome),
+    version: outcome.version,
+  });
+  await started;
+  const removed = host.bookingChanged(bookingId, [], {
+    tenantId: 'ten_1', ref: null, event: null, version: { ...outcome.version, revision: 2 },
+  });
+  finish();
+  await Promise.all([added, removed]);
+  await host.bookingChanged(bookingId, [], {
+    tenantId: 'ten_1',
+    ref: { ...REF, googleAccountId: 'fixture-account' },
+    event: calendarEventFor(outcome),
+    version: outcome.version,
+  });
+  expect(remote.size).toBe(0);
+  expect(await host.eventState(bookingId)).toBeNull();
+});
+
+it.each([null, 'C'])('reconciles the ambiguous Google destination after restart, target %s', async (target) => {
+  const { outcome, now } = bookedOutcome();
+  const id = outcome.booking.id;
+  const eventId = googleEventId(id);
+  const remote = new Set<string>();
+  const calls: string[] = [];
+  let appliedB!: () => void;
+  const applied = new Promise<void>((resolve) => { appliedB = resolve; });
+  const db = createNodeSqlDb();
+  const deps: ConstructorParameters<typeof CalendarCore>[0] = {
+    db,
+    now: () => now,
+    oauth: {
+      available: true,
+      startConnect: () => Promise.reject(new Error('unused')),
+      finishConnect: () => Promise.reject(new Error('unused')),
+      getAccessToken: async ({ accountId }) => ({
+        accessToken: accountId, expiresAt: now + 60_000, scopes: [OAUTH_SCOPES.calendar], stub: false,
+      }),
+      revoke: async () => {},
+    },
+    fetch: async (url, init) => {
+      const calendar = new URL(url).pathname.split('/').at(4);
+      const account = new Headers(init?.headers).get('authorization')?.replace('Bearer ', '');
+      const method = init?.method;
+      const key = `${account}/${calendar}/${eventId}`;
+      calls.push(`${method} ${key}`);
+      if (method === 'PUT') return new Response(null, { status: 404 });
+      if (method === 'DELETE') {
+        expect(new URL(url).pathname.endsWith(`/${eventId}`)).toBe(true);
+        return new Response(null, { status: remote.delete(key) ? 204 : 410 });
+      }
+      expect(method).toBe('POST');
+      expect(JSON.parse(String(init?.body)).id).toBe(eventId);
+      remote.add(key);
+      if (calendar === 'B') {
+        appliedB();
+        return new Promise<Response>(() => {});
+      }
+      return Response.json({});
+    },
+    broadcast: () => {},
+    setAlarm: async () => {},
+    sendEmail: async () => {},
+  };
+  const change = (calendar: string | null, revision: number): CalendarEventChange => ({
+    tenantId: REF.tenantId,
+    ref: calendar === null ? null : { ...REF, googleAccountId: `account-${calendar}`, googleCalendarId: calendar },
+    event: calendar === null ? null : calendarEventFor(outcome),
+    version: { ...outcome.version, revision },
+  });
+  const before = new CalendarCore(deps);
+  await before.bookingChanged(id, [], change('A', 1));
+  void before.bookingChanged(id, [], change('B', 2));
+  await applied;
+  expect([...remote]).toEqual([`account-B/B/${eventId}`]);
+  // The provider accepted B, then the original runtime vanished before reading its response.
+  const after = new CalendarCore(deps);
+  const current = change(target, 3);
+  await after.bookingChanged(id, [], current);
+  expect(calls).toContain(`DELETE account-B/B/${eventId}`);
+  expect([...remote]).toEqual(target === null ? [] : [`account-C/C/${eventId}`]);
+  expect(after.eventState(id)).toEqual(target === null ? null : {
+    bookingId: id, eventId, pending: false, attempts: 1, lastError: null,
+  });
+  const callCount = calls.length;
+  await after.bookingChanged(id, [], current);
+  await after.bookingChanged(id, [], change('B', 2));
+  expect(calls).toHaveLength(callCount);
+  expect(after.nextAlarm()).toBeNull();
+});
+
+it.each(['OAuth', 'PUT'])('rechecks the Booking fence when %s completes', async (pausedAt) => {
+  const { outcome, now } = bookedOutcome();
+  const id = outcome.booking.id;
+  let allowed = true;
+  let pause!: () => void;
+  let resume!: () => void;
+  const paused = new Promise<void>((resolve) => { pause = resolve; });
+  const resumed = new Promise<void>((resolve) => { resume = resolve; });
+  const calls: string[] = [];
+  const core = new CalendarCore({
+    db: createNodeSqlDb(),
+    now: () => now,
+    canWriteEvent: async () => allowed,
+    oauth: {
+      available: true,
+      startConnect: () => Promise.reject(new Error('unused')),
+      finishConnect: () => Promise.reject(new Error('unused')),
+      getAccessToken: async () => {
+        if (pausedAt === 'OAuth') {
+          pause();
+          await resumed;
+        }
+        return { accessToken: 'fixture-only', expiresAt: now + 60_000, scopes: [OAUTH_SCOPES.calendar], stub: false };
+      },
+      revoke: async () => {},
+    },
+    fetch: async (_url, init) => {
+      calls.push(init?.method ?? 'GET');
+      if (init?.method !== 'PUT') return Response.json({});
+      if (pausedAt === 'PUT') {
+        pause();
+        await resumed;
+      }
+      return new Response(null, { status: 404 });
+    },
+    broadcast: () => {},
+    setAlarm: async () => {},
+    sendEmail: async () => {},
+  });
+  const write = core.bookingChanged(id, [], {
+    tenantId: REF.tenantId,
+    ref: { ...REF, googleAccountId: 'fixture-account' },
+    event: calendarEventFor(outcome),
+    version: outcome.version,
+  });
+  await paused;
+  allowed = false;
+  resume();
+  await write;
+  expect(calls).toEqual(pausedAt === 'OAuth' ? [] : ['PUT']);
+  expect(core.eventState(id)).toMatchObject({ pending: true, attempts: 0 });
 });

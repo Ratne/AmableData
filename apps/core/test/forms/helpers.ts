@@ -1,4 +1,6 @@
 import type { GatewayClientInfo } from '@amable/api-types';
+import { recoverBookingEffect } from '../../src/booking/effects';
+import { SYSTEM_ACTOR } from '../../src/crm/context';
 import { devOAuthProvider, type OAuthTokenProvider, type SystemEmail } from '@amable/core';
 import type { FormDefinitionInput } from '@amable/forms';
 import { createGatewayContext, type GatewayContext } from '../../src/public/context';
@@ -11,7 +13,7 @@ import { overrideFormsRuntime } from '../../src/forms/runtime';
 import { createTestTenant, type TestTenant } from '../crm/helpers';
 
 /** TENANT_DB stand-in that also exposes each tenant's SQLite database to assertions. */
-export function inspectableTenantDb(): { namespace: Env['TENANT_DB']; tenant(id: string): TestTenant } {
+export function inspectableTenantDb(env?: Env): { namespace: Env['TENANT_DB']; tenant(id: string): TestTenant } {
   const tenants = new Map<string, TestTenant>();
   const tenant = (id: string): TestTenant => {
     let found = tenants.get(id);
@@ -30,6 +32,10 @@ export function inspectableTenantDb(): { namespace: Env['TENANT_DB']; tenant(id:
           Promise.resolve(
             structuredClone(runCrmOp({ db: current.db, searchMode: current.mode }, actor, op, structuredClone(input))),
           ),
+        flushBookingEffect: async (id: string) => {
+          if (env === undefined) throw new Error('test tenant booking environment is unavailable');
+          await recoverBookingEffect(current.ctx(SYSTEM_ACTOR), env, id);
+        },
         archive: (op: string, input: unknown) =>
           Promise.resolve(
             structuredClone(
