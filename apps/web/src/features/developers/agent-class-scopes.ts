@@ -35,6 +35,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'forms:connections_manage',
     'forms:write',
     'orders:refund',
+    'pages:write',
     'saved_searches:write',
     'settings:manage',
     'subscriptions:write',

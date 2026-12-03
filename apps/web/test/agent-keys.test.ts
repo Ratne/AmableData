@@ -72,7 +72,7 @@ describe('agent keys', () => {
     expect(scopesConfirmed(changedScopes(scopes, ['contacts:read_sensitive'], false), [])).toBe(
       true,
     );
-    expect(hasClassScope('outbound', ['pages:write'])).toBe(false);
+    expect(hasClassScope('outbound', ['pages:read'])).toBe(false);
     expect(hasClassScope('outbound', ['esign:write'])).toBe(true);
   });
 

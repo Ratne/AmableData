@@ -4,20 +4,25 @@ import {
   MEDIA_MAX_BYTES,
   MEDIA_VIDEO_MAX_BYTES,
   deletedResponseSchema,
+  importMediaSchema,
   listMediaQuerySchema,
   mediaFileSchema,
   pageOf,
   uploadMediaQuerySchema,
 } from '@amable/api-types';
+import { ResponseTooLargeError, SsrfBlockedError, safeFetch } from '@amable/auth/security';
 import { ulid } from 'ulid';
-import { callCrm, crmRoute, json } from '../../crm/api/core';
-import { audit, defer, getTenant, type AppEnv } from '../../middleware';
+import { enforceLimit } from '../../auth/helpers';
+import { RATE_RULES } from '../../auth/rate-limit';
+import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
+import { audit, defer, getAuth, getTenant, HttpError, type AppEnv } from '../../middleware';
 import {
   cleanFilename,
   mediaExtension,
   peekStream,
   sniffImageType,
   sniffVideoType,
+  type MediaContentType,
   type MediaVideoType,
 } from '../media';
 import { mediaTag, pageIdParam, serializeMedia, errorJson } from './shared';
@@ -70,6 +75,38 @@ async function uploadVideo(
     });
     await audit(c, 'pages.media_uploaded', { target: id });
     return c.json(serializeMedia(c, row), 201);
+  } catch (error) {
+    await c.env.FILES.delete(key).catch(() => undefined);
+    throw error;
+  }
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+async function storeImage(
+  c: Context<AppEnv>,
+  bytes: Uint8Array,
+  image: { type: MediaContentType; sha256: string; filename: string },
+) {
+  const id = ulid();
+  const file = `${id}.${mediaExtension(image.type)}`;
+  const key = `tenants/${getTenant(c).tenant.id}/media/${file}`;
+  await c.env.FILES.put(key, bytes, { httpMetadata: { contentType: image.type } });
+  try {
+    const row = await callCrm(c, 'pages.createMedia', {
+      id,
+      r2_key: key,
+      file,
+      filename: cleanFilename(image.filename),
+      content_type: image.type,
+      size: bytes.byteLength,
+      sha256: image.sha256,
+    });
+    await audit(c, 'pages.media_uploaded', { target: id });
+    return row;
   } catch (error) {
     await c.env.FILES.delete(key).catch(() => undefined);
     throw error;
@@ -148,30 +185,79 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
           415,
         );
       }
-      const id = ulid();
-      const file = `${id}.${mediaExtension(type)}`;
-      const key = `tenants/${getTenant(c).tenant.id}/media/${file}`;
-      const digest = await crypto.subtle.digest('SHA-256', bytes);
-      const sha256 = [...new Uint8Array(digest)]
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      await c.env.FILES.put(key, bytes, { httpMetadata: { contentType: type } });
+      const row = await storeImage(c, bytes, {
+        type,
+        sha256: await sha256Hex(bytes),
+        filename: c.req.valid('query').filename,
+      });
+      return c.json(serializeMedia(c, row), 201);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:write', {
+      method: 'post',
+      path: '/media/import',
+      tags: mediaTag,
+      summary: 'Copy a public image into the media library',
+      description:
+        'Also requires `templates:write`: used when an HTML email is imported. Max 10 MB; PNG, JPEG, GIF, WebP and AVIF. An image already in the library is returned without storing it again. Rate limited per user.',
+      request: { body: jsonBody(importMediaSchema) },
+      responses: {
+        200: json(mediaFileSchema, 'The same image was already in the library'),
+        201: json(mediaFileSchema, 'The copied file'),
+        413: errorJson('Larger than 10 MB'),
+        415: errorJson('Not a supported image'),
+        422: errorJson('The address cannot be read'),
+      },
+    }),
+    async (c) => {
+      const tenant = getTenant(c);
+      if (!tenant.can('templates:write'))
+        throw new HttpError(403, 'forbidden', { missing: ['templates:write'] });
+      await enforceLimit(
+        c.get('services').limiter,
+        RATE_RULES.mediaImport,
+        `${tenant.tenant.id}:${getAuth(c).user.id}`,
+      );
+      const { url } = c.req.valid('json');
+      let bytes: Uint8Array;
       try {
-        const row = await callCrm(c, 'pages.createMedia', {
-          id,
-          r2_key: key,
-          file,
-          filename: cleanFilename(c.req.valid('query').filename),
-          content_type: type,
-          size: bytes.byteLength,
-          sha256,
-        });
-        await audit(c, 'pages.media_uploaded', { target: id });
-        return c.json(serializeMedia(c, row), 201);
+        const response = await safeFetch(
+          url,
+          { method: 'GET', headers: { accept: 'image/*' } },
+          {
+            fetchFn: (input, init) => fetch(input, init),
+            timeoutMs: 15_000,
+            maxBytes: MEDIA_MAX_BYTES,
+          },
+        );
+        if (response.status !== 200)
+          return c.json(
+            { error: 'fetch_failed', message: `the address answered ${String(response.status)}` },
+            422,
+          );
+        bytes = response.body;
       } catch (error) {
-        await c.env.FILES.delete(key).catch(() => undefined);
-        throw error;
+        if (error instanceof ResponseTooLargeError)
+          return c.json({ error: 'payload_too_large', message: 'max 10 MB' }, 413);
+        const message =
+          error instanceof SsrfBlockedError
+            ? `blocked URL: ${error.message}`
+            : 'no answer from the address';
+        return c.json({ error: 'fetch_failed', message }, 422);
       }
+      const type = sniffImageType(bytes);
+      if (type === null) {
+        return c.json(
+          { error: 'unsupported_media_type', message: 'only PNG, JPEG, GIF, WebP and AVIF images' },
+          415,
+        );
+      }
+      const sha256 = await sha256Hex(bytes);
+      const existing = await callCrm(c, 'pages.mediaBySha', { sha256 });
+      if (existing !== null) return c.json(serializeMedia(c, existing), 200);
+      const row = await storeImage(c, bytes, { type, sha256, filename: new URL(url).pathname });
+      return c.json(serializeMedia(c, row), 201);
     },
   );
   router.openapi(

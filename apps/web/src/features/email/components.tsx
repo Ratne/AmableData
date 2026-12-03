@@ -135,7 +135,7 @@ function ContactPicker({
   );
 }
 
-const SAMPLE_CONTEXT = {
+export const SAMPLE_CONTEXT = {
   contact: { first_name: 'Ada', last_name: 'Lovelace', full_name: 'Ada Lovelace', email: 'ada@example.com', tags: [], custom: {} },
   owner: { name: 'Marco Rossi', email: 'marco@example.com' },
   company: { name: 'Analytical Engines Srl' },
@@ -143,7 +143,7 @@ const SAMPLE_CONTEXT = {
 };
 
 /** Gmail hides what comes after about 102 KB. */
-const GMAIL_CLIP_BYTES = 100 * 1024;
+export const GMAIL_CLIP_BYTES = 100 * 1024;
 
 type PreviewView = 'html' | 'text' | 'code';
 

@@ -68,5 +68,6 @@ export const RATE_RULES = {
   invitesTenant: { name: 'invites_tenant', limit: 50, windowMs: 60 * MINUTE },
   apiKey: { name: 'api_key', limit: 600, windowMs: MINUTE },
   liquidPreview: { name: 'liquid_preview', limit: 120, windowMs: MINUTE },
+  mediaImport: { name: 'media_import', limit: 120, windowMs: MINUTE },
   emailTest: { name: 'email_test', limit: 10, windowMs: MINUTE },
 } as const satisfies Record<string, RateLimitRule>;

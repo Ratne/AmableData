@@ -149,6 +149,8 @@ export function landingClient(slug: string) {
           raw: file,
           contentType: file.type || 'application/octet-stream',
         }),
+      /** Copies a public image into the library. */
+      import: (url: string) => post<MediaFile>('/media/import', { url }),
       remove: (mediaId: string) => del<unknown>(`/media/${id(mediaId)}`),
     },
     lookups: {

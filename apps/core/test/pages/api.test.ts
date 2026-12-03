@@ -894,6 +894,55 @@ describe('pages REST v2', () => {
     expect((await clients.owner.delete(`${BASE}/media/${media.id}`)).status).toBe(200);
   });
 
+  it('copies a public image into the library once, and refuses anything else', async () => {
+    const image = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 7, 7, 7]);
+    const fetched: string[] = [];
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = String(input);
+      fetched.push(url);
+      if (url.endsWith('/hop.jpg')) return new Response(null, { status: 302, headers: { location: 'http://169.254.169.254/latest' } });
+      if (url.endsWith('/gone.jpg')) return new Response('gone', { status: 404 });
+      if (url.endsWith('/page.jpg')) return new Response('<html></html>', { headers: { 'content-type': 'image/jpeg' } });
+      if (url.endsWith('/big.jpg')) return new Response(new Uint8Array(10 * 1024 * 1024 + 1));
+      return new Response(image);
+    });
+    try {
+      const copy = (url: string, client = clients.owner) => client.post(`${BASE}/media/import`, { url });
+      const first = await copy('https://cdn.example.com/a/hero.jpg?x=1');
+      expect(first.status).toBe(201);
+      expect(first.body).toMatchObject({ filename: 'hero.jpg', content_type: 'image/jpeg', size: 7 });
+      expect(first.body.url).toMatch(/^https:\/\/t\.acme\.example\/m\/acme\/[0-9A-Z]{26}\.jpg$/);
+      const again = await copy('https://cdn.example.com/b/same.jpg');
+      expect([again.status, again.body.id]).toEqual([200, first.body.id]);
+
+      for (const [url, status] of [
+        ['https://cdn.example.com/gone.jpg', 422],
+        ['https://cdn.example.com/page.jpg', 415],
+        ['https://cdn.example.com/big.jpg', 413],
+        ['https://cdn.example.com/hop.jpg', 422],
+        ['http://127.0.0.1/x.jpg', 422],
+        ['file:///etc/passwd', 422],
+      ] as const) {
+        expect((await copy(url)).status, url).toBe(status);
+      }
+      expect(fetched.some((url) => url.includes('169.254') || url.includes('127.0.0.1') || url.startsWith('file'))).toBe(false);
+
+      const before = fetched.length;
+      expect((await copy('https://cdn.example.com/a/hero.jpg', clients.viewer)).status).toBe(403);
+      await stepUp(h, clients.owner);
+      const issued = await clients.owner.post('/api/t/acme/api-keys', { name: 'Pages only', scopes: ['pages:write'] });
+      const denied = await clients.owner.post(
+        `${BASE}/media/import`,
+        { url: 'https://cdn.example.com/a/hero.jpg' },
+        { authorization: `Bearer ${String(issued.body['key'])}` },
+      );
+      expect([denied.status, JSON.stringify(denied.body)]).toEqual([403, expect.stringContaining('templates:write')]);
+      expect(fetched).toHaveLength(before);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('accepts MP4/WebM videos up to 50 MB, streamed to storage with the declared length', async () => {
     const mp4 = new Uint8Array(64);
     mp4.set([0, 0, 0, 0x20, ...new TextEncoder().encode('ftypisom')]);

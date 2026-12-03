@@ -1011,6 +1011,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason:
       'Upload an image (raw body, max 10 MB; PNG, JPEG, GIF, WebP, AVIF) or a video (max 50 MB; MP4, WebM, streamed to storage, Content-Length required); the type is detected from the content.',
   },
+  'publishing.post_media_import': {
+    class: 'outbound',
+    reason: 'Fetch a public image address and copy it into the media library.',
+  },
   'publishing.delete_media_id': {
     class: 'irreversible',
     reason: 'Delete a media file (pages still using it show a broken image).',

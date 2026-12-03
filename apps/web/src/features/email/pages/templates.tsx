@@ -30,16 +30,9 @@ import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from '../api
 import { CodeEditor, insertAtCursor } from '../liquid/code-editor';
 import { GuideDialog } from '../liquid/guide';
 import { LiquidHelperPanel } from '../liquid/panel';
+import { NewTemplateDialog } from '../new-template-dialog';
 import { IssueList } from '../liquid/preview-pane';
 import { formatDateTime } from '../../../lib/dates';
-
-const BLANK_DOC = {
-  type: 'doc' as const,
-  content: [
-    { type: 'paragraph' },
-    { type: 'emailFooter', attrs: { unsubscribeLabel: 'Unsubscribe' }, content: [{ type: 'paragraph' }] },
-  ],
-};
 
 export function TemplatesPage() {
   const { t } = useI18n();
@@ -62,11 +55,7 @@ function TemplateList() {
   const { can } = usePermissions();
   const navigate = useNavigate();
   const list = useQuery({ queryKey: emailKeys.templates(slug), queryFn: () => api.templates.list() });
-  const create = useEmailMutation({
-    mutationFn: () => api.templates.create({ name: t('email.templates.untitled'), subject: '', body: BLANK_DOC }),
-    invalidate: [emailKeys.templates(slug)],
-    onSuccess: (tpl) => void navigate({ to: '/t/$tenant/templates/$templateId', params: { tenant: slug, templateId: tpl.id } }),
-  });
+  const [creating, setCreating] = useState(false);
   const remove = useEmailMutation({
     mutationFn: async (rows: EmailTemplateSummary[]) => {
       for (const row of rows) await api.templates.remove(row.id);
@@ -99,7 +88,7 @@ function TemplateList() {
       <PageToolbar
         actions={
           can('templates:write') ? (
-            <DashboardButton variant="primary" onClick={() => create.mutate(undefined)} disabled={create.isPending}>
+            <DashboardButton variant="primary" onClick={() => setCreating(true)}>
               <Plus className="size-4" />
               {t('email.templates.new')}
             </DashboardButton>
@@ -118,6 +107,7 @@ function TemplateList() {
         {...(can('templates:write') ? { deletion: { onDelete: (rows) => remove.mutateAsync(rows), confirm: true } } : {})}
         emptyState={<p className="py-10 text-center text-sm text-(--obsidian-dashboard-shell-text-subtle)">{t('email.templates.empty')}</p>}
       />
+      {creating ? <NewTemplateDialog onClose={() => setCreating(false)} /> : null}
     </>
   );
 }

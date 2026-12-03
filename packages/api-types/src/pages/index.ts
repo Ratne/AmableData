@@ -441,6 +441,11 @@ export type MediaFile = z.infer<typeof mediaFileSchema>;
 export const listMediaQuerySchema = z.object({ ...listQuery });
 export type ListMediaQuery = z.infer<typeof listMediaQuerySchema>;
 
+export const importMediaSchema = z.object({
+  url: z.url().max(2048).describe('Public address of the image to copy.'),
+});
+export type ImportMediaInput = z.infer<typeof importMediaSchema>;
+
 export const uploadMediaQuerySchema = z.object({
   filename: z
     .string()
