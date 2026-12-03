@@ -531,10 +531,10 @@ export const EMPTY_GRAPH: AutomationGraph = { schema_version: 1, nodes: [], edge
 /** Automation-level settings (copied into every published version). */
 export const automationSettingsSchema = z.strictObject({
   /** `once` (default): a contact enters at most once; `multiple`: again after leaving. */
-  reentry: z.enum(['once', 'multiple']).optional(),
+  reentry: z.enum(['once', 'multiple']).optional().describe('Whether a contact may re-enter after a previous enrollment. Defaults to once.'),
   /** Default send window of every email step without its own window. */
-  send_window: sendWindowSchema.optional(),
+  send_window: sendWindowSchema.optional().describe('Default send window for email steps.'),
   /** Overrides the tenant time zone as the fallback for contacts without one. */
-  time_zone: timeZoneRefSchema.optional(),
+  time_zone: timeZoneRefSchema.optional().describe('Fallback time zone for contacts without a time zone.'),
 });
 export type AutomationSettings = z.infer<typeof automationSettingsSchema>;

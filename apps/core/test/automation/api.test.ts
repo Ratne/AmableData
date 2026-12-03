@@ -355,6 +355,34 @@ describe('automation REST v2', () => {
     expect((await owner.post(url + '/publish')).status).toBe(422);
   });
 
+  it('limits save-response catalog diagnostics to the caller’s read scopes', async () => {
+    const draft = graph([
+      goal('g', [{ type: 'api', call_name: 'catalog-fixture' }]),
+      seq('s', [
+        { id: 'signature', type: 'send_signature_request', template_id: 'signature-fixture' },
+        { id: 'action', type: 'app_action', app_id: 'fixture-app', action_key: 'echo', input: {} },
+      ]),
+    ], [edge('g', 's')]);
+    const created = await owner.post(`${BASE}/automations`, { name: 'Catalog test' });
+    expect(created.status).toBe(201);
+    await stepUp(h, owner);
+    const writer = await owner.post('/api/t/acme/api-keys', { name: 'Write-only fixture', scopes: ['automations:write'] });
+    expect(writer.status).toBe(201);
+    const url = `${BASE}/automations/${String(created.body['id'])}`;
+    const written = await h.client().request('PUT', url + '/draft?fields=validation', { revision: 1, graph: draft }, {
+      authorization: `Bearer ${String(writer.body['key'])}`,
+    });
+    expect(written).toMatchObject({ status: 200, body: { draft_revision: 2, valid: true, issues: [] } });
+    const scoped = await owner.request('PUT', url + '/draft?fields=validation', { revision: 2, graph: draft });
+    expect(scoped).toMatchObject({
+      status: 200, body: { draft_revision: 3, valid: false, issues: expect.arrayContaining([
+        expect.objectContaining({ code: 'unknown_signature_template' }),
+        expect.objectContaining({ code: 'app_not_installed' }),
+      ]) },
+    });
+    expect((await owner.post(url + '/publish')).status).toBe(422);
+  });
+
   it('only settings managers change the tenant time zone', async () => {
     expect(
       (await marketer.request('PUT', `${BASE}/automationSettings`, { time_zone: 'Europe/Rome' }))

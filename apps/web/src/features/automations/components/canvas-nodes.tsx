@@ -1,4 +1,5 @@
 import type { NodeStats } from '@amable/api-types';
+import { AUTOMATION_NOTE_MIN_HEIGHT, AUTOMATION_NOTE_MIN_WIDTH } from '@amable/core';
 import { cn } from '@amable/ui';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { CircleAlert, Diamond, Flag, ListOrdered } from 'lucide-react';
@@ -307,13 +308,17 @@ const NoteNodeView = memo(function NoteNodeView({ data, selected }: NodeProps<Au
   if (node.type !== 'note') return null;
   return (
     <>
-      <NodeResizer isVisible={selected && !readOnly} minWidth={140} minHeight={60} />
+      <NodeResizer
+        isVisible={selected && !readOnly}
+        minWidth={AUTOMATION_NOTE_MIN_WIDTH}
+        minHeight={AUTOMATION_NOTE_MIN_HEIGHT}
+      />
       <div
         className={cn(
           'h-full w-full rounded-lg border p-2 shadow-sm',
           NOTE_COLORS[node.color ?? 'yellow'] ?? NOTE_COLORS['yellow'],
         )}
-        style={{ minWidth: 140, minHeight: 60 }}
+        style={{ minWidth: AUTOMATION_NOTE_MIN_WIDTH, minHeight: AUTOMATION_NOTE_MIN_HEIGHT }}
       >
         <textarea
           className="nodrag nowheel h-full w-full resize-none bg-transparent text-xs leading-snug outline-none placeholder:opacity-60"

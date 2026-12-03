@@ -34,6 +34,7 @@ import type {
 import { EMPTY_GRAPH, LOG_KINDS } from '@amable/api-types';
 import type { AutomationInboundEvent } from '@amable/core';
 import { mapLimited } from '../concurrency';
+import { isMaskedCredentialValue } from '../mcp/result';
 import { chunks, first, placeholders, type SqlDb } from '../crm/db/sql';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { decodeCursor, encodeCursor, parseJson, toIso } from '../crm/util';
@@ -136,6 +137,18 @@ type LogKind = (typeof LOG_KINDS)[number];
 /** SecretBox ciphertext format (`v1.<iv>.<ciphertext>`); plaintext secrets are hex. */
 const SEALED_PREFIX = 'v1.';
 
+function assertUnmaskedGraph(graph: AutomationGraph): void {
+  for (const [i, node] of graph.nodes.entries()) {
+    if (node.type !== 'sequence') continue;
+    for (const [j, step] of node.steps.entries()) {
+      if (step.type !== 'http_request' || !Object.values(step.headers ?? {}).some(isMaskedCredentialValue))
+        continue;
+      const message = 'A request header contains a masked value. Update credentials in the web app.';
+      throw new CrmError('masked_value', message, [{ path: `nodes[${i}].steps[${j}].headers`, message }]);
+    }
+  }
+}
+
 interface VersionInfo {
   id: string;
   compiled: CompiledGraph;
@@ -217,6 +230,10 @@ export class AutomationEngine implements StepHost {
     return { ...automationView(this.db, row), draft_graph: parseGraph(row.draft_graph) };
   }
 
+  automationMetadata({ id }: { id: string }): Automation {
+    return automationView(this.db, this.automationOrThrow(id));
+  }
+
   templateUsage({ templateId }: { templateId: string }): { automation_id: string; name: string }[] {
     return this.db.all(
       `WITH in_use AS (
@@ -239,6 +256,7 @@ export class AutomationEngine implements StepHost {
   }
 
   createAutomation(actor: EngineActor, input: CreateAutomationInput): AutomationDetail {
+    if (input.graph !== undefined) assertUnmaskedGraph(input.graph);
     const folderId = this.folders.assertTarget(input.folder_id);
     const id = this.ports.newId();
     const now = this.now();
@@ -307,6 +325,7 @@ export class AutomationEngine implements StepHost {
         `draft revision is ${row.draft_revision}, not ${input.data.revision}: reload before saving`,
       );
     }
+    assertUnmaskedGraph(input.data.graph);
     this.db.run(
       `UPDATE eng_automations SET draft_graph = ?, draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?`,
       JSON.stringify(input.data.graph),
@@ -314,6 +333,12 @@ export class AutomationEngine implements StepHost {
       row.id,
     );
     return this.getAutomation({ id: row.id });
+  }
+
+  saveDraftSummary({ id, data, ...catalogs }: { id: string; data: SaveDraftInput } & CatalogInput) {
+    const saved = this.saveDraft({ id, data });
+    const { valid, issues } = this.validateDraft({ id, ...catalogs, expected_revision: saved.draft_revision });
+    return { valid, issues, draft_revision: saved.draft_revision };
   }
 
   validateDraft(input: { id: string } & CatalogInput): DraftValidationResult {

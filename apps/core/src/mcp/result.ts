@@ -1,4 +1,5 @@
 const HIDDEN = '[hidden: read it in the web app]';
+export const isMaskedCredentialValue = (value: string): boolean => value.includes(HIDDEN);
 const CREDENTIAL =
   /(?:amb_(?:live|agent|app|apr|code|ak|sk)_[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)?|(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{10,}|whsec_[A-Za-z0-9+/_=-]{10,})/g;
 

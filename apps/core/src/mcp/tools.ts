@@ -24,6 +24,7 @@ import {
 } from './tools/email';
 import { compactPageWriteResult, pageValidationSpec } from './tools/pages';
 import {
+  automationDefinitionTools,
   automationGoalGuidance,
   automationMonitoringSpecs,
   describeAutomationTool,
@@ -111,7 +112,7 @@ export function text(
   return { content: [{ type: 'text', text: preview }], isError };
 }
 
-export function fitToolList(value: unknown, key: 'checks' | 'warnings' | 'nodes'): unknown {
+export function fitToolList(value: unknown, key: 'checks' | 'warnings' | 'nodes' | 'issues'): unknown {
   if (typeof value !== 'object' || value === null) return value;
   const items = (value as Record<string, unknown>)[key];
   if (!Array.isArray(items) || items.length === 0 || toolTextFits(value)) {
@@ -147,7 +148,7 @@ function errorHint(
   if (status === 404)
     return 'Not found: check the id (deleted records may need include_deleted or a restore operation).';
   if (status === 409)
-    return 'Conflict with the current state (revision, status or a duplicate): re-read the record and retry.';
+    return 'Conflict with the current state (revision, status or a duplicate): re-read the record and reapply your changes before retrying.';
   if (status === 422)
     return 'Validation failed: see details, then fix the arguments (describe_operation shows the schema).';
   if (status === 429) return 'Rate limit reached. Wait before retrying.';
@@ -617,7 +618,7 @@ function permissionLine(op: CatalogOperation): string {
   return parts.length === 0 ? '' : ` Requires: ${parts.join(' + ')}.`;
 }
 
-function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
+export function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
   const op = operationByKey(catalog, spec.operation);
   const risk = riskOf(op.id, catalog);
   const query = spec.analyticsFilters
@@ -1164,6 +1165,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
     ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
     describeAutomationTool,
+    ...automationDefinitionTools(catalog),
   ];
   cachedTools = { catalog, tools };
   return tools;

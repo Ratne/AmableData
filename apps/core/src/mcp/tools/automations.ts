@@ -16,8 +16,9 @@ import {
   validationResultSchema,
   type StepType,
 } from '@amable/api-types';
+import { PERMISSIONS, placeMissingAutomationNodes, type Permission } from '@amable/core';
 import { z } from 'zod';
-import type { CatalogOperation, JsonObject } from '../catalog';
+import type { Catalog, CatalogOperation, JsonObject } from '../catalog';
 import { dispatch } from '../dispatch';
 import { canReadAutomationReference } from '../reference/automation-resources';
 import {
@@ -30,6 +31,7 @@ import {
 import { maskCredentialText } from '../result';
 import { agentPolicy, operationDenial, riskClassFor, riskOf } from '../risk';
 import {
+  curatedTool,
   fitToolList,
   MAX_RESULT_CHARS,
   text,
@@ -291,3 +293,128 @@ export const describeAutomationTool: McpTool = {
     return text(automationOverview());
   },
 };
+
+const graphWithoutPositions = compactGraphSchema.extend({
+  nodes: z
+    .array(compactGraphSchema.shape.nodes.element.partial({ position: true }))
+    .max(500)
+    .describe(
+      'Omit position to lay out the node automatically. Use describe_automation_builder for node details.',
+    ),
+});
+
+function prepareDraftGraph(input: unknown) {
+  const outline = graphWithoutPositions.safeParse(input);
+  if (!outline.success) return outline;
+  const missing = new Set(
+    outline.data.nodes.filter(({ position }) => position === undefined).map(({ id }) => id),
+  );
+  const result = automationGraphSchema.safeParse({
+    ...outline.data,
+    nodes: outline.data.nodes.map((node) => ({
+      ...node,
+      position: node.position ?? { x: 0, y: 0 },
+    })),
+  });
+  if (!result.success || missing.size === 0) return result;
+  return {
+    success: true as const,
+    data: placeMissingAutomationNodes(result.data, missing),
+  };
+}
+
+function compactAutomationReceipt(data: unknown): unknown {
+  if (typeof data !== 'object' || data === null || !('draft_graph' in data) || toolTextFits(data))
+    return data;
+  const { draft_graph: _graph, ...receipt } = data;
+  return { ...receipt, draft_graph_omitted: true };
+}
+
+function draftTool(base: McpTool, summary: boolean): McpTool {
+  const properties = { ...(base.definition.inputSchema['properties'] as JsonObject) };
+  delete properties['fields'];
+  properties['graph'] = z.toJSONSchema(graphWithoutPositions) as JsonObject;
+  return {
+    ...base,
+    definition: {
+      ...base.definition,
+      inputSchema: { ...base.definition.inputSchema, properties },
+    },
+    async run(args, ctx) {
+      // Let the base issue its usual permission error before validating or laying out a graph.
+      if (
+        ctx.caller !== null &&
+        !base.visibleTo(ctx.caller.tenant.permissions, agentPolicy(ctx.caller.auth))
+      ) return base.run({}, ctx);
+      if (Object.hasOwn(args, 'fields'))
+        return text(
+          { error: 'invalid_arguments', message: 'fields is not a tool argument.' },
+          true,
+        );
+      if (args['graph'] === undefined) return base.run(args, ctx);
+      const graph = prepareDraftGraph(args['graph']);
+      if (!graph.success)
+        return text(
+          {
+            status: 422,
+            error: 'validation_failed',
+            details: graph.error.issues.map(({ path, message }) => ({
+              path: path.join('.'),
+              message,
+            })),
+          },
+          true,
+        );
+      return base.run(
+        { ...args, graph: graph.data, ...(summary ? { fields: 'validation' } : {}) },
+        ctx,
+      );
+    },
+  };
+}
+
+export function automationDefinitionTools(catalog: Catalog): McpTool[] {
+  const create = curatedTool(
+    {
+      name: 'create_automation',
+      operation: 'POST /automations',
+      title: 'Create an automation draft',
+      hint: 'Call describe_automation_builder before authoring a graph. Node positions are optional.',
+      mapOutput: compactAutomationReceipt,
+    },
+    catalog,
+  );
+  const save = curatedTool(
+    {
+      name: 'save_automation_draft',
+      operation: 'PUT /automations/{id}/draft',
+      title: 'Save an automation draft',
+      hint: 'Call describe_automation_builder first. Returns the new draft revision, issues from the catalogs you can read and the editor link. On 409, reread and reapply your changes.',
+      mapOutput: (data) => fitToolList(data, 'issues'),
+    },
+    catalog,
+  );
+  return [
+    curatedTool(
+      {
+        name: 'get_automation',
+        operation: 'GET /automations/{id}',
+        title: 'Get an automation draft',
+        hint: 'Set fields to metadata to omit the graph.',
+      },
+      catalog,
+    ),
+    draftTool(create, false),
+    curatedTool(
+      {
+        name: 'update_automation',
+        operation: 'PATCH /automations/{id}',
+        title: 'Update an automation',
+        hint: 'Providing settings replaces the whole settings object. The settings take effect on the next publication.',
+        mapOutput: compactAutomationReceipt,
+      },
+      catalog,
+    ),
+    draftTool(save, true),
+  ];
+}

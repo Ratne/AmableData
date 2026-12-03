@@ -18,6 +18,7 @@ import {
   enrollContactSchema,
   enrollmentDetailSchema,
   enrollmentSchema,
+  getAutomationQuerySchema,
   idParamSchema,
   listAutomationsQuerySchema,
   listContactEnrollmentsQuerySchema,
@@ -26,6 +27,8 @@ import {
   publishResultSchema,
   removeContactResultSchema,
   saveDraftSchema,
+  saveAutomationDraftQuerySchema,
+  saveAutomationDraftResultSchema,
   signingSecretSchema,
   triggerApiGoalResultSchema,
   triggerApiGoalSchema,
@@ -152,10 +155,15 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/automations/{id}',
       tags,
       summary: 'Get an automation with its draft graph',
-      request: { params: automationIdParamSchema },
-      responses: { 200: json(automationDetailSchema, 'The automation') },
+      request: { params: automationIdParamSchema, query: getAutomationQuerySchema },
+      responses: { 200: json(z.union([automationDetailSchema, automationSchema]), 'The automation, optionally without the graph') },
     }),
-    async (c) => c.json(await callEngine(c, 'automations.get', c.req.valid('param')), 200),
+    async (c) => c.json(
+      c.req.valid('query').fields === 'metadata'
+        ? await callEngine(c, 'automations.metadata', c.req.valid('param'))
+        : await callEngine(c, 'automations.get', c.req.valid('param')),
+      200,
+    ),
   );
   app.openapi(
     crmRoute('automations:write', {
@@ -192,13 +200,24 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/automations/{id}/draft',
       tags,
       summary: 'Save the draft graph (optimistic lock on `revision`)',
-      request: { params: automationIdParamSchema, body: jsonBody(saveDraftSchema) },
-      responses: { 200: json(automationDetailSchema, 'The automation with the saved draft'), ...LOCKED_RESPONSE },
+      request: { params: automationIdParamSchema, body: jsonBody(saveDraftSchema), query: saveAutomationDraftQuerySchema },
+      responses: {
+        200: json(z.union([automationDetailSchema, saveAutomationDraftResultSchema]), 'The saved draft or its validation summary'),
+        ...LOCKED_RESPONSE,
+      },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'automations', id);
-      return c.json(await callEngine(c, 'automations.saveDraft', { id, data: c.req.valid('json') }), 200);
+      const data = c.req.valid('json');
+      if (c.req.valid('query').fields === 'validation') {
+        const summary = await callEngine(c, 'automations.saveDraftSummary', {
+          id, data, ...(await publishCatalogs(c, data.graph, true)),
+        });
+        const slug = getTenant(c).tenant.slug;
+        return c.json({ ...summary, editor_url: `/t/${encodeURIComponent(slug)}/automations/${encodeURIComponent(id)}` }, 200);
+      }
+      return c.json(await callEngine(c, 'automations.saveDraft', { id, data }), 200);
     },
   );
   app.openapi(

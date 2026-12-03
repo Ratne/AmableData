@@ -857,7 +857,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Validate an automation",
     },
-    "inputSchemaSha256": "ae83d526b13abf3df816b5d8a36c6a95ab5b64275f7e9c8f3640b8fab87c226f",
+    "inputSchemaSha256": "551836e547216a3893e5bfc8ba752ad0d05173f19bd3410a5c63f7382816d1c9",
     "name": "validate_automation",
   },
   {
@@ -1013,6 +1013,50 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     },
     "inputSchemaSha256": "38205651d8ecf4b93a27275f95614dfe1229695e7f0e4436be8c66b7b9f532e5",
     "name": "describe_automation_builder",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get an automation draft",
+    },
+    "inputSchemaSha256": "1851b2ae79badc10b5e73887bf1d93b279445e2228de48432f531ca0e020ae01",
+    "name": "get_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Create an automation draft",
+    },
+    "inputSchemaSha256": "a0fe165a49388af9402962f13d7204fdedd25e1f034a606ce0df6fc468581344",
+    "name": "create_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Update an automation",
+    },
+    "inputSchemaSha256": "cecb1cb7e4e2a8e3bf981f9e3c2b694bce8fce97707640e6dbcdcfa725e7eae2",
+    "name": "update_automation",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Save an automation draft",
+    },
+    "inputSchemaSha256": "6f026faab4fe1a84ef07377797b5d4bf57b88ed49782e76a998794ec19cdd4ce",
+    "name": "save_automation_draft",
   },
 ]
 `;

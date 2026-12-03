@@ -1,6 +1,13 @@
 export { PERMISSIONS, ROLES, ROLE_PERMISSIONS, roleHasPermission } from './permissions';
 export type { Permission, Role } from './permissions';
 export {
+  AUTOMATION_NOTE_MIN_HEIGHT,
+  AUTOMATION_NOTE_MIN_WIDTH,
+  COLUMN_WIDTH,
+  placeMissingAutomationNodes,
+  tidyAutomationLayout,
+} from './automation-layout';
+export {
   AGENT_FORBIDDEN_SCOPES,
   AGENT_PRESETS,
   AGENT_WARNING_SCOPES,

@@ -17,10 +17,10 @@ export const automationStatusSchema = z.enum(AUTOMATION_STATUSES);
 export type AutomationStatus = z.infer<typeof automationStatusSchema>;
 
 export const createAutomationSchema = z.strictObject({
-  name: z.string().trim().min(1).max(255),
+  name: z.string().trim().min(1).max(255).describe('Name shown in the automation editor.'),
   description: z.string().trim().max(2000).nullable().optional(),
   settings: automationSettingsSchema.optional(),
-  graph: automationGraphSchema.optional(),
+  graph: automationGraphSchema.optional().describe('Initial draft graph. Omit to create an empty draft.'),
   folder_id: idSchema.nullable().optional(),
 });
 export type CreateAutomationInput = z.infer<typeof createAutomationSchema>;
@@ -34,8 +34,8 @@ export type UpdateAutomationInput = z.infer<typeof updateAutomationSchema>;
 
 /** Saves the draft graph; `revision` must match the current draft revision (optimistic lock). */
 export const saveDraftSchema = z.strictObject({
-  graph: automationGraphSchema,
-  revision: z.number().int().min(1),
+  graph: automationGraphSchema.describe('Complete replacement of the draft graph. Preserve existing node and step IDs.'),
+  revision: z.number().int().min(1).describe('Latest draft_revision from GET /automations/{id}.'),
 });
 export type SaveDraftInput = z.infer<typeof saveDraftSchema>;
 
@@ -64,6 +64,12 @@ export const automationDetailSchema = automationSchema.extend({
   draft_graph: automationGraphSchema,
 });
 export type AutomationDetail = z.infer<typeof automationDetailSchema>;
+export const getAutomationQuerySchema = z.object({
+  fields: z.literal('metadata').optional().describe('Use metadata to omit the draft graph.'),
+});
+export const saveAutomationDraftQuerySchema = z.object({
+  fields: z.literal('validation').optional().describe('Return the revision, validation issues and editor link.'),
+});
 
 export const listAutomationsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -119,6 +125,9 @@ export const draftValidationResultSchema = validationResultSchema.extend({
   draft_revision: z.number().int().positive(),
 });
 export type DraftValidationResult = z.infer<typeof draftValidationResultSchema>;
+export const saveAutomationDraftResultSchema = draftValidationResultSchema
+  .omit({ effects: true })
+  .extend({ editor_url: z.string() });
 
 export const publishResultSchema = z.object({
   automation: automationSchema,
