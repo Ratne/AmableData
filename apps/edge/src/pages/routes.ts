@@ -29,6 +29,7 @@ type Ctx = Context<{ Bindings: Env }>;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/i;
 const FILE_RE = /^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/;
 const HTML_CACHE_SECONDS = 300;
+const BROWSER_CACHE = 'public, max-age=60';
 
 function notFoundPage(): Response {
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/><meta name="robots" content="noindex"/><title>Page not found</title><style>body{font-family:system-ui,sans-serif;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0;color:#334155;background:#f8fafc}main{text-align:center}h1{font-size:4rem;margin:0;color:#0f172a}</style></head><body><main><h1>404</h1><p>This page does not exist.</p></main></body></html>`;
@@ -157,7 +158,13 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
   );
   if (cache !== null) {
     const hit = await cache.match(cacheKey);
-    if (hit !== undefined) return hit;
+    if (hit !== undefined) {
+      // The longer life is for our cache only: there a change has another key, in the browser it has not.
+      const page = new Response(hit.body, hit);
+      page.headers.set('cache-control', BROWSER_CACHE);
+      page.headers.delete('age');
+      return page;
+    }
   }
   const requestHost = new URL(c.req.url).hostname.toLowerCase();
   const siteId = await trackerSiteId(
@@ -189,7 +196,7 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
   const response = new Response(rendered.html, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
-      'cache-control': `public, max-age=60`,
+      'cache-control': BROWSER_CACHE,
       'content-security-policy': builderPageCsp(rendered, hashes),
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
