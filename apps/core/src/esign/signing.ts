@@ -16,6 +16,7 @@ import {
   fieldsOf,
   isActive,
   isImageValue,
+  NOTIFICATION_TOKEN_PIN_PREFIX,
   pagesOf,
   partiesOf,
   recordEvent,
@@ -426,6 +427,7 @@ export function completeSigning(
     now,
     signer.id,
   );
+  ctx.db.run('DELETE FROM tenant_meta WHERE key = ?', NOTIFICATION_TOKEN_PIN_PREFIX + signer.id);
   const images = Object.entries(checked.values)
     .filter(([, v]) => isImageValue(v))
     .map(([field, v]) => (isImageValue(v) ? { field, sha256: v.sha256, method: v.method } : null));

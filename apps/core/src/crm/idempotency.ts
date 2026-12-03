@@ -59,7 +59,7 @@ export function idempotencyComplete(
   input: { key: string; status: number; body: string },
 ): { stored: true } {
   ctx.db.run(
-    `UPDATE crm_idempotency_keys SET status = ?, response = ? WHERE key = ?`,
+    `UPDATE crm_idempotency_keys SET status = ?, response = ? WHERE key = ? AND status IS NULL`,
     input.status,
     input.body,
     input.key,

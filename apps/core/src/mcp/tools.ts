@@ -34,7 +34,7 @@ import {
   validateAutomationTool,
 } from './tools/automations';
 import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
-import { sendEsignRequestHint } from './tools/esign';
+import { listEsignTemplatesSpec, sendEsignRequestSpec } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
 import { formRecordSpecs, formSubmissionsSpec, validateFormTool } from './tools/forms';
 
@@ -594,12 +594,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     operation: 'POST /conversations/{id}/messages',
     title: 'Reply in a conversation (or add an internal note)',
   },
-  {
-    name: 'send_esign_request',
-    operation: 'POST /esignRequests',
-    title: 'Send a document for e-signature',
-    hint: sendEsignRequestHint,
-  },
+  sendEsignRequestSpec,
   {
     name: 'list_esign_requests',
     operation: 'GET /esignRequests',
@@ -1199,6 +1194,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     sendTestEmailTool,
     ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
     ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
+    curatedTool(listEsignTemplatesSpec, catalog),
     ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
     describeAutomationTool,
     ...automationDefinitionTools(catalog),

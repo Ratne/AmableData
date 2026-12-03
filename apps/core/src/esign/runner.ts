@@ -7,7 +7,7 @@ import type { EsignMail } from './due';
 import { esignEmail } from './messages';
 import type { TenantFacts } from './model';
 import { sealDocument } from './pdf';
-import { signerToken, signingUrl } from './tokens';
+import { preparedSignerToken, signerToken, signingUrl } from './tokens';
 
 /** Synchronous TenantDb op as the system actor (throws on domain errors). */
 export type EsignCall = <K extends CrmOpName>(op: K, input: CrmOpInput<K>) => CrmOpOutput<K>;
@@ -27,6 +27,7 @@ export interface EsignRunResult {
   changed: boolean;
   /** Something failed and is still due: retry later rather than right away. */
   failed: boolean;
+  unavailableSigningTokens: number;
   tenantId: string | null;
 }
 
@@ -48,25 +49,31 @@ async function tenantTimeZone(env: Env, tenantId: string): Promise<string> {
 async function sendMail(
   env: Env,
   tenant: TenantFacts & { timeZone: string },
-  mail: EsignMail,
+  mail: EsignMail & { dueAt?: number; preparedTokenHash?: string | null },
   now: number,
-  canQueue?: () => boolean,
-): Promise<string | null> {
-  const { token, hash } = await signerToken(env, mail.tokenNonce, mail.tokenHash);
-  if (canQueue !== undefined && !canQueue()) return null;
+  canQueue?: (hash: string) => boolean,
+): Promise<'queued' | 'superseded' | 'token_unavailable'> {
+  const prepared = mail.preparedTokenHash ?? null;
+  if (prepared !== null && prepared !== mail.tokenHash) return 'token_unavailable';
+  const link =
+    prepared === null
+      ? await signerToken(env, mail.tokenNonce, mail.tokenHash)
+      : await preparedSignerToken(env, mail.tokenNonce, prepared);
+  if (link === null) return 'token_unavailable';
+  if (canQueue !== undefined && !canQueue(link.hash)) return 'superseded';
   await env.EMAIL_SEND.send(
     esignEmail({
-      id: `esign-${mail.kind}-${mail.signerId}-${String(now)}`,
+      id: `esign-${mail.kind}-${mail.signerId}-${String(mail.dueAt ?? now)}`,
       tenantId: tenant.id,
       senderName: tenant.name,
       tenantTimeZone: tenant.timeZone,
       kind: mail.kind,
       mail,
-      url: signingUrl(env, tenant.slug, token),
+      url: signingUrl(env, tenant.slug, link.token),
       now,
     }),
   );
-  return hash;
+  return 'queued';
 }
 
 /**
@@ -81,7 +88,12 @@ export async function runEsignDue(
 ): Promise<EsignRunResult> {
   const due = call('esign.due', {});
   const facts = due.tenant;
-  const result: EsignRunResult = { changed: false, failed: false, tenantId: facts?.id ?? null };
+  const result: EsignRunResult = {
+    changed: false,
+    failed: false,
+    unavailableSigningTokens: 0,
+    tenantId: facts?.id ?? null,
+  };
   if (facts === null || (due.mails.length === 0 && due.finalize.length === 0)) return result;
   const tenant = {
     ...facts,
@@ -91,26 +103,52 @@ export async function runEsignDue(
   };
 
   for (const mail of due.mails) {
-    if (mail.kind === 'completed') continue;
     try {
       const generation = mail.outboundHoldGeneration;
-      const hash = await sendMail(
+      const outcome = await sendMail(
         env,
         tenant,
         mail,
         now(),
-        generation === undefined ? undefined : () => {
-          const state = call('workspace.outboundHold.status', {});
-          return !state.held && state.generation === generation;
+        (tokenHash) => {
+          if (generation !== undefined) {
+            const state = call('workspace.outboundHold.status', {});
+            if (state.held || state.generation !== generation) return false;
+          }
+          return call('esign.pinNotificationToken', {
+            signerId: mail.signerId,
+            kind: mail.kind,
+            dueAt: mail.dueAt,
+            contactId: mail.contactId,
+            email: mail.email,
+            expectedTokenHash: mail.tokenHash,
+            tokenHash,
+          }).pinned;
         },
       );
-      if (hash === null) continue;
-      call('esign.markNotified', { signerId: mail.signerId, kind: mail.kind, tokenHash: hash });
+      if (outcome === 'token_unavailable') {
+        call('esign.deferNotificationToken', {
+          signerId: mail.signerId,
+          kind: mail.kind,
+          dueAt: mail.dueAt,
+        });
+        result.unavailableSigningTokens += 1;
+      }
+      if (outcome !== 'queued') continue;
+      call('esign.markNotified', {
+        signerId: mail.signerId,
+        kind: mail.kind,
+        dueAt: mail.dueAt,
+      });
       result.changed = true;
     } catch (error) {
       console.error('[esign] notification failed', mail.signerId, error);
       result.failed = true;
     }
+  }
+
+  if (result.unavailableSigningTokens > 0) {
+    console.warn('[esign] signing material unavailable for prepared notifications');
   }
 
   for (const requestId of due.finalize) {

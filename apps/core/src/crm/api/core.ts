@@ -1,8 +1,12 @@
 import { createRoute, OpenAPIHono, z, type RouteConfig } from '@hono/zod-openapi';
+import { sha256Hex } from '@amable/auth';
 import { errorResponseSchema } from '@amable/api-types';
 import type { Permission } from '@amable/core';
 import type { Context, MiddlewareHandler } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
+import { ulid } from 'ulid';
+import { insertAudit, type AuditEntry } from '../../auth/store';
+import { maskCachedMcpResponse, mcpCacheMask } from '../../mcp/result';
 import {
   getAuth,
   getTenant,
@@ -14,11 +18,11 @@ import {
   tenantDb,
   type AppEnv,
 } from '../../middleware';
+import { auditEntry } from '../../middleware/audit';
 import type { CrmActor } from '../context';
 import { CrmError, type CrmErrorShape } from '../errors';
 import type { CrmOpInput, CrmOpName, CrmOpOutput, CrmResult } from '../ops';
-import { sha256Hex } from '@amable/auth';
-import { maskCachedMcpResponse } from '../../mcp/result';
+import type { AuditedWrite, IdempotencyClaim } from '../write-receipt';
 import { isReadOnlyPreviewPost } from './read-only-post';
 
 /** Error raised by the REST layer from a DO error result. */
@@ -147,6 +151,48 @@ export async function callCrm<K extends CrmOpName>(
   return result.value;
 }
 
+const idempotencyClaims = new WeakMap<Request, IdempotencyClaim>();
+
+/** Staff mutations that commit their HTTP receipt and audit intent in the same tenant transaction. */
+type AuditedEsignOp = 'esign.requests.create' | 'esign.requests.remind' | 'esign.requests.void';
+
+export async function callAuditedCrm<K extends AuditedEsignOp>(
+  c: Context<AppEnv>,
+  op: K,
+  input: CrmOpInput<K>,
+  options: Pick<AuditedWrite, 'status'> & {
+    action: string;
+    details?: AuditEntry['details'];
+  },
+): Promise<CrmOpOutput<K>> {
+  const entry = auditEntry(c, options.action, { details: options.details ?? null });
+  const audit = { ...entry, id: ulid(entry.now) };
+  const raw = c.req.raw;
+  const claim = idempotencyClaims.get(raw);
+  const cacheMask = mcpCacheMask(raw);
+  const write: AuditedWrite = {
+    audit,
+    status: options.status,
+    ...(claim === undefined ? {} : { claim }),
+    ...(cacheMask === undefined ? {} : { cacheMask }),
+  };
+  const result = (await tenantDb(c).crm(op, { ...actorOf(c), auditedWrite: write }, input)) as CrmResult<
+    CrmOpOutput<K>
+  >;
+  if (!result.ok) {
+    if (result.error.code === 'idempotency_in_progress') idempotencyClaims.delete(raw);
+    throw new CrmHttpError(result.error);
+  }
+  idempotencyClaims.delete(raw);
+  try {
+    await insertAudit(c.env.DB, { ...audit, target: result.value.id });
+    await callCrm(c, 'idempotency.ackAudit', { id: audit.id });
+  } catch {
+    // The tenant alarm retries the committed audit with the same event ID.
+  }
+  return result.value;
+}
+
 // ------------------------------------------------------------- idempotency
 
 const SEALED_IDEMPOTENCY_BODY = 'sealed-idempotency:';
@@ -212,7 +258,9 @@ export function idempotency(): MiddlewareHandler<AppEnv> {
         409,
       );
     }
+    idempotencyClaims.set(c.req.raw, { key, requestHash });
     await next();
+    if (!idempotencyClaims.delete(c.req.raw)) return;
     // The operation may still finish through the handler that owns its durable claim.
     // Keep the reservation and request hash until that handler settles or the lock expires.
     if (transientOutcomes.delete(c.req.raw)) return;

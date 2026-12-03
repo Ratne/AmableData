@@ -31,6 +31,12 @@ import {
 } from '../crm/outbound-hold';
 import { ensureSearchIndex } from '../crm/search/index-store';
 import { seedCrm, type CrmSeedSummary } from '../crm/seed';
+import {
+  AUDIT_RETRY_MS,
+  drainWriteAudits,
+  hasPendingWriteAudit,
+  PENDING_WRITE_AUDIT_PREFIX,
+} from '../crm/write-receipt';
 import type { Env } from '../env';
 import { nextEsignDue } from '../esign/due';
 import { runEsignDue } from '../esign/runner';
@@ -67,12 +73,14 @@ function affectsEsignSchedule(op: string, input: unknown): boolean {
 }
 
 const ESIGN_RETRY_MS = 60_000;
+const JOB_WAKE_KEY = 'tenant-alarm.jobs-at';
 
 export class TenantDb extends DurableObject<Env> {
   private schemaVersion = 0;
   private readonly crmDb: SqlDb;
   private searchMode: SearchMode = 'fts5';
   private initialization?: Promise<void>;
+  private auditRetryAt = 0;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -103,8 +111,20 @@ export class TenantDb extends DurableObject<Env> {
    */
   async crm(op: string, actor: CrmActor, input: unknown): Promise<CrmResult<unknown>> {
     if (op !== 'forms.estimateSensitiveMappings') await this.initialize();
-    const result = runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, actor, op, input);
-    if (
+    const audited = actor.auditedWrite !== undefined;
+    if (audited) await this.ensureAuditWake();
+    // A surviving wake must find the delivery deadline even after interruption
+    // between the successful SQLite commit and the physical alarm update.
+    const rearmEsign = audited && actor.suppressOutbound !== true &&
+      (op === 'esign.requests.create' || op === 'esign.requests.remind');
+    const result = runCrmOp({
+      db: this.crmDb,
+      searchMode: this.searchMode,
+      ...(rearmEsign ? { beforeCommit: () => this.recordJobWake(0) } : {}),
+    }, actor, op, input);
+    if (audited) {
+      this.scheduleAlarm();
+    } else if (
       result.ok &&
       (op === 'workspace.outboundHold.approve' ||
         affectsBillingSchedule(op) || affectsEsignSchedule(op, input) || affectsChargeSchedule(op))
@@ -115,88 +135,111 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /**
-   * Timers of the tenant: the DO alarm fires at the earliest billing due date
-   * or signature timer (invitation, reminder, expiry, sealing), runs both jobs
-   * and re-arms itself. Modules needing timers share this alarm through the
-   * next-wake computation in `armAlarm` rather than calling setAlarm.
+   * The tenant alarm multiplexes the existing job schedule and audit recovery.
+   * The job deadline is durable so an earlier audit wake cannot advance it.
    */
   override async alarm(): Promise<void> {
     await this.initialize();
     await withAlarmReporting(this.env, 'tenant-db', this.ctx, async () => {
-      const result = runCrmOp(
-        { db: this.crmDb, searchMode: this.searchMode },
-        SYSTEM_ACTOR,
-        'billing.run',
-        {},
-      );
-      if (!result.ok) {
-        console.error('[billing] run failed:', result.error);
-        await reportAlarmFailure(
-          this.env,
-          'billing',
-          this.ctx,
-          new AlarmStepError(`billing.run ${result.error.code}: ${result.error.message}`),
-        );
+      const jobWake = this.ctx.storage.kv.get<number | null>(JOB_WAKE_KEY);
+      // An existing alarm without the new marker was armed by the legacy jobs.
+      if (jobWake === undefined || (jobWake !== null && jobWake <= Date.now())) {
+        this.recordJobWake(await this.runTenantJobs());
       }
-      const cleanup = runCrmOp(
-        { db: this.crmDb, searchMode: this.searchMode },
-        SYSTEM_ACTOR,
-        'checkout.expireSessions',
-        {},
-      );
-      if (!cleanup.ok) console.error('[checkout] session cleanup failed:', cleanup.error);
-      await this.abandonCheckoutLeads();
-      await this.sendCheckoutSummaries();
       try {
-        await runRenewalCharges(this.env, (op, input) => {
-          const out = runCrmOp(
-            { db: this.crmDb, searchMode: this.searchMode },
-            SYSTEM_ACTOR,
-            op,
-            input,
-          );
-          if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
-          return out.value as never;
-        });
-      } catch (error) {
-        console.error('[renewals] charge run failed:', error);
-        await reportAlarmFailure(
-          this.env,
-          'renewals',
-          this.ctx,
-          error instanceof Error ? error : new AlarmStepError(String(error)),
-        );
+        await drainWriteAudits(this.crmDb, this.env.DB);
+      } catch {
+        await reportAlarmFailure(this.env, 'write-audit', this.ctx, new AlarmStepError('D1 audit append failed'));
       }
-      let esignFailed = false;
-      try {
-        const run = await runEsignDue(this.env, (op, input) => {
-          const out = runCrmOp(
-            { db: this.crmDb, searchMode: this.searchMode },
-            SYSTEM_ACTOR,
-            op,
-            input,
-          );
-          if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
-          return out.value as never;
-        });
-        esignFailed = run.failed;
-        if (run.changed && run.tenantId !== null) {
-          await this.env.ENGINE.get(this.env.ENGINE.idFromName(run.tenantId))
-            .kick(run.tenantId)
-            .catch(() => undefined);
-        }
-      } catch (error) {
-        esignFailed = true;
-        console.error('[esign] run failed:', error);
-        await reportAlarmFailure(
-          this.env,
-          'esign',
-          this.ctx,
-          error instanceof Error ? error : new AlarmStepError(String(error)),
-        );
-      }
-      this.armAlarm(esignFailed ? ESIGN_RETRY_MS : 0);
+      this.auditRetryAt = Date.now() + AUDIT_RETRY_MS;
+      this.scheduleAlarm();
     });
+  }
+
+  private async runTenantJobs(): Promise<number> {
+    const result = runCrmOp(
+      { db: this.crmDb, searchMode: this.searchMode },
+      SYSTEM_ACTOR,
+      'billing.run',
+      {},
+    );
+    if (!result.ok) {
+      console.error('[billing] run failed:', result.error);
+      await reportAlarmFailure(
+        this.env,
+        'billing',
+        this.ctx,
+        new AlarmStepError(`billing.run ${result.error.code}: ${result.error.message}`),
+      );
+    }
+    const cleanup = runCrmOp(
+      { db: this.crmDb, searchMode: this.searchMode },
+      SYSTEM_ACTOR,
+      'checkout.expireSessions',
+      {},
+    );
+    if (!cleanup.ok) console.error('[checkout] session cleanup failed:', cleanup.error);
+    await this.abandonCheckoutLeads();
+    await this.sendCheckoutSummaries();
+    try {
+      await runRenewalCharges(this.env, (op, input) => {
+        const out = runCrmOp(
+          { db: this.crmDb, searchMode: this.searchMode },
+          SYSTEM_ACTOR,
+          op,
+          input,
+        );
+        if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
+        return out.value as never;
+      });
+    } catch (error) {
+      console.error('[renewals] charge run failed:', error);
+      await reportAlarmFailure(
+        this.env,
+        'renewals',
+        this.ctx,
+        error instanceof Error ? error : new AlarmStepError(String(error)),
+      );
+    }
+    let esignFailed = false;
+    try {
+      const run = await runEsignDue(this.env, (op, input) => {
+        const out = runCrmOp(
+          { db: this.crmDb, searchMode: this.searchMode },
+          SYSTEM_ACTOR,
+          op,
+          input,
+        );
+        if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
+        return out.value as never;
+      });
+      esignFailed = run.failed;
+      if (run.changed && run.tenantId !== null) {
+        await this.env.ENGINE.get(this.env.ENGINE.idFromName(run.tenantId))
+          .kick(run.tenantId)
+          .catch(() => undefined);
+      }
+    } catch (error) {
+      esignFailed = true;
+      console.error('[esign] run failed:', error);
+      await reportAlarmFailure(
+        this.env,
+        'esign',
+        this.ctx,
+        error instanceof Error ? error : new AlarmStepError(String(error)),
+      );
+    }
+    return esignFailed ? ESIGN_RETRY_MS : 0;
+  }
+
+  private async ensureAuditWake(): Promise<void> {
+    const alarm = await this.ctx.storage.getAlarm();
+    // Adopt a pre-upgrade alarm before replacing it with an earlier audit wake.
+    if (this.ctx.storage.kv.get(JOB_WAKE_KEY) === undefined) {
+      this.ctx.storage.kv.put(JOB_WAKE_KEY, alarm);
+    }
+    const auditWake = Date.now() + AUDIT_RETRY_MS;
+    if (alarm === null || alarm > auditWake) await this.ctx.storage.setAlarm(auditWake);
   }
 
   /** Abandoned carts past their delay: `checkout.abandoned` is in the outbox, the engine is woken to run it. */
@@ -251,7 +294,7 @@ export class TenantDb extends DurableObject<Env> {
   }
 
   /** `esignDelay`: after a failed signature run, wait before retrying what is still due. */
-  private armAlarm(esignDelay = 0): void {
+  private recordJobWake(esignDelay: number): void {
     const now = Date.now();
     const billing = nextBillingDue(this.crmDb);
     const chargeDue = nextChargeDue(this.crmDb);
@@ -270,8 +313,21 @@ export class TenantDb extends DurableObject<Env> {
       leads,
       esign === null ? null : Math.max(esign, now + esignDelay),
     ].filter((t): t is number => t !== null);
-    if (candidates.length === 0) void this.ctx.storage.deleteAlarm();
-    else void this.ctx.storage.setAlarm(Math.max(Math.min(...candidates), now));
+    this.ctx.storage.kv.put(JOB_WAKE_KEY, candidates.length === 0 ? null : Math.min(...candidates));
+  }
+
+  private scheduleAlarm(): void {
+    const now = Date.now();
+    const jobs = this.ctx.storage.kv.get<number | null>(JOB_WAKE_KEY) ?? null;
+    const audit = hasPendingWriteAudit(this.crmDb) ? this.auditRetryAt : null;
+    const at = Math.min(jobs ?? Infinity, audit ?? Infinity);
+    if (at === Infinity) void this.ctx.storage.deleteAlarm();
+    else void this.ctx.storage.setAlarm(Math.max(at, now));
+  }
+
+  private armAlarm(): void {
+    this.recordJobWake(0);
+    this.scheduleAlarm();
   }
 
   /** Event archive (apps/core/src/archive): the retention cron and the archive read routes only. */
@@ -302,6 +358,7 @@ export class TenantDb extends DurableObject<Env> {
   private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
     metaTable: 'tenant_meta',
     preservedMetaKeys: [OUTBOUND_HOLD_META_KEY],
+    preservedMetaPrefixes: [PENDING_WRITE_AUDIT_PREFIX],
     exclude: ['do_migrations', 'mcp_outbound_hold_periods', 'stripe_renewal_attempts'],
   });
 

@@ -27,6 +27,7 @@ async function fixture() {
   const deleteAlarm = vi.fn(async () => {
     wake = null;
   });
+  const metadata = new Map<string, unknown>();
   const state = {
     storage: {
       sql: {
@@ -34,6 +35,10 @@ async function fixture() {
           const rows = db.all(sql, ...args);
           return { toArray: () => rows };
         },
+      },
+      kv: {
+        get: (key: string) => metadata.get(key),
+        put: (key: string, value: unknown) => metadata.set(key, value),
       },
       transactionSync: db.transaction,
       setAlarm,
@@ -62,9 +67,9 @@ async function fixture() {
     email, token_nonce, notify_due_at, created_at, updated_at)
     VALUES ('fixture-signer', 'fixture-request', 'party', 'Fixture', 0,
     'signer@example.test', 'fixture', ?, ?, ?)`,
-    now,
-    now,
-    now,
+    now - 1,
+    now - 1,
+    now - 1,
   );
   return { tenant, now, setAlarm, deleteAlarm, alarmAt: () => wake };
 }

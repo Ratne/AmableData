@@ -43,6 +43,8 @@ export const esignOps = {
   // TenantDb alarm
   'esign.due': due.esignDue,
   'esign.scheduledDeliveryStates': due.scheduledDeliveryStates,
+  'esign.pinNotificationToken': due.pinNotificationToken,
+  'esign.deferNotificationToken': due.deferNotificationToken,
   'esign.markNotified': due.markNotified,
   'esign.mailUndelivered': due.mailUndelivered,
   'esign.finalizeContext': due.finalizeContext,

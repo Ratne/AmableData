@@ -29,7 +29,7 @@ import { sha256Hex } from '@amable/auth';
 import type { Context } from 'hono';
 import { ulid } from 'ulid';
 import { archiveCatalog, readArchiveObject } from '../archive/read';
-import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
+import { callAuditedCrm, callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
 import { toIso } from '../crm/util';
 import { audit, clientCountry, clientIp, getAuth, getTenant, type AppEnv } from '../middleware';
 import { cleanFilename } from '../pages/media';
@@ -385,14 +385,13 @@ export function registerEsignRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const body = c.req.valid('json');
-      const request = await callCrm(c, 'esign.requests.create', {
+      const request = await callAuditedCrm(c, 'esign.requests.create', {
         ...body,
         origin: getAuth(c).kind === 'session' ? 'manual' : 'api',
         client: staffClient(c),
         tenant: tenantFacts(c),
-      });
-      await audit(c, 'esign.request_sent', {
-        target: request.id,
+      }, {
+        action: 'esign.request_sent', status: 201,
         details: { template_id: body.template_id },
       });
       return c.json(request, 201);
@@ -425,12 +424,11 @@ export function registerEsignRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const { requestId } = c.req.valid('param');
-      const request = await callCrm(c, 'esign.requests.void', {
+      const request = await callAuditedCrm(c, 'esign.requests.void', {
         id: requestId,
         reason: c.req.valid('json').reason,
         client: staffClient(c),
-      });
-      await audit(c, 'esign.request_voided', { target: requestId });
+      }, { action: 'esign.request_voided', status: 200 });
       return c.json(request, 200);
     },
   );
@@ -445,12 +443,11 @@ export function registerEsignRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const { requestId } = c.req.valid('param');
-      const request = await callCrm(c, 'esign.requests.remind', {
+      const request = await callAuditedCrm(c, 'esign.requests.remind', {
         id: requestId,
         signer_id: c.req.valid('json').signer_id,
         client: staffClient(c),
-      });
-      await audit(c, 'esign.request_reminded', { target: requestId });
+      }, { action: 'esign.request_reminded', status: 200 });
       return c.json(request, 200);
     },
   );

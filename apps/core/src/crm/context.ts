@@ -1,5 +1,6 @@
 import { monotonicFactory } from 'ulid';
 import type { SqlDb } from './db/sql';
+import type { AuditedWrite } from './write-receipt';
 
 /** Full-text strategy chosen at DO boot (see search/index.ts). */
 export type SearchMode = 'fts5' | 'trigram';
@@ -16,6 +17,8 @@ export interface CrmActor {
   canReadSensitive: boolean;
   /** Verified MCP agent origin with no effective outbound permission. */
   suppressOutbound?: true;
+  /** Commit the verified HTTP write receipt and its audit alongside the mutation. */
+  auditedWrite?: AuditedWrite;
 }
 
 export interface CrmContext {

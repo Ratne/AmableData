@@ -9,10 +9,18 @@ export function registerMcpCacheMask(request: Request, fields: readonly string[]
   cacheMasks.set(request, fields);
 }
 
+export function mcpCacheMask(request: Request): readonly string[] | undefined {
+  return cacheMasks.get(request);
+}
+
 export function maskCachedMcpResponse(request: Request, body: string): string {
-  const fields = cacheMasks.get(request);
-  if (fields === undefined) return body;
+  const fields = mcpCacheMask(request);
   cacheMasks.delete(request);
+  return maskResponseForCache(body, fields);
+}
+
+export function maskResponseForCache(body: string, fields: readonly string[] | undefined): string {
+  if (fields === undefined) return body;
   if (fields.length === 0) return maskCredentialText(body);
   try {
     return maskCredentialText(JSON.stringify(maskSecretOutput(JSON.parse(body), fields)));

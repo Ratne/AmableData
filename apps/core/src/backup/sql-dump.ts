@@ -49,8 +49,20 @@ export interface SqlBackupOptions {
   metaTable: string;
   /** Live metadata carried through restores and omitted from backup exports. */
   preservedMetaKeys?: readonly string[];
+  preservedMetaPrefixes?: readonly string[];
   /** Tables left out of the dump (migration bookkeeping). */
   exclude?: readonly string[];
+}
+
+function liveMetaFilter(options: SqlBackupOptions, includeSchemaVersion = false) {
+  const keys = [...(options.preservedMetaKeys ?? [])];
+  if (includeSchemaVersion) keys.push('schema_version');
+  const prefixes = options.preservedMetaPrefixes ?? [];
+  const exact = keys.length === 0 ? [] : [`key NOT IN (${keys.map(() => '?').join(', ')})`];
+  return {
+    clause: [...exact, ...prefixes.map(() => 'instr(key, ?) <> 1')].join(' AND '),
+    args: [...keys, ...prefixes],
+  };
 }
 
 export function quoteIdent(name: string): string {
@@ -185,8 +197,8 @@ export function dumpPage(
     const table = tables[index] as BackupTable;
     const want = maxRows - rows.length;
     const name = quoteIdent(table.name);
-    const preserved = table.name === options.metaTable ? (options.preservedMetaKeys ?? []) : [];
-    const keyFilter = preserved.length ? `key NOT IN (${preserved.map(() => '?').join(', ')})` : '';
+    const { clause: keyFilter, args: preserved } =
+      table.name === options.metaTable ? liveMetaFilter(options) : { clause: '', args: [] };
     const batch = table.withoutRowid
       ? sql.query(
           `SELECT * FROM ${name}${keyFilter === '' ? '' : ` WHERE ${keyFilter}`}
@@ -233,11 +245,8 @@ function wipeForRestore(sql: BackupSql, options: SqlBackupOptions): void {
     sql.query(`PRAGMA defer_foreign_keys = ON`);
     for (const table of tables) {
       if (table.name === options.metaTable) {
-        const keys = ['schema_version', ...(options.preservedMetaKeys ?? [])];
-        sql.query(
-          `DELETE FROM ${quoteIdent(table.name)} WHERE key NOT IN (${keys.map(() => '?').join(', ')})`,
-          ...keys,
-        );
+        const { clause, args } = liveMetaFilter(options, true);
+        sql.query(`DELETE FROM ${quoteIdent(table.name)} WHERE ${clause}`, ...args);
       } else {
         sql.query(`DELETE FROM ${quoteIdent(table.name)}`);
       }
@@ -261,7 +270,9 @@ function restoreRows(
     if (
       isMeta &&
       typeof key === 'string' &&
-      (key === 'schema_version' || options.preservedMetaKeys?.includes(key))
+      (key === 'schema_version' ||
+        options.preservedMetaKeys?.includes(key) ||
+        options.preservedMetaPrefixes?.some((prefix) => key.startsWith(prefix)))
     )
       continue;
     const columns = Object.keys(row);

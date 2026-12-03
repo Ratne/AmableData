@@ -16,6 +16,7 @@ import {
   eventsOf,
   fieldsOf,
   isActive,
+  NOTIFICATION_TOKEN_PIN_PREFIX,
   pagesOf,
   partiesOf,
   recordEvent,
@@ -356,6 +357,12 @@ export function clearTimers(ctx: CrmContext, requestId: string): void {
     ctx.now(),
     requestId,
   );
+  ctx.db.run(
+    `DELETE FROM tenant_meta WHERE key IN
+       (SELECT ? || id FROM esign_signers WHERE request_id = ?)`,
+    NOTIFICATION_TOKEN_PIN_PREFIX,
+    requestId,
+  );
 }
 
 export function voidRequest(
@@ -404,18 +411,20 @@ export function remindRequest(
   if (targets.length === 0) throw new CrmError('conflict', 'nobody to remind');
   const now = ctx.now();
   for (const signer of targets) {
+    // Two explicit reminders in the same clock tick still identify different deliveries.
+    const dueAt = Math.max(now, signer.updated_at + 1);
     if (signer.sent_at === null) {
       ctx.db.run(
         `UPDATE esign_signers SET notify_due_at = ?, updated_at = ? WHERE id = ?`,
-        now,
-        now,
+        dueAt,
+        dueAt,
         signer.id,
       );
     } else {
       ctx.db.run(
         `UPDATE esign_signers SET next_reminder_at = ?, updated_at = ? WHERE id = ?`,
-        now,
-        now,
+        dueAt,
+        dueAt,
         signer.id,
       );
     }

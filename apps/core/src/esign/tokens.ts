@@ -15,6 +15,20 @@ async function derive(secret: string, nonce: string): Promise<string> {
 
 export const hashSigningToken = (token: string): Promise<string> => sha256Hex(token);
 
+async function matchingToken(secrets: readonly string[], nonce: string, storedHash: string) {
+  for (const secret of secrets) {
+    const token = await derive(secret, nonce);
+    const hash = await hashSigningToken(token);
+    if (hash === storedHash) return { token, hash, rotated: false };
+  }
+  return null;
+}
+
+/** Rebuilds the exact link of an already prepared delivery, without rotating it. */
+export function preparedSignerToken(env: Env, nonce: string, storedHash: string) {
+  return matchingToken(tokenSecrets(env), nonce, storedHash);
+}
+
 /**
  * Token of a signer's link: the one matching the stored hash (a previous
  * secret still listed keeps old links working), else a fresh one under the
@@ -27,11 +41,8 @@ export async function signerToken(
 ): Promise<{ token: string; hash: string; rotated: boolean }> {
   const secrets = tokenSecrets(env);
   if (storedHash !== null) {
-    for (const secret of secrets) {
-      const token = await derive(secret, nonce);
-      const hash = await hashSigningToken(token);
-      if (hash === storedHash) return { token, hash, rotated: false };
-    }
+    const matching = await matchingToken(secrets, nonce, storedHash);
+    if (matching !== null) return matching;
   }
   const token = await derive(secrets[0]!, nonce);
   return { token, hash: await hashSigningToken(token), rotated: storedHash !== null };

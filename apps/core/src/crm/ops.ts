@@ -9,6 +9,7 @@ import type {
   SearchQuery,
   SearchResult,
 } from '@amable/api-types';
+import { acknowledgeWriteAudit, assertWriteClaim, commitWriteReceipt } from './write-receipt';
 import { createCrmContext, type CrmActor, type CrmContext, type SearchMode } from './context';
 import type { SqlDb } from './db/sql';
 import { CrmError, type CrmErrorShape } from './errors';
@@ -246,6 +247,7 @@ const crmOps = {
   'idempotency.begin': idempotency.idempotencyBegin,
   'idempotency.complete': idempotency.idempotencyComplete,
   'idempotency.abort': idempotency.idempotencyAbort,
+  'idempotency.ackAudit': acknowledgeWriteAudit,
   'workspace.outboundHold.status': readOutboundHold,
   'workspace.outboundHold.approve': approveOutboundHold,
   'workspace.outboundHold.emailExpired': automationEmailExpired,
@@ -311,7 +313,7 @@ function runNestedCrmOp(ctx: CrmContext, op: string, input: unknown): unknown {
  * rethrown and surfaces as a 500.
  */
 export function runCrmOp(
-  env: { db: SqlDb; searchMode: SearchMode; now?: () => number },
+  env: { db: SqlDb; searchMode: SearchMode; now?: () => number; beforeCommit?: () => void },
   actor: CrmActor,
   op: string,
   input: unknown,
@@ -332,11 +334,17 @@ export function runCrmOp(
   try {
     const value = env.db.transaction(() => {
       // REST idempotency bookkeeping can run even when the application write fails.
-      if (actor.suppressOutbound !== true || op.startsWith('idempotency.')) return fn(ctx, input);
-      const before = env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n;
+      const trackOutbound = actor.suppressOutbound === true && !op.startsWith('idempotency.');
+      const before = trackOutbound
+        ? env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n
+        : null;
+      assertWriteClaim(ctx, actor.auditedWrite?.claim);
       const result = fn(ctx, input);
-      const after = env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n;
-      if (after > before) holdOutbound(ctx);
+      if (before !== null && env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n > before) {
+        holdOutbound(ctx);
+      }
+      if (actor.auditedWrite !== undefined) commitWriteReceipt(ctx, actor.auditedWrite, result);
+      env.beforeCommit?.();
       return result;
     });
     return { ok: true, value };

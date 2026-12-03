@@ -1042,6 +1042,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "List signature templates and readiness",
+    },
+    "inputSchemaSha256": "ba93d5f9948db3b49aa5fecf4b9845438077aac783442a65439b1da08cb55f74",
+    "name": "list_esign_templates",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "List automation enrollments",
     },
     "inputSchemaSha256": "b12b623323ddee5e4b3dccf05cd4a8569f1d5c89c06ddf982cdc333338a8735a",

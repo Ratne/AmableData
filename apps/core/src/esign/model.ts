@@ -273,6 +273,8 @@ export interface TenantFacts {
   name: string;
 }
 
+export const NOTIFICATION_TOKEN_PIN_PREFIX = 'esign.notification-token:';
+
 const TENANT_META_KEY = 'esign_tenant';
 
 export function rememberTenant(ctx: CrmContext, tenant: TenantFacts | undefined): void {

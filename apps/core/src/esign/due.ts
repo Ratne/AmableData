@@ -4,9 +4,11 @@ import type { CrmContext } from '../crm/context';
 import type { SqlDb } from '../crm/db/sql';
 import { emit } from '../crm/events';
 import { readOutboundHold } from '../crm/outbound-hold';
+import { parseJson } from '../crm/util';
 import {
   eventsOf,
   isActive,
+  NOTIFICATION_TOKEN_PIN_PREFIX,
   recordEvent,
   settingsOf,
   signersOf,
@@ -15,7 +17,7 @@ import {
   type SignerRow,
   type TenantFacts,
 } from './model';
-import { DAY_MS, ensureSignerContact, getRequestRow } from './requests';
+import { DAY_MS, ensureSignerContact, getRequestRow, setTokenHash } from './requests';
 import { expireIfDue } from './signing';
 
 /** Emails the alarm sends: the worker derives the link from the nonce and builds the message. */
@@ -41,8 +43,24 @@ export interface EsignMail {
   outboundHoldGeneration?: number;
 }
 
+export type ScheduledEsignMail = EsignMail & {
+  kind: 'invite' | 'reminder';
+  dueAt: number;
+  preparedTokenHash: string | null;
+};
+
 const BATCH = 50;
 const OUTBOUND_HOLD_RECHECK_MS = 60_000;
+const SIGNING_MATERIAL_RETRY_MS = 60_000;
+
+const NOTIFICATION_KIND_SQL = "CASE WHEN s.notify_due_at IS NULL THEN 'reminder' ELSE 'invite' END";
+const NOTIFICATION_DUE_SQL = 'COALESCE(s.notify_due_at, s.next_reminder_at)';
+const NOTIFICATION_RETRY_SQL = `MAX(${NOTIFICATION_DUE_SQL}, COALESCE(
+  CASE WHEN json_extract(p.value, '$.kind') = (${NOTIFICATION_KIND_SQL})
+        AND json_extract(p.value, '$.dueAt') = ${NOTIFICATION_DUE_SQL}
+       THEN json_extract(p.value, '$.retryAt') END, 0))`;
+const NOTIFICATION_PIN_JOIN = `LEFT JOIN tenant_meta p ON p.key = '${NOTIFICATION_TOKEN_PIN_PREFIX}' || s.id`;
+
 
 function approvedEsignGeneration(db: SqlDb): number | null {
   try {
@@ -112,12 +130,12 @@ function signedLocale(ctx: CrmContext, signerId: string): EsignLocale | null {
   return locale === 'it' || locale === 'en' ? locale : null;
 }
 
-function mailFor(
+function mailFor<K extends EsignMail['kind']>(
   ctx: CrmContext,
-  kind: EsignMail['kind'],
+  kind: K,
   request: RequestRow,
   signer: SignerRow,
-): EsignMail {
+): EsignMail & { kind: K } {
   const settings = settingsOf(request.settings);
   const contactId = ensureSignerContact(ctx, signer);
   const prefs = contactPrefs(ctx, contactId);
@@ -150,7 +168,7 @@ function mailFor(
 export function esignDue(
   ctx: CrmContext,
   _input: Record<string, never> = {},
-): { tenant: TenantFacts | null; mails: EsignMail[]; finalize: string[] } {
+): { tenant: TenantFacts | null; mails: ScheduledEsignMail[]; finalize: string[] } {
   const now = ctx.now();
   const overdue = ctx.db.all<RequestRow>(
     `SELECT * FROM esign_requests WHERE status IN ('sent', 'partially_signed') AND expires_at IS NOT NULL AND expires_at <= ? LIMIT ?`,
@@ -160,16 +178,15 @@ export function esignDue(
   for (const request of overdue) expireIfDue(ctx, request);
 
   const generation = approvedEsignGeneration(ctx.db);
-  const due = ctx.db.all<SignerRow & { kind: 'invite' | 'reminder' }>(
-    `SELECT s.*, CASE WHEN s.notify_due_at IS NOT NULL AND s.notify_due_at <= ? THEN 'invite' ELSE 'reminder' END AS kind
+  const due = ctx.db.all<SignerRow & { kind: 'invite' | 'reminder'; due_at: number }>(
+    `SELECT s.*, ${NOTIFICATION_KIND_SQL} AS kind, ${NOTIFICATION_DUE_SQL} AS due_at
      FROM esign_signers s JOIN esign_requests r ON r.id = s.request_id
+     ${NOTIFICATION_PIN_JOIN}
      WHERE r.status IN ('sent', 'partially_signed') AND s.status NOT IN ('completed', 'declined')
        AND (r.origin <> 'automation' OR ? = 1)
-       AND ((s.notify_due_at IS NOT NULL AND s.notify_due_at <= ?) OR (s.notify_due_at IS NULL AND s.next_reminder_at IS NOT NULL AND s.next_reminder_at <= ?))
+       AND ${NOTIFICATION_RETRY_SQL} <= ?
      ORDER BY s.id LIMIT ?`,
-    now,
     generation === null ? 0 : 1,
-    now,
     now,
     BATCH,
   );
@@ -177,7 +194,12 @@ export function esignDue(
   const mails = due.map((signer) => {
     const request = requests.get(signer.request_id) ?? getRequestRow(ctx, signer.request_id);
     requests.set(request.id, request);
-    const mail = mailFor(ctx, signer.kind, request, signer);
+    const slot = { signerId: signer.id, kind: signer.kind, dueAt: signer.due_at };
+    const mail = {
+      ...mailFor(ctx, signer.kind, request, signer),
+      ...slot,
+      preparedTokenHash: preparedTokenHash(ctx, slot),
+    };
     return request.origin === 'automation' && generation !== null
       ? { ...mail, outboundHoldGeneration: generation }
       : mail;
@@ -191,21 +213,90 @@ export function esignDue(
   return { tenant: tenantFacts(ctx), mails, finalize };
 }
 
-/** After an invitation / reminder left: schedules the next reminder. */
-export function markNotified(
-  ctx: CrmContext,
-  input: { signerId: string; kind: 'invite' | 'reminder'; tokenHash: string },
-): { ok: true } {
+type NotificationSlot = Pick<ScheduledEsignMail, 'signerId' | 'kind' | 'dueAt'>;
+
+function preparedTokenHash(ctx: CrmContext, slot: NotificationSlot): string | null {
+  const row = ctx.db.all<{ value: string }>(
+    'SELECT value FROM tenant_meta WHERE key = ?',
+    NOTIFICATION_TOKEN_PIN_PREFIX + slot.signerId,
+  )[0];
+  const pin = parseJson<Pick<NotificationSlot, 'kind' | 'dueAt'> & { hash: string } | null>(
+    row?.value,
+    null,
+  );
+  return pin?.kind === slot.kind && pin.dueAt === slot.dueAt ? pin.hash : null;
+}
+
+function signerForNotification(ctx: CrmContext, input: NotificationSlot): SignerRow | undefined {
   const signer = ctx.db.all<SignerRow>(
     `SELECT * FROM esign_signers WHERE id = ?`,
     input.signerId,
   )[0];
+  if (signer === undefined || signer.status === 'completed' || signer.status === 'declined')
+    return undefined;
+  const kind = signer.notify_due_at === null ? 'reminder' : 'invite';
+  return kind === input.kind && (signer.notify_due_at ?? signer.next_reminder_at) === input.dueAt
+    ? signer
+    : undefined;
+}
+
+/** Stores the link identity before enqueue without acknowledging the notification. */
+export function pinNotificationToken(
+  ctx: CrmContext,
+  input: NotificationSlot &
+    Pick<ScheduledEsignMail, 'contactId' | 'email'> & {
+      expectedTokenHash: string | null;
+      tokenHash: string;
+    },
+): { pinned: boolean } {
+  const signer = signerForNotification(ctx, input);
+  if (
+    signer === undefined ||
+    signer.token_hash !== input.expectedTokenHash ||
+    signer.email !== input.email ||
+    signer.contact_id !== input.contactId
+  ) {
+    return { pinned: false };
+  }
+  const request = getRequestRow(ctx, signer.request_id);
+  const now = ctx.now();
+  if (!isActive(request) || input.dueAt > now ||
+      (request.expires_at !== null && request.expires_at <= now)) {
+    return { pinned: false };
+  }
+  const prepared = preparedTokenHash(ctx, input);
+  if (prepared !== null) {
+    return { pinned: prepared === input.tokenHash && signer.token_hash === prepared };
+  }
+  setTokenHash(ctx, { signerId: signer.id, tokenHash: input.tokenHash, force: true });
+  ctx.db.run(
+    `INSERT INTO tenant_meta (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    NOTIFICATION_TOKEN_PIN_PREFIX + input.signerId,
+    JSON.stringify({ kind: input.kind, dueAt: input.dueAt, hash: input.tokenHash }),
+  );
+  return { pinned: true };
+}
+
+/** Defer a prepared delivery without changing its identity or signing hash. */
+export function deferNotificationToken(ctx: CrmContext, input: NotificationSlot): void {
+  if (signerForNotification(ctx, input) === undefined || preparedTokenHash(ctx, input) === null)
+    return;
+  ctx.db.run(
+    "UPDATE tenant_meta SET value = json_set(value, '$.retryAt', ?) WHERE key = ?",
+    ctx.now() + SIGNING_MATERIAL_RETRY_MS,
+    NOTIFICATION_TOKEN_PIN_PREFIX + input.signerId,
+  );
+}
+
+/** After an invitation / reminder left: schedules the next reminder. */
+export function markNotified(ctx: CrmContext, input: NotificationSlot): { ok: true } {
+  const signer = signerForNotification(ctx, input);
   if (signer === undefined) return { ok: true };
   const request = getRequestRow(ctx, signer.request_id);
   if (!isActive(request)) return { ok: true };
   const { reminders } = settingsOf(request.settings);
   const now = ctx.now();
-  const rotated = signer.token_hash !== null && signer.token_hash !== input.tokenHash;
   const cap = (at: number): number | null =>
     request.expires_at !== null && at >= request.expires_at ? null : at;
   if (input.kind === 'invite') {
@@ -215,10 +306,9 @@ export function markNotified(
         : null;
     ctx.db.run(
       `UPDATE esign_signers SET status = CASE WHEN status = 'pending' THEN 'sent' ELSE status END, sent_at = COALESCE(sent_at, ?),
-         notify_due_at = NULL, next_reminder_at = ?, token_hash = ?, updated_at = ? WHERE id = ?`,
+         notify_due_at = NULL, next_reminder_at = ?, updated_at = ? WHERE id = ?`,
       now,
       first,
-      input.tokenHash,
       now,
       signer.id,
     );
@@ -246,10 +336,9 @@ export function markNotified(
     const next =
       reminders.enabled && sent < reminders.max ? cap(now + reminders.every_days * DAY_MS) : null;
     ctx.db.run(
-      `UPDATE esign_signers SET reminders_sent = ?, next_reminder_at = ?, token_hash = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE esign_signers SET reminders_sent = ?, next_reminder_at = ?, updated_at = ? WHERE id = ?`,
       sent,
       next,
-      input.tokenHash,
       now,
       signer.id,
     );
@@ -261,13 +350,7 @@ export function markNotified(
       meta: { to: signer.email, count: sent },
     });
   }
-  if (rotated)
-    recordEvent(ctx, {
-      requestId: request.id,
-      signerId: signer.id,
-      type: 'link_rotated',
-      actor: { type: 'system', id: null },
-    });
+  ctx.db.run('DELETE FROM tenant_meta WHERE key = ?', NOTIFICATION_TOKEN_PIN_PREFIX + signer.id);
   return { ok: true };
 }
 
@@ -404,9 +487,10 @@ export function nextEsignDue(db: SqlDb, now = Date.now()): number | null {
   const row = db.all<{ at: number | null }>(
     `SELECT MIN(at) AS at FROM (
        SELECT MIN(CASE WHEN ? = 1 AND r.origin = 'automation'
-                  THEN MAX(COALESCE(s.notify_due_at, s.next_reminder_at), ?)
-                  ELSE COALESCE(s.notify_due_at, s.next_reminder_at) END) AS at
+                  THEN MAX(${NOTIFICATION_RETRY_SQL}, ?)
+                  ELSE ${NOTIFICATION_RETRY_SQL} END) AS at
          FROM esign_signers s JOIN esign_requests r ON r.id = s.request_id
+         ${NOTIFICATION_PIN_JOIN}
         WHERE r.status IN ('sent', 'partially_signed') AND s.status NOT IN ('completed', 'declined')
        UNION ALL SELECT MIN(expires_at) FROM esign_requests WHERE status IN ('sent', 'partially_signed')
        UNION ALL SELECT MIN(finalize_due_at) FROM esign_requests WHERE status = 'completed' AND completed_r2_key IS NULL
