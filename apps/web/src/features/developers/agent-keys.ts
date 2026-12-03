@@ -1,5 +1,6 @@
 import {
   AGENT_FORBIDDEN_SCOPES,
+  PERMISSION_GROUPS,
   agentPresetPermissions,
   type AgentPreset,
   type Permission,
@@ -67,4 +68,23 @@ export function agentErrorKey(error: unknown) {
     default:
       return 'dev.agents.error.generic' as const;
   }
+}
+
+export function enabledClasses(key: Pick<ApiKey, 'policy' | 'scopes'>): AgentRisk[] {
+  const kinds = Object.values(PERMISSION_GROUPS).flatMap((group) => Object.entries(group));
+  const result: AgentRisk[] = [];
+  if (
+    kinds.some(
+      ([scope, kind]) =>
+        (kind === 'read' || kind === 'export') && key.scopes.includes(scope as Permission),
+    )
+  )
+    result.push('read');
+  if (kinds.some(([scope, kind]) => kind === 'write' && key.scopes.includes(scope as Permission)))
+    result.push('write');
+  return result.concat(
+    POLICY_CLASSES.filter(
+      (risk) => key.policy?.[risk] === 'allow' || key.policy?.[risk] === 'confirm',
+    ),
+  );
 }

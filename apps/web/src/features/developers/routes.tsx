@@ -10,6 +10,12 @@ const apiKeysRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/api-keys'), 'ApiKeysPage'),
 });
 
+const agentsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'settings/agents',
+  component: lazyRouteComponent(() => import('./pages/agents'), 'AgentsPage'),
+});
+
 const webhooksRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: 'settings/webhooks',
@@ -28,7 +34,7 @@ const domainsRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/domains'), 'DomainsPage'),
 });
 
-export const developerRoutes = [apiKeysRoute, webhooksRoute, apiDocsRoute, domainsRoute] as const;
+export const developerRoutes = [apiKeysRoute, agentsRoute, webhooksRoute, apiDocsRoute, domainsRoute] as const;
 
 export const developerPublicRoutes = [
   createRoute({

@@ -3,6 +3,7 @@ import type { MessageKey } from '@amable/i18n';
 import {
   Activity,
   AppWindow,
+  Bot,
   AtSign,
   BarChart3,
   BookOpen,
@@ -435,6 +436,13 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
         path: 'settings/api-keys',
         labelKey: 'nav.apiKeys',
         icon: KeyRound,
+        permission: 'api_keys:manage',
+      },
+      {
+        id: 'agents',
+        path: 'settings/agents',
+        labelKey: 'nav.agents',
+        icon: Bot,
         permission: 'api_keys:manage',
       },
       {

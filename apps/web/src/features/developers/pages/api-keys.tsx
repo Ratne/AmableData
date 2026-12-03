@@ -64,7 +64,7 @@ export function ApiKeysPage() {
   if (access.ready && !access.can('api_keys:manage')) {
     return <PageBody className="pt-4 text-sm">{t('dev.noAccess')}</PageBody>;
   }
-  const rows: ApiKey[] = keys.data?.apiKeys ?? [];
+  const rows: ApiKey[] = (keys.data?.apiKeys ?? []).filter((key) => key.kind !== 'agent');
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
 
   return (
