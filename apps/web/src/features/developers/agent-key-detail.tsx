@@ -25,6 +25,7 @@ import { formatDate } from '../../lib/dates';
 import { useApiMutation } from '../../lib/feature-hooks';
 import { isStepUpRequired } from '../../lib/step-up';
 import { AgentConfiguration } from './agent-connection';
+import { AgentKeyActivity } from './agent-key-activity';
 import { ClassPicker, ExpiryPicker } from './agent-key-wizard';
 import {
   agentErrorKey,
@@ -40,7 +41,7 @@ import { devKeys, useDevelopersApi, type AgentKeyFields, type ApiKey } from './a
 import { Pill } from './components';
 import { PermissionPicker } from './permission-picker';
 
-const tabs = ['summary', 'permissions', 'configuration'] as const;
+const tabs = ['summary', 'permissions', 'activity', 'configuration'] as const;
 
 export function describePreset(key: ApiKey, creatorRole: Role | undefined): AgentPreset {
   if (creatorRole === undefined) return 'custom';
@@ -183,6 +184,9 @@ export function AgentKeyDetail({
               </ul>
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="activity">
+          <AgentKeyActivity id={agentKey.id} />
         </TabsContent>
         <TabsContent value="configuration">
           <AgentConfiguration address={address} />

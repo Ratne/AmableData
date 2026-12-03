@@ -118,6 +118,48 @@ describe('MCP call log', () => {
     expect((await ownerClient.get(`/api/t/other/api-keys/${id}/calls`)).status).toBe(404);
   });
 
+  it('applies outcome and risk filters to the full call log before pagination', async () => {
+    const { h, owner, headers, path } = await setup();
+    for (const [id, tool, args] of [
+      [1, 'publish_page', { id: 'fixture' }],
+      [2, 'whoami', {}],
+      [3, 'publish_page', { id: 'fixture' }],
+      [4, 'whoami', {}],
+    ] as const) {
+      expect((await h.client().post(MCP, rpc(id, tool, args), headers)).status).toBe(200);
+      h.clock.now++;
+    }
+    const client = await login(h, owner.email);
+    const filters = 'outcome=denied&risk_class=publish&limit=1';
+    const first = await client.get(`${path}?${filters}`);
+    expect(first.status).toBe(200);
+    expect(first.body.calls).toEqual([
+      expect.objectContaining({
+        id: expect.any(String),
+        tool: 'publish_page',
+        outcome: 'denied',
+        risk_class: 'publish',
+      }),
+    ]);
+    const cursor = first.body.next_cursor;
+    expect(cursor).toEqual(expect.any(String));
+    expect(cursor).toBe((first.body.calls as { id: string }[])[0]?.id);
+    const second = await client.get(`${path}?${filters}&cursor=${String(cursor)}`);
+    expect(second.status).toBe(200);
+    expect(second.body.calls).toEqual([
+      expect.objectContaining({
+        id: expect.any(String),
+        tool: 'publish_page',
+        outcome: 'denied',
+        risk_class: 'publish',
+      }),
+    ]);
+    expect((second.body.calls as { id: string }[])[0]?.id).not.toBe(cursor);
+    expect(second.body.next_cursor).toBeNull();
+    expect((await client.get(`${path}?outcome=denied&risk_class=read`)).body.calls).toEqual([]);
+    expect((await client.get(`${path}?outcome=invalid`)).status).toBe(422);
+  });
+
   it('keeps the operation and class when a curated tool rejects an argument locally', async () => {
     const { h, headers } = await setup();
     const response = await h.client().post(

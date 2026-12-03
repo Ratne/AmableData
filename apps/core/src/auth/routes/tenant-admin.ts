@@ -507,6 +507,11 @@ tenantAdminRoutes.delete('/api-keys/:id', requirePermission('api_keys:manage'), 
   return c.json({ ok: true });
 });
 
+const callFiltersSchema = z.object({
+  outcome: z.enum(['ok', 'error', 'denied', 'declined']).optional(),
+  risk_class: z.enum(['read', 'write', 'publish', 'outbound', 'irreversible', 'money', 'admin', 'secret']).optional(),
+});
+
 tenantAdminRoutes.get('/api-keys/:id/calls', requirePermission('api_keys:manage'), async (c) => {
   const { tenant } = getTenant(c);
   const id = c.req.param('id');
@@ -518,7 +523,9 @@ tenantAdminRoutes.get('/api-keys/:id/calls', requirePermission('api_keys:manage'
     .first();
   if (key === null) return jsonError(c, 404, 'api_key_not_found');
   const limit = Math.min(Math.max(Math.trunc(Number(c.req.query('limit'))) || 50, 1), 200);
-  return c.json(await listMcpCalls(c.env.DB, tenant.id, id, cursor, limit));
+  const filters = callFiltersSchema.safeParse(c.req.query());
+  if (!filters.success) return jsonError(c, 422, 'validation_failed');
+  return c.json(await listMcpCalls(c.env.DB, tenant.id, id, cursor, limit, filters.data));
 });
 
 // --- audit log ------------------------------------------------------------------------------

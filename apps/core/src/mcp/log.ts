@@ -80,14 +80,23 @@ export async function listMcpCalls(
   keyId: string,
   cursor: string | null,
   limit: number,
+  filters: { outcome?: CallDetails['outcome']; risk_class?: RiskClass } = {},
 ) {
-  const after = cursor === null ? '' : ' AND (created_at, id) < (?, ?)';
-  const bind = cursor === null ? [] : [decodeTime(cursor), cursor];
+  const conditions = [
+    ...(cursor === null ? [] : ['(created_at, id) < (?, ?)']),
+    ...(filters.outcome === undefined ? [] : ['outcome = ?']),
+    ...(filters.risk_class === undefined ? [] : ['risk_class = ?']),
+  ];
+  const bind = [
+    ...(cursor === null ? [] : [decodeTime(cursor), cursor]),
+    ...(filters.outcome === undefined ? [] : [filters.outcome]),
+    ...(filters.risk_class === undefined ? [] : [filters.risk_class]),
+  ];
   const result = await db
     .prepare(
       `SELECT id, tool, operation, risk_class, outcome,
     http_status, duration_ms, request_id, ip, user_agent, created_at
-    FROM mcp_calls WHERE tenant_id = ? AND api_key_id = ?${after}
+    FROM mcp_calls WHERE tenant_id = ? AND api_key_id = ?${conditions.map((condition) => ` AND ${condition}`).join('')}
     ORDER BY created_at DESC, id DESC LIMIT ?`,
     )
     .bind(tenantId, keyId, ...bind, limit + 1)
