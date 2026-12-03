@@ -128,7 +128,7 @@ describe('MCP wire contract', () => {
     expect(batch.body).toEqual([single.body, { jsonrpc: '2.0', id: 'request', result: {} }]);
   });
 
-  it('ignores malformed legacy metadata and unused list parameters as before', async () => {
+  it('keeps legacy initialization and rejects a malformed tool cursor', async () => {
     const initialize = await h
       .client()
       .post(
@@ -146,7 +146,8 @@ describe('MCP wire contract', () => {
       .client()
       .post(MCP, rpc('tools/list', { cursor: 1 }), bearer(readKey));
     expect(withCursor.status).toBe(200);
-    expect(withCursor.body).toEqual(baseline.body);
+    expect(baseline.body['result']).toBeDefined();
+    expect(withCursor.body['error']).toMatchObject({ code: -32602 });
   });
 
   it('keeps the legacy protocol error text for non-object tool arguments', async () => {
@@ -299,11 +300,20 @@ describe('MCP wire contract', () => {
 
   it('lists owner and read-only tools in wire order', async () => {
     async function list(key: string) {
-      const res = await h.client().post(MCP, rpc('tools/list'), bearer(key));
-      expect(res.status).toBe(200);
-      expect(res.headers.get('content-type')).toMatch(/^application\/json\b/);
-      expect(res.body).toMatchObject({ jsonrpc: '2.0', id: 'request' });
-      return (res.body['result'] as { tools: ListedTool[] }).tools;
+      const tools: ListedTool[] = [];
+      let cursor: string | undefined;
+      do {
+        const res = await h.client().post(MCP, rpc('tools/list', { cursor }), bearer(key));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('content-type')).toMatch(/^application\/json\b/);
+        expect(res.body).toMatchObject({ jsonrpc: '2.0', id: 'request' });
+        const page = res.body['result'] as { tools: ListedTool[]; nextCursor?: string };
+        tools.push(...page.tools);
+        expect(tools.length).toBeLessThanOrEqual(110);
+        expect(page.nextCursor === undefined || page.nextCursor !== cursor).toBe(true);
+        cursor = page.nextCursor;
+      } while (cursor !== undefined);
+      return tools;
     }
 
     const full = await list(fullKey);

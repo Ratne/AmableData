@@ -5,7 +5,7 @@ import {
   ROLES,
   type AgentPreset,
 } from '@amable/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   agentConfig,
   agentErrorKey,
@@ -15,6 +15,7 @@ import {
   scopesConfirmed,
   presetScopes,
   serverAddress,
+  testAgentConnection,
 } from '../src/features/developers/agent-keys';
 
 describe('agent keys', () => {
@@ -98,4 +99,36 @@ describe('agent keys', () => {
       'dev.agents.error.generic',
     );
   });
+});
+
+it('counts all tool pages and rejects a repeated continuation', async () => {
+  const follow = vi.fn().mockImplementation((_address, options: RequestInit) => {
+    const { method, params } = JSON.parse(String(options.body));
+    if (method === 'initialize') {
+      return Response.json({ result: { protocolVersion: '2025-03-26' } });
+    }
+    if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+    if (params?.cursor === undefined) {
+      return Response.json({ result: { tools: [{ name: 'first' }], nextCursor: 'page-two' } });
+    }
+    expect(params.cursor).toBe('page-two');
+    return Response.json({ result: { tools: [{ name: 'second' }, { name: 'third' }] } });
+  });
+  vi.stubGlobal('fetch', follow);
+  try {
+    const signal = new AbortController().signal;
+    await expect(testAgentConnection('/api/mcp/t/sample', 'fixture', signal)).resolves.toBe(3);
+    follow.mockImplementation((_, options: RequestInit) => {
+      const { method } = JSON.parse(String(options.body));
+      if (method === 'initialize')
+        return Response.json({ result: { protocolVersion: '2025-03-26' } });
+      if (method === 'notifications/initialized') return new Response(null, { status: 202 });
+      return Response.json({ result: { tools: [{ name: 'first' }], nextCursor: 'repeated' } });
+    });
+    await expect(testAgentConnection('/api/mcp/t/sample', 'fixture', signal)).rejects.toEqual({
+      code: 'connection',
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

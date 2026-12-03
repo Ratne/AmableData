@@ -128,7 +128,9 @@ export async function testAgentConnection(address: string, key: string, signal: 
       throw { code: body?.error === 'mcp_disabled' ? 'mcp_disabled' : 'connection' };
     }
     if (response.status === 202) return null;
-    return (await response.json()) as { result?: { protocolVersion?: unknown; tools?: unknown } };
+    return (await response.json()) as {
+      result?: { protocolVersion?: unknown; tools?: unknown; nextCursor?: unknown };
+    };
   }
 
   const initialization = await rpc({
@@ -143,7 +145,26 @@ export async function testAgentConnection(address: string, key: string, signal: 
   const version = initialization?.result?.protocolVersion;
   if (typeof version !== 'string') throw { code: 'connection' };
   await rpc({ method: 'notifications/initialized' }, version);
-  const list = await rpc({ id: 2, method: 'tools/list' }, version);
-  if (!Array.isArray(list?.result?.tools)) throw { code: 'connection' };
-  return list.result.tools.length;
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  let count = 0;
+  for (;;) {
+    const list = await rpc(
+      {
+        id: 2 + seen.size,
+        method: 'tools/list',
+        ...(cursor !== undefined && { params: { cursor } }),
+      },
+      version,
+    );
+    if (!Array.isArray(list?.result?.tools)) throw { code: 'connection' };
+    count += list.result.tools.length;
+    const next = list.result.nextCursor;
+    if (next === undefined) return count;
+    if (typeof next !== 'string' || seen.has(next) || list.result.tools.length === 0) {
+      throw { code: 'connection' };
+    }
+    seen.add(next);
+    cursor = next;
+  }
 }

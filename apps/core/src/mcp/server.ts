@@ -15,6 +15,7 @@ import { buildRequestServer, sdkAuthInfo, type McpRequestContext } from './conte
 import { prepareToolSchemas } from './factory';
 import { callRecorder } from './log';
 import { riskOf } from './risk';
+import { pageToolList } from './tool-pages';
 
 /** Newest first; an unknown client version gets the newest one. */
 const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'] as const;
@@ -287,7 +288,19 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
         parsedBody: payload,
         authInfo: sdkAuthInfo(context),
       });
-      if (batch === null) await recordRejected(messages[0]!, response.status, started);
+      if (batch === null) {
+        const message = messages[0]!;
+        await recordRejected(message, response.status, started);
+        if (message.method === 'tools/list' && response.status === 200) {
+          const body = await response.json<object>();
+          const responseHeaders = new Headers(response.headers);
+          responseHeaders.delete('content-length');
+          return Response.json(await pageToolList(body, message.params?.['cursor']), {
+            status: response.status,
+            headers: responseHeaders,
+          });
+        }
+      }
       return response;
     }
 
@@ -317,8 +330,12 @@ export function mountMcpServer(app: Hono<AppEnv>, fetcher: (c: Context<AppEnv>) 
           body.error.message = 'arguments must be an object';
         }
       }
-      if (batch === null) return Response.json(body, { status: response.status });
-      responses.push(body);
+      const result =
+        message.method === 'tools/list'
+          ? await pageToolList(body, message.params?.['cursor'])
+          : body;
+      if (batch === null) return Response.json(result, { status: response.status });
+      responses.push(result);
     }
     if (responses.length === 0) return c.body(null, 202);
     return c.json(responses);
