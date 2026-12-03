@@ -141,6 +141,40 @@ export type HtmlDocument = z.output<typeof htmlDocumentSchema>;
 /** What a landing page stores: a canvas document or a raw HTML one. */
 export type PageDocument = BuilderDocument | HtmlDocument;
 
+export interface NodeOutline {
+  id: string;
+  type: string;
+  label: string;
+  children: NodeOutline[];
+}
+
+/** Navigation metadata without the document's styles, CSS, or full content. */
+export function outlineDocument(doc: PageDocument, maxChars = 90_000) {
+  if (isHtmlDocument(doc)) return { editorKind: doc.editorKind, bytes: utf8Bytes(doc.html) };
+  const entries: NodeOutline[] = [];
+  const outline = ({ id, type, settings, children }: ElementNode): NodeOutline => {
+    const text = [settings.title, settings.text, settings.name, settings.anchorId].find(
+      (value): value is string => typeof value === "string" && value.trim() !== "",
+    );
+    const node = { id, type, label: text?.trim().slice(0, 60) ?? type, children: children.map(outline) };
+    entries.push(node);
+    return node;
+  };
+  const result = { editorKind: doc.editorKind, body: doc.body.map(outline) };
+  const length = JSON.stringify(result).length;
+  if (length <= maxChars || entries.length === 0) return result;
+
+  // Only spend the remaining serialized budget on labels. IDs stay exact.
+  const labelChars = entries.reduce((sum, { label }) => sum + JSON.stringify(label).length - 2, 0);
+  const perLabel = Math.max(0, Math.floor((maxChars - length + labelChars) / entries.length));
+  for (const entry of entries) {
+    let label = entry.label.slice(0, perLabel);
+    while (JSON.stringify(label).length > perLabel + 2) label = label.slice(0, -1);
+    entry.label = label;
+  }
+  return result;
+}
+
 /** Type guard: is this document (or stored JSON) a raw HTML page? */
 export function isHtmlDocument(json: unknown): json is HtmlDocument {
   return (

@@ -27,3 +27,6 @@ export function compactPageWriteResult(maskedJson: string, maxChars: number): st
   }
   return serialized;
 }
+
+export const pageResultTruncationNote =
+  'Read the draft with draft: "outline", pass outline_page.next_cursor as outline_cursor, then use an exact node_id to read a canvas subtree. Use draft: "none" for metadata.';

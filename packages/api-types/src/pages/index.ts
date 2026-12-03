@@ -95,10 +95,31 @@ export type LandingPage = z.infer<typeof landingPageSchema>;
 export const landingPageDetailSchema = landingPageSchema.extend({
   draft: builderDocumentJsonSchema,
   draft_revision: z.number().int(),
+  draft_invalid: z.literal(true).optional().describe('The stored draft failed current validation.'),
   restrict_preview_assets: z.literal(true).optional(),
   preview_media_base: z.string().optional(),
 });
 export type LandingPageDetail = z.infer<typeof landingPageDetailSchema>;
+
+export const getPageQuerySchema = z.object({
+  draft: z.enum(['full', 'outline', 'none']).default('full')
+    .describe('Read the full draft, its outline, or just page metadata.'),
+  node_id: z.string().min(1).max(64).optional()
+    .describe('Read this exact canvas node ID and its children. Takes precedence over draft. MCP masks IDs that match its credential patterns.'),
+  outline_cursor: z.string().min(1).max(512).regex(/^[A-Za-z0-9_-]+$/).optional()
+    .describe('Continuation from outline_page.next_cursor. Use only with draft=outline and no node_id.'),
+});
+export type GetPageQuery = z.infer<typeof getPageQuerySchema>;
+
+export const getPageResponseSchema = landingPageDetailSchema.extend({
+  draft: builderDocumentJsonSchema.describe('Full document, a compact outline, or one node. Omitted for draft=none.').optional(),
+  outline_page: z.object({
+    offset: z.number().int().nonnegative(),
+    returned: z.number().int().positive(),
+    total: z.number().int().positive(),
+    next_cursor: z.string().nullable(),
+  }).optional().describe('Present for a paginated canvas outline. Its body is in document order with parent_id on each node.'),
+});
 
 export const validatePageSchema = z
   .strictObject({

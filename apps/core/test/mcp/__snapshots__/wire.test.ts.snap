@@ -626,7 +626,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Get a landing page with its draft",
     },
-    "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
+    "inputSchemaSha256": "24442bdea09440e4ab72523f9d6b1ffb55c2b4181e3a76e69a26196889b5b275",
     "name": "get_page",
   },
   {

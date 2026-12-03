@@ -290,3 +290,210 @@ it('retains the saved revision and counts only the diagnostics omitted for size'
     note: expect.stringContaining('validate_page'),
   });
 });
+
+it('reads the outline and one node of a 500-node draft through MCP', async () => {
+  const h = await createHarness();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'outline-fixture@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const body = Array.from({ length: 500 }, (_, i) => ({
+    id: 'heading-' + i,
+    type: 'heading',
+    settings: { title: 'Fixture ' + i + ' ' + 'x'.repeat(600) },
+  }));
+  const created = await owner.post('/api/v2/t/acme/pages', {
+    title: 'Large fixture',
+    path: '/large-fixture',
+    document: { body },
+  });
+  expect(created.status).toBe(201);
+  expect(JSON.stringify(created.body['draft']).length).toBeGreaterThan(300_000);
+  const id = created.body['id'];
+  await stepUp(h, owner);
+  const issued = await owner.post('/api/t/acme/api-keys', {
+    name: 'Outline fixture',
+    scopes: ['pages:read'],
+  });
+  expect(issued.status).toBe(201);
+  const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+  try {
+    await connect();
+    const get = async (args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: 'get_page', arguments: { id, ...args } });
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected a text tool result');
+      return {
+        result,
+        content: content.text,
+        body: JSON.parse(content.text) as Record<string, unknown>,
+      };
+    };
+    expect((await get()).body).toMatchObject({
+      truncated: true, preview: expect.any(String), note: expect.stringContaining('outline_cursor'),
+    });
+    const outline = await get({ draft: 'outline' });
+    expect(outline.result.isError).toBe(false);
+    expect(outline.content.length).toBeLessThan(100_000);
+    const nodes = (outline.body['draft'] as { body: unknown[] }).body;
+    expect(nodes).toHaveLength(500);
+    expect(nodes[0]).toEqual({
+      id: 'heading-0',
+      type: 'heading',
+      label: expect.stringMatching(/^Fixture 0/),
+      children: [],
+    });
+    expect((await get({ node_id: 'heading-0' })).body).toMatchObject({
+      draft: body[0],
+      draft_revision: 1,
+    });
+    const missing = await get({ node_id: 'missing' });
+    expect(missing.result.isError).toBe(true);
+    expect(missing.body).toMatchObject({
+      status: 404,
+      error: 'not_found',
+      message: expect.stringContaining('missing'),
+    });
+    expect((await get({ draft: 'none' })).body).not.toHaveProperty('draft');
+  } finally {
+    await client.close();
+  }
+});
+it('paginates an oversized outline without changing node IDs or traversing a stale revision', async () => {
+  const h = await createHarness();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'outline-pages@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const draft = Array.from({ length: 499 }, (_, index) => ({
+    id: '\u000b'.repeat(40) + index,
+    type: 'heading',
+    settings: { title: 'Heading ' + index + ' ' + 'x'.repeat(600) },
+  }));
+  const root = { id: 'group', type: 'container', children: draft };
+  const page = await owner.post('/api/v2/t/acme/pages', {
+    title: 'Paged outline',
+    path: '/paged-outline',
+    document: { body: [root] },
+  });
+  const other = await owner.post('/api/v2/t/acme/pages', { title: 'Other', path: '/other-outline' });
+  expect(page.status).toBe(201);
+  expect(other.status).toBe(201);
+  expect(JSON.stringify(page.body['draft']).length).toBeGreaterThan(300_000);
+  const id = page.body['id'];
+  await stepUp(h, owner);
+  const issued = await owner.post('/api/t/acme/api-keys', { name: 'Outline', scopes: ['pages:read'] });
+  const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+  type OutlineReceipt = {
+    draft: { body: { id: string; parent_id: string | null }[] };
+    outline_page: { offset: number; returned: number; total: number; next_cursor: string | null };
+  };
+  try {
+    await connect();
+    const get = async (args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: 'get_page', arguments: { id, ...args } });
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected tool output');
+      expect(content.text.length).toBeLessThan(100_000);
+      return { isError: result.isError, body: JSON.parse(content.text) as Record<string, unknown> };
+    };
+    const first = await get({ draft: 'outline' });
+    expect(first).toMatchObject({ isError: false, body: { draft_revision: 1 } });
+    const firstPage = first.body as unknown as OutlineReceipt;
+    expect(firstPage.outline_page).toEqual({
+      offset: 0, returned: firstPage.draft.body.length, total: 500, next_cursor: expect.any(String),
+    });
+    const cursor = firstPage.outline_page.next_cursor;
+    const second = await get({ draft: 'outline', outline_cursor: cursor });
+    expect(second).toMatchObject({ isError: false, body: { draft_revision: 1 } });
+    const secondPage = second.body as unknown as OutlineReceipt;
+    expect(secondPage.outline_page).toEqual({
+      offset: firstPage.outline_page.returned, returned: secondPage.draft.body.length,
+      total: 500, next_cursor: null,
+    });
+    expect([...firstPage.draft.body, ...secondPage.draft.body]).toEqual([
+      expect.objectContaining({ id: root.id, parent_id: null }),
+      ...draft.map(({ id: nodeId }) => expect.objectContaining({ id: nodeId, parent_id: root.id })),
+    ]);
+    const nodeId = secondPage.draft.body.at(-1)?.id;
+    expect((await get({ node_id: nodeId })).body).toMatchObject({ draft: draft.at(-1) });
+    expect((await get({ draft: 'none' })).body).not.toHaveProperty('draft');
+    expect((await get({ draft: 'outline', outline_cursor: cursor, id: other.body['id'] })).isError).toBe(true);
+    expect((await get({ draft: 'outline', outline_cursor: 'forged' })).isError).toBe(true);
+    expect((await get({ draft: 'full', outline_cursor: cursor })).isError).toBe(true);
+    expect((await owner.request('PUT', `/api/v2/t/acme/pages/${String(id)}/draft`, {
+      base_revision: 1, document: { body: [root] },
+    })).status).toBe(200);
+    expect(await get({ draft: 'outline', outline_cursor: cursor })).toMatchObject({
+      isError: true, body: { status: 409, error: 'stale_draft', draft_revision: 2 },
+    });
+  } finally {
+    await client.close();
+  }
+});
+
+it('fits paginated outline receipts after masking synthetic credential-shaped text', async () => {
+  const h = await createHarness();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'outline-masking@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const placeholder = 'whsec_' + 'a'.repeat(10);
+  const repeated = Array(3).fill(placeholder).join('|') + '|';
+  const rootId = repeated + 'root';
+  const body = Array.from({ length: 498 }, (_, index) => ({
+    id: repeated + index,
+    type: 'heading',
+    settings: { title: repeated + 'Node ' + index },
+  }));
+  const exactId = 'Regular final ID';
+  const created = await owner.post('/api/v2/t/acme/pages', {
+    title: 'Masked fixture',
+    path: '/masked-outline-fixture',
+    document: {
+      body: [{ id: rootId, type: 'container', children: [...body, { id: exactId, type: 'heading' }] }],
+    },
+  });
+  const id = created.body['id'];
+  expect(created.status).toBe(201);
+  await stepUp(h, owner);
+  const issued = await owner.post('/api/t/acme/api-keys', { name: 'Masked outline', scopes: ['pages:read'] });
+  const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+  type Receipt = {
+    draft: { body: { id: string; parent_id: string | null }[] };
+    outline_page: { offset: number; returned: number; total: number; next_cursor: string | null };
+  };
+  try {
+    await connect();
+    const get = async (args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({ name: 'get_page', arguments: { id, ...args } });
+      expect(result.isError).toBe(false);
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected tool output');
+      expect(content.text.length).toBeLessThan(100_000);
+      expect(content.text).not.toContain(placeholder);
+      return JSON.parse(content.text) as Record<string, unknown>;
+    };
+    let cursor: string | null = null;
+    const entries: Receipt['draft']['body'] = [];
+    do {
+      const receipt = await get({ draft: 'outline', ...(cursor === null ? {} : { outline_cursor: cursor }) }) as unknown as Receipt;
+      expect(receipt.outline_page).toMatchObject({
+        offset: entries.length, returned: receipt.draft.body.length, total: 500,
+      });
+      expect(receipt.outline_page.returned).toBeGreaterThan(0);
+      entries.push(...receipt.draft.body);
+      cursor = receipt.outline_page.next_cursor;
+    } while (cursor !== null && entries.length < 500);
+    expect(cursor).toBeNull();
+    expect(entries).toHaveLength(500);
+    expect(entries[0]?.id).toContain('[hidden: read it in the web app]');
+    expect(entries.at(-1)?.id).toBe(exactId);
+    expect(await get({ node_id: exactId })).toMatchObject({ draft: { id: exactId } });
+  } finally {
+    await client.close();
+  }
+});

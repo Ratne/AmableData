@@ -1,5 +1,6 @@
 import type {
   CreatePageInput,
+  GetPageQuery,
   LandingPage,
   ListPagesQuery,
   PageVersion,
@@ -10,8 +11,11 @@ import type {
 import { sanitizeHtml } from '@amable/auth/security';
 import {
   emptyBuilderDocument,
+  findNode,
   isHtmlDocument,
   lintBuilderDocument,
+  outlineDocument,
+  type NodeOutline,
   sanitizeBuilderDocument,
   utf8Bytes,
   validatePageDocument,
@@ -22,8 +26,9 @@ import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
-import { decodeCursor, paginate, parseJson, toIso } from '../crm/util';
+import { decodeCursor, encodeCursor, paginate, parseJson, toIso } from '../crm/util';
 import { createFolderStore, type FolderStore } from '../folders/store';
+import { maskCredentialText } from '../mcp/result';
 
 /**
  * Stored documents are bounded in UTF-8 bytes: the draft (and each published
@@ -78,6 +83,7 @@ export type PageDetailRecord = PageRecord & {
   draft: PageDocument;
   draft_revision: number;
   restrict_preview_assets?: true;
+  draft_invalid?: true;
 };
 
 type DraftAuthoring = { restrictPreviewAssets?: boolean };
@@ -348,10 +354,12 @@ function serializePage(row: PageRow): PageRecord {
 }
 
 function detail(row: PageRow): PageDetailRecord {
+  const parsed = validatePageDocument(parseJson<unknown>(row.draft, null));
   return {
     ...serializePage(row),
-    draft: storedDocument(row.draft),
+    draft: parsed.ok ? parsed.document : emptyBuilderDocument(),
     draft_revision: row.draft_revision,
+    ...(parsed.ok ? {} : { draft_invalid: true }),
     ...(row.restrict_preview_assets === 1 ? { restrict_preview_assets: true } : {}),
   };
 }
@@ -401,6 +409,70 @@ export function listPages(ctx: CrmContext, input: ListPagesQuery): { data: PageR
 
 export function getPage(ctx: CrmContext, input: { id: string }): PageDetailRecord {
   return detail(getPageRow(ctx, input.id));
+}
+
+export function getPageView(ctx: CrmContext, input: { id: string } & GetPageQuery) {
+  const { draft, ...page } = getPage(ctx, input);
+  let offset = 0;
+  if (input.outline_cursor !== undefined) {
+    if (input.draft !== 'outline' || input.node_id !== undefined) {
+      throw invalid('outline_cursor', 'Use an outline cursor only with draft=outline and no node_id.');
+    }
+    const decoded = decodeCursor(input.outline_cursor);
+    const position = typeof decoded.v === 'string' ? /^([1-9]\d{0,15}):([1-9]\d{0,3})$/.exec(decoded.v) : null;
+    const revision = Number(position?.[1]);
+    if (decoded.id !== page.id || position === null || !Number.isSafeInteger(revision)) {
+      throw invalid('outline_cursor', 'Invalid outline cursor for this page.');
+    }
+    if (revision !== page.draft_revision) return staleDraft(page.draft_revision);
+    if (isHtmlDocument(draft) || page.draft_invalid) {
+      throw invalid('outline_cursor', 'This draft has no canvas outline to continue.');
+    }
+    offset = Number(position[2]);
+  }
+  if (input.node_id !== undefined) {
+    const node = page.draft_invalid || isHtmlDocument(draft) ? null : findNode(draft.body, input.node_id);
+    if (node === null) throw notFound('page draft node', input.node_id);
+    return { ...page, draft: node };
+  }
+  if (input.draft === 'none') return page;
+  if (input.draft !== 'outline') return { ...page, draft };
+
+  // Use the serialized MCP size while preserving the original node IDs in REST.
+  const maskedLength = (value: unknown) => maskCredentialText(JSON.stringify(value)).length;
+  const budget = 90_000 - maskedLength(page);
+  const outline = outlineDocument(draft, budget);
+  if (outline.editorKind === 'html') return { ...page, draft: outline };
+  if (offset === 0 && maskedLength(outline) <= budget) {
+    return { ...page, draft: outline };
+  }
+
+  const entries: (NodeOutline & { parent_id: string | null })[] = [];
+  const flatten = (nodes: NodeOutline[], parentId: string | null) => {
+    for (const { children, ...node } of nodes) {
+      entries.push({ ...node, parent_id: parentId, children: [] });
+      flatten(children, node.id);
+    }
+  };
+  flatten(outline.body, null);
+  if (offset >= entries.length) throw invalid('outline_cursor', 'Outline cursor is past the end.');
+  let size = 0;
+  let end = offset;
+  for (const node of entries.slice(offset)) {
+    size += maskedLength(node) + 1;
+    if (size > budget) break;
+    end++;
+  }
+  return {
+    ...page,
+    draft: { editorKind: outline.editorKind, body: entries.slice(offset, end) },
+    outline_page: {
+      offset,
+      returned: end - offset,
+      total: entries.length,
+      next_cursor: end === entries.length ? null : encodeCursor({ id: page.id, v: `${page.draft_revision}:${end}` }),
+    },
+  };
 }
 
 export function createPage(

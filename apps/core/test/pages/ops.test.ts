@@ -108,6 +108,60 @@ describe('pages ops', () => {
     expect(errorCode(() => t.op('pages.create', { title: 'Reserved', path: '/m/file' }))).toBe('validation_failed');
   });
 
+  it('marks an unreadable stored draft in all page views', () => {
+    const page = t.op('pages.create', { title: 'Unreadable', path: '/unreadable' });
+    t.db.run(
+      'UPDATE page_pages SET draft = ? WHERE id = ?',
+      '{"body":[{"id":"x","type":"missing"}]}',
+      page.id,
+    );
+    expect(t.op('pages.getView', { id: page.id, draft: 'full' })).toMatchObject({
+      draft_invalid: true,
+      draft_revision: 1,
+      draft: { editorKind: 'canvas' },
+    });
+    const summary = t.op('pages.getView', { id: page.id, draft: 'none' });
+    expect(summary).toMatchObject({ draft_invalid: true, draft_revision: 1 });
+    expect(summary).not.toHaveProperty('draft');
+  });
+
+  it('outlines raw HTML as its UTF-8 size and has no selectable canvas node', () => {
+    const page = t.op('pages.create', {
+      title: 'HTML view',
+      path: '/html-view',
+      document: { editorKind: 'html', html: '<p>é</p>' },
+    });
+    expect(t.op('pages.getView', { id: page.id, draft: 'outline' })).toMatchObject({
+      draft: { editorKind: 'html', bytes: 9 },
+    });
+    expect(
+      errorCode(() =>
+        t.op('pages.getView', {
+          id: page.id,
+          draft: 'full',
+          node_id: 'any',
+        }),
+      ),
+    ).toBe('not_found');
+  });
+
+  it('keeps 500 quoted labels within the MCP character cap while preserving long IDs', () => {
+    const body = Array.from({ length: 500 }, (_, i) => ({
+      id: '"'.repeat(60) + String(i).padStart(4, '0'),
+      type: 'heading',
+      settings: { title: '"' + 'a"'.repeat(300) },
+    }));
+    const page = t.op('pages.create', { title: 'Large outline', path: '/large-outline', document: { body } });
+    const view = t.op('pages.getView', { id: page.id, draft: 'outline' });
+    expect(JSON.stringify(view).length).toBeLessThan(98_000);
+    const nodes = (view as { draft: { body: Array<{ id: string }> } }).draft.body;
+    expect(nodes.map(({ id }) => id)).toEqual(body.map(({ id }) => id));
+    const nodeId = body[499]!.id;
+    expect(t.op('pages.getView', { id: page.id, draft: 'full', node_id: nodeId })).toMatchObject({
+      draft: body[499],
+    });
+  });
+
   it('saves drafts with optimistic revisions and sanitizes rich text', () => {
     const page = t.op('pages.create', { title: 'P', path: '/p1' });
     expect(t.op('pages.saveDraft', { id: page.id, document: doc(), base_revision: 1 })).toEqual({ ok: true, draft_revision: 2 });

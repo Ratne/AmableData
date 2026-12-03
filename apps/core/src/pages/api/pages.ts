@@ -1,9 +1,12 @@
-import type { OpenAPIHono } from '@hono/zod-openapi';
+import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   createPageResponseSchema,
   createPageSchema,
   deletedResponseSchema,
   duplicatePageSchema,
+  errorResponseSchema,
+  getPageQuerySchema,
+  getPageResponseSchema,
   landingPageDetailSchema,
   landingPageSchema,
   listPagesQuerySchema,
@@ -14,7 +17,7 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, type AppEnv } from '../../middleware';
-import { pagesTag, pageIdParam, restrictPreviewAssets, withUrl, workspaceMediaBase } from './shared';
+import { errorJson, pagesTag, pageIdParam, restrictPreviewAssets, withUrl, workspaceMediaBase } from './shared';
 
 export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -58,15 +61,30 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       method: 'get',
       path: '/pages/{id}',
       tags: pagesTag,
-      summary: 'Get a page with its draft document and revision',
-      request: { params: pageIdParam },
-      responses: { 200: json(landingPageDetailSchema, 'The page') },
+      summary: 'Get a page with its revision and the full draft, outline or requested canvas node',
+      request: { params: pageIdParam, query: getPageQuerySchema },
+      responses: {
+        200: json(getPageResponseSchema, 'Requested page view'),
+        400: errorJson('Invalid outline cursor'),
+        404: errorJson('Page or node not found'),
+        409: json(errorResponseSchema.extend({ draft_revision: z.number().int() }), 'Outline cursor belongs to an older draft'),
+        422: errorJson('Invalid outline cursor or query'),
+      },
     }),
-    async (c) =>
-      c.json(
-        withUrl(c, await callCrm(c, 'pages.get', { id: c.req.valid('param').id })) as never,
-        200,
-      ),
+    async (c) => {
+      const result = await callCrm(c, 'pages.getView', {
+        id: c.req.valid('param').id,
+        ...c.req.valid('query'),
+      });
+      if ('ok' in result) {
+        return c.json({
+          error: result.error,
+          message: `The draft is at revision ${result.draft_revision}. Restart the outline without a cursor.`,
+          draft_revision: result.draft_revision,
+        }, 409);
+      }
+      return c.json(withUrl(c, result), 200);
+    },
   );
   router.openapi(
     crmRoute('pages:write', {

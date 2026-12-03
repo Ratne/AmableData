@@ -22,7 +22,7 @@ import {
   sendTestEmailTool,
   validateBroadcastSpec,
 } from './tools/email';
-import { compactPageWriteResult, pageValidationSpec } from './tools/pages';
+import { compactPageWriteResult, pageResultTruncationNote, pageValidationSpec } from './tools/pages';
 import {
   automationDefinitionTools,
   automationGoalGuidance,
@@ -98,6 +98,7 @@ export function text(
   value: unknown,
   isError = false,
   compact?: (maskedJson: string, maxChars: number) => string | undefined,
+  truncationNote = 'Result too large: ask for fewer items (limit), select fields, or page with the cursor.',
 ): ToolResult {
   const serialized = serializeToolText(value);
   if (serialized.length <= MAX_RESULT_CHARS)
@@ -107,7 +108,7 @@ export function text(
   const preview = JSON.stringify({
     truncated: true,
     total_chars: serialized.length,
-    note: 'Result too large: ask for fewer items (limit), select fields, or page with the cursor.',
+    note: truncationNote,
     preview: serialized.slice(0, MAX_RESULT_CHARS - 400),
   });
   return { content: [{ type: 'text', text: preview }], isError };
@@ -224,6 +225,7 @@ export async function runOperation(
         { ok: true, status: result.status },
       false,
       compact,
+      op.id === 'publishing.get_pages_id' ? pageResultTruncationNote : undefined,
     );
     if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
       output.content.push({
@@ -566,7 +568,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     name: 'get_page',
     operation: 'GET /pages/{id}',
     title: 'Get a landing page with its draft',
-    hint: 'draft_revision is the base_revision of the next save_page_draft.',
+    hint: 'Use draft_revision for the next save. For large drafts, request draft: "outline". Follow outline_page.next_cursor as outline_cursor to read the remaining nodes. Use node_id with an exact ID for a subtree, or draft: "none" for metadata. If the outline cursor is stale, restart without it.',
   },
   {
     name: 'update_page',
