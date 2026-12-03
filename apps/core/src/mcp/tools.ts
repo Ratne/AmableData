@@ -27,7 +27,7 @@ import { automationGoalGuidance, validateAutomationTool } from './tools/automati
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
-import { formRecordSpecs, formSubmissionsHint, validateFormTool } from './tools/forms';
+import { formRecordSpecs, formSubmissionsSpec, validateFormTool } from './tools/forms';
 
 interface ToolAnnotations {
   readonly title: string;
@@ -345,6 +345,7 @@ export interface CuratedSpec {
   readonly analyticsFilters?: true;
   readonly responseFields?: readonly string[];
   readonly omitResponseFields?: readonly string[];
+  readonly extraProperties?: JsonObject;
   readonly prepare?: (
     input: DispatchInput,
     args: Record<string, unknown>,
@@ -466,12 +467,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     hint: 'Starts now. Ignores re-entry rules.',
   },
   { name: 'list_forms', operation: 'GET /forms', title: 'List forms' },
-  {
-    name: 'list_form_submissions',
-    operation: 'GET /forms/{formId}/submissions',
-    title: 'List form submissions',
-    hint: formSubmissionsHint,
-  },
+  formSubmissionsSpec,
   { name: 'list_bookings', operation: 'GET /bookings', title: 'List bookings' },
   {
     name: 'check_availability',
@@ -605,6 +601,7 @@ function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
     : spec.query;
   const layout = argumentLayout(op, query);
   const properties = layout.schema['properties'] as JsonObject;
+  Object.assign(properties, spec.extraProperties);
   if (spec.analyticsFilters) properties['filters'] = analyticsFiltersProperty;
   if (spec.responseFields !== undefined) {
     properties['fields'] = {

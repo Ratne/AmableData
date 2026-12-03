@@ -1,7 +1,9 @@
 import { generateApiKey } from '@amable/auth';
 import type { Permission } from '@amable/core';
+import { submissionMetaSchema } from '@amable/forms';
 import { expect, it } from 'vitest';
 import { insertApiKey } from '../../src/auth/store';
+import { encryptSubmission } from '../../src/forms/crypto';
 import { inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser } from '../helpers/harness';
@@ -193,6 +195,208 @@ it('preserves the verdict and sample when a valid normalized form exceeds the MC
   });
   expect(result.structured).toEqual(result.data);
   expect(JSON.stringify(result.data).length).toBeLessThanOrEqual(100_000);
+});
+
+async function seedWideSubmissions(
+  valueLength: number,
+  scopes: Permission[] = ['forms:submissions_read'],
+) {
+  const fixture = await setup(scopes);
+  const { h, tenant, owner, db } = fixture;
+  const fields = Array.from({ length: 30 }, (_, index) => ({
+    id: `field_${index}`,
+    key: `field_${index}`,
+    kind: 'text',
+    sensitive: index === 29,
+  }));
+  const created = await owner.post(`${base}/forms`, {
+    name: 'Large fixture',
+    definition: { fields },
+  });
+  expect(created.status).toBe(201);
+  const formId = String(created.body.id);
+  const values = Object.fromEntries(
+    fields.map(({ key, sensitive }) => [
+      key,
+      sensitive ? 'synthetic-private-value' : 'v'.repeat(valueLength),
+    ]),
+  );
+  for (let index = 0; index < 21; index++) {
+    const submissionId = `fixture-submission-${index}`;
+    const ciphertext = await encryptSubmission(h.services.secretBox, tenant.id, submissionId, {
+      values,
+      tracking: {},
+      meta: submissionMetaSchema.parse({}),
+      ordinaryValueKeys: fields.filter(({ sensitive }) => !sensitive).map(({ key }) => key),
+    });
+    db.run(
+      'INSERT INTO form_submissions (id, form_id, status, ciphertext, created_at) VALUES (?, ?, ?, ?, ?)',
+      submissionId,
+      formId,
+      'processed',
+      ciphertext,
+      h.clock.now + index,
+    );
+  }
+  return { ...fixture, formId, fields };
+}
+
+it('pages 30-field submissions and selects only values already allowed by the form mask', async () => {
+  const { formId, call } = await seedWideSubmissions(100);
+  const { isError, data } = await call('list_form_submissions', { formId });
+  expect(isError).toBe(false);
+  expect(data.data).toHaveLength(20);
+  expect(data.next_cursor).toEqual(expect.any(String));
+  expect(Object.keys(data.data[0].values)).toHaveLength(29);
+  expect(JSON.stringify(data).length).toBeLessThan(100_000);
+  expect(await call('list_form_submissions', { formId, limit: null })).toEqual({ isError, data });
+  const selected = await call('list_form_submissions', {
+    formId,
+    fields: ['field_0', 'field_29'],
+    limit: 1,
+  });
+  expect(selected.data.data).toHaveLength(1);
+  expect(selected.data.data[0].values).toEqual({ field_0: 'v'.repeat(100) });
+  const remaining = await call('list_form_submissions', {
+    formId,
+    cursor: data.next_cursor,
+    fields: [],
+  });
+  expect(remaining.data.data).toEqual([
+    expect.objectContaining({ id: 'fixture-submission-0', values: {} }),
+  ]);
+  expect(remaining.data.next_cursor).toBeNull();
+});
+
+it('keeps submission identity and paging when delivery diagnostics alone exceed the MCP limit', async () => {
+  const { h, key, formId, owner, db } = await seedWideSubmissions(100, [
+    'forms:submissions_read',
+    'contacts:read_sensitive',
+  ]);
+  const now = h.clock.now;
+  const submissionId = 'fixture-submission-20';
+  for (let index = 0; index < 27; index++) {
+    const connectionId = `fixture-connection-${index}`;
+    db.run(
+      'INSERT INTO form_connections (id, form_id, type, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      connectionId,
+      formId,
+      'webhook',
+      connectionId,
+      now,
+      now,
+    );
+    db.run(
+      'INSERT INTO form_deliveries (id, submission_id, connection_id, status, request, response, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      `fixture-delivery-${index}`,
+      submissionId,
+      connectionId,
+      'failed',
+      'r'.repeat(2000),
+      's'.repeat(2000),
+      now,
+      now,
+    );
+  }
+  const detail = await owner.get(`${base}/forms/${formId}/submissions/${submissionId}`);
+  expect(detail.status).toBe(200);
+  expect(detail.body.deliveries).toHaveLength(27);
+  expect(JSON.stringify(detail.body.deliveries).length).toBeGreaterThan(100_000);
+
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    const list = async (args: Record<string, unknown>) => {
+      const result = await client.callTool({
+        name: 'list_form_submissions',
+        arguments: { formId, ...args },
+      });
+      expect(result.isError).toBe(false);
+      const content = result.content[0];
+      if (content?.type !== 'text') throw new Error('Expected the submission page as text');
+      return content.text;
+    };
+    for (const limit of [1, 20]) {
+      const content = await list({ limit, fields: limit === 1 ? ['field_0'] : [] });
+      const page = JSON.parse(content);
+      expect(page.data).toHaveLength(limit);
+      expect(content.length).toBeLessThanOrEqual(100_000);
+      expect(page.next_cursor).toEqual(expect.any(String));
+      expect(page).toMatchObject({
+        omitted_metadata_fields: expect.any(Number),
+        note: expect.stringContaining('ask an authorized user to read the full submission in the web app'),
+      });
+      expect(page.omitted_metadata_fields).toBeGreaterThan(0);
+      expect(page.data[0]).toMatchObject({
+        id: submissionId,
+        status: 'processed',
+        created_at: detail.body.created_at,
+        deliveries: expect.arrayContaining([
+          expect.objectContaining({ connection_id: 'fixture-connection-0', status: 'failed' }),
+        ]),
+        values: limit === 1 ? { field_0: 'v'.repeat(100) } : {},
+      });
+      const next = JSON.parse(await list({ limit: 1, cursor: page.next_cursor, fields: [] }));
+      expect(next.data[0].id).toBe(`fixture-submission-${20 - limit}`);
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+it('preserves metadata and a replayable cursor when valid submission values exceed the MCP result cap', async () => {
+  const { h, key, formId, fields } = await seedWideSubmissions(200);
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    const list = async (args: Record<string, unknown> = {}) => {
+      const result = await client.callTool({
+        name: 'list_form_submissions',
+        arguments: { formId, ...args },
+      });
+      expect(result.isError).toBe(false);
+      const content = result.content[0];
+      if (content?.type !== 'text') throw new Error('Expected the submission page as text');
+      expect(content.text.length).toBeLessThanOrEqual(100_000);
+      expect(content.text).not.toContain('synthetic-private-value');
+      return JSON.parse(content.text);
+    };
+    const page = await list();
+    expect(page.data).toHaveLength(20);
+    expect(page.next_cursor).toEqual(expect.any(String));
+    expect(page.note).toMatch(/fields.*limit.*detail/i);
+    const metadata = await list({ fields: [] });
+    expect(
+      page.data.map((row: { values: Record<string, string> }) => ({ ...row, values: {} })),
+    ).toEqual(metadata.data);
+    expect(metadata.next_cursor).toBe(page.next_cursor);
+    const shown = page.data.flatMap((row: { values: Record<string, string> }) =>
+      Object.entries(row.values),
+    );
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown.length).toBeLessThan(20 * 29);
+    expect(page.omitted_values).toBe(20 * 29 - shown.length);
+    expect(
+      shown.every(
+        ([field, value]: [string, string]) => field !== 'field_29' && value === 'v'.repeat(200),
+      ),
+    ).toBe(true);
+    expect(await list({ fields: fields.map(({ key }) => key) })).toEqual(page);
+    const selected = await list({ fields: ['field_0', 'field_29'] });
+    expect(selected).not.toHaveProperty('omitted_values');
+    expect(selected.next_cursor).toBe(page.next_cursor);
+    expect(selected.data.map((row: { values: unknown }) => row.values)).toEqual(
+      Array.from({ length: 20 }, () => ({ field_0: 'v'.repeat(200) })),
+    );
+    const next = await list({ cursor: page.next_cursor, fields: ['field_0', 'field_29'] });
+    expect(next.data).toEqual([
+      expect.objectContaining({ id: 'fixture-submission-0', values: { field_0: 'v'.repeat(200) } }),
+    ]);
+    expect(next.next_cursor).toBeNull();
+    expect(await list({ cursor: page.next_cursor, fields: ['field_0', 'field_29'] })).toEqual(next);
+  } finally {
+    await client.close();
+  }
 });
 
 it('keeps form updates atomic and refuses stale revisions on REST', async () => {

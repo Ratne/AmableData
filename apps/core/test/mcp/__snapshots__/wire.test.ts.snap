@@ -439,7 +439,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "List form submissions",
     },
-    "inputSchemaSha256": "cf1723ebb0084f79ed8a6ec113641b61557733a0f2d4ef6540874d39c27fcbf6",
+    "inputSchemaSha256": "6fed0c03bf88e95d69f8639bd4886a08d2c131a331e9c7e3517a79e91f0dccd1",
     "name": "list_form_submissions",
   },
   {
