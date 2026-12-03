@@ -48,6 +48,17 @@ export function isValidTimeZone(timeZone: string): boolean {
   }
 }
 
+export async function automationTimeZone(
+  explicit: string | undefined,
+  fallback: string,
+  contactZone: () => string | null | Promise<string | null>,
+): Promise<string> {
+  if (explicit === 'tenant') return fallback;
+  if (explicit !== undefined && isValidTimeZone(explicit)) return explicit;
+  const own = await contactZone();
+  return own !== null && isValidTimeZone(own) ? own : fallback;
+}
+
 export interface WallClock {
   year: number;
   month: number;

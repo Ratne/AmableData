@@ -85,7 +85,7 @@ import {
   type TokenRow,
   type TokenStatus,
 } from './store';
-import { isValidTimeZone } from './time';
+import { automationTimeZone, isValidTimeZone } from './time';
 import { validateGraph, type AppActionCatalog, type EsignTemplateCatalog } from './validate';
 import {
   ANNIVERSARY_LOOKUP_CONCURRENCY,
@@ -1755,13 +1755,11 @@ export class AutomationEngine implements StepHost {
           state,
           now: this.now(),
           contact: loadContact,
-          timeZone: async (explicit) => {
-            if (explicit === 'tenant') return version.settings.time_zone ?? this.tenantTimeZone();
-            if (explicit !== undefined && isValidTimeZone(explicit)) return explicit;
-            const own = (await loadContact()).time_zone;
-            if (own !== null && isValidTimeZone(own)) return own;
-            return version.settings.time_zone ?? this.tenantTimeZone();
-          },
+          timeZone: (explicit) => automationTimeZone(
+            explicit,
+            version.settings.time_zone ?? this.tenantTimeZone(),
+            async () => (await loadContact()).time_zone,
+          ),
         };
         try {
           outcome = await executeStep(ctx);

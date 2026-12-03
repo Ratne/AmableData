@@ -1091,6 +1091,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "e8ed07831f7e0c0348939f39c7799c19cac332c96968484f751ad5fabe1c0c95",
     "name": "unpublish_automation",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Simulate an automation",
+    },
+    "inputSchemaSha256": "60d93fcbc5491121eabd37d5fbb61f68d43209eb2dd46206508c973efbfbdb6d",
+    "name": "simulate_automation",
+  },
 ]
 `;
 

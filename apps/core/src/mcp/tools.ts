@@ -28,7 +28,9 @@ import {
   automationGoalGuidance,
   automationMonitoringSpecs,
   automationPublicationSpecs,
+  capSimulationResult,
   describeAutomationTool,
+  simulationTool,
   validateAutomationTool,
 } from './tools/automations';
 import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
@@ -114,7 +116,10 @@ export function text(
   return { content: [{ type: 'text', text: preview }], isError };
 }
 
-export function fitToolList(value: unknown, key: 'checks' | 'warnings' | 'nodes' | 'issues'): unknown {
+export function fitToolList(
+  value: unknown,
+  key: 'checks' | 'warnings' | 'nodes' | 'issues' | 'path',
+): unknown {
   if (typeof value !== 'object' || value === null) return value;
   const items = (value as Record<string, unknown>)[key];
   if (!Array.isArray(items) || items.length === 0 || toolTextFits(value)) {
@@ -221,8 +226,11 @@ export async function runOperation(
         ? compactPageWriteResult
         : undefined;
     const output = text(
-      (op.id === 'email.get_broadcasts_id_estimate' ? fitToolList(projected, 'checks') : projected) ??
-        { ok: true, status: result.status },
+      (op.id === 'crm.post_automations_id_simulate'
+        ? capSimulationResult(projected)
+        : op.id === 'email.get_broadcasts_id_estimate'
+          ? fitToolList(projected, 'checks')
+          : projected) ?? { ok: true, status: result.status },
       false,
       compact,
       op.id === 'publishing.get_pages_id' ? pageResultTruncationNote : undefined,
@@ -1171,6 +1179,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     describeAutomationTool,
     ...automationDefinitionTools(catalog),
     ...automationPublicationSpecs.map((spec) => curatedTool(spec, catalog)),
+    simulationTool(catalog),
   ];
   cachedTools = { catalog, tools };
   return tools;

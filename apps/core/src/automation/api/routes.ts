@@ -5,6 +5,7 @@ import {
   automationEnrollmentParamSchema,
   automationIdParamSchema,
   automationSchema,
+  automationSimulationResultSchema,
   automationStatsSchema,
   automationVersionParamSchema,
   automationVersionSchema,
@@ -31,6 +32,7 @@ import {
   saveAutomationDraftQuerySchema,
   saveAutomationDraftResultSchema,
   signingSecretSchema,
+  simulateAutomationSchema,
   triggerApiGoalResultSchema,
   triggerApiGoalSchema,
   updateAutomationSchema,
@@ -47,6 +49,7 @@ import { CrmError } from '../../crm/errors';
 import { agentPolicy } from '../../mcp/policy';
 import type { CatalogInput } from '../engine';
 import { assertPublicationFilters, inspectAutomationGraph } from '../references';
+import { simulateAutomation } from '../simulate';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { registerFolderRoutes } from '../../folders/routes';
 import { callEngine, engineStub } from './engine-client';
@@ -257,6 +260,75 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
           id,
           ...(await publishCatalogs(c, draft.draft_graph, true)),
           expected_revision: draft.draft_revision,
+        }),
+        200,
+      );
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'automations:read',
+      {
+        method: 'post',
+        path: '/automations/{id}/simulate',
+        tags,
+        summary: 'Predict a contact’s path without running any steps',
+        description:
+          'Reads a draft or an inline candidate graph and checks decision branches with the caller’s CRM permissions.',
+        request: { params: automationIdParamSchema, body: jsonBody(simulateAutomationSchema) },
+        responses: {
+          200: json(
+            automationSimulationResultSchema,
+            'Predicted positions, action times, and the stopping reason',
+          ),
+        },
+      },
+      { anyOf: ['contacts:read'] },
+    ),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const data = c.req.valid('json');
+      const [draft, contact, settings] = await Promise.all([
+        callEngine(c, 'automations.get', { id }),
+        callCrm(c, 'contacts.get', { id: data.contact_id }),
+        callEngine(c, 'settings.get', {}),
+      ]);
+      const graph = data.graph ?? draft.draft_graph;
+      const hasCustomDates = graph.nodes.some(
+        (node) =>
+          node.type === 'sequence' &&
+          node.steps.some(
+            (step) => step.type === 'field_timer' && step.field.startsWith('custom.'),
+          ),
+      );
+      const access = hasCustomDates
+        ? await callCrm(c, 'automation.validationData', {
+            references: {},
+            filters: [],
+            protectedDates: true,
+          })
+        : undefined;
+      return c.json(
+        await simulateAutomation({
+          ...data,
+          graph,
+          settings: draft.settings,
+          contact,
+          tenantTimeZone: settings.time_zone,
+          now: c.get('services').now(),
+          protectedDates: new Set(access?.protectedDates),
+          async match(filter, score) {
+            const checked = await callCrm(c, 'automation.validationData', {
+              references: {},
+              filters: [],
+              match: {
+                filter,
+                contact_id: data.contact_id,
+                ...(score === undefined ? {} : { score }),
+              },
+            });
+            return checked.match ?? 'not_evaluated';
+          },
         }),
         200,
       );

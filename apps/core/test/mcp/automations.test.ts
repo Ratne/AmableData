@@ -317,6 +317,209 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
   }
 });
 
+it('simulates after incrementing the projected score, without editing the contact or enrolling it', async () => {
+  const creds = await owner.post('/api/t/acme/api-keys', {
+    name: 'Simulation fixture',
+    scopes: ['automations:read', 'contacts:read'],
+  });
+  expect(creds.status).toBe(201);
+  const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Fixture', score_value: 45 });
+  expect(contact.status).toBe(201);
+  const contact_id = String(contact.body['id']);
+  const draft = graph(
+    [
+      goal('g', [{ type: 'api', call_name: 'score-fixture' }]),
+      seq('s', [
+        { id: 'increase', type: 'set_field', field: 'score_value', mode: 'increment', value: 10 },
+      ]),
+      {
+        id: 'd',
+        type: 'decision',
+        position: { x: 0, y: 0 },
+        branches: [
+          {
+            id: 'high',
+            filter: {
+              type: 'group',
+              op: 'and',
+              conditions: [{ type: 'field', field: 'score_value', operator: 'gte', value: 50 }],
+            },
+          },
+        ],
+      },
+      seq('high', [{ id: 'end', type: 'end' }]),
+    ],
+    [edge('g', 's'), edge('s', 'd'), edge('d', 'high', 'high')],
+  );
+  const created = await owner.post(`${BASE}/automations`, { name: 'Simulation', graph: draft });
+  expect(created.status).toBe(201);
+  const id = String(created.body['id']);
+  const { client, connect } = mcpClient(h, String(creds.body['key']), '2026');
+  const arm = vi.spyOn(engine, 'arm');
+  try {
+    await connect();
+    const result = await client.callTool({
+      name: 'simulate_automation',
+      arguments: { id, contact_id },
+    });
+    expect(result.isError).toBe(false);
+    if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
+      throw new Error('Expected a text tool result');
+    expect(JSON.parse(result.content[0]['text'])).toMatchObject({
+      stopped_reason: 'completed',
+      path: [
+        expect.objectContaining({ node_id: 'g' }),
+        expect.objectContaining({ step_id: 'increase' }),
+        expect.objectContaining({ node_id: 'd', branch: 'high' }),
+        expect.objectContaining({ step_id: 'end' }),
+      ],
+    });
+    expect((await owner.get(`${BASE}/contacts/${contact_id}`)).body['score_value']).toBe(45);
+    expect((await owner.get(`${BASE}/automations/${id}/enrollments`)).body['data']).toEqual([]);
+    expect(arm).not.toHaveBeenCalled();
+  } finally {
+    arm.mockRestore();
+    await client.close();
+  }
+});
+
+it('does not evaluate a sensitive branch for a scoped key and supports an explicit branch', async () => {
+  const credentials = await owner.post('/api/t/acme/api-keys', {
+    name: 'Restricted simulation',
+    scopes: ['automations:read', 'contacts:read'],
+  });
+  expect(credentials.status).toBe(201);
+  const field = await owner.post(`${BASE}/customFields/contacts`, {
+    key: 'private_fixture',
+    label: 'Private fixture',
+    type: 'TEXT',
+    sensitive: true,
+    position: 0,
+  });
+  expect(field.status).toBe(201);
+  const contact = await owner.post(`${BASE}/contacts`, {
+    given_name: 'Fixture',
+    custom_fields: { private_fixture: 'test-only-private-value' },
+  });
+  expect(contact.status).toBe(201);
+  const draft = graph(
+    [
+      goal('g', [{ type: 'api', call_name: 'protected-fixture' }]),
+      {
+        id: 'd',
+        type: 'decision',
+        position: { x: 0, y: 0 },
+        branches: [
+          {
+            id: 'positive',
+            filter: {
+              type: 'group',
+              op: 'and',
+              conditions: [
+                { type: 'field', field: 'custom.private_fixture', operator: 'is_not_empty' },
+              ],
+            },
+          },
+        ],
+      },
+      seq('s', [{ id: 'end', type: 'end' }]),
+    ],
+    [edge('g', 'd'), edge('d', 's', 'positive')],
+  );
+  const created = await owner.post(`${BASE}/automations`, {
+    name: 'Restricted fixture',
+    graph: draft,
+  });
+  expect(created.status).toBe(201);
+  const args = { id: created.body['id'], contact_id: contact.body['id'] };
+  const scoped = mcpClient(h, String(credentials.body['key']), '2026');
+  try {
+    await scoped.connect();
+    const undecided = await scoped.client.callTool({
+      name: 'simulate_automation',
+      arguments: args,
+    });
+    expect(undecided.isError).toBe(false);
+    expect(JSON.stringify(undecided.content)).toContain('not_evaluated');
+    expect(JSON.stringify(undecided.content)).not.toContain('test-only-private-value');
+    const forced = await scoped.client.callTool({
+      name: 'simulate_automation',
+      arguments: { ...args, branch_choices: { d: 'positive' } },
+    });
+    expect(forced.isError).toBe(false);
+    expect(JSON.stringify(forced.content)).toContain('Selected by branch_choices');
+    expect(JSON.stringify(forced.content)).not.toContain('test-only-private-value');
+  } finally {
+    await scoped.client.close();
+  }
+});
+
+it('preserves the path and stopping reason for a large simulated email sequence', async () => {
+  const credentials = await owner.post('/api/t/acme/api-keys', {
+    name: 'Large simulation fixture',
+    scopes: ['automations:read', 'contacts:read'],
+  });
+  const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Fixture' });
+  const sequences = Array.from({ length: 2 }, (_, j) =>
+    seq(
+      's' + j,
+      Array.from({ length: 100 }, (_, i) => ({
+        id: 'mail-' + (j * 100 + i),
+        type: 'send_email',
+        subject: 'Fixture '.repeat(62),
+        template_id: 'template-fixture',
+      })),
+    ),
+  );
+  const draft = graph(
+    [goal('g', [{ type: 'api', call_name: 'large-simulation' }]), ...sequences],
+    [edge('g', 's0'), edge('s0', 's1')],
+  );
+  const automation = await owner.post(`${BASE}/automations`, {
+    name: 'Large fixture',
+    graph: draft,
+  });
+  expect(automation.status).toBe(201);
+  const id = automation.body['id'];
+  const contact_id = contact.body['id'];
+  const raw = await owner.post(`${BASE}/automations/${id}/simulate`, { contact_id });
+  expect(raw.status).toBe(200);
+  expect(JSON.stringify(raw.body).length).toBeGreaterThan(MAX_RESULT_CHARS);
+  const { client, connect } = mcpClient(h, String(credentials.body['key']), '2026');
+  try {
+    await connect();
+    const calls = [
+      { name: 'simulate_automation', arguments: { id, contact_id } },
+      {
+        name: 'call_operation',
+        arguments: { id: 'crm.post_automations_id_simulate', path_params: { id }, body: { contact_id } },
+      },
+    ];
+    const outputs = [];
+    for (const call of calls) {
+      const simulated = await client.callTool(call);
+      expect(simulated.isError).toBe(false);
+      if (!Array.isArray(simulated.content) || simulated.content[0]?.['type'] !== 'text')
+        throw new Error('Expected a text tool result');
+      const payload = simulated.content[0]['text'];
+      expect(payload.length, call.name).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      const result = JSON.parse(payload);
+      expect(result.stopped_reason).toBe('step_limit');
+      expect(result.path).toHaveLength(200);
+      expect(result.subjects_omitted).toBe(199);
+      expect(result.path[1]).toMatchObject({
+        step_id: 'mail-0',
+        content: { template_id: 'template-fixture' },
+      });
+      expect(result.path[1].content).not.toHaveProperty('subject');
+      outputs.push(result);
+    }
+    expect(outputs[0]).toEqual(outputs[1]);
+  } finally {
+    await client.close();
+  }
+});
+
 it('applies the validation response budget after redacting credential-shaped fixture IDs', async () => {
   const identifier = (i: number) => ['whsec', `fixture${String(i).padStart(3, '0')}`].join('_');
   const sequences = Array.from({ length: 7 }, (_, j) =>

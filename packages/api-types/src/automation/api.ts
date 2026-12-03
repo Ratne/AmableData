@@ -125,6 +125,29 @@ export const draftValidationResultSchema = validationResultSchema.extend({
   draft_revision: z.number().int().positive(),
 });
 export type DraftValidationResult = z.infer<typeof draftValidationResultSchema>;
+export const simulateAutomationSchema = z.strictObject({
+  contact_id: idSchema.describe('Existing contact to simulate using your contact permissions.'),
+  graph: automationGraphSchema.optional().describe('Candidate graph. The saved draft is used when omitted.'),
+  start_node_id: nodeIdSchema.optional().describe('Start at a goal or sequence. Defaults to the first entry goal.'),
+  branch_choices: z.record(nodeIdSchema, nodeIdSchema).optional().describe('Decision node IDs mapped to branch IDs or default.'),
+});
+export type SimulateAutomationInput = z.infer<typeof simulateAutomationSchema>;
+export const automationSimulationResultSchema = z.object({
+  path: z.array(z.object({
+    position_id: z.number().int().positive(),
+    node_id: nodeIdSchema,
+    step_id: nodeIdSchema.optional(),
+    step_type: automationEffectSchema.shape.step_type.optional(),
+    action: z.string(),
+    at: timestampSchema,
+    branch: nodeIdSchema.optional(),
+    reason: z.string().optional(),
+    content: z.object({ template_id: idSchema.optional(), subject: z.string().optional() }).optional(),
+  })),
+  stopped_reason: z.enum(['completed', 'waiting_for_goal', 'not_evaluated', 'missing_date', 'step_limit']),
+  limitations: z.string(),
+});
+export type AutomationSimulationResult = z.infer<typeof automationSimulationResultSchema>;
 export const saveAutomationDraftResultSchema = draftValidationResultSchema
   .omit({ effects: true })
   .extend({ editor_url: z.string() });

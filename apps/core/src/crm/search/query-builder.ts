@@ -723,6 +723,8 @@ export interface CompileOptions {
   /** Extra AND conditions (used by list endpoints and saved-search execution). */
   extra?: FilterLeaf[];
   defaultLimit?: number;
+  /** Score projected by automation simulation for this one contact. */
+  contactScore?: number;
 }
 
 const SORT_NULL_NUMBER = -9_007_199_254_740_991;
@@ -738,6 +740,11 @@ export function compileSearchQuery(
     fields: resolveFields(ctx, entity),
     canReadSensitive: ctx.actor.canReadSensitive,
   };
+  if (entity === 'contact' && options.contactScore !== undefined) {
+    const score = env.fields.get('score_value');
+    if (score !== undefined)
+      env.fields.set('score_value', { ...score, expr: frag('?', options.contactScore) });
+  }
   const config = ENTITY_CONFIG[entity];
 
   // ---- columns

@@ -6,6 +6,7 @@ import {
   automationIdParamSchema,
   automationSchema,
   automationSettingsSchema,
+  automationSimulationResultSchema,
   automationStatsSchema,
   automationVersionSchema,
   enrollmentSchema,
@@ -330,6 +331,21 @@ function compactAutomationReceipt(data: unknown): unknown {
   return { ...receipt, draft_graph_omitted: true };
 }
 
+export function capSimulationResult(data: unknown): unknown {
+  if (toolTextFits(data)) return data;
+  const parsed = automationSimulationResultSchema.safeParse(data);
+  if (!parsed.success) return data;
+  const { path, ...result } = parsed.data;
+  let subjects_omitted = 0;
+  const projected = path.map((entry) => {
+    if (entry.content?.subject === undefined) return entry;
+    const { subject: _subject, ...content } = entry.content;
+    subjects_omitted += 1;
+    return { ...entry, content };
+  });
+  return fitToolList({ ...result, subjects_omitted, path: projected }, 'path');
+}
+
 function draftTool(base: McpTool, summary: boolean): McpTool {
   const properties = { ...(base.definition.inputSchema['properties'] as JsonObject) };
   delete properties['fields'];
@@ -431,3 +447,29 @@ export const automationPublicationSpecs = [
     title: 'Stop an automation',
   },
 ] satisfies readonly CuratedSpec[];
+
+export function simulationTool(catalog: Catalog): McpTool {
+  const tool = curatedTool(
+    {
+      name: 'simulate_automation',
+      operation: 'POST /automations/{id}/simulate',
+      title: 'Simulate an automation',
+      hint: 'Returns predicted positions and planned actions with times and a stopping reason. Protected filters need explicit branch_choices. No steps or sends are performed.',
+    },
+    catalog,
+  );
+  const schema = tool.definition.inputSchema;
+  return {
+    ...tool,
+    definition: {
+      ...tool.definition,
+      inputSchema: {
+        ...schema,
+        properties: {
+          ...(schema['properties'] as JsonObject),
+          graph: z.toJSONSchema(compactGraphSchema) as JsonObject,
+        },
+      },
+    },
+  };
+}

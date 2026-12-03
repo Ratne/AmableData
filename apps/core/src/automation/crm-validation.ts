@@ -1,5 +1,6 @@
 import type { FilterGroup, ValidationIssue } from '@amable/api-types';
 import type { CrmContext } from '../crm/context';
+import { loadFieldDefs } from '../crm/custom-fields/repo';
 import { chunks, placeholders } from '../crm/db/sql';
 import { CrmError } from '../crm/errors';
 import { compileSearchQuery } from '../crm/search/query-builder';
@@ -23,14 +24,22 @@ export interface DecisionFilterCheck {
   path: string;
   filter: FilterGroup;
 }
+type FilterMatch = boolean | 'not_evaluated';
 
 export function automationValidationData(
   ctx: CrmContext,
   input: {
     references: CrmReferenceIds;
     filters: DecisionFilterCheck[];
+    match?: { filter: FilterGroup; contact_id: string; score?: number };
+    protectedDates?: true;
   },
-): { found: CrmReferenceIds; filterIssues: ValidationIssue[] } {
+): {
+  found: CrmReferenceIds;
+  filterIssues: ValidationIssue[];
+  match?: FilterMatch;
+  protectedDates?: string[];
+} {
   const found: CrmReferenceIds = {};
   for (const kind of Object.keys(referenceSources) as CrmReferenceKind[]) {
     const ids = input.references[kind];
@@ -79,5 +88,31 @@ export function automationValidationData(
       });
     }
   }
-  return { found, filterIssues };
+  if (input.match === undefined) {
+    const protectedDates =
+      input.protectedDates === true && !ctx.actor.canReadSensitive
+        ? loadFieldDefs(ctx, 'contact')
+            .filter(({ sensitive }) => sensitive)
+            .map(({ key }) => 'custom.' + key)
+        : undefined;
+    return { found, filterIssues, ...(protectedDates === undefined ? {} : { protectedDates }) };
+  }
+  const { contact_id, filter, score } = input.match;
+  let match: FilterMatch;
+  try {
+    const { sql, params } = compileSearchQuery(
+      ctx,
+      { entity: 'contact', columns: ['id'], filter, limit: 1 },
+      {
+        extra: [{ type: 'field', field: 'id', operator: 'equals', value: contact_id }],
+        ...(score === undefined ? {} : { contactScore: score }),
+      },
+    );
+    match = params.length > 100 ? 'not_evaluated' : ctx.db.all(sql, ...params).length > 0;
+  } catch (error) {
+    if (!(error instanceof CrmError) || !['validation_failed', 'forbidden'].includes(error.code))
+      throw error;
+    match = 'not_evaluated';
+  }
+  return { found, filterIssues, match };
 }

@@ -136,6 +136,7 @@ export type AutomationOpInput<K extends AutomationOpName> = Parameters<Automatio
 export type AutomationOpOutput<K extends AutomationOpName> = Awaited<ReturnType<AutomationOps[K]>>;
 
 const operationsWithoutArm = new Set<AutomationOpName>([
+  'settings.get',
   'automations.metadata',
   'automations.publicationCandidate',
   'automations.templateUsage',

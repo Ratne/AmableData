@@ -874,6 +874,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
     };
     const readBodies: Record<string, Record<string, unknown>> = {
       'crm.post_automations_validate': { graph: draft },
+      'crm.post_automations_id_simulate': { contact_id: contactId, start_node_id: 'sequence' },
       'crm.post_search': {
         entity: 'contact',
         q: 'Catalog',
@@ -1012,6 +1013,13 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         expect(JSON.parse(result.content[0].text)).toMatchObject({
           ok: true,
           subject: expect.stringMatching(/^\*+ence$/),
+        });
+      }
+      if (call.label === 'simulate_automation' || call.label === 'crm.post_automations_id_simulate') {
+        expect(result.isError).toBe(false);
+        expect(JSON.parse(result.content[0].text)).toMatchObject({
+          stopped_reason: 'completed',
+          path: [expect.objectContaining({ step_id: 'http', step_type: 'http_request' })],
         });
       }
       if (call.label === 'webhooks.get_webhooks_deliveries_delivery_id') {
