@@ -79,8 +79,9 @@ const main = {
     from_name: 'Optional display name; the sender address comes from workspace email settings.',
     reply_to: 'Optional reply-to address.',
     preheader: 'In a template or preview, place inbox preview text in a top-level emailPreheader node inside body.content.',
-    fixed:
-      'Theme, language and sender address come from the workspace or renderer. No attachments.',
+    fixed: 'Language and sender address come from the workspace or renderer. No attachments.',
+    style:
+      'The workspace brand (email settings) applies to every email. Prefer the color names primary, soft and button to literal colors.',
   },
   document: {
     root: '{ "type": "doc", "content": [...] }',
@@ -159,6 +160,7 @@ const detail = {
         ...(nodes.heading.example.content ?? []),
         ...(nodes.liquidVariable.example.content ?? []),
         ...(nodes.emailButton.example.content ?? []),
+        ...(nodes.emailSection.example.content ?? []),
         ...(nodes.emailColumns.example.content ?? []),
         ...(nodes.liquidCondition.example.content ?? []),
         ...(nodes.emailFooter.example.content ?? []),

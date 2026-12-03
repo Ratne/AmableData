@@ -42,6 +42,12 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
     'Nessuno snippet. Gli snippet sono blocchi di testo riutilizzabili con logica Liquid.',
   'email.snippets.group': 'Contenuti dinamici',
 
+  'email.preview.title': 'Anteprima',
+  'email.preview.email': 'Email',
+  'email.preview.copy': 'Copia HTML',
+  'email.preview.copied': 'HTML copiato',
+  'email.preview.tooLarge':
+    'Questa email pesa {size} KB: Gmail nasconde quello che supera circa 100 KB.',
   'email.preview.as': 'Anteprima come',
   'email.preview.sample': 'Dati di esempio',
   'email.preview.searchContact': 'Cerca un contatto…',
@@ -98,6 +104,20 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
     'Ultimi {days} giorni: {sent} inviate · rimbalzi {bounce} · segnalazioni {complaint}',
   'email.settings.suspended': 'Invio sospeso ({reason})',
   'email.settings.resume': 'Riprendi l’invio',
+
+  'email.brand.title': 'Stile delle email',
+  'email.brand.description':
+    'Colori, font e logo di tutte le email. Le modifiche valgono subito, anche per quelle programmate e automatiche. I colori scelti a mano in una email restano.',
+  'email.brand.useWorkspaceColor': 'Usa il colore dello spazio di lavoro',
+  'email.brand.logo': 'Logo',
+  'email.brand.logoWidth': 'Larghezza del logo (px)',
+  'email.brand.reset': 'Ripristina lo stile predefinito',
+  'email.brand.sampleTitle': 'Ecco come appaiono le tue email',
+  'email.brand.sampleText':
+    'Ciao Ada, questo è il testo di una email con i colori e il font che hai scelto.',
+  'email.brand.sampleButton': 'Scopri di più',
+  'email.brand.sampleSoft': 'Una sezione con lo sfondo chiaro.',
+  'email.brand.samplePrimary': 'Una sezione con il colore primario.',
 
   'email.block.domain_not_verified': 'il dominio di invio non è ancora verificato',
   'email.block.from_domain_not_verified': 'l’indirizzo mittente non è su un dominio verificato',
@@ -208,7 +228,6 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
   'broadcasts.wizard.editSender': 'Modifica nelle impostazioni email',
   'broadcasts.wizard.replyTo': 'Rispondi a',
   'broadcasts.wizard.preheader': 'Preheader',
-  'broadcasts.wizard.preview': 'Anteprima',
   'broadcasts.wizard.checklist': 'Controlli prima dell’invio',
   'broadcasts.wizard.summary': 'Riepilogo',
   'broadcasts.wizard.timeZone': 'Fuso orario',

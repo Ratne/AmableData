@@ -23,6 +23,11 @@
   border-radius: 10px 10px 0 0;
 }
 
+.amable-editor .amable-editor-toolbar .tiptap-button {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
 .amable-editor-unsupported {
   margin: auto;
   padding: 1.5rem;
@@ -45,12 +50,6 @@
   font-family: inherit;
 }
 
-.amable-editor[data-mode='email'] .tiptap.ProseMirror.amable-editor-content {
-  max-width: 648px;
-  width: 100%;
-  margin: 0 auto;
-}
-
 .amable-editor .tiptap p.is-editor-empty:first-child::before {
   content: attr(data-placeholder);
   float: left;
@@ -59,38 +58,162 @@
   color: var(--amable-editor-muted-foreground);
 }
 
-.amable-toolbar-input {
-  height: 2rem;
-  min-width: 14rem;
-  padding: 0 0.5rem;
-  border: 1px solid var(--amable-editor-border);
-  border-radius: 6px;
+/* Email canvas: the colors, font and sizes of the rendered email, on its page background. */
+
+.amable-editor-main {
+  flex: 1;
+  container-type: inline-size;
+}
+
+.amable-editor-layout {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+}
+
+.amable-editor[data-mode='email'] .amable-editor-body {
+  container-type: inline-size;
+  min-width: 0;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror {
+  padding: 24px 0 48px;
+  background: var(--amable-email-page);
+  color: var(--amable-email-text);
+  color-scheme: light;
+  font-family: var(--amable-email-font);
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > :not(.ProseMirror-gapcursor) {
+  display: flow-root;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--amable-email-width);
+  margin: 0 auto;
+  padding-inline: min(32px, 8cqw);
+  background: var(--amable-email-content);
+}
+
+.amable-editor[data-mode='email']
+  .tiptap.ProseMirror
+  > :first-child:not(.amable-email-section, .ProseMirror-gapcursor) {
+  padding-top: 24px;
+}
+
+.amable-editor[data-mode='email']
+  .tiptap.ProseMirror:has(> .amable-email-section)
+  > .node-emailFooter {
   background: transparent;
-  font-size: 0.8125rem;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror p {
+  margin: 0 0 16px;
+  font-size: 16px;
+  line-height: 26px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror :is(h1, h2, h3, h4) {
+  margin: 0 0 12px;
+  font-weight: 700;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror h1 {
+  font-size: 30px;
+  line-height: 38px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror h2 {
+  font-size: 24px;
+  line-height: 32px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror h3 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > :is(p, h1, h2, h3, h4) {
+  margin: 0 auto;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > p {
+  padding-bottom: 16px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > :is(h1, h2, h3, h4) {
+  padding-bottom: 12px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror :is(ul, ol) {
+  margin: 0 0 16px;
+  padding-inline-start: 24px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > :is(ul, ol):not(.ProseMirror-gapcursor) {
+  margin: 0 auto;
+  padding: 0 min(32px, 8cqw) 16px calc(min(32px, 8cqw) + 24px);
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror li {
+  margin: 0 0 4px;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror li > p {
+  margin: 0;
+}
+
+/* As in the rendered email, the last block of a section or column adds no space to its padding. */
+.amable-editor[data-mode='email']
+  .tiptap.ProseMirror
+  :is(.amable-email-section-content, .amable-email-column)
+  > :last-child {
+  margin-bottom: 0;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror a {
+  color: var(--amable-email-link);
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror [data-own-color] a {
   color: inherit;
+}
+
+.amable-email-active {
+  position: relative;
+  outline: 2px solid var(--amable-editor-accent);
+  outline-offset: -2px;
+}
+
+.amable-email-active::after {
+  content: attr(data-label);
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  padding: 1px 8px;
+  border-radius: 0 0 0 6px;
+  background: var(--amable-editor-accent);
+  color: var(--primary-foreground, #ffffff);
+  font:
+    600 11px/18px system-ui,
+    sans-serif;
+  pointer-events: none;
 }
 
 /* Email blocks */
 
 .amable-email-block {
   position: relative;
-  margin: 0.75rem 0;
-  border-radius: 8px;
-  outline: 1px dashed transparent;
-}
-
-.amable-email-block[data-selected='true'] {
-  outline-color: var(--amable-editor-accent);
 }
 
 .amable-email-button-row {
-  padding: 0.5rem 0;
+  padding: 8px 0 24px;
 }
 
 .amable-email-button {
   display: inline-block;
-  padding: 0.75rem 1.5rem;
-  border-radius: 8px;
   font-weight: 600;
   line-height: 1.25;
 }
@@ -99,33 +222,85 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px dashed var(--amable-editor-border);
-  border-radius: 6px;
-  font-size: 0.6875rem;
-  color: var(--amable-editor-muted-foreground);
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(128 128 128 / 0.12) 6px 7px);
+  font-size: 11px;
+  line-height: 1;
+  color: var(--amable-email-muted);
   overflow: hidden;
+}
+
+.amable-email-image {
+  padding-bottom: 16px;
+  line-height: 0;
+  text-align: center;
+}
+
+.amable-email-image[data-align='left'] {
+  text-align: left;
+}
+
+.amable-email-image[data-align='right'] {
+  text-align: right;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror .amable-email-image img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  margin: 0;
+}
+
+.amable-email-image-empty {
+  width: 100%;
+  min-height: 120px;
+  border: 1px dashed var(--amable-email-border);
+  border-radius: 8px;
+  background: rgb(128 128 128 / 0.08);
+  color: var(--amable-email-muted);
+  font: inherit;
+  line-height: 1.4;
+}
+
+.amable-email-image-empty:not(:disabled) {
+  cursor: pointer;
+}
+
+.amable-editor[data-mode='email'] .tiptap.ProseMirror > .amable-email-section {
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+.amable-email-section-content {
+  display: flow-root;
+  box-sizing: border-box;
+  max-width: var(--amable-email-width);
+  min-height: 48px;
+  margin: 0 auto;
+  overflow-wrap: anywhere;
 }
 
 .amable-email-columns {
   display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: 1fr;
-  gap: 1rem;
-  margin: 0.75rem 0;
+  margin: 0 0 16px;
 }
 
 .amable-email-column {
   min-width: 0;
-  padding: 0.5rem;
-  border: 1px dashed var(--amable-editor-border);
-  border-radius: 6px;
+  min-height: 48px;
+  outline: 1px dashed rgb(128 128 128 / 0.35);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 480px) {
+  .amable-email-columns[stack='true'] {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
 }
 
 .amable-email-frame {
-  margin: 0.75rem 0;
-  padding: 0.5rem 0.75rem 0.75rem;
-  border: 1px dashed var(--amable-editor-border);
-  border-radius: 8px;
+  padding: 8px 0 12px;
+  border-block: 1px dashed var(--amable-email-border);
 }
 
 .amable-email-frame-label,
@@ -140,8 +315,17 @@
 }
 
 .amable-email-frame[data-type='emailFooter'] {
-  font-size: 0.8125rem;
-  color: var(--amable-editor-muted-foreground);
+  color: var(--amable-email-muted);
+}
+
+.amable-editor[data-mode='email']
+  .tiptap.ProseMirror
+  .amable-email-frame[data-type='emailFooter']
+  p {
+  margin-bottom: 8px;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
 }
 
 .amable-email-unsubscribe {
@@ -160,6 +344,7 @@
   text-decoration: underline;
   color: inherit;
   font: inherit;
+  font-size: 12px;
 }
 
 .amable-email-unsubscribe small {
@@ -220,6 +405,302 @@
   color: inherit;
   font: inherit;
   font-size: 0.8125rem;
+}
+
+/* Settings of the selected block: a column on the right, a strip at the bottom when there is no room. */
+
+.amable-settings {
+  position: sticky;
+  bottom: 0;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--amable-editor-border);
+  border-radius: 0 0 10px 10px;
+  background: var(--amable-editor-bg);
+  font-size: 0.8125rem;
+}
+
+.amable-settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.amable-settings-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  min-width: 0;
+}
+
+.amable-settings-path button {
+  padding: 0.25rem;
+  border-radius: 4px;
+  color: var(--amable-editor-muted-foreground);
+  cursor: pointer;
+}
+
+.amable-settings-path button:hover {
+  text-decoration: underline;
+}
+
+.amable-settings-path button[aria-current='true'] {
+  color: inherit;
+  font-weight: 600;
+}
+
+.amable-settings-toggle,
+.amable-settings-button,
+.amable-settings-actions button {
+  min-height: 2rem;
+  padding: 0.25rem 0.75rem;
+  border: 1px solid var(--amable-editor-border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.amable-settings-toggle:hover,
+.amable-settings-button:hover,
+.amable-settings-actions button:hover:not(:disabled) {
+  background: var(--amable-editor-muted);
+}
+
+.amable-settings-actions button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.amable-settings-actions button[data-danger] {
+  color: var(--destructive, #dc2626);
+}
+
+.amable-settings-toggle[aria-expanded='true'] {
+  background: var(--amable-editor-muted);
+}
+
+.amable-settings-body {
+  display: none;
+  max-height: 45dvh;
+  padding: 0.25rem 1rem 1rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.amable-settings[data-open='true'] .amable-settings-body {
+  display: block;
+}
+
+.amable-settings-hint {
+  margin: 0 0 0.75rem;
+  color: var(--amable-editor-muted-foreground);
+}
+
+.amable-settings-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
+  gap: 0.875rem 1.5rem;
+}
+
+.amable-settings-button {
+  width: 100%;
+}
+
+.amable-settings-fields + .amable-settings-button {
+  margin-top: 1rem;
+}
+
+.amable-settings-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--amable-editor-border);
+}
+
+.amable-settings-actions button:first-child {
+  grid-column: 1 / -1;
+}
+
+.amable-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.amable-field > span {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-weight: 500;
+}
+
+.amable-field small {
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--amable-editor-muted-foreground, #5c5c5c);
+}
+
+.amable-field input[type='text'],
+.amable-field select {
+  width: 100%;
+  height: 2rem;
+  padding: 0 0.5rem;
+  border: 1px solid var(--border, #e7e7e7);
+  border-radius: 6px;
+  background: var(--background, #ffffff);
+  color: inherit;
+  font: inherit;
+}
+
+.amable-field input[type='range'] {
+  width: 100%;
+  accent-color: var(--primary, #2563eb);
+  cursor: pointer;
+}
+
+.amable-segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--muted, #efefef);
+}
+
+.amable-segmented button {
+  flex: 1 1 auto;
+  min-height: 1.75rem;
+  padding: 0 0.5rem;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.amable-segmented button[aria-pressed='true'] {
+  background: var(--background, #ffffff);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+
+.amable-toggle,
+.amable-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.amable-toggle input {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  accent-color: var(--primary, #2563eb);
+}
+
+.amable-color-row {
+  justify-content: space-between;
+}
+
+.amable-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.amable-swatches button,
+.amable-swatches input,
+.amable-color-row input {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 1px solid rgb(128 128 128 / 0.45);
+  border-radius: 6px;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.amable-swatches button[data-none='true'] {
+  background: linear-gradient(
+    to top right,
+    #ffffff calc(50% - 1px),
+    #dc2626 calc(50% - 1px) calc(50% + 1px),
+    #ffffff calc(50% + 1px)
+  );
+}
+
+.amable-swatches input:not([data-active='true']) {
+  background: conic-gradient(#ef4444, #eab308, #22c55e, #06b6d4, #6366f1, #ec4899, #ef4444);
+}
+
+.amable-swatches input:not([data-active='true'])::-webkit-color-swatch-wrapper,
+.amable-swatches input:not([data-active='true'])::-webkit-color-swatch {
+  opacity: 0;
+}
+
+.amable-swatches button[aria-pressed='true'],
+.amable-swatches input[data-active='true'] {
+  outline: 2px solid var(--primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.amable-settings :is(button, input, select):focus-visible,
+.amable-editor-fields :is(button, input, select):focus-visible {
+  outline: 2px solid var(--primary, #2563eb);
+  outline-offset: 2px;
+}
+
+.amable-editor-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  width: 15.5rem;
+  padding: 0.5rem;
+  font-size: 0.8125rem;
+}
+
+.amable-text-color {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid rgb(128 128 128 / 0.45);
+  border-radius: 3px;
+}
+
+.amable-insert-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+}
+
+@container (min-width: 840px) {
+  .amable-editor-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 18rem;
+  }
+
+  .amable-settings {
+    top: var(--tt-toolbar-height);
+    bottom: auto;
+    align-self: start;
+    height: 100%;
+    max-height: calc(100dvh - var(--tt-toolbar-height) - 1rem);
+    border-top: 0;
+    border-left: 1px solid var(--amable-editor-border);
+    border-radius: 0 0 10px 0;
+  }
+
+  .amable-settings-toggle {
+    display: none;
+  }
+
+  .amable-settings-body {
+    display: block;
+    flex: 1;
+    max-height: none;
+  }
 }
 
 /* Liquid */
@@ -339,6 +820,19 @@
 
 .amable-liquid-mono {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.amable-liquid-raw-label .amable-link-button {
+  float: right;
+}
+
+.amable-liquid-raw iframe {
+  display: block;
+  width: 100%;
+  border: 0;
+  border-radius: 4px;
+  background: #ffffff;
+  pointer-events: none;
 }
 
 .amable-liquid-raw textarea {

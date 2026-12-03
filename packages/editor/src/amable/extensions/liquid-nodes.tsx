@@ -7,6 +7,7 @@ import {
   type ConditionKind,
   type ConditionOperator,
   type LiquidConditionAttrs,
+  sanitizeEmailHtml,
 } from '@amable/email-render';
 import { computePosition, flip, offset, shift } from '@floating-ui/dom';
 import { mergeAttributes, Node, type Editor } from '@tiptap/core';
@@ -19,7 +20,7 @@ import {
   type NodeViewProps,
 } from '@tiptap/react';
 import type { SuggestionKeyDownProps, SuggestionProps } from '@tiptap/suggestion';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { searchFields, type LiquidFieldGroup } from '../fields';
 import { DEFAULT_EDITOR_LABELS, type EditorLabels } from '../labels';
 import {
@@ -467,9 +468,30 @@ export const LiquidBranch = Node.create<LiquidOptions>({
   },
 });
 
+/** The HTML as the renderer lets it through, isolated from the page and without scripts. */
+function RawPreview({ code, title }: { code: string; title: string }) {
+  const html = useMemo(() => sanitizeEmailHtml(code), [code]);
+  return (
+    <iframe
+      title={title}
+      // Same origin only to measure the content: scripts stay off.
+      sandbox="allow-same-origin"
+      tabIndex={-1}
+      srcDoc={`<!doctype html><body style="margin:0;font:16px/1.6 sans-serif">${html}`}
+      onLoad={(event) => {
+        const frame = event.currentTarget;
+        const height = frame.contentDocument?.documentElement.scrollHeight ?? 0;
+        frame.style.height = `${String(Math.max(height, 24))}px`;
+      }}
+    />
+  );
+}
+
 function RawView(props: NodeViewProps) {
   const labels = labelsOf(props);
   const code = String(props.node.attrs['code'] ?? '');
+  const isHtml = /<[a-z]/i.test(code);
+  const [editing, setEditing] = useState(!isHtml);
   return (
     <NodeViewWrapper
       className="amable-liquid-raw"
@@ -478,16 +500,26 @@ function RawView(props: NodeViewProps) {
     >
       <div className="amable-liquid-raw-label">
         <strong>{labels.rawLiquid}</strong> <small>{labels.rawLiquidHint}</small>
+        {isHtml ? (
+          <button type="button" className="amable-link-button" onClick={() => setEditing(!editing)}>
+            {editing ? labels.rawPreview : labels.rawEdit}
+          </button>
+        ) : null}
       </div>
-      <textarea
-        className="amable-liquid-mono"
-        spellCheck={false}
-        readOnly={!props.editor.isEditable}
-        value={code}
-        rows={Math.min(12, Math.max(3, code.split('\n').length + 1))}
-        onChange={(event) => props.updateAttributes({ code: event.target.value })}
-        onKeyDown={(event) => event.stopPropagation()}
-      />
+      {editing || !isHtml ? (
+        <textarea
+          className="amable-liquid-mono"
+          aria-label={labels.rawLiquid}
+          spellCheck={false}
+          readOnly={!props.editor.isEditable}
+          value={code}
+          rows={Math.min(12, Math.max(3, code.split('\n').length + 1))}
+          onChange={(event) => props.updateAttributes({ code: event.target.value })}
+          onKeyDown={(event) => event.stopPropagation()}
+        />
+      ) : (
+        <RawPreview code={code} title={labels.rawLiquid} />
+      )}
     </NodeViewWrapper>
   );
 }

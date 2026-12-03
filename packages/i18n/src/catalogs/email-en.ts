@@ -41,6 +41,12 @@ export const emailEn = {
     'No snippets yet. Snippets are reusable blocks of text with Liquid logic.',
   'email.snippets.group': 'Dynamic Content',
 
+  'email.preview.title': 'Preview',
+  'email.preview.email': 'Email',
+  'email.preview.copy': 'Copy HTML',
+  'email.preview.copied': 'HTML copied',
+  'email.preview.tooLarge':
+    'This email weighs {size} KB: Gmail hides what comes after about 100 KB.',
   'email.preview.as': 'Preview as',
   'email.preview.sample': 'Sample data',
   'email.preview.searchContact': 'Search a contact…',
@@ -97,6 +103,20 @@ export const emailEn = {
     'Last {days} days: {sent} sent · bounces {bounce} · complaints {complaint}',
   'email.settings.suspended': 'Sending suspended ({reason})',
   'email.settings.resume': 'Resume sending',
+
+  'email.brand.title': 'Email style',
+  'email.brand.description':
+    'Colors, font and logo of every email. Changes apply at once, also to scheduled and automatic emails. Colors chosen by hand in an email stay.',
+  'email.brand.useWorkspaceColor': 'Use the workspace color',
+  'email.brand.logo': 'Logo',
+  'email.brand.logoWidth': 'Logo width (px)',
+  'email.brand.reset': 'Restore the default style',
+  'email.brand.sampleTitle': 'This is how your emails look',
+  'email.brand.sampleText':
+    'Hi Ada, this is the text of an email with the colors and font you chose.',
+  'email.brand.sampleButton': 'Find out more',
+  'email.brand.sampleSoft': 'A section with the light background.',
+  'email.brand.samplePrimary': 'A section with the primary color.',
 
   'email.block.domain_not_verified': 'the sending domain is not verified yet',
   'email.block.from_domain_not_verified': 'the sender address is not on a verified domain',
@@ -207,7 +227,6 @@ export const emailEn = {
   'broadcasts.wizard.editSender': 'Change in email settings',
   'broadcasts.wizard.replyTo': 'Reply-to',
   'broadcasts.wizard.preheader': 'Preheader',
-  'broadcasts.wizard.preview': 'Preview',
   'broadcasts.wizard.checklist': 'Pre-send checklist',
   'broadcasts.wizard.summary': 'Summary',
   'broadcasts.wizard.timeZone': 'Time zone',

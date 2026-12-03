@@ -50,7 +50,7 @@ async function previewInputs(c: Context<AppEnv>, contactId: string | null) {
     data = found;
   }
   const ownerId = data?.contact.owner_id ?? null;
-  const [{ schema, snippets }, owners, { timezone, footerAddress }] = await Promise.all([
+  const [{ schema, snippets }, owners, { timezone, footerAddress, brand }] = await Promise.all([
     schemaFor(c),
     ownerId === null ? Promise.resolve([]) : userDirectory(c.env, tenant.tenant.id).users([ownerId]),
     callMail(c, 'settings.timezone', {}),
@@ -60,6 +60,7 @@ async function previewInputs(c: Context<AppEnv>, contactId: string | null) {
     schema,
     timezone,
     footerAddress,
+    brand,
     contextFor: (variables: readonly string[] | 'all') =>
       previewContextFor({
         data,
@@ -106,6 +107,7 @@ export async function previewEmail(c: Context<AppEnv>, input: EmailPreviewInput)
     schemaPaths: data.schema.fields.map((field) => field.path),
     timezone: data.timezone,
     footerAddress: data.footerAddress,
+    brand: data.brand,
     contextFor: data.contextFor,
     restrictResources: c.get('suppressOutbound') === true,
     isWorkspaceAsset: workspaceEmailAsset(c),

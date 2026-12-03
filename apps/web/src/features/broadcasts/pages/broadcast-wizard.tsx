@@ -26,6 +26,7 @@ import {
   CheckCircle2,
   CircleAlert,
   CircleX,
+  Eye,
   Loader2,
   Send,
   TriangleAlert,
@@ -42,7 +43,8 @@ import { MultiChoice } from '../../crm/components/inputs';
 import { TagPicker } from '../../crm/components/tag-picker';
 import { SendingDomainBanner } from '../../developers/components';
 import { emailKeys, errorMessage, useEmailApi, useEmailMutation, usePermissions } from '../../email/api';
-import { EmailPreviewPanel, TestSendDialog, useLiquidFields } from '../../email/components';
+import { EmailPreviewDialog, TestSendDialog, useLiquidFields } from '../../email/components';
+import { useBrandTheme, useImagePicker } from '../../email/editor-props';
 import { blockText } from '../../email/format';
 import {
   audienceFromSegment,
@@ -538,6 +540,9 @@ function EmailStep({
   const [preheaderDraft, setPreheaderDraft] = useState<string | null>(null);
   const [contact, setContact] = useState<Contact | null>(null);
   const [testOpen, setTestOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const theme = useBrandTheme();
+  const { pickImage, imagePicker } = useImagePicker();
 
   const commitPreheader = () => {
     if (preheaderDraft === null) return;
@@ -563,7 +568,7 @@ function EmailStep({
   };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+    <div>
       <div className="flex min-w-0 flex-col gap-4">
         <Card>
           <CardHeader>
@@ -591,7 +596,21 @@ function EmailStep({
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle>{t('broadcasts.composer.content')}</CardTitle>
+            <CardTitle className="flex flex-wrap items-center justify-between gap-2">
+              {t('broadcasts.composer.content')}
+              <span className="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" onClick={() => setPreviewOpen(true)}>
+                  <Eye className="size-3.5" />
+                  {t('email.preview.title')}
+                </Button>
+                {canTest ? (
+                  <Button size="sm" variant="outline" onClick={() => void flush().then(() => setTestOpen(true))}>
+                    <Send className="size-3.5" />
+                    {t('email.test.button')}
+                  </Button>
+                ) : null}
+              </span>
+            </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3">
             <div className="grid gap-1.5">
@@ -635,6 +654,8 @@ function EmailStep({
               value={draft.doc as JSONContent}
               onChange={(doc) => patch({ doc: doc as EmailDoc })}
               liquidFields={fields}
+              theme={theme}
+              pickImage={pickImage}
               labels={labels}
               unsubscribeLabel={t('editor.unsubscribeDefault')}
               placeholder={t('editor.placeholder')}
@@ -643,30 +664,15 @@ function EmailStep({
           </CardContent>
         </Card>
       </div>
-      <div className="flex min-w-0 flex-col gap-4">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center justify-between gap-2">
-              {t('broadcasts.wizard.preview')}
-              {canTest ? (
-                <Button size="sm" variant="outline" onClick={() => void flush().then(() => setTestOpen(true))}>
-                  <Send className="size-3.5" />
-                  {t('email.test.button')}
-                </Button>
-              ) : null}
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <EmailPreviewPanel
-              doc={draft.doc as JSONContent}
-              subject={draft.subject}
-              contact={contact}
-              onContactChange={setContact}
-              deviceToggle
-            />
-          </CardContent>
-        </Card>
-      </div>
+      <EmailPreviewDialog
+        open={previewOpen}
+        onOpenChange={setPreviewOpen}
+        doc={draft.doc as JSONContent}
+        subject={draft.subject}
+        contact={contact}
+        onContactChange={setContact}
+      />
+      {imagePicker}
       <TestSendDialog open={testOpen} onOpenChange={setTestOpen} contact={contact} send={(input) => api.broadcasts.test(broadcast.id, input)} />
     </div>
   );

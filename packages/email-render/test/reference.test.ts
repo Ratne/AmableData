@@ -57,6 +57,7 @@ describe('email document reference', () => {
     hardBreak: '<br',
     emailButton: 'href="https://example.com/app"',
     emailSpacer: 'height: 16px',
+    emailSection: 'background-color: #12484f',
     emailColumns: 'Right column',
     emailColumn: 'Left column',
     emailHeader: 'src="https://example.com/logo.png"',

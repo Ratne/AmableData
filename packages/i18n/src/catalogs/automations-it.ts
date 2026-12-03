@@ -263,8 +263,6 @@ export const automationsIt: Readonly<Record<AutomationsMessageKey, string>> = {
   'auto.step.inline': 'Contenuto scritto qui',
   'auto.step.editEmail': 'Modifica email',
   'auto.step.emailTitle': "Contenuto dell'email",
-  'auto.step.previewHtml': 'HTML',
-  'auto.step.previewText': 'Testo',
   'auto.step.useDefaultWindow': "Usa la fascia di invio dell'automazione",
   'auto.step.tags': 'Tag',
   'auto.step.title': 'Titolo',

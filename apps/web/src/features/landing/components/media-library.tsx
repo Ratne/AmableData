@@ -11,6 +11,7 @@ import { useContext, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
 import type { MediaFile } from '../api/types';
+import { emailImageFile } from '../lib/email-image';
 import { PreviewMediaBase } from '../lib/preview-policy';
 import { useCursorQuery } from '../../../lib/feature-hooks';
 
@@ -22,7 +23,7 @@ const isVideo = (type: string) => (MEDIA_VIDEO_TYPES as readonly string[]).inclu
  * Upload shared by the library dialog and the inline "upload" buttons.
  * `kind`: what the field takes (videos never land in image fields and vice versa).
  */
-function useMediaUpload(kind: 'image' | 'video'): { upload: (file: File) => Promise<MediaFile | null>; uploading: boolean } {
+function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (file: File) => Promise<MediaFile | null>; uploading: boolean } {
   const { t } = useI18n();
   const { slug, api } = useLanding();
   const queryClient = useQueryClient();
@@ -39,7 +40,7 @@ function useMediaUpload(kind: 'image' | 'video'): { upload: (file: File) => Prom
     }
     setUploading(true);
     try {
-      const created = await api.media.upload(file);
+      const created = await api.media.upload(forEmail ? await emailImageFile(file) : file);
       await queryClient.invalidateQueries({ queryKey: landingKeys.media(slug) });
       return created;
     } catch (error) {
@@ -59,21 +60,24 @@ function formatSize(bytes: number): string {
 }
 
 /** Tenant media library: upload (PUT /media), pick, delete. Shows only the `kind` the field takes. */
-function MediaLibraryDialog({
+export function MediaLibraryDialog({
   onClose,
   onSelect,
   kind,
+  forEmail = false,
 }: {
   onClose: () => void;
   onSelect: (file: MediaFile) => void;
   kind: 'image' | 'video';
+  /** New uploads become a format every mail client shows. */
+  forEmail?: boolean;
 }) {
   const { t } = useI18n();
   const { slug, api } = useLanding();
   const { can } = usePermissions();
   const queryClient = useQueryClient();
   const fileRef = useRef<HTMLInputElement>(null);
-  const { upload, uploading } = useMediaUpload(kind);
+  const { upload, uploading } = useMediaUpload(kind, forEmail);
   const [filter, setFilter] = useState('');
   const media = useCursorQuery({
     queryKey: landingKeys.media(slug),
@@ -206,6 +210,7 @@ export function MediaInput({
   onChange,
   disabled,
   video,
+  forEmail = false,
 }: {
   id?: string;
   value: string;
@@ -213,13 +218,15 @@ export function MediaInput({
   disabled?: boolean;
   /** The field takes an MP4/WebM video (background video, Video widget file). */
   video?: boolean;
+  /** New uploads become a format every mail client shows. */
+  forEmail?: boolean;
 }) {
   const { t } = useI18n();
   const mediaBase = useContext(PreviewMediaBase);
   const previewUrl = mediaBase === undefined ? value : workspacePreviewMedia(mediaBase)(value);
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const { upload, uploading } = useMediaUpload(video ? 'video' : 'image');
+  const { upload, uploading } = useMediaUpload(video ? 'video' : 'image', forEmail);
   return (
     <div className="grid gap-1.5">
       <div className="flex items-center gap-1.5">
@@ -267,6 +274,7 @@ export function MediaInput({
       {open ? (
         <MediaLibraryDialog
           kind={video ? 'video' : 'image'}
+          forEmail={forEmail}
           onClose={() => setOpen(false)}
           onSelect={(file) => {
             onChange(file.url);

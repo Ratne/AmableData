@@ -101,7 +101,7 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.versions.restored': 'Versione ripristinata nella bozza',
 
   'landing.media.title': 'Libreria media',
-  'landing.media.description': 'Immagini condivise da tutte le landing page (fino a 10 MB l’una).',
+  'landing.media.description': 'Immagini condivise da landing page ed email (fino a 10 MB l’una).',
   'landing.media.filter': 'Filtra per nome',
   'landing.media.upload': 'Carica',
   'landing.media.library': 'Libreria',

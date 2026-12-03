@@ -195,11 +195,36 @@ export const sendSingleEmailResponseSchema = z.object({
 
 export const SENDING_STATES = ['verified', 'unverified', 'dev_override'] as const;
 
+/** Longest template or snippet body, as JSON. */
+export const EMAIL_BODY_MAX_CHARS = 512 * 1024;
+
+/** Fonts that mail clients have installed: web fonts do not load in most of them. */
+export const EMAIL_BRAND_FONTS = ['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times'] as const;
+
+const brandColor = (description: string) =>
+  z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe(`${description} Six-digit hex.`);
+
+/** Look of every email of the workspace; an omitted or null field keeps the default. */
+export const emailBrandSchema = z.strictObject({
+  primary_color: brandColor('Links and blocks colored `primary`.'),
+  soft_color: brandColor('Blocks colored `soft`, a light background.'),
+  button_color: brandColor('Button background.'),
+  button_text_color: brandColor('Button text.'),
+  button_radius: z.number().int().min(0).max(40).nullable().optional().describe('Button corner radius in pixels.'),
+  page_color: brandColor('Background around the email.'),
+  text_color: brandColor('Text.'),
+  font: z.enum(EMAIL_BRAND_FONTS).nullable().optional(),
+  logo_url: z.url({ protocol: /^https?$/ }).max(2048).regex(/^[^{}]*$/, 'no Liquid').nullable().optional().describe('Public image address, for images with `logo: true`.'),
+  logo_width: z.number().int().min(24).max(536).nullable().optional().describe('Logo width in pixels.'),
+});
+export type EmailBrandInput = z.infer<typeof emailBrandSchema>;
+
 export const emailSettingsSchema = z.object({
   from_name: z.string().nullable(),
   from_email: z.string().nullable(),
   reply_to: z.string().nullable(),
   physical_address: z.string().nullable(),
+  brand: emailBrandSchema.nullable(),
   timezone: z.string(),
   rate_per_minute: z.number().int(),
   /** The managed plan sets `rate_per_minute` (its hourly cap / 60); updates of it are rejected with 422 `rate_managed`. */
@@ -249,6 +274,10 @@ export const updateEmailSettingsSchema = z.strictObject({
   from_email: emailAddressSchema.nullable().optional().describe('Default sender address, on a verified sending domain.'),
   reply_to: emailAddressSchema.nullable().optional().describe('Default address for replies.'),
   physical_address: optText(500).describe('Postal address printed in the marketing email footer.'),
+  brand: emailBrandSchema
+    .nullable()
+    .optional()
+    .describe('Replaces the whole email style; null restores the defaults. Applies at once, also to scheduled and automatic emails.'),
   timezone: z.string().min(1).max(64).optional().describe('IANA time zone used for scheduling and rendering dates.'),
   rate_per_minute: z.number().int().min(1).max(10_000).optional().describe('Sending rate per minute for self-hosted workspaces. Managed plans set this automatically.'),
 });

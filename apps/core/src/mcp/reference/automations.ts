@@ -681,6 +681,7 @@ export const automationValidationCodes = {
   invalid_time_zone: 'Choose a recognized IANA zone. Timer and goal settings also support tenant.',
   empty_sequence: 'Add steps or remove the empty sequence.',
   invalid_date: 'Use an existing calendar date in YYYY-MM-DD format.',
+  email_too_large: 'Save the email as a template and set template_id instead of an inline body.',
   email_content_missing: 'Provide a template ID or both subject and rich text body.',
   increment_not_number: 'Use a number for an increment.',
   url_blocked: 'Use a workspace-approved public HTTPS destination.',

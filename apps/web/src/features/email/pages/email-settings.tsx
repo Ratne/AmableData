@@ -1,4 +1,4 @@
-import type { EmailSettings } from '@amable/api-types';
+import type { EmailBrandInput, EmailSettings } from '@amable/api-types';
 import type { MessageKey } from '@amable/i18n';
 import { DashboardButton, PageBody, PageToolbar, usePageChrome } from '@amable/ui';
 import { Alert, AlertDescription, AlertTitle } from '@amable/ui/ui/alert';
@@ -13,6 +13,7 @@ import { Globe, Save, ShieldAlert } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from '../api';
+import { BrandCard } from '../brand-card';
 import { CapacityNotice } from '../components';
 import { blockText, percent } from '../format';
 
@@ -29,9 +30,16 @@ export function EmailSettingsPage() {
   usePageChrome({ title: t('email.settings.title') });
   const settings = useQuery({ queryKey: emailKeys.settings(slug), queryFn: api.settings.get });
   const [form, setForm] = useState({ from_name: '', from_email: '', reply_to: '', physical_address: '', timezone: 'UTC', rate: '600' });
+  const [brand, setBrand] = useState<EmailBrandInput>({});
+  const stored = settings.data;
+  // A refetch brings new counters, not new settings: the edits in progress stay.
+  const saved = JSON.stringify(
+    stored && [stored.from_name, stored.from_email, stored.reply_to, stored.physical_address, stored.timezone, stored.rate_per_minute, stored.brand],
+  );
   useEffect(() => {
     const s = settings.data;
     if (s === undefined) return;
+    setBrand(s.brand ?? {});
     setForm({
       from_name: s.from_name ?? '',
       from_email: s.from_email ?? '',
@@ -40,7 +48,8 @@ export function EmailSettingsPage() {
       timezone: s.timezone,
       rate: String(s.rate_per_minute),
     });
-  }, [settings.data]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved]);
   const rateManaged = settings.data?.rate_managed === true;
   const rateDedicated = settings.data?.rate_dedicated === true;
   const save = useEmailMutation({
@@ -51,6 +60,7 @@ export function EmailSettingsPage() {
         reply_to: form.reply_to || null,
         physical_address: form.physical_address || null,
         timezone: form.timezone,
+        brand,
         ...(rateManaged ? {} : { rate_per_minute: Number(form.rate) || 600 }),
       }),
     invalidate: [emailKeys.settings(slug)],
@@ -211,6 +221,7 @@ export function EmailSettingsPage() {
             </CardContent>
           </Card>
         </div>
+        <BrandCard value={brand} onChange={setBrand} disabled={!editable} />
       </PageBody>
     </>
   );

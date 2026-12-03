@@ -7,9 +7,9 @@ import {
 } from './liquid';
 import { sanitizeEmailHtml } from './sanitize';
 import { EMAIL_NODES, type TiptapDocument, type TiptapNode } from './schema';
-import { serializeHtml } from './serialize-html';
+import { addPhoneStyle, serializeHtml } from './serialize-html';
 import { serializeText, tidyText } from './serialize-text';
-import { DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
+import { brandTheme, DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
 
 export * from './schema';
 export { EMAIL_DOCUMENT_REFERENCE } from './reference';
@@ -18,7 +18,17 @@ export { stripExternalEmailResources } from './resources';
 export * from './liquid-syntax';
 export * from './liquid-builders';
 export * from './liquid-analysis';
-export { DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
+export {
+  brandTheme,
+  buttonColors,
+  DEFAULT_EMAIL_THEME,
+  EMAIL_FONTS,
+  isUnsetButton,
+  type EmailBrand,
+  type EmailFont,
+  type EmailTheme,
+} from './theme';
+export { columnBox, columnsGap, columnShares, sectionBox } from './layout';
 export { sanitizeEmailHtml } from './sanitize';
 export type { LiquidSandboxOptions } from './liquid';
 
@@ -43,6 +53,7 @@ export interface CompileEmailOptions {
   /** Subject line; may contain Liquid output tags. */
   readonly subject?: string;
   readonly lang?: string;
+  /** Workspace style (`brandTheme`); the document's own `theme` attribute wins over it. */
   readonly theme?: Partial<EmailTheme>;
   /**
    * Marketing email must carry an unsubscribe link. When true (default) and the
@@ -92,7 +103,11 @@ export function compileEmail(
   const requireUnsubscribe = options.requireUnsubscribe ?? true;
   const unsubscribeLabel = options.unsubscribeLabel ?? 'Unsubscribe';
   const footerAddress = options.footerAddress?.trim() || null;
-  const theme: EmailTheme = { ...DEFAULT_EMAIL_THEME, ...options.theme };
+  const theme: EmailTheme = {
+    ...DEFAULT_EMAIL_THEME,
+    ...options.theme,
+    ...brandTheme(doc.attrs?.['theme']),
+  };
 
   let blocks: readonly TiptapNode[] = doc.content ?? [];
   if (requireUnsubscribe && !hasTopLevelFooter(blocks)) {
@@ -159,7 +174,7 @@ export function createRecipientRenderer(
       ]);
       return {
         subject: renderedSubject.replace(/[\r\n]+/g, ' ').trim(),
-        html: sanitizeEmailHtml(renderedHtml),
+        html: addPhoneStyle(sanitizeEmailHtml(renderedHtml)),
         text: tidyText(renderedText),
       };
     },

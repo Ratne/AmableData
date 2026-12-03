@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { consumeEmailMessages, type QueueMessageLike } from '../../src/email/consumer';
 import { backoffSeconds, MAX_SEND_ATTEMPTS, type SendOutcome } from '../../src/email/pipeline';
 import { setSetting, WARMUP_CAPS } from '../../src/email/settings';
-import { configureSender, createMailWorld, SECRET, sendRequest, TENANT_ID } from './helpers';
+import { configureSender, createMailWorld, sampleDoc, SECRET, sendRequest, TENANT_ID } from './helpers';
 
 async function process(world: ReturnType<typeof createMailWorld>, ids: string[], contactId: string) {
   return world.op('send.process', {
@@ -255,6 +255,64 @@ describe('send pipeline', () => {
       batch: [{ request: sendRequest(tokyoContact, { id: 'tz-contact', content: { ...sendRequest(tokyoContact).content, subject } }), queueAttempts: 1 }],
     });
     expect(world.provider.sent.at(-1)?.subject).toBe('09:00 01/12 16:00 16:00 09:00');
+  });
+
+  it('applies the workspace brand at once to inline, template and broadcast emails', async () => {
+    const world = createMailWorld();
+    await configureSender(world);
+    const contactId = world.contact({});
+    const template = await world.op('templates.create', { name: 'T', subject: 'S', body: sampleDoc() as never, createdBy: 'user_owner' });
+    const broadcast = await world.op('broadcasts.create', {
+      name: 'B',
+      subject: 'S',
+      body: sampleDoc() as never,
+      createdBy: 'user_owner',
+      track_opens: false,
+    });
+    const content = sendRequest(contactId).content;
+    const html = async (id: string) => {
+      const before = world.provider.sent.length;
+      const requests = [
+        sendRequest(contactId, { id: `${id}-inline` }),
+        sendRequest(contactId, { id: `${id}-template`, content: { ...content, body: null, templateId: template.id } }),
+        sendRequest(contactId, {
+          id: `${id}-broadcast`,
+          content: { ...content, body: null },
+          source: { type: 'broadcast', broadcastId: broadcast.id },
+        }),
+      ];
+      await world.op('send.process', { batch: requests.map((request) => ({ request, queueAttempts: 1 })) });
+      const sent = world.provider.sent.slice(before).map((email) => email.html);
+      expect(sent).toHaveLength(3);
+      return sent;
+    };
+
+    for (const out of await html('plain')) expect(out).toContain('background-color: #2563eb');
+    await world.op('settings.update', { brand: { button_color: '#c2410c', font: 'georgia', logo_url: null } });
+    expect((await world.op('settings.get', {})).brand).toEqual({ button_color: '#c2410c', font: 'georgia' });
+    for (const out of await html('brand')) {
+      expect(out).toContain('background-color: #c2410c');
+      expect(out).toContain('Georgia');
+      expect(out).not.toContain('background-color: #2563eb');
+    }
+    await world.op('settings.update', { brand: null });
+    expect((await world.op('settings.get', {})).brand).toBeNull();
+    for (const out of await html('reset')) expect(out).toContain('background-color: #2563eb');
+  });
+
+  it('refuses a single email that does not fit in the queue', async () => {
+    const world = createMailWorld();
+    const contactId = world.contact({});
+    const body = (length: number) => ({
+      type: 'doc' as const,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'è'.repeat(length) }] }],
+    });
+    const send = (length: number) =>
+      world.op('messages.sendSingle', { contactId, userId: 'user_owner', data: { subject: 'S', body: body(length) } });
+    await expect(send(60_000)).rejects.toThrow('email_too_large');
+    expect(world.queue).toHaveLength(0);
+    await send(50_000);
+    expect(world.queue).toHaveLength(1);
   });
 });
 

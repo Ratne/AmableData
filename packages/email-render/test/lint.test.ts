@@ -41,7 +41,6 @@ describe('email document lint', () => {
       image({ src: 'https://example.test/image.png', alt: '{{ name }}' }),
     ],
     ['unknown_mark', [1, 0], paragraph({ ...text('marked'), marks: [{ type: 'madeUp' }] })],
-    ['unsupported_mark', [1, 0], paragraph({ ...text('colored'), marks: [{ type: 'textStyle' }] })],
   ] as const)('reports error %s at the node path %j', (code, path, node) => {
     expect(lintEmailDocument(doc(paragraph(text('Hello')), node))).toContainEqual({
       code,

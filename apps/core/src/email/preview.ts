@@ -5,6 +5,7 @@ import {
   liquidIssue,
   liquidVariablePaths,
   stripExternalEmailResources,
+  type EmailBrand,
 } from '@amable/email-render';
 import { analyzeLiquidVariables, renderLiquidPreview } from './liquid';
 import { compileDocument, emailLinks } from './render';
@@ -20,6 +21,7 @@ interface PreviewEnvironment {
   readonly schemaPaths: readonly string[];
   readonly timezone: string;
   readonly footerAddress: string | null;
+  readonly brand: EmailBrand | null;
   readonly contextFor: (variables: readonly string[]) => Promise<Record<string, unknown>>;
   readonly isWorkspaceAsset: (url: string) => boolean;
   readonly restrictResources: boolean;
@@ -50,7 +52,7 @@ export async function renderEmailPreview(
 
   let compiled: ReturnType<typeof compileDocument>;
   try {
-    compiled = compileDocument({ ...document, footerAddress: env.footerAddress });
+    compiled = compileDocument({ ...document, footerAddress: env.footerAddress, brand: env.brand });
   } catch {
     // The lint errors already identify any known malformed node.
     if (!issues.some((issue) => issue.severity === 'error')) {

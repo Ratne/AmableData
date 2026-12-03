@@ -27,6 +27,7 @@ export interface TiptapDocument extends TiptapNode {
 export const EMAIL_NODES = {
   button: 'emailButton',
   spacer: 'emailSpacer',
+  section: 'emailSection',
   columns: 'emailColumns',
   column: 'emailColumn',
   header: 'emailHeader',
@@ -43,12 +44,48 @@ export const LIQUID_NODES = {
 
 export type ButtonAlign = 'left' | 'center' | 'right';
 
+/**
+ * Colors in the attributes below are hex or rgb(a), or a brand color by name
+ * (`primary`, `soft`, `button`), which follows later changes of the brand.
+ * Every attribute is optional: an absent one renders as it did before it existed.
+ */
 export interface EmailButtonAttrs {
   readonly label: string;
   readonly href: string;
   readonly align: ButtonAlign;
-  readonly backgroundColor: string;
-  readonly textColor: string;
+  /** Null: the button colors of the brand. */
+  readonly backgroundColor: string | null;
+  readonly textColor: string | null;
+  /** Pixels; null: the radius of the brand. */
+  readonly borderRadius: number | null;
+  readonly size: 'small' | 'medium' | 'large';
+  readonly fullWidth: boolean;
+}
+
+export interface EmailSectionAttrs {
+  /** `full`: the background spans the window; `content`: only the content width. */
+  readonly width: 'content' | 'full';
+  readonly backgroundColor: string | null;
+  readonly textColor: string | null;
+  readonly paddingTop: number;
+  readonly paddingBottom: number;
+  readonly paddingX: number;
+  /** Pixels, `content` width only. */
+  readonly borderRadius: number;
+}
+
+export interface EmailColumnsAttrs {
+  /** Relative column widths, one per column; null: equal. */
+  readonly widths: readonly number[] | null;
+  readonly gap: number;
+  /** One column under the other on phones. */
+  readonly stack: boolean;
+}
+
+export interface EmailColumnAttrs {
+  readonly backgroundColor: string | null;
+  readonly padding: number;
+  readonly borderRadius: number;
 }
 
 export interface EmailSpacerAttrs {

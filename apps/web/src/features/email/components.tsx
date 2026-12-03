@@ -1,5 +1,7 @@
 import type { Contact } from '@amable/api-types';
 import { defaultLiquidFields, EmailPreview, type JSONContent, type LiquidFieldGroup } from '@amable/editor';
+import { compileEmail, type TiptapDocument } from '@amable/email-render';
+import { toast } from '@amable/ui';
 import { Alert, AlertDescription, AlertTitle } from '@amable/ui/ui/alert';
 import { Button } from '@amable/ui/ui/button';
 import { Checkbox } from '@amable/ui/ui/checkbox';
@@ -16,11 +18,12 @@ import { Label } from '@amable/ui/ui/label';
 import { Tabs, TabsList, TabsTrigger } from '@amable/ui/ui/tabs';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Clock, Monitor, Send, Smartphone, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Clock, Copy, Monitor, Send, Smartphone, X } from 'lucide-react';
+import { useEffect, useMemo, useState, type ComponentProps } from 'react';
 import { useI18n } from '../../i18n';
 import { useMe } from '../../lib/api';
 import { emailKeys, useEmailApi, useEmailMutation } from './api';
+import { useBrandTheme } from './editor-props';
 import { blockText, contactLabel } from './format';
 
 /**
@@ -139,24 +142,27 @@ const SAMPLE_CONTEXT = {
   snippets: {},
 };
 
+/** Gmail hides what comes after about 102 KB. */
+const GMAIL_CLIP_BYTES = 100 * 1024;
+
+type PreviewView = 'html' | 'text' | 'code';
+
 /** Live preview of the email as a sample or a real contact receives it. */
-export function EmailPreviewPanel({
+function EmailPreviewPanel({
   doc,
   subject,
   contact,
   onContactChange,
-  deviceToggle = false,
 }: {
   doc: JSONContent;
   subject: string;
   contact: Contact | null;
   onContactChange: (contact: Contact | null) => void;
-  /** Desktop / mobile width switch for the HTML view. */
-  deviceToggle?: boolean;
 }) {
   const { t, locale } = useI18n();
   const { slug, api } = useEmailApi();
-  const [view, setView] = useState<'html' | 'text'>('html');
+  const theme = useBrandTheme();
+  const [view, setView] = useState<PreviewView>('html');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
   const settings = useQuery({ queryKey: emailKeys.settings(slug), queryFn: api.settings.get, staleTime: 30_000 });
   const context = useQuery({
@@ -168,12 +174,21 @@ export function EmailPreviewPanel({
     () => ({
       subject,
       lang: locale,
+      theme,
       unsubscribeLabel: t('editor.unsubscribeDefault'),
       ...(settings.data?.physical_address ? { footerAddress: settings.data.physical_address } : {}),
       ...(settings.data?.timezone ? { timezone: settings.data.timezone } : {}),
     }),
-    [locale, settings.data?.physical_address, settings.data?.timezone, subject, t],
+    [locale, settings.data?.physical_address, settings.data?.timezone, subject, t, theme],
   );
+  const html = useMemo(() => {
+    try {
+      return compileEmail(doc as TiptapDocument, options).htmlTemplate;
+    } catch {
+      return ''; // EmailPreview shows the error
+    }
+  }, [doc, options]);
+  const bytes = new Blob([html]).size;
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -182,7 +197,7 @@ export function EmailPreviewPanel({
           <ContactPicker value={contact} onChange={onContactChange} />
         </div>
         <div className="flex flex-wrap gap-2">
-          {deviceToggle && view === 'html' ? (
+          {view === 'html' ? (
             <Tabs value={device} onValueChange={(value) => setDevice(value === 'mobile' ? 'mobile' : 'desktop')}>
               <TabsList>
                 <TabsTrigger value="desktop" aria-label={t('email.preview.desktop')}>
@@ -196,30 +211,71 @@ export function EmailPreviewPanel({
               </TabsList>
             </Tabs>
           ) : null}
-          <Tabs value={view} onValueChange={(value) => setView(value === 'text' ? 'text' : 'html')}>
+          {view === 'code' ? (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void navigator.clipboard.writeText(html).then(() => toast.success(t('email.preview.copied')))}
+            >
+              <Copy aria-hidden />
+              {t('email.preview.copy')}
+            </Button>
+          ) : null}
+          <Tabs value={view} onValueChange={(value) => setView(value as PreviewView)}>
             <TabsList>
-              <TabsTrigger value="html">{t('email.preview.html')}</TabsTrigger>
+              <TabsTrigger value="html">{t('email.preview.email')}</TabsTrigger>
               <TabsTrigger value="text">{t('email.preview.text')}</TabsTrigger>
+              <TabsTrigger value="code">{t('email.preview.html')}</TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
       </div>
-      <div
-        className={
-          deviceToggle && device === 'mobile' && view === 'html'
-            ? 'mx-auto w-[375px] max-w-full overflow-hidden rounded-[1.5rem] border-8 border-(--obsidian-dashboard-shell-muted)'
-            : 'w-full'
-        }
-        data-device={deviceToggle ? device : undefined}
-      >
-        <EmailPreview
-          doc={doc}
-          context={contact !== null && context.data ? context.data.context : SAMPLE_CONTEXT}
-          options={options}
-          view={view}
-        />
-      </div>
+      {bytes > GMAIL_CLIP_BYTES ? (
+        <p className="text-sm text-amber-600" role="status">
+          {t('email.preview.tooLarge', { size: Math.round(bytes / 1024) })}
+        </p>
+      ) : null}
+      {view === 'code' ? (
+        <pre className="max-h-[70vh] overflow-auto rounded-lg border p-3 text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {html}
+        </pre>
+      ) : (
+        <div
+          className={
+            device === 'mobile' && view === 'html'
+              ? 'mx-auto w-[375px] max-w-full overflow-hidden rounded-[1.5rem] border-8 border-(--obsidian-dashboard-shell-muted)'
+              : 'w-full'
+          }
+          data-device={device}
+        >
+          <EmailPreview
+            doc={doc}
+            context={contact !== null && context.data ? context.data.context : SAMPLE_CONTEXT}
+            options={options}
+            view={view}
+          />
+        </div>
+      )}
     </div>
+  );
+}
+
+/** The preview behind the button of the email editors, so the canvas keeps the whole width. */
+export function EmailPreviewDialog({
+  open,
+  onOpenChange,
+  ...preview
+}: { open: boolean; onOpenChange: (open: boolean) => void } & ComponentProps<typeof EmailPreviewPanel>) {
+  const { t } = useI18n();
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-h-[94dvh] w-[min(900px,96vw)] max-w-none overflow-y-auto sm:max-w-none">
+        <DialogHeader>
+          <DialogTitle>{t('email.preview.title')}</DialogTitle>
+        </DialogHeader>
+        <EmailPreviewPanel {...preview} />
+      </DialogContent>
+    </Dialog>
   );
 }
 

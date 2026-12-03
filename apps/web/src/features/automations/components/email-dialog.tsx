@@ -1,5 +1,5 @@
-import type { StepOf } from '@amable/api-types';
-import { AmableEditor, defaultLiquidFields, EmailPreview, type JSONContent } from '@amable/editor';
+import type { Contact, StepOf } from '@amable/api-types';
+import { AmableEditor, defaultLiquidFields, type JSONContent } from '@amable/editor';
 import { Button } from '@amable/ui/ui/button';
 import {
   Dialog,
@@ -9,29 +9,20 @@ import {
   DialogTitle,
 } from '@amable/ui/ui/dialog';
 import { Input } from '@amable/ui/ui/input';
-import { Tabs, TabsList, TabsTrigger } from '@amable/ui/ui/tabs';
+import { Eye } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { editorLabels } from '../../../lib/labels';
 import { useCustomFields } from '../../crm/api/hooks';
+import { EmailPreviewDialog } from '../../email/components';
+import { useBrandTheme, useImagePicker } from '../../email/editor-props';
 import { Field } from './form-bits';
 
 type EmailStep = StepOf<'send_email'>;
 
-const SAMPLE_CONTEXT = {
-  contact: {
-    first_name: 'Ada',
-    last_name: 'Lovelace',
-    email: 'ada@example.com',
-    tags: ['VIP'],
-  },
-  owner: { name: 'Marco Rossi' },
-  unsubscribe_url: 'https://example.com/unsubscribe',
-};
-
 /**
- * Inline email of a sequence step: the shared editor in email mode next to
- * the rendered preview (same pipeline as the sending worker).
+ * Inline email of a sequence step: the shared editor in email mode, with the
+ * rendered preview (same pipeline as the sending worker) behind a button.
  */
 export function EmailDialog({
   step,
@@ -52,16 +43,15 @@ export function EmailDialog({
   const [doc, setDoc] = useState<JSONContent>(
     (step.body as JSONContent | undefined) ?? { type: 'doc', content: [{ type: 'paragraph' }] },
   );
-  const [view, setView] = useState<'html' | 'text'>('html');
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [contact, setContact] = useState<Contact | null>(null);
+  const theme = useBrandTheme();
+  const { pickImage, imagePicker } = useImagePicker();
   const labels = useMemo(() => editorLabels(t), [t]);
   const custom = useCustomFields('contacts');
   const fields = useMemo(
     () => defaultLiquidFields(custom.fields.map((f) => ({ key: f.key, label: f.label }))),
     [custom.fields],
-  );
-  const options = useMemo(
-    () => ({ subject, lang: locale, unsubscribeLabel: t('editor.unsubscribeDefault') }),
-    [subject, locale, t],
   );
 
   return (
@@ -70,8 +60,8 @@ export function EmailDialog({
         <DialogHeader>
           <DialogTitle>{t('auto.step.emailTitle')}</DialogTitle>
         </DialogHeader>
-        <div className="grid min-h-0 flex-1 gap-4 overflow-auto lg:grid-cols-2">
-          <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto">
+          <div className="grid gap-3 md:grid-cols-2">
             <Field label={t('auto.step.subject')}>
               <Input
                 value={subject}
@@ -86,29 +76,26 @@ export function EmailDialog({
                 onChange={(e) => setPreheader(e.target.value)}
               />
             </Field>
-            <AmableEditor
-              key={`${step.id}-${locale}`}
-              mode="email"
-              value={doc}
-              onChange={setDoc}
-              editable={!disabled}
-              liquidFields={fields}
-              labels={labels}
-              unsubscribeLabel={t('editor.unsubscribeDefault')}
-              placeholder={t('editor.placeholder')}
-            />
           </div>
-          <div className="flex min-w-0 flex-col gap-2">
-            <Tabs value={view} onValueChange={(v) => setView(v as 'html' | 'text')}>
-              <TabsList>
-                <TabsTrigger value="html">{t('auto.step.previewHtml')}</TabsTrigger>
-                <TabsTrigger value="text">{t('auto.step.previewText')}</TabsTrigger>
-              </TabsList>
-            </Tabs>
-            <EmailPreview doc={doc} context={SAMPLE_CONTEXT} options={options} view={view} />
-          </div>
+          <AmableEditor
+            key={`${step.id}-${locale}`}
+            mode="email"
+            value={doc}
+            onChange={setDoc}
+            editable={!disabled}
+            liquidFields={fields}
+            theme={theme}
+            pickImage={pickImage}
+            labels={labels}
+            unsubscribeLabel={t('editor.unsubscribeDefault')}
+            placeholder={t('editor.placeholder')}
+          />
         </div>
         <DialogFooter>
+          <Button variant="outline" className="sm:mr-auto" onClick={() => setPreviewOpen(true)}>
+            <Eye aria-hidden />
+            {t('email.preview.title')}
+          </Button>
           <Button variant="outline" onClick={() => onOpenChange(false)}>
             {t('auto.cancel')}
           </Button>
@@ -130,6 +117,15 @@ export function EmailDialog({
             </Button>
           ) : null}
         </DialogFooter>
+        <EmailPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          doc={doc}
+          subject={subject}
+          contact={contact}
+          onContactChange={setContact}
+        />
+        {imagePicker}
       </DialogContent>
     </Dialog>
   );

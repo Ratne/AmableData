@@ -12,6 +12,7 @@ export type { JSONContent };
 
 export { AmableEditor, type AmableEditorProps } from './amable/amable-editor';
 export { EmailPreview, type EmailPreviewProps } from './amable/email-preview';
+export type { PickedImage, PickImage } from './amable/email-context';
 export type { EditorFeatures, UploadImage } from './amable/extensions';
 export {
   defaultLiquidFields,

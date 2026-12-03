@@ -1,6 +1,6 @@
-import type { EmailSettings, UpdateEmailSettingsInput } from '@amable/api-types';
+import type { EmailBrandInput, EmailSettings, UpdateEmailSettingsInput } from '@amable/api-types';
 import type { ProviderCapWindow } from '@amable/core';
-import { MailError, toIso, type MailDeps, type SendingState } from './context';
+import { MailError, parseJson, toIso, type MailDeps, type SendingState } from './context';
 
 /**
  * Tenant email settings (mail_meta key/value), warm-up cap, per-minute rate
@@ -32,6 +32,7 @@ type SettingKey =
   | 'from_email'
   | 'reply_to'
   | 'physical_address'
+  | 'brand'
   | 'timezone'
   | 'rate_per_minute'
   | 'warmup_started_at'
@@ -69,6 +70,12 @@ export function isValidTimeZone(tz: string): boolean {
 export function tenantTimeZone(deps: MailDeps): string {
   const tz = getSetting(deps, 'timezone');
   return tz !== null && isValidTimeZone(tz) ? tz : 'UTC';
+}
+
+/** Style of the workspace emails; null until someone sets it. */
+export function emailBrand(deps: MailDeps): EmailBrandInput | null {
+  const raw = getSetting(deps, 'brand');
+  return raw === null ? null : parseJson<EmailBrandInput | null>(raw, null);
 }
 
 /** The plan's rate when the managed offering sets one (`planRate`), else the workspace setting. */
@@ -334,6 +341,7 @@ export async function readSettings(deps: MailDeps): Promise<EmailSettings> {
     from_email: getSetting(deps, 'from_email'),
     reply_to: getSetting(deps, 'reply_to'),
     physical_address: getSetting(deps, 'physical_address'),
+    brand: emailBrand(deps),
     timezone: tenantTimeZone(deps),
     rate_per_minute: ratePerMinute(deps, planRate),
     rate_managed: planRate !== null,
@@ -380,6 +388,10 @@ export async function updateSettings(
     text('from_email', input.from_email === undefined ? undefined : (input.from_email?.toLowerCase() ?? null));
     text('reply_to', input.reply_to);
     text('physical_address', input.physical_address);
+    if (input.brand !== undefined) {
+      const set = Object.entries(input.brand ?? {}).filter(([, value]) => value !== null);
+      setSetting(deps, 'brand', set.length === 0 ? null : JSON.stringify(Object.fromEntries(set)));
+    }
     text('timezone', input.timezone);
     if (input.rate_per_minute !== undefined) setSetting(deps, 'rate_per_minute', String(input.rate_per_minute));
   });

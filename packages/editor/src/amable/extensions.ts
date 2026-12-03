@@ -17,7 +17,9 @@ import {
   EmailColumns,
   EmailFooter,
   EmailHeader,
+  EmailImage,
   EmailPreheader,
+  EmailSection,
   EmailSpacer,
   ImageWithLink,
 } from './extensions/email-nodes';
@@ -27,6 +29,8 @@ import {
   LiquidRaw,
   LiquidVariable,
 } from './extensions/liquid-nodes';
+import { EmailTargetExtension } from './extensions/email-target';
+import { EmailTextStyle } from './extensions/text-style';
 import type { LiquidFieldGroup } from './fields';
 import type { EditorLabels } from './labels';
 
@@ -65,7 +69,7 @@ export function createExtensions(features: EditorFeatures): AnyExtension[] {
     TaskList,
     TaskItem.configure({ nested: true }),
     Highlight.configure({ multicolor: true }),
-    ImageWithLink,
+    email ? EmailImage.configure({ labels }) : ImageWithLink,
     Typography,
     Superscript,
     Subscript,
@@ -91,6 +95,9 @@ export function createExtensions(features: EditorFeatures): AnyExtension[] {
       EmailDocument,
       EmailButton.configure({ labels }),
       EmailSpacer.configure({ labels }),
+      EmailTextStyle,
+      EmailTargetExtension.configure({ labels }),
+      EmailSection,
       EmailColumns,
       EmailColumn,
       EmailHeader.configure({ labels }),
@@ -105,7 +112,13 @@ export function createExtensions(features: EditorFeatures): AnyExtension[] {
     extensions.push(
       LiquidVariable.configure({ labels, fields }),
       LiquidCondition.configure({ labels, fields }),
-      LiquidBranch.configure({ labels, fields }),
+      (email
+        ? LiquidBranch.extend({ content: '(block | emailSection)+' })
+        : LiquidBranch
+      ).configure({
+        labels,
+        fields,
+      }),
       LiquidRaw.configure({ labels, fields }),
     );
   }

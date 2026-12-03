@@ -10,6 +10,7 @@ import {
   type ValidationResult,
 } from '@amable/api-types';
 import { validateAppInput, type AppInputSchema } from '@amable/core/apps';
+import { inlineEmailTooLarge } from '../email/inline-limit';
 import { automationEffects } from './effects';
 import { compileGraph } from './graph';
 import { isValidTimeZone, parseDate } from './time';
@@ -318,6 +319,14 @@ function validateStep(
           'email_content_missing',
           'an email step needs a template or a subject and a body',
           path,
+          nodeId,
+        );
+      } else if (step.template_id === undefined && inlineEmailTooLarge(step.body)) {
+        add(
+          'error',
+          'email_too_large',
+          'the email is too large for an automation step: save it as a template and use that',
+          `${path}.body`,
           nodeId,
         );
       }

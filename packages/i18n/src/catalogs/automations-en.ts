@@ -262,8 +262,6 @@ export const automationsEn = {
   'auto.step.inline': 'Content written here',
   'auto.step.editEmail': 'Edit email',
   'auto.step.emailTitle': 'Email content',
-  'auto.step.previewHtml': 'HTML',
-  'auto.step.previewText': 'Text',
   'auto.step.useDefaultWindow': 'Use the automation send window',
   'auto.step.tags': 'Tags',
   'auto.step.title': 'Title',

@@ -67,6 +67,7 @@ const mailOps = {
   'settings.timezone': (deps: MailDeps, _input: Record<string, never>) => ({
     timezone: settings.tenantTimeZone(deps),
     footerAddress: settings.getSetting(deps, 'physical_address'),
+    brand: settings.emailBrand(deps),
   }),
   'settings.update': settings.updateSettings,
   'settings.resume': async (deps: MailDeps, _input: Record<string, never>) => {

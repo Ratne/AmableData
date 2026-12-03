@@ -9,7 +9,6 @@ export interface EditorLabels {
   readonly alignLeft: string;
   readonly alignCenter: string;
   readonly alignRight: string;
-  readonly color: string;
   readonly textColor: string;
   readonly divider: string;
   readonly spacer: string;
@@ -54,6 +53,62 @@ export interface EditorLabels {
   readonly image: string;
   readonly remove: string;
   readonly unsupported: string;
+  readonly email: string;
+  readonly emailStyleHint: string;
+  readonly emailStyleReset: string;
+  readonly settings: string;
+  readonly section: string;
+  readonly columns: string;
+  readonly blockWidth: string;
+  readonly widthFull: string;
+  readonly widthContent: string;
+  readonly background: string;
+  readonly paddingTop: string;
+  readonly paddingBottom: string;
+  readonly paddingX: string;
+  readonly padding: string;
+  readonly radius: string;
+  readonly columnWidths: string;
+  readonly columnsEqual: string;
+  readonly columnsFirst: string;
+  readonly columnsMiddle: string;
+  readonly columnsLast: string;
+  readonly gap: string;
+  readonly stack: string;
+  readonly columnsBackground: string;
+  readonly imageUrl: string;
+  readonly imageChoose: string;
+  readonly imageAlt: string;
+  readonly imageLogo: string;
+  readonly size: string;
+  readonly sizeSmall: string;
+  readonly sizeMedium: string;
+  readonly sizeLarge: string;
+  readonly fullWidth: string;
+  readonly fontSize: string;
+  readonly fontSizeDefault: string;
+  readonly textBelow: string;
+  readonly moveUp: string;
+  readonly moveDown: string;
+  readonly duplicate: string;
+  readonly colorDefault: string;
+  readonly colorPrimary: string;
+  readonly colorSoft: string;
+  readonly colorButton: string;
+  readonly colorWhite: string;
+  readonly colorDark: string;
+  readonly colorCustom: string;
+  readonly pageColor: string;
+  readonly primaryColor: string;
+  readonly softColor: string;
+  readonly buttonColor: string;
+  readonly buttonTextColor: string;
+  readonly buttonRadius: string;
+  readonly font: string;
+  readonly fontBrand: string;
+  readonly fontSystem: string;
+  readonly rawEdit: string;
+  readonly rawPreview: string;
 }
 
 export const DEFAULT_EDITOR_LABELS: EditorLabels = {
@@ -66,7 +121,6 @@ export const DEFAULT_EDITOR_LABELS: EditorLabels = {
   alignLeft: 'Left',
   alignCenter: 'Center',
   alignRight: 'Right',
-  color: 'Color',
   textColor: 'Text color',
   divider: 'Divider',
   spacer: 'Spacer',
@@ -99,8 +153,8 @@ export const DEFAULT_EDITOR_LABELS: EditorLabels = {
     is_present: 'is not empty',
   },
   value: 'Value',
-  rawLiquid: 'Liquid code',
-  rawLiquidHint: 'Advanced: raw Liquid, rendered for each recipient.',
+  rawLiquid: 'HTML / Liquid',
+  rawLiquidHint: 'HTML and Liquid, rendered for each recipient.',
   fallback: 'Fallback',
   fallbackPlaceholder: 'Shown when the field is empty',
   noFields: 'No matching fields',
@@ -109,4 +163,61 @@ export const DEFAULT_EDITOR_LABELS: EditorLabels = {
   remove: 'Remove',
   unsupported:
     'This content uses blocks this version cannot edit. It is unchanged: a newer version of the app is needed to edit it.',
+  email: 'Email',
+  emailStyleHint:
+    'Uses the brand colors and font. Click a section, columns, an image or a button to change how it looks.',
+  emailStyleReset: 'Use the brand style',
+  settings: 'Settings',
+  section: 'Section',
+  columns: 'Columns',
+  blockWidth: 'Width',
+  widthFull: 'Full',
+  widthContent: 'Contained',
+  background: 'Background',
+  paddingTop: 'Space above',
+  paddingBottom: 'Space below',
+  paddingX: 'Space on the sides',
+  padding: 'Inner space',
+  radius: 'Corners',
+  columnWidths: 'Column widths',
+  columnsEqual: 'Equal',
+  columnsFirst: 'First wide',
+  columnsMiddle: 'Middle wide',
+  columnsLast: 'Last wide',
+  gap: 'Space between columns',
+  stack: 'On phones, put the columns one below the other',
+  columnsBackground: 'Column background',
+  imageUrl: 'Image address',
+  imageChoose: 'Choose an image',
+  imageAlt: 'Alternative text',
+  imageLogo: 'Use the brand logo',
+  size: 'Size',
+  sizeSmall: 'Small',
+  sizeMedium: 'Medium',
+  sizeLarge: 'Large',
+  fullWidth: 'As wide as the space available',
+  fontSize: 'Text size',
+  fontSizeDefault: 'Default',
+  textBelow: 'Add text below',
+  moveUp: 'Move up',
+  moveDown: 'Move down',
+  duplicate: 'Duplicate',
+  colorDefault: 'Default',
+  colorPrimary: 'Brand primary',
+  colorSoft: 'Brand light',
+  colorButton: 'Brand buttons',
+  colorWhite: 'White',
+  colorDark: 'Dark',
+  colorCustom: 'Another color',
+  pageColor: 'Page background',
+  primaryColor: 'Primary',
+  softColor: 'Light background',
+  buttonColor: 'Buttons',
+  buttonTextColor: 'Button text',
+  buttonRadius: 'Button corners',
+  font: 'Font',
+  fontBrand: 'Brand font',
+  fontSystem: 'System font',
+  rawEdit: 'Edit code',
+  rawPreview: 'Show preview',
 };

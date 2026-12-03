@@ -96,7 +96,7 @@ export const landingEn = {
   'landing.versions.restored': 'Version restored to the draft',
 
   'landing.media.title': 'Media library',
-  'landing.media.description': 'Images shared by all landing pages (up to 10 MB each).',
+  'landing.media.description': 'Images shared by landing pages and emails (up to 10 MB each).',
   'landing.media.filter': 'Filter by name',
   'landing.media.upload': 'Upload',
   'landing.media.library': 'Library',

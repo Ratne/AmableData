@@ -20,6 +20,7 @@ import {
   capacityHold,
   fromAddress,
   holdCapacity,
+  emailBrand,
   getSetting,
   pruneCounters,
   releaseSlot,
@@ -137,6 +138,7 @@ interface ResolvedContent {
 async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promise<ResolvedContent> {
   const c = request.content;
   const footerAddress = getSetting(deps, 'physical_address');
+  const brand = emailBrand(deps);
   const timezone = tenantTimeZone(deps);
   if (c.body !== null) {
     return {
@@ -144,6 +146,7 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
         body: c.body,
         subject: c.subject ?? '',
         footerAddress,
+        brand,
         transactional: request.source.type === 'transactional',
         timezone,
       }),
@@ -163,6 +166,7 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
           body: parseJson<Record<string, unknown>>(broadcast.body, {}),
           subject: broadcast.subject,
           footerAddress,
+          brand,
           timezone,
         }),
         fromName: broadcast.from_name,

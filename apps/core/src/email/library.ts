@@ -8,15 +8,14 @@ import type {
   UpdateEmailTemplateInput,
   UpdateSnippetInput,
 } from '@amable/api-types';
+import { EMAIL_BODY_MAX_CHARS } from '@amable/api-types';
 import type { CompiledEmail } from '@amable/email-render';
 import { decodeCursor, encodeCursor, type MailDeps, MailError, notFound, parseJson, toIso } from './context';
 import { compileDocument, rendererFor, type CompiledContent } from './render';
-import { getSetting, tenantTimeZone } from './settings';
+import { emailBrand, getSetting, tenantTimeZone } from './settings';
 import { sha256Hex } from '@amable/auth';
 
 /** Templates (Tiptap JSON + compiled HTML cache) and Dynamic Content snippets. */
-
-const MAX_BODY_BYTES = 512 * 1024;
 
 interface TemplateRow {
   id: string;
@@ -37,7 +36,7 @@ interface TemplateRow {
 
 function assertBodySize(body: unknown): string {
   const json = JSON.stringify(body);
-  if (json.length > MAX_BODY_BYTES) {
+  if (json.length > EMAIL_BODY_MAX_CHARS) {
     throw new MailError('payload_too_large', 413, 'email body exceeds 512 KB');
   }
   return json;
@@ -72,14 +71,21 @@ function getTemplateRow(deps: MailDeps, id: string): TemplateRow {
 }
 
 /** Hash of everything the compiled output depends on. */
-async function templateHash(deps: MailDeps, body: string, subject: string): Promise<string> {
-  return sha256Hex(JSON.stringify([body, subject, getSetting(deps, 'physical_address') ?? '']));
+async function templateHash(
+  row: Pick<TemplateRow, 'body' | 'subject'>,
+  address: string | null,
+  brand: ReturnType<typeof emailBrand>,
+): Promise<string> {
+  return sha256Hex(JSON.stringify([row.body, row.subject, address ?? '', ...(brand === null ? [] : [brand])]));
 }
 
 /** Compiles and stores the HTML cache; invalid content is reported, the draft is still saved. */
 async function refreshCompiled(deps: MailDeps, id: string): Promise<void> {
   const row = getTemplateRow(deps, id);
-  const hash = await templateHash(deps, row.body, row.subject);
+  // Read once: a change while the hash is computed must not be stored under it.
+  const footerAddress = getSetting(deps, 'physical_address');
+  const brand = emailBrand(deps);
+  const hash = await templateHash(row, footerAddress, brand);
   if (row.body_hash !== hash) {
     deps.db.run(`UPDATE mail_templates SET body_hash = ? WHERE id = ?`, hash, id);
   }
@@ -88,7 +94,8 @@ async function refreshCompiled(deps: MailDeps, id: string): Promise<void> {
     compiled = compileDocument({
       body: parseJson<Record<string, unknown>>(row.body, {}),
       subject: row.subject,
-      footerAddress: getSetting(deps, 'physical_address'),
+      footerAddress,
+      brand,
     });
   } catch {
     deps.db.run(`UPDATE mail_templates SET compiled_hash = NULL WHERE id = ?`, id);
@@ -205,13 +212,14 @@ export async function loadTemplateContent(
   subjectOverride: string | null,
 ): Promise<ResolvedTemplate> {
   let row = getTemplateRow(deps, id);
-  const hash = await templateHash(deps, row.body, row.subject);
+  let hash = await templateHash(row, getSetting(deps, 'physical_address'), emailBrand(deps));
   if (row.compiled_hash !== hash) {
     await refreshCompiled(deps, id);
     row = getTemplateRow(deps, id);
     if (row.compiled_hash === null) {
       throw new MailError('invalid_content', 422, `template ${id} does not compile`);
     }
+    hash = row.compiled_hash;
   }
   const compiled: CompiledEmail = {
     htmlTemplate: row.compiled_html ?? '',

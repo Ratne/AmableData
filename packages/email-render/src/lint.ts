@@ -1,4 +1,4 @@
-import { acceptsEmailImage, acceptsEmailLink, attrString } from './attrs';
+import { acceptsEmailImage, acceptsEmailLink, attrBoolean, attrString } from './attrs';
 import { containsLiquidDelimiters, isValidFilter, isValidPath } from './liquid-syntax';
 import { EMAIL_DOCUMENT_REFERENCE } from './reference';
 import { emailImageSources } from './resources';
@@ -82,6 +82,8 @@ export function lintEmailDocument(doc: unknown, options: LintOptions = {}): Emai
     path: readonly number[],
     parent: string | null,
     inFooter: boolean,
+    /** Directly in the document, or in conditions that are: where sections can go. */
+    topLevel: boolean,
   ) {
     const type = isRecord(value) ? value.type : undefined;
     if (!isRecord(value) || typeof type !== 'string' || !Object.hasOwn(nodes, type)) {
@@ -106,8 +108,18 @@ export function lintEmailDocument(doc: unknown, options: LintOptions = {}): Emai
         'Put the header, footer and preheader directly in the document.',
       );
     }
+    if (type === EMAIL_NODES.section && !topLevel) {
+      add(
+        'nested_section',
+        'error',
+        path,
+        'Put sections directly in the document or in a top-level condition.',
+      );
+    }
     if (type === EMAIL_NODES.footer && path.length === 1) hasFooter = true;
     const footer = inFooter || type === EMAIL_NODES.footer;
+    const conditional =
+      type === 'doc' || type === LIQUID_NODES.condition || type === LIQUID_NODES.branch;
 
     const children = Array.isArray(value.content) ? value.content : [];
     if (value.content !== undefined && !Array.isArray(value.content)) {
@@ -160,7 +172,9 @@ export function lintEmailDocument(doc: unknown, options: LintOptions = {}): Emai
       }
       case 'image': {
         const src = attrString(node, 'src').trim();
-        if (!acceptsEmailImage(src)) {
+        if (src === '' && attrBoolean(node, 'logo')) {
+          // The workspace logo: nothing to check here.
+        } else if (!acceptsEmailImage(src)) {
           add('invalid_image', 'warning', path, 'Use an HTTP(S) image source or a Liquid output.');
         } else {
           if (!footer) hasContent = true;
@@ -209,9 +223,6 @@ export function lintEmailDocument(doc: unknown, options: LintOptions = {}): Emai
           continue;
         }
         const markEntry = marks[mark.type]!;
-        if (markEntry.editor === false) {
-          add('unsupported_mark', 'error', path, 'This mark is supported by the renderer only.');
-        }
         const markAttrs = isRecord(mark.attrs) ? mark.attrs : {};
         checkAttrs(markAttrs, markEntry, path);
         if (mark.type === 'link')
@@ -219,11 +230,11 @@ export function lintEmailDocument(doc: unknown, options: LintOptions = {}): Emai
       }
     }
     children.forEach((child: unknown, index: number) =>
-      visit(child, [...path, index], type, footer),
+      visit(child, [...path, index], type, footer, topLevel && conditional),
     );
   }
 
-  visit(doc, [], null, false);
+  visit(doc, [], null, false, true);
   if (options.subject !== undefined && options.subject.trim() === '') {
     add('missing_subject', 'warning', [], 'Add a subject before sending.');
   }

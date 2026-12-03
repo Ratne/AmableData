@@ -33,6 +33,7 @@ const leaf = '';
 const block = 'Block position, including the document body.';
 const inline = 'Inside a paragraph or heading.';
 const frame = 'Direct child of the document only.';
+const color = 'Hex, RGB(A), or a brand color by name: primary, soft, button.';
 
 function mark(
   type: string,
@@ -55,8 +56,11 @@ export const EMAIL_DOCUMENT_REFERENCE = {
   nodes: {
     doc: {
       purpose: 'Root of every email document.',
-      attributes: empty,
-      content: '(block | emailFrame)+',
+      attributes: {
+        theme:
+          'Style of this email over the workspace brand: primary_color, soft_color, button_color, button_text_color, button_radius, page_color, text_color, font (system, arial, verdana, trebuchet, georgia, times), logo_url, logo_width.',
+      },
+      content: '(block | emailFrame | emailSection)+',
       position: 'Root only.',
       example: doc(paragraph(text('Autumn news'))),
     },
@@ -139,6 +143,9 @@ export const EMAIL_DOCUMENT_REFERENCE = {
         height: 'Editor only.',
         title: 'Editor only.',
         href: 'Optional click-through URL. Supports Liquid output.',
+        align: 'left, center or right, defaults to center.',
+        borderRadius: 'Pixels, defaults to 0.',
+        logo: 'Boolean. Show the workspace logo, or src when there is none.',
       },
       content: leaf,
       position: block,
@@ -164,8 +171,11 @@ export const EMAIL_DOCUMENT_REFERENCE = {
         label: 'Plain text, defaults to Open.',
         href: 'Destination URL. Supports Liquid output.',
         align: 'left, center or right, defaults to center.',
-        backgroundColor: 'Hex or RGB(A), defaults to #2563eb.',
-        textColor: 'Hex or RGB(A), defaults to #ffffff.',
+        backgroundColor: color + ' Defaults to the brand button color.',
+        textColor: color + ' Defaults to the brand button text color.',
+        borderRadius: 'Pixels, defaults to the brand radius.',
+        size: 'small, medium or large, defaults to medium.',
+        fullWidth: 'Boolean, defaults to false.',
       },
       content: leaf,
       position: block,
@@ -181,19 +191,47 @@ export const EMAIL_DOCUMENT_REFERENCE = {
       position: block,
       example: doc({ type: 'emailSpacer', attrs: { height: 16 } }),
     },
+    emailSection: {
+      purpose: 'A band with its own background, text color and padding.',
+      attributes: {
+        width: 'content (default) or full, where the background spans the window.',
+        backgroundColor: color,
+        textColor: color + ' Applies to text and links inside.',
+        paddingTop: 'Pixels, defaults to 32.',
+        paddingBottom: 'Pixels, defaults to 32.',
+        paddingX: 'Pixels on each side, defaults to 32.',
+        borderRadius: 'Pixels, content width only, defaults to 0.',
+      },
+      content: 'block+',
+      position: 'Direct child of the document, or of a liquidBranch at the top level.',
+      example: doc({
+        type: 'emailSection',
+        attrs: { width: 'full', backgroundColor: '#12484f', textColor: '#ffffff' },
+        content: [paragraph(text('Winter courses'))],
+      }),
+    },
     emailColumns: {
-      purpose: 'Two or three equal-width columns.',
-      attributes: empty,
+      purpose: 'Two or three columns.',
+      attributes: {
+        widths: 'Relative widths, one number per column, e.g. [1, 2]. Equal by default.',
+        gap: 'Pixels between columns, defaults to 16.',
+        stack: 'Boolean, defaults to false. Use true to put columns one below the other on phones.',
+      },
       content: 'emailColumn{2,3}',
       position: block,
       example: doc({
         type: 'emailColumns',
+        attrs: { stack: true },
         content: [column, { type: 'emailColumn', content: [paragraph(text('Right column'))] }],
       }),
     },
     emailColumn: {
       purpose: 'The contents of one column.',
-      attributes: empty,
+      attributes: {
+        backgroundColor: color,
+        padding: 'Pixels, defaults to 0.',
+        borderRadius: 'Pixels, defaults to 0.',
+      },
       content: 'block+',
       position: 'Inside emailColumns.',
       example: doc({ type: 'emailColumns', content: [column, column] }),
@@ -266,7 +304,7 @@ export const EMAIL_DOCUMENT_REFERENCE = {
     liquidBranch: {
       purpose: 'Blocks to show when a condition matches or falls through.',
       attributes: { branch: 'then or else, defaults to then. Put then first and else second.' },
-      content: 'block+',
+      content: '(block | emailSection)+',
       position: 'Inside liquidCondition.',
       example: doc({
         type: 'liquidCondition',
@@ -339,15 +377,12 @@ export const EMAIL_DOCUMENT_REFERENCE = {
       },
       { href: 'https://example.com/blog' },
     ),
-    textStyle: {
-      ...mark(
-        'textStyle',
-        'Legacy text color supported by the renderer.',
-        { color: 'Hex or RGB(A).' },
-        { color: '#2563eb' },
-      ),
-      editor: false,
-    },
+    textStyle: mark(
+      'textStyle',
+      'Text color and size.',
+      { color, fontSize: 'Pixels between 10 and 72, e.g. 18px.' },
+      { color: '#2563eb' },
+    ),
   } satisfies Record<string, ReferenceEntry>,
   conditionOperators: {
     equals: 'Equals the value.',

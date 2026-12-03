@@ -1,10 +1,12 @@
 import { renderSandboxed } from '@amable/auth/security';
 import { signEmailToken } from '@amable/core';
 import {
+  brandTheme,
   compileEmail,
   createRecipientRenderer,
   EmailTemplateError,
   type CompiledEmail,
+  type EmailBrand,
   type RecipientRenderer,
   type TiptapDocument,
 } from '@amable/email-render';
@@ -45,6 +47,8 @@ export interface CompileInput {
   readonly body: Readonly<Record<string, unknown>>;
   readonly subject: string;
   readonly footerAddress: string | null;
+  /** Style of the workspace emails. */
+  readonly brand: EmailBrand | null;
   readonly lang?: string;
   /** Transactional email: no unsubscribe footer is added. */
   readonly transactional?: boolean;
@@ -60,6 +64,7 @@ async function contentKey(input: Omit<CompileInput, 'timezone'>): Promise<string
       input.footerAddress ?? '',
       input.lang ?? 'en',
       ...(input.transactional === true ? ['transactional'] : []),
+      ...(input.brand === null ? [] : [input.brand]),
     ]),
   );
 }
@@ -73,6 +78,7 @@ export function compileDocument(input: Omit<CompileInput, 'timezone'>): Compiled
       subject: input.subject,
       lang: input.lang ?? 'en',
       requireUnsubscribe: input.transactional !== true,
+      theme: brandTheme(input.brand),
       ...(input.footerAddress === null ? {} : { footerAddress: input.footerAddress }),
     });
   } catch (error) {

@@ -4,10 +4,12 @@ import { Document } from '@tiptap/extension-document';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 
-/** Email documents allow header, footer and preheader only at the top level. */
+/** Email documents allow header, footer, preheader and sections only at the top level. */
 export const EmailDocument = Document.extend({
   // `block` first: ProseMirror fills documents with the first allowed type, which must be a paragraph.
-  content: '(block | emailFrame)+',
+  content: '(block | emailFrame | emailSection)+',
+  /** Style of this email over the workspace brand (`EmailBrand`). */
+  addAttributes: () => ({ theme: { default: null, rendered: false } }),
 });
 
 export interface EmailGuardOptions {

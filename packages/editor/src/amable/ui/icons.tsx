@@ -9,3 +9,20 @@ export const PlusIcon = memo(function PlusIcon({ className, ...props }: SvgProps
     </svg>
   );
 });
+
+export function BlockIcon({ path }: { path: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className="tiptap-button-icon"
+      aria-hidden="true"
+    >
+      <path d={path} />
+    </svg>
+  );
+}

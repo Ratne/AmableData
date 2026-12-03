@@ -1,6 +1,7 @@
-import { automationGraphSchema } from '@amable/api-types';
+import { automationGraphSchema, type Step } from '@amable/api-types';
 import { describe, expect, it } from 'vitest';
 import { validateGraph } from '../../src/automation/validate';
+import { INLINE_EMAIL_MAX_BYTES } from '../../src/email/inline-limit';
 import { nextWindowOpening, zonedToUtc } from '../../src/automation/time';
 import { createEngineHarness, doc, edge, goal, graph, seq } from './helpers';
 
@@ -102,6 +103,15 @@ describe('publish validation', () => {
       'unknown_automation',
       'increment_not_number',
     ]);
+  });
+
+  it('asks for a template when an inline email does not fit in the queue', () => {
+    const email = (extra: object) =>
+      codes(graph([entry, seq('s', [{ id: 'e', type: 'send_email', subject: 'S', ...extra } as Step])], [edge('g', 's')]));
+    const body = { ...doc, filler: 'x'.repeat(INLINE_EMAIL_MAX_BYTES) };
+    expect(email({ body })).toEqual(['email_too_large']);
+    expect(email({ body: doc })).toEqual([]);
+    expect(email({ body, template_id: 'tpl' })).toEqual([]);
   });
 
   it('checks set_field values with the same contact update schema as the engine', () => {

@@ -41,6 +41,7 @@ export function snippetMatcher(source: Pick<Source, 'body' | 'subject'>, key: st
       body: parseJson<Record<string, unknown>>(source.body, {}),
       subject: source.subject,
       footerAddress: null,
+      brand: null,
     });
     const path = `snippets.${key}`;
     const bodyHasKey = snippetKeysOf({ ...compiled, subjectTemplate: '' }).includes(key);

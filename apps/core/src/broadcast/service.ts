@@ -35,7 +35,7 @@ import {
   sampleContext,
   type CompiledContent,
 } from '../email/render';
-import { fromAddress, getSetting, sendGate, sendGateReasons, suspension, tenantTimeZone, warmupState, sentToday } from '../email/settings';
+import { emailBrand, fromAddress, getSetting, sendGate, sendGateReasons, suspension, tenantTimeZone, warmupState, sentToday } from '../email/settings';
 import { readOutboundHold, SCHEDULED_SEND_RECHECK_MS } from '../email/scheduled-send-hold';
 import { suppressedSet } from '../email/suppressions';
 import { acceptTestDelivery, claimTestDelivery, testDeliveryBatch, type TestDeliveryBatch, type TestDeliveryKey } from '../email/test-delivery';
@@ -272,6 +272,7 @@ export async function broadcastContent(deps: MailDeps, row: BroadcastRow): Promi
         body: parseJson<Record<string, unknown>>(row.body, {}),
         subject: row.subject,
         footerAddress,
+        brand: emailBrand(deps),
         timezone: tenantTimeZone(deps),
       }),
     };

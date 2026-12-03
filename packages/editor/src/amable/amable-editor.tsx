@@ -1,3 +1,4 @@
+import { brandTheme, DEFAULT_EMAIL_THEME, type EmailTheme } from '@amable/email-render';
 import type { JSONContent } from '@tiptap/core';
 import {
   EditorContent,
@@ -6,7 +7,7 @@ import {
   useEditorState,
   type Editor,
 } from '@tiptap/react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { BlockquoteButton } from '../components/tiptap-ui/blockquote-button';
 import { CodeBlockButton } from '../components/tiptap-ui/code-block-button';
 import { ColorHighlightPopover } from '../components/tiptap-ui/color-highlight-popover';
@@ -19,12 +20,15 @@ import { TextAlignButton } from '../components/tiptap-ui/text-align-button';
 import { UndoRedoButton } from '../components/tiptap-ui/undo-redo-button';
 import { Button } from '../components/tiptap-ui-primitive/button';
 import { Toolbar, ToolbarGroup, ToolbarSeparator } from '../components/tiptap-ui-primitive/toolbar';
+import { EmailContext, type PickImage } from './email-context';
 import { createExtensions, type UploadImage } from './extensions';
 import type { LiquidFieldGroup } from './fields';
 import { DEFAULT_EDITOR_LABELS, type EditorLabels } from './labels';
 import { documentLiquidSource, insertLiquid } from './liquid-helper';
 import { useLiquidHelperSlot, type LiquidHelperHost } from './liquid-slot';
 import { InsertMenu } from './ui/insert-menu';
+import { SettingsPanel } from './ui/settings-panel';
+import { TextStyleMenu } from './ui/text-style-menu';
 
 import '../styles/_variables.scss';
 import '../styles/_keyframe-animations.scss';
@@ -50,6 +54,10 @@ export interface AmableEditorProps {
   readonly liquidFields?: readonly LiquidFieldGroup[] | null;
   /** Uploads an image (to R2) and returns its public URL; without it the image button is hidden. */
   readonly uploadImage?: UploadImage | null;
+  /** Email mode: theme of the workspace brand, under the style stored in the document. */
+  readonly theme?: Partial<EmailTheme> | undefined;
+  /** Email mode: lets the author choose an image; without it they type its address. */
+  readonly pickImage?: PickImage | null;
   readonly placeholder?: string;
   readonly editable?: boolean;
   readonly toolbar?: 'full' | 'compact' | 'none';
@@ -72,31 +80,20 @@ function canOpen(editor: Editor, doc: JSONContent): boolean {
   }
 }
 
-function ImageLinkField({ editor, labels }: { editor: Editor; labels: EditorLabels }) {
-  const state = useEditorState({
-    editor,
-    selector: ({ editor: current }) => ({
-      active: current.isActive('image'),
-      href: (current.getAttributes('image')['href'] as string | null | undefined) ?? '',
-    }),
-  });
-  if (!state.active) return null;
-  return (
-    <ToolbarGroup>
-      <input
-        className="amable-toolbar-input"
-        aria-label={labels.imageLink}
-        placeholder={`${labels.imageLink} https://`}
-        value={state.href}
-        onChange={(event) =>
-          editor
-            .chain()
-            .updateAttributes('image', { href: event.target.value || null })
-            .run()
-        }
-      />
-    </ToolbarGroup>
-  );
+function themeVariables(theme: EmailTheme): CSSProperties {
+  return {
+    '--amable-email-width': `${String(theme.width)}px`,
+    '--amable-email-page': theme.backgroundColor,
+    '--amable-email-content': theme.contentBackgroundColor,
+    '--amable-email-text': theme.textColor,
+    '--amable-email-muted': theme.mutedTextColor,
+    '--amable-email-link': theme.linkColor,
+    '--amable-email-border': theme.borderColor,
+    '--amable-email-primary': theme.primaryColor,
+    '--amable-email-soft': theme.softColor,
+    '--amable-email-button': theme.buttonColor,
+    '--amable-email-font': theme.fontFamily,
+  } as CSSProperties;
 }
 
 function EditorToolbar({
@@ -117,8 +114,32 @@ function EditorToolbar({
   helper: { label: string; onOpen: () => void } | null;
 }) {
   const full = variant === 'full';
+  const insert =
+    email || liquid ? (
+      <ToolbarGroup>
+        <InsertMenu editor={editor} labels={labels} email={email} liquid={liquid} />
+        {helper !== null ? (
+          <Button
+            type="button"
+            variant="ghost"
+            data-testid="liquid-helper-open"
+            tooltip={helper.label}
+            onClick={helper.onOpen}
+          >
+            <span className="tiptap-button-text amable-liquid-mono">{'{{ }}'}</span>
+            <span className="tiptap-button-text">{helper.label}</span>
+          </Button>
+        ) : null}
+      </ToolbarGroup>
+    ) : null;
   return (
     <Toolbar className="amable-editor-toolbar">
+      {email ? (
+        <>
+          {insert}
+          <ToolbarSeparator />
+        </>
+      ) : null}
       <ToolbarGroup>
         <UndoRedoButton action="undo" />
         <UndoRedoButton action="redo" />
@@ -137,6 +158,7 @@ function EditorToolbar({
         <MarkButton type="underline" />
         <MarkButton type="strike" />
         {full ? <MarkButton type="code" /> : null}
+        {email ? <TextStyleMenu editor={editor} labels={labels} /> : null}
         {full ? <ColorHighlightPopover /> : null}
         <LinkPopover />
       </ToolbarGroup>
@@ -158,27 +180,12 @@ function EditorToolbar({
           </ToolbarGroup>
         </>
       ) : null}
-      {email || liquid ? (
+      {!email && insert !== null ? (
         <>
           <ToolbarSeparator />
-          <ToolbarGroup>
-            <InsertMenu editor={editor} labels={labels} email={email} liquid={liquid} />
-            {helper !== null ? (
-              <Button
-                type="button"
-                variant="ghost"
-                data-testid="liquid-helper-open"
-                tooltip={helper.label}
-                onClick={helper.onOpen}
-              >
-                <span className="tiptap-button-text amable-liquid-mono">{'{{ }}'}</span>
-                <span className="tiptap-button-text">{helper.label}</span>
-              </Button>
-            ) : null}
-          </ToolbarGroup>
+          {insert}
         </>
       ) : null}
-      {email ? <ImageLinkField editor={editor} labels={labels} /> : null}
     </Toolbar>
   );
 }
@@ -194,6 +201,8 @@ export function AmableEditor({
   mode = 'rich',
   liquidFields,
   uploadImage = null,
+  theme,
+  pickImage = null,
   placeholder = '',
   editable = true,
   toolbar = 'full',
@@ -257,9 +266,26 @@ export function AmableEditor({
     if (!editor || !supported || value === undefined || value === lastEmitted.current) return;
     const next = value ?? EMPTY_DOC;
     if (JSON.stringify(next) !== JSON.stringify(editor.getJSON())) {
-      editor.commands.setContent(next, { emitUpdate: false });
+      editor
+        .chain()
+        .setContent(next, { emitUpdate: false })
+        .command(({ tr }) => {
+          // setContent replaces the blocks but keeps the attributes of the old document.
+          if (mode === 'email') tr.setDocAttribute('theme', next.attrs?.['theme'] ?? null);
+          return true;
+        })
+        .run();
     }
   }, [editor, supported, value]);
+
+  const ownTheme = useEditorState({
+    editor,
+    selector: ({ editor: current }) => current?.state.doc.attrs['theme'] as unknown,
+  });
+  const emailContext = useMemo(
+    () => ({ theme: { ...DEFAULT_EMAIL_THEME, ...theme, ...brandTheme(ownTheme) }, pickImage }),
+    [theme, ownTheme, pickImage],
+  );
 
   const slot = useLiquidHelperSlot();
   const [helperOpen, setHelperOpen] = useState(false);
@@ -289,21 +315,38 @@ export function AmableEditor({
     );
   }
 
+  const body = <EditorContent editor={editor} role="presentation" className="amable-editor-body" />;
+
   return (
-    <div className={['amable-editor', className].filter(Boolean).join(' ')} data-mode={mode}>
+    <div
+      className={['amable-editor', className].filter(Boolean).join(' ')}
+      data-mode={mode}
+      style={mode === 'email' ? themeVariables(emailContext.theme) : undefined}
+    >
       <EditorContext.Provider value={{ editor }}>
-        {toolbar !== 'none' && editable ? (
-          <EditorToolbar
-            editor={editor}
-            labels={labels}
-            variant={toolbar}
-            email={mode === 'email'}
-            liquid={fields !== null}
-            canUpload={uploadImage !== null}
-            helper={withHelper ? { label: slot.label, onOpen: () => setHelperOpen(true) } : null}
-          />
-        ) : null}
-        <EditorContent editor={editor} role="presentation" className="amable-editor-body" />
+        <EmailContext.Provider value={emailContext}>
+          {toolbar !== 'none' && editable ? (
+            <EditorToolbar
+              editor={editor}
+              labels={labels}
+              variant={toolbar}
+              email={mode === 'email'}
+              liquid={fields !== null}
+              canUpload={uploadImage !== null}
+              helper={withHelper ? { label: slot.label, onOpen: () => setHelperOpen(true) } : null}
+            />
+          ) : null}
+          {mode === 'email' && editable ? (
+            <div className="amable-editor-main">
+              <div className="amable-editor-layout">
+                {body}
+                <SettingsPanel editor={editor} labels={labels} />
+              </div>
+            </div>
+          ) : (
+            body
+          )}
+        </EmailContext.Provider>
       </EditorContext.Provider>
       {withHelper
         ? slot.render({ open: helperOpen, onOpenChange: setHelperOpen, host, fields: fields ?? [] })

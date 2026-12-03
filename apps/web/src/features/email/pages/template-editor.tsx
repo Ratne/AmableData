@@ -5,14 +5,15 @@ import { Input } from '@amable/ui/ui/input';
 import { Label } from '@amable/ui/ui/label';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from '@tanstack/react-router';
-import { ArrowLeft, BookOpen, Save, Send } from 'lucide-react';
+import { ArrowLeft, BookOpen, Eye, Save, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock } from '../../../lib/edit-lock/use-edit-lock';
 import { editorLabels } from '../../../lib/labels';
 import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from '../api';
-import { EmailPreviewPanel, TestSendDialog, useLiquidFields } from '../components';
+import { EmailPreviewDialog, TestSendDialog, useLiquidFields } from '../components';
+import { useBrandTheme, useImagePicker } from '../editor-props';
 import { GuideDialog } from '../liquid/guide';
 
 export function TemplateEditorPage() {
@@ -36,9 +37,12 @@ export function TemplateEditorPage() {
   const [contact, setContact] = useState<Contact | null>(null);
   const [testOpen, setTestOpen] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
   /** Bumped when the template is reloaded from the server: remounts the (uncontrolled) editor. */
   const [reloads, setReloads] = useState(0);
   const fields = useLiquidFields();
+  const theme = useBrandTheme();
+  const { pickImage, imagePicker } = useImagePicker();
   const labels = useMemo(() => editorLabels(t), [t]);
 
   useEffect(() => {
@@ -92,8 +96,13 @@ export function TemplateEditorPage() {
           </Link>
         }
         actions={
-          canWrite ? (
-            <>
+          <>
+            <DashboardButton onClick={() => setPreviewOpen(true)} disabled={doc === null}>
+              <Eye className="size-4" />
+              {t('email.preview.title')}
+            </DashboardButton>
+            {canWrite ? (
+              <>
               <DashboardButton onClick={() => setGuideOpen(true)}>
                 <BookOpen className="size-4" />
                 {t('email.liquid.howItWorks')}
@@ -110,13 +119,14 @@ export function TemplateEditorPage() {
                 <Save className="size-4" />
                 {t('email.common.save')}
               </DashboardButton>
-            </>
-          ) : null
+              </>
+            ) : null}
+          </>
         }
       />
       <EditLockBanner lock={lock} canTakeover={canWrite} />
-      <PageBody className="grid gap-4 pt-4 xl:grid-cols-2">
-        <div className="flex min-w-0 flex-col gap-3">
+      <PageBody className="flex min-w-0 flex-col gap-3 pt-4">
+        <div className="grid gap-3 md:grid-cols-2">
           <div className="grid gap-1.5">
             <Label htmlFor="tpl-name">{t('email.common.name')}</Label>
             <Input id="tpl-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!editable} />
@@ -125,24 +135,34 @@ export function TemplateEditorPage() {
             <Label htmlFor="tpl-subject">{t('email.common.subject')}</Label>
             <Input id="tpl-subject" value={subject} onChange={(e) => setSubject(e.target.value)} disabled={!editable} />
           </div>
-          {doc !== null ? (
+        </div>
+        {doc !== null ? (
             <AmableEditor
               key={`${id}-${locale}-${String(reloads)}`}
               mode="email"
               value={doc}
               onChange={setDoc}
               liquidFields={fields}
+              theme={theme}
+              pickImage={pickImage}
               labels={labels}
               unsubscribeLabel={t('editor.unsubscribeDefault')}
               placeholder={t('editor.placeholder')}
               editable={editable}
             />
-          ) : null}
-        </div>
-        {doc !== null ? (
-          <EmailPreviewPanel doc={doc} subject={subject} contact={contact} onContactChange={setContact} />
         ) : null}
       </PageBody>
+      {doc !== null ? (
+        <EmailPreviewDialog
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          doc={doc}
+          subject={subject}
+          contact={contact}
+          onContactChange={setContact}
+        />
+      ) : null}
+      {imagePicker}
       <TestSendDialog
         open={testOpen}
         onOpenChange={setTestOpen}

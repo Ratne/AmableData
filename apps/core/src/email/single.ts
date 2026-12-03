@@ -1,6 +1,7 @@
 import type { SendSingleEmailInput } from '@amable/api-types';
 import type { EmailSendRequest } from '@amable/core';
 import { type MailDeps, MailError, toIso } from './context';
+import { inlineEmailTooLarge } from './inline-limit';
 import { getTemplate } from './library';
 
 /** One email to one contact (sales "single email"), through the same queue and checks as automations. */
@@ -11,6 +12,9 @@ export async function queueSingleEmail(
   const d = input.data;
   if (d.template_id === undefined && (d.subject === undefined || d.body === undefined)) {
     throw new MailError('validation_failed', 422, 'provide template_id, or subject and body');
+  }
+  if (d.template_id === undefined && inlineEmailTooLarge(d.body)) {
+    throw new MailError('email_too_large', 413, 'the email is too large: save it as a template and use template_id');
   }
   if (d.template_id !== undefined) getTemplate(deps, { id: d.template_id });
   const [contact] = await deps.crm.recipientFacts([input.contactId]);
