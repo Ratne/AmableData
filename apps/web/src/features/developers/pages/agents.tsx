@@ -3,7 +3,7 @@ import { Button } from '@amable/ui/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@amable/ui/ui/card';
 import { Checkbox } from '@amable/ui/ui/checkbox';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@amable/ui/ui/table';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { useState, type ReactNode } from 'react';
 import { CopyButton, QueryPageState } from '../../../components/feature-kit';
@@ -13,7 +13,8 @@ import { useTenantMeQuery } from '../../../lib/feature-hooks';
 import { memberKeys, useMembersApi } from '../../members/api';
 import { agentErrorKey, agentKeyStatus, enabledClasses, serverAddress } from '../agent-keys';
 import { devKeys, useDevelopersApi, type ApiKey } from '../api';
-import { Pill } from '../components';
+import { Pill, SecretReveal } from '../components';
+import { AgentKeyWizard } from '../agent-key-wizard';
 
 const columns = [
   'name',
@@ -43,13 +44,18 @@ export function AgentsPage() {
     queryFn: membersApi.members,
     enabled: allowed && permissions.includes('users:manage'),
   });
+  const queryClient = useQueryClient();
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [created, setCreated] = useState<{ id: string; key: string; name: string } | null>(null);
   const [showRevoked, setShowRevoked] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const rows = keys.data?.apiKeys.filter((key) => key.kind === 'agent') ?? [];
   const selected = rows.find((key) => key.id === selectedId);
   const names = new Map(members.data?.members.map((m) => [m.userId, m.name ?? m.email]));
   const address = serverAddress(window.location.origin, slug);
-  usePageChrome({ title: selected?.name ?? t('dev.agents.title') });
+  usePageChrome({
+    title: created ? t('dev.agents.created.title') : (selected?.name ?? t('dev.agents.title')),
+  });
 
   if (access.isSuccess && !allowed)
     return <PageBody className="pt-4 text-sm">{t('dev.noAccess')}</PageBody>;
@@ -62,17 +68,48 @@ export function AgentsPage() {
     >
       {() => (
         <>
-          {selected && (
-            <PageToolbar
-              actions={
+          <PageToolbar
+            actions={
+              created ? (
+                <DashboardButton
+                  onClick={() => {
+                    setSelectedId(created.id);
+                    setCreated(null);
+                  }}
+                >
+                  {t('dev.close')}
+                </DashboardButton>
+              ) : selected ? (
                 <DashboardButton onClick={() => setSelectedId(null)}>
                   {t('dev.agents.backToKeys')}
                 </DashboardButton>
-              }
+              ) : (
+                <DashboardButton variant="primary" onClick={() => setWizardOpen(true)}>
+                  {t('dev.agents.new')}
+                </DashboardButton>
+              )
+            }
+          />
+          {wizardOpen && (
+            <AgentKeyWizard
+              permissions={permissions}
+              onClose={() => setWizardOpen(false)}
+              onCreate={async (fields) => {
+                const result = await api.apiKeys.create({ ...fields, kind: 'agent' });
+                setCreated({ id: result.id, key: result.key, name: fields.name });
+                setWizardOpen(false);
+                void queryClient.invalidateQueries({ queryKey: devKeys.apiKeys(slug) });
+              }}
             />
           )}
           <PageBody className="grid min-w-0 gap-4 pt-4">
-            {selected ? (
+            {created ? (
+              <SecretReveal
+                title={created.name}
+                value={created.key}
+                hint={t('dev.agents.created.warning')}
+              />
+            ) : selected ? (
               <Card>
                 <CardHeader>
                   <CardTitle>{selected.name}</CardTitle>
@@ -113,6 +150,11 @@ export function AgentsPage() {
                       <div className="grid gap-1 py-4 text-center">
                         <p className="font-semibold">{t('dev.agents.empty')}</p>
                         <p className="text-sm text-muted-foreground">{t('dev.agents.emptyHint')}</p>
+                        <div className="mt-2">
+                          <DashboardButton variant="primary" onClick={() => setWizardOpen(true)}>
+                            {t('dev.agents.new')}
+                          </DashboardButton>
+                        </div>
                       </div>
                     ) : (
                       <AgentTable

@@ -1,14 +1,15 @@
 import {
   AGENT_FORBIDDEN_SCOPES,
+  AGENT_WARNING_SCOPES,
   PERMISSION_GROUPS,
   agentPresetPermissions,
   type AgentPreset,
   type Permission,
 } from '@amable/core';
 import type { ApiKey } from './api';
+import { POLICY_CLASSES, type PolicyClass } from './agent-class-scopes';
 
-export const POLICY_CLASSES = ['publish', 'outbound', 'irreversible', 'money', 'admin'] as const;
-export type PolicyClass = (typeof POLICY_CLASSES)[number];
+export { hasClassScope, POLICY_CLASSES, type PolicyClass } from './agent-class-scopes';
 export type AgentRisk = 'read' | 'write' | PolicyClass | 'secret';
 export type AgentPolicy = Partial<Record<PolicyClass, 'allow' | 'deny' | 'confirm'>>;
 
@@ -86,5 +87,21 @@ export function enabledClasses(key: Pick<ApiKey, 'policy' | 'scopes'>): AgentRis
     POLICY_CLASSES.filter(
       (risk) => key.policy?.[risk] === 'allow' || key.policy?.[risk] === 'confirm',
     ),
+  );
+}
+
+export function changedScopes(
+  previous: readonly Permission[],
+  scopes: readonly Permission[],
+  checked: boolean,
+) {
+  return checked
+    ? [...new Set([...previous, ...scopes])]
+    : previous.filter((scope) => !scopes.includes(scope));
+}
+
+export function scopesConfirmed(scopes: readonly Permission[], confirmed: readonly Permission[]) {
+  return scopes.every(
+    (scope) => !AGENT_WARNING_SCOPES.includes(scope) || confirmed.includes(scope),
   );
 }

@@ -10,6 +10,9 @@ import {
   agentConfig,
   agentErrorKey,
   agentKeyStatus,
+  changedScopes,
+  hasClassScope,
+  scopesConfirmed,
   presetScopes,
   serverAddress,
 } from '../src/features/developers/agent-keys';
@@ -54,6 +57,31 @@ describe('agent keys', () => {
     expect(config.cli).toContain("-H 'Authorization: Bearer fixture'");
     expect(config.cli).toContain('"method":"tools/list"');
     expect(agentConfig(url).json).toContain('Bearer <AGENT_KEY>');
+  });
+
+  it('requires explicit consent for warning scopes and deduplicates bulk selections', () => {
+    const scopes = changedScopes(
+      ['contacts:read'],
+      ['contacts:read', 'contacts:read_sensitive'],
+      true,
+    );
+    expect(scopes).toEqual(['contacts:read', 'contacts:read_sensitive']);
+    expect(scopesConfirmed(scopes, [])).toBe(false);
+    expect(scopesConfirmed(scopes, ['contacts:read_sensitive'])).toBe(true);
+    expect(scopesConfirmed(changedScopes(scopes, ['contacts:read_sensitive'], false), [])).toBe(
+      true,
+    );
+    expect(hasClassScope('outbound', ['pages:write'])).toBe(false);
+    expect(hasClassScope('outbound', ['esign:write'])).toBe(true);
+  });
+
+  it('recognizes the class permissions for booking reads and calendar or type changes', () => {
+    expect(hasClassScope('outbound', ['booking:read'])).toBe(true);
+    expect(hasClassScope('outbound', ['booking:write'])).toBe(true);
+    expect(hasClassScope('publish', ['booking:write'])).toBe(true);
+    expect(hasClassScope('admin', ['booking:write'])).toBe(true);
+    expect(hasClassScope('irreversible', ['booking:write'])).toBe(true);
+    expect(hasClassScope('publish', ['booking:read', 'booking:manage_bookings'])).toBe(false);
   });
 
   it('maps known codes without passing arbitrary server messages through to the UI', () => {
