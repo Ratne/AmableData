@@ -13,6 +13,7 @@ import {
   validateFormResultSchema,
   validateFormSchema,
 } from '@amable/api-types';
+import { defaultFormDefinition } from '@amable/forms';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { audit, getAuth, getTenant, type AppEnv } from '../../middleware';
@@ -84,8 +85,26 @@ export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/forms/validate',
       tags: formsTag,
       summary: 'Validate a form definition and simulate a submission without side effects',
-      request: { body: jsonBody(validateFormSchema) },
-      responses: { 200: json(validateFormResultSchema, 'Definition and sample validation') },
+      request: {
+        body: jsonBody(validateFormSchema, {
+          form_id: 'form-demo',
+          sample_values: { first_name: 'Sample', email: 'contact@example.test', privacy: true },
+        }),
+      },
+      responses: {
+        200: json(validateFormResultSchema, 'Definition and sample validation', {
+          valid: true,
+          errors: [],
+          warnings: [],
+          normalized: defaultFormDefinition(),
+          sample: {
+            visible_fields: ['first_name', 'last_name', 'email', 'privacy'],
+            field_errors: {},
+            contact: { given_name: 'Sample', emails: [{ email: 'contact@example.test' }], source_type: 'form' },
+            warnings: [],
+          },
+        }),
+      },
     }),
     async (c) => c.json(await validateForm(c, c.req.valid('json')), 200),
   );

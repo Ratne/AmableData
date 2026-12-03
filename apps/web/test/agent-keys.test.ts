@@ -52,7 +52,7 @@ describe('agent keys', () => {
     expect(url).toBe('https://workspace.example/api/mcp/t/sample%2Ftenant');
     const config = agentConfig(url, 'fixture');
     expect(JSON.parse(config.json)).toEqual({
-      mcpServers: { amabledata: { url, headers: { Authorization: 'Bearer fixture' } } },
+      mcpServers: { amabledata: { type: 'http', url, headers: { Authorization: 'Bearer fixture' } } },
     });
     expect(config.cli).toContain(`curl '${url}'`);
     expect(config.cli).toContain("-H 'Authorization: Bearer fixture'");

@@ -54,7 +54,8 @@ automatically when the workers boot, so upgrading is just a deploy.
   side stores their hashes.
 - **Reports and dashboards:** about 30 built-in reports, custom reports and CSV export.
 - **Developers:** REST API v2 with an OpenAPI reference (`/docs/api`), API keys and
-  signed outgoing webhooks with retries and replay.
+  signed outgoing webhooks with retries and replay. Connect AI clients with the
+  [MCP guide](docs/mcp.md).
 - **Security:** Argon2id passwords, mandatory 2FA (TOTP or email codes), magic links,
   roles and permissions, step-up for sensitive actions, CSP with nonces, CSRF
   protection, rate limiting, Turnstile, SSRF-safe fetch, audit log and daily R2 backups.

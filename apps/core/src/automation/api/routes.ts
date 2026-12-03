@@ -275,11 +275,19 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
         summary: 'Predict a contact’s path without running any steps',
         description:
           'Reads a draft or an inline candidate graph and checks decision branches with the caller’s CRM permissions.',
-        request: { params: automationIdParamSchema, body: jsonBody(simulateAutomationSchema) },
+        request: {
+          params: automationIdParamSchema,
+          body: jsonBody(simulateAutomationSchema, { contact_id: 'contact-demo' }),
+        },
         responses: {
           200: json(
             automationSimulationResultSchema,
             'Predicted positions, action times, and the stopping reason',
+            {
+              path: [{ position_id: 1, node_id: 'start', action: 'Start at goal', at: '2026-12-03T10:00:00.000Z' }],
+              stopped_reason: 'completed',
+              limitations: 'Reads the contact and predicts the graph. Reads that depend on parallel writes are not evaluated. External outcomes, future events, and planned CRM changes other than score and time zone are not applied.',
+            },
           ),
         },
       },

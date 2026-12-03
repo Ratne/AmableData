@@ -32,9 +32,22 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/validate',
       tags: pagesTag,
       summary: 'Check a supplied page document or a saved draft without saving it',
-      request: { body: jsonBody(validatePageSchema) },
+      request: {
+        body: jsonBody(validatePageSchema, {
+          document: {
+            editorKind: 'canvas',
+            tokens: { fontHeading: '', fontBody: '' },
+            body: [{ id: 'hero', type: 'heading', settings: { title: 'Welcome', htmlTag: 'h1' } }],
+          },
+        }),
+      },
       responses: {
-        200: json(validatePageResponseSchema, 'Validation errors, authoring warnings and document statistics'),
+        200: json(validatePageResponseSchema, 'Validation errors, authoring warnings and document statistics', {
+          valid: true,
+          errors: [],
+          warnings: [],
+          stats: { nodes: 1, depth: 1, bytes: 412, fonts: [], embeds: [], has_raw_html: false },
+        }),
         404: errorJson('Page not found'),
         422: errorJson('Supply exactly one of document and page_id'),
       },
@@ -83,9 +96,18 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/{id}/draft/ops',
       tags: pagesTag,
       summary: 'Apply node operations to a canvas draft as one revision',
-      request: { params: pageIdParam, body: jsonBody(updatePageDraftSchema) },
+      request: {
+        params: pageIdParam,
+        body: jsonBody(updatePageDraftSchema, {
+          base_revision: 3,
+          ops: [{ kind: 'update_node', node_id: 'hero', settings: { title: 'Welcome back' } }],
+        }),
+      },
       responses: {
-        200: json(updatePageDraftResponseSchema, 'New draft revision and authoring warnings'),
+        200: json(updatePageDraftResponseSchema, 'New draft revision and authoring warnings', {
+          draft_revision: 4,
+          warnings: [],
+        }),
         409: json(staleDraftSchema, 'The draft moved on (`stale_draft`)'),
         422: errorJson('Invalid operation. See the ops index in the error path.'),
         ...LOCKED_RESPONSE,

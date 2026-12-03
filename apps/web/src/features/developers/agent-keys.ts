@@ -43,7 +43,7 @@ function shellArgument(value: string) {
 export function agentConfig(address: string, key = '<AGENT_KEY>') {
   const headers = { Authorization: `Bearer ${key}` };
   return {
-    json: JSON.stringify({ mcpServers: { amabledata: { url: address, headers } } }, null, 2),
+    json: JSON.stringify({ mcpServers: { amabledata: { type: 'http', url: address, headers } } }, null, 2),
     cli: [
       `curl ${shellArgument(address)}`,
       `  -H ${shellArgument(`Authorization: ${headers.Authorization}`)}`,

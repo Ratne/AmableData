@@ -31,6 +31,10 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
         200: json(
           pageHostsSchema,
           'Default base URL and app domains with their verification status and configured paths',
+          {
+            default_base_url: 'https://pages.example.test/p/demo',
+            data: [{ hostname: 'www.example.test', status: 'verified', paths: ['/welcome'] }],
+          },
         ),
       },
     }),

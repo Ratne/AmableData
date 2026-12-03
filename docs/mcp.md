@@ -1,4 +1,209 @@
-# MCP security
+# Connect an AI agent with MCP
+
+The Model Context Protocol (MCP) connects a compatible AI client to an amable
+workspace. Agents can read records and prepare forms, pages, emails and
+automations. Publishing and external actions depend on the permissions and
+risk settings of the connected key.
+
+## Create and connect a key
+
+Agent keys are available on installations where the feature has been enabled
+during rollout. Ask your workspace admin whether it is available before
+setting up a client.
+
+1. Open **AI Agents (MCP)** in the workspace. Create a key and verify the
+   action with your second factor. Choose a preset such as **Read only** or
+   **Prepare drafts**, then review the permissions and expiry.
+2. Use **Copy JSON** to copy the configuration after creation. For Claude
+   Code, save it in a private `.mcp.json` in your project. For MCP Inspector,
+   save it to a private JSON file and select it with `--config` and
+   `--server amabledata`. Keep that file out of version control. The full
+   key value appears only at creation.
+3. Use **Test connection** in the workspace, then ask the connected client
+   to call `whoami`. Check the workspace, key and permissions before asking it
+   to make changes.
+
+The endpoint is `https://<installation>/api/mcp/t/<workspace>`. Configure the
+client with an `Authorization: Bearer <AGENT_KEY>` header.
+
+```json
+{
+  "mcpServers": {
+    "amabledata": {
+      "type": "http",
+      "url": "https://<installation>/api/mcp/t/<workspace>",
+      "headers": {
+        "Authorization": "Bearer <AGENT_KEY>"
+      }
+    }
+  }
+}
+```
+
+The server is stateless. It uses POST for Streamable HTTP and does not issue
+session IDs. A client reading `tools/list` follows each `nextCursor` by passing
+it as `params.cursor` in the next request. The final page has no cursor.
+`search_operations` and `describe_operation` help find workspace operations
+outside the named tool list. `call_operation` applies the same permission
+checks as named tools.
+The `?tools=` query does not narrow the list in this version. Set the key's
+scopes to reduce what a client can discover.
+
+Claude Code 2.1.334 negotiates MCP 2026-07-28. MCP Inspector 2.5.0 negotiates
+2025-06-18 with the HTTP configuration above. Both were tested on a local
+workspace with synthetic data. Cursor's remote command requires an active
+desktop session. Cursor compatibility has yet to be verified in that session.
+
+## Permissions and limits
+
+A key's scopes are limited by the creator's current role. Agent keys also have
+per-class modes for publish, outbound, irreversible, money and admin.
+A request can require more than one class. For example, publishing a page
+with external resources or a native Form, Booking or Checkout widget needs
+both publish and outbound. The Prepare drafts preset can create and edit drafts
+and leaves these classes disabled. Operations in confirm mode stay blocked
+until interactive confirmations are available.
+
+Each tool-list page is capped at 110,000 bytes. Large tool results may omit
+details or ask for fewer rows. Use the requested cursor or field selection to
+continue. Legacy JSON-RPC batches support up to 20 messages, and request JSON
+supports up to 128 nested containers.
+
+| Result                                    | What to check                                                                                                       |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| HTTP 401                                  | Verify the workspace address and key. Check expiry, revocation and the creator's membership.                        |
+| HTTP 403 `mcp_disabled`                   | Ask a workspace admin to check the MCP access switch.                                                               |
+| HTTP 403 `agent_key_mcp_only`             | Use the MCP endpoint. If that endpoint returns this error, ask whether agent keys are enabled on this installation. |
+| HTTP 429                                  | Wait for the interval in `Retry-After` before retrying.                                                             |
+| Tool `forbidden` or `risk_class_disabled` | Check the named scope or risk class. Use an authorized key only if the action is intended.                          |
+| Tool 409 on an edit                       | Read the current revision, then reapply the changes to that revision.                                               |
+| Tool 423 on an edit                       | Stop and contact the person holding the edit lock.                                                                  |
+
+## Named tools
+
+The client only sees the tools permitted for its key. The registry includes
+contacts and tasks, CRM search and Analytics, automations, templates and
+broadcasts, pages, forms, booking, signatures and checkout operations.
+The table is generated from the server registry. Run
+`MCP_UPDATE_TOOL_DOCS=1 pnpm vitest run apps/core/test/mcp/docs.test.ts`
+after changing the registry.
+
+<!-- mcp:tools:start -->
+
+<!-- prettier-ignore -->
+| Tool | Purpose |
+| --- | --- |
+| `whoami` | Workspace and permissions of this key |
+| `search_operations` | Search the amabledata API |
+| `describe_operation` | Describe an API operation |
+| `call_operation` | Call an API operation |
+| `describe_page_builder` | Landing page document reference |
+| `search_contacts` | Search contacts |
+| `get_contact` | Get a contact |
+| `create_contact` | Create a contact |
+| `update_contact` | Update a contact |
+| `get_contact_timeline` | Contact activity timeline |
+| `tag_contact` | Apply tags to a contact |
+| `untag_contact` | Remove a tag from a contact |
+| `list_tags` | List tags |
+| `search_companies` | Search companies |
+| `global_search` | Search contacts, companies and notes |
+| `add_note` | Add a note |
+| `list_tasks` | List tasks |
+| `create_task` | Create a task |
+| `complete_task` | Complete a task |
+| `list_pipelines` | List pipelines and stages |
+| `list_opportunities` | List opportunities (deals) |
+| `create_opportunity` | Create an opportunity (deal) |
+| `update_opportunity` | Update an opportunity (move stage, value, status) |
+| `list_orders` | List orders |
+| `get_order` | Get an order |
+| `create_order` | Create an order |
+| `record_payment` | Record a payment on an order |
+| `refund_order` | Refund an order (full or partial) |
+| `list_products` | List products and plans |
+| `list_subscriptions` | List subscriptions |
+| `cancel_subscription` | Cancel a subscription |
+| `get_checkout` | Get a checkout with its sales stats |
+| `send_email` | Send one email to a contact |
+| `list_broadcasts` | List email broadcasts |
+| `get_broadcast_stats` | Broadcast delivery and engagement stats |
+| `list_automations` | List automations |
+| `trigger_automation_goal` | Fire an API goal of the automations for a contact |
+| `enroll_in_automation` | Enroll a contact in an automation |
+| `list_forms` | List forms |
+| `list_form_submissions` | List form submissions |
+| `list_bookings` | List bookings |
+| `check_availability` | Bookable slots of an event type |
+| `create_booking` | Book on behalf of a contact |
+| `list_conversations` | List inbox conversations |
+| `reply_conversation` | Reply in a conversation (or add an internal note) |
+| `send_esign_request` | Send a document for e-signature |
+| `list_esign_requests` | List e-signature requests |
+| `list_analytics_sites` | List tracked websites |
+| `analytics_overview` | Website KPIs over a range |
+| `analytics_timeseries` | Website metrics per interval |
+| `analytics_breakdown` | Top pages, sources, campaigns, countries… |
+| `list_reports` | List reports |
+| `run_report` | Run a report |
+| `list_pages` | List landing pages |
+| `validate_page` | Validate a page document or saved draft |
+| `create_page` | Create a landing page (draft) |
+| `get_page` | Get a landing page with its draft |
+| `update_page` | Update title, path, domain, SEO or settings of a page |
+| `save_page_draft` | Replace the draft document of a page |
+| `preview_page` | Rendered HTML of the draft |
+| `update_page_draft` | Edit nodes in a canvas page draft |
+| `publish_page` | Publish the draft of a page |
+| `unpublish_page` | Take a landing page offline |
+| `list_page_versions` | List the published versions of a page |
+| `restore_page_version` | Restore a page draft from a published version |
+| `duplicate_page` | Copy a page into a new draft |
+| `list_media` | List uploaded images |
+| `upload_media` | Upload an image for the pages |
+| `list_members` | List workspace members |
+| `preview_email` | Preview an email |
+| `list_email_templates` | List email templates |
+| `get_email_template` | Get an email template |
+| `create_email_template` | Create an email template |
+| `update_email_template` | Update an email template |
+| `get_broadcast` | Get an email broadcast |
+| `create_broadcast` | Create a draft broadcast |
+| `update_broadcast` | Update a draft broadcast |
+| `validate_broadcast` | Validate a draft broadcast |
+| `schedule_broadcast` | Schedule a broadcast |
+| `pause_broadcast` | Pause a broadcast |
+| `cancel_broadcast` | Cancel a broadcast permanently |
+| `describe_search` | CRM search reference |
+| `validate_automation` | Validate an automation |
+| `describe_email_builder` | Email builder reference |
+| `describe_form_builder` | Form builder reference |
+| `validate_form` | Validate a form and simulate a submission |
+| `send_test_email` | Send a test email |
+| `create_form` | Create a form |
+| `update_form` | Update a form |
+| `get_form` | Get a form definition |
+| `get_form_embed` | Get the form embed and hosted URL |
+| `list_booking_event_types` | List booking event types |
+| `create_booking_event_type` | Create a booking event type |
+| `update_booking_event_type` | Update a booking event type |
+| `reschedule_booking` | Reschedule a booking |
+| `cancel_booking` | Cancel a booking |
+| `list_esign_templates` | List signature templates and readiness |
+| `list_automation_enrollments` | List automation enrollments |
+| `get_automation_stats` | Read automation statistics |
+| `describe_automation_builder` | Automation builder reference |
+| `get_automation` | Get an automation draft |
+| `create_automation` | Create an automation draft |
+| `update_automation` | Update an automation |
+| `save_automation_draft` | Save an automation draft |
+| `publish_automation` | Publish an automation |
+| `unpublish_automation` | Stop an automation |
+| `simulate_automation` | Simulate an automation |
+
+<!-- mcp:tools:end -->
+
+## Security
 
 The MCP endpoint exposes workspace operations subject to the connected key's
 permissions. Use a dedicated key with the minimum permissions for the task.
