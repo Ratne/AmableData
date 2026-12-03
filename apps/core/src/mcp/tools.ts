@@ -1008,6 +1008,9 @@ const callTool: McpTool = {
         idempotencyKey: stringArg(args, 'idempotency_key'),
       },
       ctx,
+      id === 'publishing.put_booking_calendars_calendar_id_availability'
+        ? (data) => ({ ...(data as JsonObject), existing_bookings_cancelled: false })
+        : undefined,
     );
   },
 };

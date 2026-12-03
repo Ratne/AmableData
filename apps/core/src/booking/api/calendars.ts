@@ -144,6 +144,7 @@ export function registerCalendarsRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/bookingCalendars/{calendarId}/availability',
       tags: calendarsTag,
       summary: 'Replace weekly hours and date overrides (open widgets refresh live)',
+      description: 'Weekdays use 0 for Sunday through 6 for Saturday. An override with no intervals closes the day to new bookings. Existing bookings are kept.',
       request: { params: bookingCalendarParamSchema, body: jsonBody(putBookingAvailabilitySchema) },
       responses: { 200: json(bookingAvailabilityRulesSchema, 'Availability rules') },
     }),
