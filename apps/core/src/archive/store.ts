@@ -200,6 +200,26 @@ function archivePurgeOutbox(host: ArchiveHost, input: { before?: unknown; limit?
   return { deleted: host.db.transaction(() => purgeOutbox(host.db, host.outbox, input.before as number, limit)) };
 }
 
+/** Files of the media library deleted before `before`, i.e. past their time in the trash. */
+function expiredMedia(host: ArchiveHost, input: { before?: unknown; limit?: unknown }): Array<{ id: string; r2_key: string }> {
+  if (typeof input.before !== 'number' || !Number.isFinite(input.before)) throw new ArchiveOpError('bad_request', 'before is required');
+  const limit = typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 100;
+  return host.db.all<{ id: string; r2_key: string }>(
+    `SELECT id, r2_key FROM media_files WHERE deleted_at < ? ORDER BY deleted_at LIMIT ?`,
+    input.before,
+    limit,
+  );
+}
+
+/** Forgets deleted files once their objects have left the storage. */
+function forgetMedia(host: ArchiveHost, input: { ids?: unknown }): { deleted: number } {
+  const ids = Array.isArray(input.ids) ? input.ids.filter((id) => typeof id === 'string') : [];
+  host.db.transaction(() => {
+    for (const id of ids) host.db.run(`DELETE FROM media_files WHERE id = ? AND deleted_at IS NOT NULL`, id);
+  });
+  return { deleted: ids.length };
+}
+
 /** Objects of a partition, newest month first (optionally one month, or months before `before`). */
 function archiveCatalog(
   host: ArchiveHost,
@@ -283,6 +303,8 @@ const OPS = {
   record: archiveRecord,
   prune: archivePrune,
   purgeOutbox: archivePurgeOutbox,
+  expiredMedia,
+  forgetMedia,
   catalog: archiveCatalog,
   months: archiveMonths,
   summary: archiveSummary,

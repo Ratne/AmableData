@@ -9,6 +9,7 @@ import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { decodeCursor, paginate, parseJson, toIso } from '../crm/util';
+import { trashCutoff } from './media';
 import { parseDocument } from './pages';
 
 // ------------------------------------------------------- saved sections
@@ -119,11 +120,27 @@ export interface MediaRow {
   size: number;
   sha256: string | null;
   created_at: number;
+  deleted_at: number | null;
 }
 
 export function listMedia(ctx: CrmContext, input: ListMediaQuery): { rows: MediaRow[]; next_cursor: string | null } {
-  const where = ['deleted_at IS NULL'];
   const params: SqlValue[] = [];
+  const where = ['deleted_at IS NULL'];
+  if (input.status === 'deleted') {
+    where[0] = 'deleted_at >= ?';
+    params.push(trashCutoff(ctx.now()));
+  }
+  if (input.type === 'document') {
+    where.push(`content_type NOT LIKE 'image/%' AND content_type NOT LIKE 'video/%' AND content_type NOT LIKE 'audio/%'`);
+  } else if (input.type !== undefined) {
+    where.push('content_type LIKE ?');
+    params.push(`${input.type}/%`);
+  }
+  if (input.q) {
+    // instr, not LIKE: Durable Object SQLite rejects LIKE patterns over 50 bytes.
+    where.push('instr(lower(filename), lower(?)) > 0');
+    params.push(input.q);
+  }
   if (input.cursor !== undefined) {
     const cursor = decodeCursor(input.cursor);
     where.push('(created_at < ? OR (created_at = ? AND id < ?))');
@@ -195,7 +212,30 @@ export function mediaBySha(ctx: CrmContext, input: { sha256: string }): MediaRow
   );
 }
 
-/** Soft delete; the worker removes the R2 object afterwards. */
+export function renameMedia(ctx: CrmContext, input: { id: string; filename: string }): MediaRow {
+  const row = getMedia(ctx, input);
+  ctx.db.run(`UPDATE media_files SET filename = ? WHERE id = ?`, input.filename, row.id);
+  return getMedia(ctx, input);
+}
+
+/** A file in the trash; an expired one is already gone for the user, the retention pass may be removing it. */
+export function getDeletedMedia(ctx: CrmContext, input: { id: string }): MediaRow {
+  const row = ctx.db.all<MediaRow>(
+    `SELECT * FROM media_files WHERE id = ? AND deleted_at >= ?`,
+    input.id,
+    trashCutoff(ctx.now()),
+  )[0];
+  if (row === undefined) throw notFound('deleted media file', input.id);
+  return row;
+}
+
+export function restoreMedia(ctx: CrmContext, input: { id: string }): MediaRow {
+  const row = getDeletedMedia(ctx, input);
+  ctx.db.run(`UPDATE media_files SET deleted_at = NULL WHERE id = ?`, row.id);
+  return getMedia(ctx, input);
+}
+
+/** To the trash: no longer served, restorable for `MEDIA_TRASH_DAYS` (then see archive/scheduler.ts). */
 export function deleteMedia(ctx: CrmContext, input: { id: string }): MediaRow {
   const row = getMedia(ctx, input);
   ctx.db.run(`UPDATE media_files SET deleted_at = ? WHERE id = ?`, ctx.now(), row.id);

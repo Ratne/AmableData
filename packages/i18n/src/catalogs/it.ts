@@ -215,6 +215,7 @@ export const it: Readonly<Record<MessageKey, string>> = {
   'nav.templates': 'Template email',
   'nav.forms': 'Form',
   'nav.landingPages': 'Landing page',
+  'nav.files': 'File',
   'nav.bookings': 'Calendari e prenotazioni',
   'nav.orders': 'Ordini',
   'nav.products': 'Prodotti',

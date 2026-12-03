@@ -148,6 +148,48 @@ describe.each(KINDS)('REST v2 /$path', ({ path, readers, item, list }) => {
   });
 });
 
+describe('REST v2 /pageFolders/{id}/code', () => {
+  it('is readable by page readers and changed only by who can publish', async () => {
+    const root = await clients.owner.post(`${BASE}/pageFolders`, { name: 'Coded' });
+    const id = String(root.body['id']);
+    const url = `${BASE}/pageFolders/${id}/code`;
+    expect(await byRole(async (c) => (await c.get(url)).status)).toEqual(
+      expected(['owner', 'admin', 'marketer', 'analyst', 'viewer'], 200),
+    );
+    expect(
+      await byRole(async (c, role) => (await c.patch(url, { css: `.${role}{}` })).status),
+    ).toEqual(expected(WRITERS, 200));
+
+    const sub = await clients.owner.post(`${BASE}/pageFolders`, { name: 'Sub', parent_id: id });
+    const saved = await clients.owner.patch(url, { css: '.a{}', head: '<script>a()</script>' });
+    expect(saved.body).toMatchObject({
+      css: '.a{}',
+      head: '<script>a()</script>',
+      footer: '',
+      inherited: [],
+    });
+    // Omitted fields stay, blank ones are cleared.
+    expect((await clients.owner.patch(url, { css: '  ' })).body).toMatchObject({
+      css: '',
+      head: '<script>a()</script>',
+    });
+    const inherited = await clients.owner.get(`${BASE}/pageFolders/${String(sub.body['id'])}/code`);
+    expect(inherited.body).toMatchObject({
+      css: '',
+      inherited: [{ folder_id: id, name: 'Coded', head: '<script>a()</script>' }],
+    });
+    const tree = await clients.owner.get(`${BASE}/pageFolders`);
+    const flags = (tree.body['data'] as Array<{ id: string; has_code: boolean }>)
+      .filter((f) => f.id === id || f.id === sub.body['id'])
+      .map((f) => f.has_code);
+    expect(flags).toEqual([true, false]);
+
+    expect((await clients.owner.get(`${BASE}/pageFolders/nope/code`)).status).toBe(404);
+    expect((await clients.owner.patch(url, { css: 'x'.repeat(100_001) })).status).toBe(422);
+    expect((await clients.owner.patch(url, { js: 'x' })).status).toBe(422);
+  });
+});
+
 describe('folder routes in the OpenAPI document', () => {
   it('documents every folder route with its permission', () => {
     const doc = mergedOpenApiDocument() as {
@@ -163,13 +205,15 @@ describe('folder routes in the OpenAPI document', () => {
       '/pageFolders',
       '/pageFolders/moveItems',
       '/pageFolders/{id}',
+      '/pageFolders/{id}/code',
     ]);
     for (const [p, operations] of folderPaths) {
       for (const [method, operation] of Object.entries(operations)) {
         if (typeof operation !== 'object' || operation === null || !('responses' in operation))
           continue;
         const kind = p.includes('automation') ? 'automations' : 'pages';
-        const access = method === 'get' ? 'read' : 'write';
+        // Folder code changes live pages at once, like publishing.
+        const access = method === 'get' ? 'read' : p.endsWith('/code') ? 'publish' : 'write';
         expect(operation['x-amable-permission']).toBe(`${kind}:${access}`);
       }
     }

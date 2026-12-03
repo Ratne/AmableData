@@ -1,3 +1,4 @@
+import type { MediaPart, MediaUpload } from '@amable/api-types';
 import { elementNodeSchema, type ElementNode, type PageDocument } from '@amable/builder';
 import { stepUpFetch } from '../../../lib/step-up';
 import { parseClipEntries, parseClipEntry, type ClipEntry } from '../hooks/use-block-clipboard';
@@ -33,6 +34,13 @@ export interface ListPagesParams {
   readonly include_subfolders?: 'true';
   readonly cursor?: string;
   readonly limit?: number;
+}
+
+export interface ListMediaParams {
+  readonly q?: string;
+  readonly type?: 'image' | 'video' | 'audio' | 'document';
+  readonly status?: 'active' | 'deleted';
+  readonly cursor?: string | undefined;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -141,7 +149,8 @@ export function landingClient(slug: string) {
       clear: () => del<unknown>('/builderClipboard'),
     },
     media: {
-      list: (cursor?: string) => get<CursorPage<MediaFile>>('/media', { limit: 60, cursor }),
+      list: (params: ListMediaParams = {}) =>
+        get<CursorPage<MediaFile>>('/media', { limit: 60, ...params }),
       upload: (file: File) =>
         call<MediaFile>('/media', {
           method: 'PUT',
@@ -151,7 +160,33 @@ export function landingClient(slug: string) {
         }),
       /** Copies a public image into the library. */
       import: (url: string) => post<MediaFile>('/media/import', { url }),
+      /** To the trash, restorable for 30 days. */
       remove: (mediaId: string) => del<unknown>(`/media/${id(mediaId)}`),
+      restore: (mediaId: string) => post<MediaFile>(`/media/${id(mediaId)}/restore`),
+      rename: (mediaId: string, filename: string) =>
+        patch<MediaFile>(`/media/${id(mediaId)}`, { filename }),
+      // Files of any type, in parts (see lib/upload-file.ts).
+      startUpload: (input: { filename: string; size: number }) =>
+        post<MediaUpload>('/media/uploads', input),
+      sendPart: (upload: MediaUpload, part: number, chunk: Blob, signal: AbortSignal) =>
+        call<MediaPart>(`/media/uploads/${upload.file}/parts/${String(part)}`, {
+          method: 'PUT',
+          query: { upload_id: upload.upload_id },
+          raw: chunk,
+          contentType: 'application/octet-stream',
+          signal,
+        }),
+      completeUpload: (upload: MediaUpload, filename: string, parts: readonly MediaPart[]) =>
+        post<MediaFile>(`/media/uploads/${upload.file}/complete`, {
+          upload_id: upload.upload_id,
+          filename,
+          parts,
+        }),
+      cancelUpload: (upload: MediaUpload) =>
+        call<unknown>(`/media/uploads/${upload.file}`, {
+          method: 'DELETE',
+          query: { upload_id: upload.upload_id },
+        }),
     },
     lookups: {
       forms: async (): Promise<FormOption[]> => {

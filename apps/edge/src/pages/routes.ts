@@ -153,8 +153,15 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
   }
   const { tenant, value: published } = resolved;
   const cache = defaultCache();
+  // Folder code changes without a new version: its hash is part of the key.
+  // `?? []`: during an update the core may still run the previous release.
+  const folderCode = published.folder_code ?? [];
+  const codeKey =
+    folderCode.length === 0
+      ? ''
+      : `/${encodeURIComponent(await sha256Base64(JSON.stringify(folderCode)))}`;
   const cacheKey = new Request(
-    `https://pages-cache.internal/${tenant.id}/${published.version.id}/${encodeURIComponent(options.url)}`,
+    `https://pages-cache.internal/${tenant.id}/${published.version.id}${codeKey}/${encodeURIComponent(options.url)}`,
   );
   if (cache !== null) {
     const hit = await cache.match(cacheKey);
@@ -176,6 +183,7 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
   const { seo, settings } = published;
   const rendered = renderBuilderPage(published.document, {
     mode: 'public',
+    folderCode,
     tenantSlug: tenant.slug,
     pageId: published.page.id,
     mediaBaseUrl: `/m/${tenant.slug}/`,

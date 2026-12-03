@@ -8,6 +8,7 @@ import {
   listMediaQuerySchema,
   mediaFileSchema,
   pageOf,
+  updateMediaSchema,
   uploadMediaQuerySchema,
 } from '@amable/api-types';
 import { ResponseTooLargeError, SsrfBlockedError, safeFetch } from '@amable/auth/security';
@@ -15,9 +16,10 @@ import { ulid } from 'ulid';
 import { enforceLimit } from '../../auth/helpers';
 import { RATE_RULES } from '../../auth/rate-limit';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
-import { audit, defer, getAuth, getTenant, HttpError, type AppEnv } from '../../middleware';
+import { audit, getAuth, getTenant, HttpError, type AppEnv } from '../../middleware';
 import {
   cleanFilename,
+  fileHeaders,
   mediaExtension,
   peekStream,
   sniffImageType,
@@ -265,14 +267,62 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
       method: 'delete',
       path: '/media/{id}',
       tags: mediaTag,
-      summary: 'Delete a media file (pages still using it show a broken image)',
+      summary:
+        'Move a media file to the trash: its link stops working (pages still using it show a broken image, browsers that already loaded an image or video can keep it); restorable for 30 days',
       request: { params: pageIdParam },
       responses: { 200: json(deletedResponseSchema, 'Deleted') },
     }),
     async (c) => {
       const row = await callCrm(c, 'pages.deleteMedia', { id: c.req.valid('param').id });
-      await defer(c, c.env.FILES.delete(row.r2_key));
+      await audit(c, 'pages.media_deleted', {
+        target: row.id,
+        details: { filename: row.filename },
+      });
       return c.json({ id: row.id, deleted: true as const }, 200);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:write', {
+      method: 'post',
+      path: '/media/{id}/restore',
+      tags: mediaTag,
+      summary: 'Restore a media file from the trash (its link works again)',
+      request: { params: pageIdParam },
+      responses: { 200: json(mediaFileSchema, 'The file') },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const row = await callCrm(c, 'pages.getDeletedMedia', { id });
+      // Files deleted before the trash existed left the storage right away.
+      if ((await c.env.FILES.head(row.r2_key)) === null)
+        return c.json(
+          { error: 'not_found', message: 'the file is no longer stored' },
+          404,
+        ) as never;
+      const restored = await callCrm(c, 'pages.restoreMedia', { id });
+      await audit(c, 'pages.media_restored', { target: id, details: { filename: row.filename } });
+      return c.json(serializeMedia(c, restored), 200);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:write', {
+      method: 'patch',
+      path: '/media/{id}',
+      tags: mediaTag,
+      summary: 'Rename a media file (its link does not change)',
+      request: { params: pageIdParam, body: jsonBody(updateMediaSchema) },
+      responses: { 200: json(mediaFileSchema, 'The file') },
+    }),
+    async (c) => {
+      const row = await callCrm(c, 'pages.renameMedia', {
+        id: c.req.valid('param').id,
+        filename: cleanFilename(c.req.valid('json').filename),
+      });
+      await audit(c, 'pages.media_renamed', {
+        target: row.id,
+        details: { filename: row.filename },
+      });
+      return c.json(serializeMedia(c, row), 200);
     },
   );
   router.openapi(
@@ -290,10 +340,8 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
       if (object === null) return c.json({ error: 'not_found', message: 'file missing' }, 404);
       return new Response(object.body, {
         headers: {
-          'content-type': row.content_type,
+          ...fileHeaders(row.content_type, row.filename),
           'content-length': String(row.size),
-          'x-content-type-options': 'nosniff',
-          'content-disposition': `inline; filename="${row.filename.replace(/[^\x20-\x7e]|"/g, '_')}"`,
           'cache-control': 'private, max-age=3600',
         },
       }) as never;

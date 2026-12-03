@@ -40,6 +40,20 @@ export const foldersEn = {
   'folders.moveFolderTitle': 'Move folder “{name}”',
   'folders.breadcrumb': 'Current folder',
   'folders.dragItems': 'Drag to a folder',
+  'folders.code.action': 'CSS and scripts',
+  'folders.code.title': 'CSS and scripts of “{name}”',
+  'folders.code.description':
+    'Applied to every page of this folder and its subfolders. Live pages change within about a minute, without publishing. Scripts only run on the live page, not in the editor or previews.',
+  'folders.code.css': 'CSS',
+  'folders.code.head': 'Scripts in the head',
+  'folders.code.footer': 'Scripts at the end of the page',
+  'folders.code.saved': 'CSS and scripts saved',
+  'folders.code.badge': 'Has its own CSS or scripts',
+  'folders.code.inherited': 'Before these, the pages get the code of: {names}',
+  'folders.code.moveWarning':
+    'The CSS and scripts of the destination folder are different. Pages already online change right away.',
+  'folders.code.deleteWarning':
+    'Its CSS and scripts are deleted too and its pages stop using them.',
 } as const;
 
 export type FoldersMessageKey = keyof typeof foldersEn;

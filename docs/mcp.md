@@ -155,7 +155,7 @@ after changing the registry.
 | `list_page_versions` | List the published versions of a page |
 | `restore_page_version` | Restore a page draft from a published version |
 | `duplicate_page` | Copy a page into a new draft |
-| `list_media` | List uploaded images |
+| `list_media` | List library files |
 | `upload_media` | Upload an image for the pages |
 | `list_members` | List workspace members |
 | `preview_email` | Preview an email |

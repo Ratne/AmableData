@@ -137,7 +137,7 @@ export function builderOverview(): { [key: string]: Json } {
   return {
     document_kinds: {
       canvas: {
-        shape: '{ editorKind: "canvas", tokens: {…}, body: ElementNode[], customCss?: string }',
+        shape: '{ editorKind: "canvas", tokens: {…}, body: ElementNode[], customCss?: string, headHtml?: string, footerHtml?: string }',
         purpose: 'Compose a page in the visual editor. Use the html widget for a raw HTML block.',
       },
       html: {
@@ -227,6 +227,7 @@ function htmlCsp(hasRawHtml: boolean): string {
       inlineScripts: [],
       embeds: [],
       hasRawHtml,
+      hasPageCode: false,
       hasTracker: false,
     },
     ['<hash of a renderer script>'],

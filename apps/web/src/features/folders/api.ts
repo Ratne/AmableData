@@ -3,10 +3,13 @@ import type {
   DeleteFolderResult,
   Folder,
   FolderKind,
+  FolderCodeInput,
   FolderTree,
   MoveFolderItemsResult,
+  PageFolderCode,
   UpdateFolderInput,
 } from '@amable/api-types';
+import type { FolderCode } from '@amable/builder';
 import { toast } from '@amable/ui';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -21,6 +24,8 @@ const PATHS: Record<FolderKind, string> = {
 
 export const folderKeys = {
   tree: (slug: string, kind: FolderKind) => ['folders', slug, kind] as const,
+  /** Under the tree key: every folder change refreshes it. */
+  code: (slug: string, id: string) => ['folders', slug, 'page', 'code', id] as const,
 };
 
 /** REST v2 client of one folder tree (`/automationFolders` or `/pageFolders`). */
@@ -32,6 +37,10 @@ function folderClient(slug: string, kind: FolderKind) {
     create: (input: CreateFolderInput) => request<Folder>(base, { method: 'POST', json: input }),
     update: (id: string, input: UpdateFolderInput) =>
       request<Folder>(one(id), { method: 'PATCH', json: input }),
+    /** Landing page folders only. */
+    getCode: (id: string) => request<PageFolderCode>(`${one(id)}/code`),
+    setCode: (id: string, input: FolderCodeInput) =>
+      request<PageFolderCode>(`${one(id)}/code`, { method: 'PATCH', json: input }),
     remove: (id: string, mode: 'empty' | 'move_to_parent') =>
       request<DeleteFolderResult>(one(id), { method: 'DELETE', query: { mode } }),
     moveItems: (ids: readonly string[], folderId: string | null) =>
@@ -49,6 +58,22 @@ export function useFolderTree(kind: FolderKind) {
   const api = useMemo(() => folderClient(slug, kind), [slug, kind]);
   const tree = useQuery({ queryKey: folderKeys.tree(slug, kind), queryFn: () => api.tree() });
   return { slug, api, tree };
+}
+
+const NO_CODE: readonly FolderCode[] = [];
+
+/** CSS and scripts applied to a landing page by its folders, root first. */
+export function useFolderCode(folderId: string | null): readonly FolderCode[] {
+  const slug = useTenantSlug();
+  const code = useQuery({
+    queryKey: folderKeys.code(slug, folderId ?? ''),
+    queryFn: () => folderClient(slug, 'page').getCode(folderId ?? ''),
+    enabled: folderId !== null,
+    // A page can point at a folder deleted meanwhile: it has no code then.
+    retry: false,
+  });
+  const data = code.data;
+  return useMemo(() => (data === undefined ? NO_CODE : [...data.inherited, data]), [data]);
 }
 
 /**

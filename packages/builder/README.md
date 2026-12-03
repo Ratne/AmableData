@@ -2,7 +2,7 @@
 
 Landing page builder shared by the SPA editor, the core API and the edge SSR:
 
-- **schema** — `BuilderDocument` (`editorKind`, `tokens`, `body: ElementNode[]`, `customCss?`), breakpoints,
+- **schema** — `BuilderDocument` (`editorKind`, `tokens`, `body: ElementNode[]`, `customCss?`, `headHtml?`, `footerHtml?`), breakpoints,
   style variants, `validateBuilderDocument`, `sanitizeBuilderDocument`;
 - **catalog** — `WIDGETS` / `WIDGET_LIST` / `getWidgetDef`, control helpers, Advanced tab, shape dividers,
   Google fonts; labels are English, `BUILDER_LABELS_IT` / `builderLabel(label, locale)` localize them;

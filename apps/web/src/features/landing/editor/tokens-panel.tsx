@@ -1,20 +1,26 @@
-import { COLOR_TOKEN_KEYS, type BuilderTokens } from '@amable/builder';
+import { COLOR_TOKEN_KEYS, type BuilderDocument, type BuilderTokens } from '@amable/builder';
 import { Input } from '@amable/ui/ui/input';
 import { useI18n } from '../../../i18n';
+import { CodeFields } from '../../folders/components/folder-code-dialog';
 import { FormField } from '../components/common';
 import { FontPicker } from './font-picker';
 
-/** Document-wide design tokens: colors, fonts, radius, content width. */
+export type PageCodePatch = Partial<Record<'customCss' | 'headHtml' | 'footerHtml', string>>;
+
+/** Document-wide design: colors, fonts, radius, content width, CSS and scripts of the page. */
 export function TokensPanel({
-  tokens,
+  doc,
   disabled,
   onChange,
+  onChangeCode,
 }: {
-  tokens: BuilderTokens;
+  doc: BuilderDocument;
   disabled?: boolean;
   onChange: (patch: Partial<BuilderTokens>) => void;
+  onChangeCode: (patch: PageCodePatch) => void;
 }) {
   const { t } = useI18n();
+  const { tokens } = doc;
   return (
     <div className="flex h-full flex-col gap-4 overflow-auto p-3">
       <div>
@@ -65,6 +71,21 @@ export function TokensPanel({
             </FormField>
           ))}
         </div>
+      </div>
+      <div className="grid gap-2">
+        <p className="text-xs font-semibold text-muted-foreground uppercase">{t('landing.code.title')}</p>
+        <p className="text-xs text-muted-foreground">{t('landing.code.hint')}</p>
+        <CodeFields
+          disabled={disabled}
+          value={{ css: doc.customCss ?? '', head: doc.headHtml ?? '', footer: doc.footerHtml ?? '' }}
+          onChange={({ css, head, footer }) =>
+            onChangeCode({
+              ...(css === undefined ? {} : { customCss: css }),
+              ...(head === undefined ? {} : { headHtml: head }),
+              ...(footer === undefined ? {} : { footerHtml: footer }),
+            })
+          }
+        />
       </div>
     </div>
   );

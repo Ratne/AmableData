@@ -211,6 +211,7 @@ export const en = {
   'nav.templates': 'Email templates',
   'nav.forms': 'Forms',
   'nav.landingPages': 'Landing pages',
+  'nav.files': 'Files',
   'nav.bookings': 'Calendars & bookings',
   'nav.orders': 'Orders',
   'nav.products': 'Products',

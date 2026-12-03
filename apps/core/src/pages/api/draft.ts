@@ -139,7 +139,11 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const page = await callCrm(c, 'pages.get', { id: c.req.valid('param').id });
       const slug = getTenant(c).tenant.slug;
-      return c.json({ html: renderDraft(page, slug, edgeOrigin(c.env), restrictPreviewAssets(c)) }, 200);
+      const folderCode = await callCrm(c, 'pages.folders.effectiveCode', { id: page.folder_id });
+      return c.json(
+        { html: renderDraft(page, slug, edgeOrigin(c.env), folderCode, restrictPreviewAssets(c)) },
+        200,
+      );
     },
   );
 }

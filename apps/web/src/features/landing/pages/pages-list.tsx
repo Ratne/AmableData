@@ -41,7 +41,7 @@ import {
   useMoveToDialog,
 } from '../../folders/components/folder-list';
 import { FolderPanel } from '../../folders/components/folder-panel';
-import { createTarget, draggedIds, folderQuery } from '../../folders/lib/tree';
+import { codeChanges, createTarget, draggedIds, folderQuery, indexFolders } from '../../folders/lib/tree';
 import { useFolderSelection } from '../../folders/use-folder-selection';
 import {
   landingKeys,
@@ -242,9 +242,15 @@ export function PagesListPage() {
           folders.select(selection);
         }}
         canWrite={writable}
+        canEditCode={can('pages:publish')}
         itemsKey={itemsKey}
         onDropItems={(ids, folderId) => {
-          moveTo.move.mutate({ ids, folderId });
+          const moved = rows.filter((p) => ids.includes(p.id));
+          const index = indexFolders(tree.data?.data ?? []);
+          // Different CSS and scripts: confirm in the dialog, which says so.
+          if (moved.some((p) => codeChanges(index, p.folder_id, folderId)))
+            moveTo.open(moved, moved[0] ? moved[0].title || moved[0].path : null, folderId);
+          else moveTo.move.mutate({ ids, folderId });
           setSelectedIds([]);
         }}
         className={cn(

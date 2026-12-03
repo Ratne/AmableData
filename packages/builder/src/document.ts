@@ -83,6 +83,16 @@ export const elementNodeSchema: z.ZodType<ElementNode, ElementNodeInput> = z.laz
   }),
 );
 
+/** Max length of each code field of a page or a folder. */
+export const PAGE_CODE_MAX = 100_000;
+
+/** Code shared by every page of a folder (and of its subfolders). */
+export interface FolderCode {
+  css: string;
+  head: string;
+  footer: string;
+}
+
 /** Full canvas page document. Rendered to HTML+CSS by the renderer. */
 export const builderDocumentSchema = z.object({
   /** Discriminator for stored canvas documents. */
@@ -91,7 +101,11 @@ export const builderDocumentSchema = z.object({
   /** Root-level element tree (usually a list of top-level containers). */
   body: z.array(elementNodeSchema).default(() => []),
   /** Page-wide CSS (scoped by the author; `<` is neutralized at render time). */
-  customCss: z.string().max(100_000).optional(),
+  customCss: z.string().max(PAGE_CODE_MAX).optional(),
+  /** Author HTML (scripts, styles, meta) added before `</head>`; only runs on the public page. */
+  headHtml: z.string().max(PAGE_CODE_MAX).optional(),
+  /** Author HTML added before `</body>`; only runs on the public page. */
+  footerHtml: z.string().max(PAGE_CODE_MAX).optional(),
 });
 export type BuilderDocument = z.output<typeof builderDocumentSchema>;
 export type BuilderDocumentInput = z.input<typeof builderDocumentSchema>;

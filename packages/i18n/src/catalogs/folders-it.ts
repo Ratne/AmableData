@@ -42,4 +42,18 @@ export const foldersIt: Readonly<Record<FoldersMessageKey, string>> = {
   'folders.moveFolderTitle': 'Sposta la cartella «{name}»',
   'folders.breadcrumb': 'Cartella corrente',
   'folders.dragItems': 'Trascina in una cartella',
+  'folders.code.action': 'CSS e script',
+  'folders.code.title': 'CSS e script di «{name}»',
+  'folders.code.description':
+    'Valgono per tutte le pagine di questa cartella e delle sottocartelle. Le pagine online cambiano in circa un minuto, senza pubblicarle di nuovo. Gli script girano solo sulla pagina online, non nell’editor né nelle anteprime.',
+  'folders.code.css': 'CSS',
+  'folders.code.head': 'Script nell’head',
+  'folders.code.footer': 'Script a fine pagina',
+  'folders.code.saved': 'CSS e script salvati',
+  'folders.code.badge': 'Ha CSS o script propri',
+  'folders.code.inherited': 'Prima di questi, le pagine ricevono il codice di: {names}',
+  'folders.code.moveWarning':
+    'La cartella di destinazione ha CSS e script diversi. Le pagine già online cambiano subito.',
+  'folders.code.deleteWarning':
+    'Vengono eliminati anche i suoi CSS e script e le sue pagine smettono di usarli.',
 };

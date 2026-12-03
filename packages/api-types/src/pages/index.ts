@@ -19,11 +19,11 @@ export const PAGE_STATUSES = ['draft', 'published'] as const;
 export const pageStatusSchema = z.enum(PAGE_STATUSES);
 export type PageStatus = z.infer<typeof pageStatusSchema>;
 
-/** Page document JSON: canvas ({ editorKind, tokens, body, customCss? }) or raw HTML ({ editorKind: "html", html }) — see @amable/builder. */
+/** Page document JSON: canvas ({ editorKind, tokens, body, customCss?, headHtml?, footerHtml? }) or raw HTML ({ editorKind: "html", html }) — see @amable/builder. */
 export const builderDocumentJsonSchema = z
   .record(z.string(), z.unknown())
   .describe(
-    'Page document, one of: canvas { editorKind: "canvas", tokens, body, customCss? } (builder widgets, editable in the visual editor) or raw HTML { editorKind: "html", html: "<!doctype html>…" } (served as-is). Over MCP, call describe_page_builder for the widget reference and the snippets that embed forms, bookings and checkouts.',
+    'Page document, one of: canvas { editorKind: "canvas", tokens, body, customCss?, headHtml?, footerHtml? } (builder widgets, editable in the visual editor; headHtml/footerHtml are author scripts that only run on the live page) or raw HTML { editorKind: "html", html: "<!doctype html>…" } (served as-is). Over MCP, call describe_page_builder for the widget reference and the snippets that embed forms, bookings and checkouts.',
   );
 
 /** Path of a page: always starts with `/`, lowercase segments, no trailing slash (except `/`). */
@@ -425,6 +425,12 @@ export const MEDIA_MAX_BYTES = 10 * 1024 * 1024;
 export const MEDIA_VIDEO_TYPES = ['video/mp4', 'video/webm'] as const;
 export const MEDIA_VIDEO_MAX_BYTES = 50 * 1024 * 1024;
 
+/** Any other file of the library, sent in parts (R2 needs equal parts of at least 5 MB, except the last). */
+export const MEDIA_FILE_MAX_BYTES = 500 * 1024 * 1024;
+export const MEDIA_PART_BYTES = 10 * 1024 * 1024;
+/** Deleted files can be restored for this long, then they leave the storage. */
+export const MEDIA_TRASH_DAYS = 30;
+
 export const mediaFileSchema = z.object({
   id: idSchema,
   filename: z.string(),
@@ -435,10 +441,17 @@ export const mediaFileSchema = z.object({
   /** Authenticated URL for the SPA: `/api/v2/t/<slug>/media/<id>/content`. */
   preview_url: z.string(),
   created_at: timestampSchema,
+  /** Set in the trash: the file is no longer served and is removed for good after 30 days. */
+  deleted_at: timestampSchema.nullable(),
 });
 export type MediaFile = z.infer<typeof mediaFileSchema>;
 
-export const listMediaQuerySchema = z.object({ ...listQuery });
+export const listMediaQuerySchema = z.object({
+  ...listQuery,
+  q: z.string().trim().max(200).optional().describe('Part of the file name.'),
+  type: z.enum(['image', 'video', 'audio', 'document']).optional().describe('`document`: everything else.'),
+  status: z.enum(['active', 'deleted']).optional(),
+});
 export type ListMediaQuery = z.infer<typeof listMediaQuerySchema>;
 
 export const importMediaSchema = z.object({
@@ -446,11 +459,48 @@ export const importMediaSchema = z.object({
 });
 export type ImportMediaInput = z.infer<typeof importMediaSchema>;
 
-export const uploadMediaQuerySchema = z.object({
-  filename: z
-    .string()
-    .trim()
-    .min(1)
-    .max(255)
-    .describe('File name to display in the workspace media library.'),
+const mediaFilenameSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(255)
+  .describe('File name to display in the workspace media library.');
+
+export const uploadMediaQuerySchema = z.object({ filename: mediaFilenameSchema });
+
+export const updateMediaSchema = z.strictObject({ filename: mediaFilenameSchema });
+export type UpdateMediaInput = z.infer<typeof updateMediaSchema>;
+
+const uploadFileSchema = z
+  .string()
+  .regex(/^[0-9A-HJKMNP-TV-Z]{26}\.[a-z0-9]{2,5}$/)
+  .describe('`file` from the start of the upload.');
+const uploadIdSchema = z.string().min(1).max(1024);
+const partNumberSchema = z.number().int().min(1).max(Math.ceil(MEDIA_FILE_MAX_BYTES / MEDIA_PART_BYTES));
+
+export const createMediaUploadSchema = z.strictObject({
+  filename: mediaFilenameSchema,
+  size: z.number().int().min(1).max(MEDIA_FILE_MAX_BYTES),
+});
+export const mediaUploadSchema = z.object({
+  file: uploadFileSchema,
+  upload_id: uploadIdSchema,
+  part_size: z.number().int(),
+});
+export type MediaUpload = z.infer<typeof mediaUploadSchema>;
+
+export const mediaUploadParamSchema = z.object({ file: uploadFileSchema });
+export const mediaPartParamSchema = z.object({
+  file: uploadFileSchema,
+  part: z.coerce.number().pipe(partNumberSchema),
+});
+export const mediaUploadQuerySchema = z.object({ upload_id: uploadIdSchema });
+
+export const mediaPartSchema = z.object({ part: partNumberSchema, etag: z.string().min(1).max(200) });
+export type MediaPart = z.infer<typeof mediaPartSchema>;
+
+export const completeMediaUploadSchema = z.strictObject({
+  upload_id: uploadIdSchema,
+  filename: mediaFilenameSchema,
+  parts: z.array(mediaPartSchema).min(1).max(Math.ceil(MEDIA_FILE_MAX_BYTES / MEDIA_PART_BYTES)),
 });

@@ -8,6 +8,7 @@ import {
   type GatewayRawHandlers,
 } from '../public/context';
 import { edgeOrigin, type Env } from '../env';
+import { fileCacheControl, fileHeaders } from './media';
 
 /** Public ops reachable from the edge worker: published pages, sitemap, media files. */
 
@@ -38,6 +39,7 @@ export const pagesGatewayHandlers: GatewayHandlers = {
       document: found.document,
       seo: found.seo,
       settings: found.settings,
+      folder_code: found.folder_code,
     };
   },
 
@@ -57,7 +59,7 @@ function decodePath(path: string): string {
 
 export const pagesGatewayRawHandlers: GatewayRawHandlers = {
   /**
-   * Media file from R2; long-cached (file names are immutable ids). Honours a
+   * Media file from R2 (file names are immutable ids, see `fileCacheControl`). Honours a
    * single `Range` (206), parsed here rather than delegated to R2 so the
    * headers always match the bytes; malformed or multi ranges get the whole file.
    */
@@ -67,11 +69,9 @@ export const pagesGatewayRawHandlers: GatewayRawHandlers = {
     if (row === null) return new Response('Not found', { status: 404 });
     const total = row.size;
     const headers: Record<string, string> = {
-      'content-type': row.content_type,
+      ...fileHeaders(row.content_type, row.filename),
       'accept-ranges': 'bytes',
-      'cache-control': 'public, max-age=31536000, immutable',
-      'x-content-type-options': 'nosniff',
-      'content-security-policy': "default-src 'none'; sandbox",
+      'cache-control': fileCacheControl(row.content_type),
       etag: `"${row.sha256 ?? row.id}"`,
     };
     const m = /^bytes=(\d*)-(\d*)$/.exec(range?.trim() ?? '');

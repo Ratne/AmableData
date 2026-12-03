@@ -3,6 +3,7 @@ import { sanitizeBuilderDocument } from "./validate";
 import {
   type BuilderDocument,
   type ElementNode,
+  type FolderCode,
   type HtmlDocument,
   type PageDocument,
   isHtmlDocument,
@@ -1190,6 +1191,8 @@ export interface RenderOptions {
     mediaBaseUrl: string;
     sanitizeMarkup: (html: string) => string;
   };
+  /** Code of the page's folders, root first. The CSS always applies; head/footer HTML only on the live page. */
+  folderCode?: readonly FolderCode[];
 }
 
 /** A rendered page plus what the caller needs to build its Content-Security-Policy. */
@@ -1199,8 +1202,10 @@ export interface RenderedPage {
   inlineScripts: string[];
   /** Native embeds present in the page. */
   embeds: EmbedKind[];
-  /** The page contains author-written HTML (html widget): scripts of unknown origin. */
+  /** The page contains author-written HTML (html widget, head/footer code): scripts of unknown origin. */
   hasRawHtml: boolean;
+  /** Head/footer code of the page or its folders is present (implies `hasRawHtml`). */
+  hasPageCode: boolean;
   hasTracker: boolean;
 }
 
@@ -1230,21 +1235,62 @@ function headMeta(meta: PageMeta, pageId: string | null): string {
   return out.join("\n");
 }
 
+/** One `<style>` per source: an unclosed brace in one cannot swallow the next. */
+const codeStyles = (sources: readonly (string | undefined)[]): string =>
+  sources
+    .filter((css) => css?.trim())
+    .map((css) => `<style data-b-style>${cssForStyleTag(css!)}</style>`)
+    .join("\n");
+
+const codeHtml = (sources: readonly (string | undefined)[]): string =>
+  sources.filter((html) => html?.trim()).join("\n");
+
+/** Where head code goes in author markup: before `</head>`, else right after the doctype (the parser opens the head itself). */
+function headInsertAt(html: string): number {
+  // Comments and scripts are blanked (same length), so a `</head` written inside one is not taken.
+  const masked = html.replace(/<!--[\s\S]*?(?:-->|$)|<script\b[\s\S]*?(?:<\/script|$)/gi, (m) => " ".repeat(m.length));
+  const close = masked.search(/<\/head[\s>]/i);
+  if (close !== -1) return close;
+  const open = /<head(?:\s[^>]*)?>/i.exec(masked) ?? /<html(?:\s[^>]*)?>/i.exec(masked) ?? /^\s*<!doctype[^>]*>/i.exec(masked);
+  return open === null ? 0 : open.index + open[0].length;
+}
+
 /**
- * A raw HTML page: the author's markup as-is, plus the analytics tracker before
- * `</body>` (appended when there is none) in public mode. Author HTML: the CSP
- * takes the relaxed `hasRawHtml` branch.
+ * A raw HTML page: the author's markup as-is, plus the code of its folders and
+ * the analytics tracker before `</body>` (appended when there is none) in public
+ * mode. Author HTML: the CSP takes the relaxed `hasRawHtml` branch.
  */
 function renderHtmlPage(doc: HtmlDocument, opts: RenderOptions): RenderedPage {
   const editable = opts.mode === "editor" || (opts.mode === undefined && opts.editable === true);
+  const live = !editable && opts.preview !== true;
+  const folders = opts.folderCode ?? [];
   const siteId = editable ? null : (opts.trackerSiteId ?? null);
-  if (siteId === null) {
-    return { html: doc.html, inlineScripts: [], embeds: [], hasRawHtml: true, hasTracker: false };
+  const tracker =
+    siteId === null
+      ? ""
+      : `<script>${trackerStub()}</script><script defer data-site="${esc(siteId)}" src="${esc(opts.scriptOrigin ?? "")}/s.js"></script>`;
+  const headCode = live ? codeHtml(folders.map((f) => f.head)) : "";
+  const footerCode = live ? codeHtml(folders.map((f) => f.footer)) : "";
+  const head = [codeStyles(folders.map((f) => f.css)), headCode].filter(Boolean).join("\n");
+  const tail = [footerCode, tracker].filter(Boolean).join("\n");
+  let html = doc.html;
+  // Tail first: the head insertion would shift its position.
+  if (tail) {
+    const close = html.toLowerCase().lastIndexOf("</body");
+    html = close === -1 ? `${html}\n${tail}` : `${html.slice(0, close)}${tail}\n${html.slice(close)}`;
   }
-  const tracker = `<script>${trackerStub()}</script><script defer data-site="${esc(siteId)}" src="${esc(opts.scriptOrigin ?? "")}/s.js"></script>`;
-  const close = doc.html.toLowerCase().lastIndexOf("</body");
-  const html = close === -1 ? `${doc.html}\n${tracker}` : `${doc.html.slice(0, close)}${tracker}\n${doc.html.slice(close)}`;
-  return { html, inlineScripts: [trackerStub()], embeds: [], hasRawHtml: true, hasTracker: true };
+  if (head) {
+    const at = headInsertAt(html);
+    html = `${html.slice(0, at)}${head}\n${html.slice(at)}`;
+  }
+  return {
+    html,
+    inlineScripts: siteId === null ? [] : [trackerStub()],
+    embeds: [],
+    hasRawHtml: true,
+    hasPageCode: headCode + footerCode !== "",
+    hasTracker: siteId !== null,
+  };
 }
 
 /** Render a page document to a full HTML page, with the data needed for its CSP. */
@@ -1258,7 +1304,7 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
     if (!restricted) return renderHtmlPage(doc, opts);
     return {
       html: `<!doctype html><html><head><meta charset="utf-8"/>${csp}</head><body>${restricted.sanitizeMarkup(doc.html)}</body></html>`,
-      inlineScripts: [], embeds: [], hasRawHtml: true, hasTracker: false,
+      inlineScripts: [], embeds: [], hasRawHtml: true, hasPageCode: false, hasTracker: false,
     };
   }
   if (restricted) doc = sanitizeBuilderDocument(doc, restricted.sanitizeMarkup);
@@ -1304,7 +1350,13 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
     inlineScripts.push(trackerStub());
     tracker = `<script>${trackerStub()}</script><script defer data-site="${esc(siteId)}" src="${esc(origin)}/s.js"></script>`;
   }
-  const customCss = doc.customCss ? `<style data-b-style>${cssForStyleTag(doc.customCss)}</style>` : "";
+  const folders = opts.folderCode ?? [];
+  const customCss = codeStyles([...folders.map((f) => f.css), doc.customCss]);
+  // Author scripts never run in the editor canvas (same-origin frame) nor in previews (no fake pageviews).
+  const live = !editable && !restricted && opts.preview !== true;
+  const headCode = live ? codeHtml([...folders.map((f) => f.head), doc.headHtml]) : "";
+  const footerCode = live ? codeHtml([...folders.map((f) => f.footer), doc.footerHtml]) : "";
+  const hasPageCode = headCode + footerCode !== "";
 
   const html = `<!doctype html>
 <html lang="${esc(meta.lang || "en")}">
@@ -1318,10 +1370,10 @@ ${googleFontsLink(fonts)}
 ${cssForStyleTag(pass.cssOut.join("\n"))}</style>
 ${customCss}
 ${tracker}
-</head>
+${headCode ? headCode + "\n" : ""}</head>
 <body>
 ${body}
-${tail.join("\n")}
+${tail.join("\n")}${footerCode ? "\n" + footerCode : ""}
 ${editable ? EDIT_OVERLAY_JS : ""}
 </body>
 </html>`;
@@ -1329,7 +1381,8 @@ ${editable ? EDIT_OVERLAY_JS : ""}
     html,
     inlineScripts,
     embeds: [...pass.widgets.embeds],
-    hasRawHtml: pass.hasRawHtml,
+    hasRawHtml: pass.hasRawHtml || hasPageCode,
+    hasPageCode,
     hasTracker: siteId !== null,
   };
 }
@@ -1342,8 +1395,9 @@ export function renderBuilderDocumentHtml(doc: PageDocument, opts: RenderOptions
 /**
  * Content-Security-Policy for a public page. `scriptHashes` are the base64
  * SHA-256 digests of `RenderedPage.inlineScripts`. Pages with author HTML
- * (html widget) cannot be hashed ahead of time, so they allow inline and
- * https scripts/frames instead.
+ * (html widget, head/footer code) cannot be hashed ahead of time, so they allow
+ * inline and https scripts/frames instead. Head/footer code also gets the
+ * styles, fonts and sockets that third-party snippets (chats, banners) load.
  */
 export function builderPageCsp(page: RenderedPage, scriptHashes: readonly string[]): string {
   // The forms widget renders a Turnstile challenge when the form enables it.
@@ -1359,12 +1413,12 @@ export function builderPageCsp(page: RenderedPage, scriptHashes: readonly string
   return [
     "default-src 'self'",
     script,
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
-    "font-src 'self' https://fonts.gstatic.com data:",
+    `style-src 'self' 'unsafe-inline' ${page.hasPageCode ? "https:" : "https://fonts.googleapis.com"}`,
+    `font-src 'self' ${page.hasPageCode ? "https:" : "https://fonts.gstatic.com"} data:`,
     "img-src 'self' https: data:",
     "media-src 'self' https:",
     frames,
-    `connect-src 'self'${page.hasRawHtml ? " https:" : stripe ? " https://api.stripe.com" : ""}`,
+    `connect-src 'self'${page.hasPageCode ? " https: wss:" : page.hasRawHtml ? " https:" : stripe ? " https://api.stripe.com" : ""}`,
     "form-action 'self'",
     "base-uri 'self'",
     "object-src 'none'",

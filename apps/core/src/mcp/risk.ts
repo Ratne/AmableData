@@ -931,6 +931,12 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'write',
     reason: 'Rename, move (reparent) or reorder a folder.',
   },
+  'publishing.patch_page_folders_id_code': {
+    class: 'publish',
+    reason:
+      'Change the CSS and scripts of a folder: live pages of the folder and its subfolders change at once. Author scripts also require outbound.',
+    external: true,
+  },
   'publishing.post_pages': {
     class: 'write',
     reason: 'Create a draft page (without a document: one empty container).',
@@ -1017,7 +1023,29 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.delete_media_id': {
     class: 'irreversible',
-    reason: 'Delete a media file (pages still using it show a broken image).',
+    reason:
+      'Move a media file to the trash: its link stops working at once. Restorable for 30 days, then deleted for good.',
+  },
+  'publishing.patch_media_id': { class: 'write', reason: 'Rename a media file.' },
+  'publishing.post_media_id_restore': {
+    class: 'write',
+    reason: 'Restore a media file from the trash.',
+  },
+  'publishing.post_media_uploads': {
+    class: 'write',
+    reason: 'Start the upload of a file up to 500 MB.',
+  },
+  'publishing.put_media_uploads_file_parts_part': {
+    class: 'write',
+    reason: 'Send one part of a file upload.',
+  },
+  'publishing.post_media_uploads_file_complete': {
+    class: 'write',
+    reason: 'Complete a file upload: the file joins the media library with a public link.',
+  },
+  'publishing.delete_media_uploads_file': {
+    class: 'write',
+    reason: 'Cancel a file upload in progress.',
   },
   'publishing.post_esign_templates': {
     class: 'write',

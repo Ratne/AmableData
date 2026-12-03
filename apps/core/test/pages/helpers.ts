@@ -2,10 +2,15 @@ import type { Env } from '../../src/env';
 
 type RangeCall = { offset: number; length: number } | null;
 
-/** In-memory R2 bucket (put / get / delete) for media tests. */
+/** In-memory R2 bucket (put / get / head / delete / multipart) for media tests. */
 export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; gets: RangeCall[] } {
   const objects = new Map<string, Uint8Array>();
   const gets: RangeCall[] = [];
+  const uploads = new Map<
+    string,
+    { key: string; parts: Map<number, { etag: string; bytes: Uint8Array }> }
+  >();
+  let uploadSeq = 0;
   const bucket = {
     objects,
     gets,
@@ -31,10 +36,58 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
       if (bytes === undefined) return null;
       const r = options?.range;
       const slice = r ? bytes.slice(r.offset, r.offset + r.length) : bytes;
-      return { body: new Response(slice).body, size: bytes.byteLength };
+      return {
+        body: new Response(slice).body,
+        size: bytes.byteLength,
+        arrayBuffer: () => new Response(slice).arrayBuffer(),
+      };
     },
-    async delete(key: string) {
-      objects.delete(key);
+    async head(key: string) {
+      const bytes = objects.get(key);
+      return bytes === undefined ? null : { key, size: bytes.byteLength };
+    },
+    async delete(keys: string | string[]) {
+      for (const key of [keys].flat()) objects.delete(key);
+    },
+    async createMultipartUpload(key: string) {
+      const uploadId = `up-${String((uploadSeq += 1))}`;
+      uploads.set(uploadId, { key, parts: new Map() });
+      return { key, uploadId };
+    },
+    /** Like R2: the upload id only works for its key, and is gone once completed or aborted. */
+    resumeMultipartUpload(key: string, uploadId: string) {
+      const find = () => {
+        const upload = uploads.get(uploadId);
+        if (upload === undefined || upload.key !== key) throw new Error('NoSuchUpload');
+        return upload;
+      };
+      return {
+        async uploadPart(partNumber: number, value: ArrayBuffer) {
+          const etag = `etag-${String(partNumber)}-${String(value.byteLength)}`;
+          find().parts.set(partNumber, { etag, bytes: new Uint8Array(value.slice(0)) });
+          return { partNumber, etag };
+        },
+        async complete(parts: Array<{ partNumber: number; etag: string }>) {
+          const upload = find();
+          const chunks = parts.map(({ partNumber, etag }) => {
+            const part = upload.parts.get(partNumber);
+            if (part === undefined || part.etag !== etag) throw new Error('InvalidPart');
+            return part.bytes;
+          });
+          const bytes = new Uint8Array(chunks.reduce((n, chunk) => n + chunk.byteLength, 0));
+          let at = 0;
+          for (const chunk of chunks) {
+            bytes.set(chunk, at);
+            at += chunk.byteLength;
+          }
+          objects.set(key, bytes);
+          uploads.delete(uploadId);
+          return { key, size: bytes.byteLength };
+        },
+        async abort() {
+          uploads.delete(uploadId);
+        },
+      };
     },
   };
   return bucket as unknown as Env['FILES'] & {

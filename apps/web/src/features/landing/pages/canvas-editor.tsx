@@ -21,6 +21,7 @@ import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock, type EditLockStatus } from '../../../lib/edit-lock/use-edit-lock';
 import { errorMessage, landingKeys, useLanding, usePage, usePermissions } from '../api/hooks';
 import { isCanvasPage, isHtmlPage, type CanvasPageWithDraft } from '../api/types';
+import { useFolderCode } from '../../folders/api';
 import { PageState } from '../components/common';
 import { useLandingChrome } from '../components/page-chrome';
 import { PublishDialog } from '../components/publish';
@@ -166,6 +167,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
   );
   const previewDoc = useMemo<BuilderDocument>(() => ({ ...doc, body: scopeBody }), [doc, scopeBody]);
   const popupList = listPopups(doc.body);
+  const folderCode = useFolderCode(meta.folder_id);
   const scopeRef = useRef(scopeBody);
   scopeRef.current = scopeBody;
 
@@ -478,6 +480,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
             <CanvasPreview
               key={meta.preview_media_base ?? ''}
               restrictedMediaBase={meta.preview_media_base}
+              folderCode={folderCode}
               doc={previewDoc}
               pageId={meta.id}
               tenantSlug={slug}
@@ -541,7 +544,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
           </div>
           <div className="min-h-0 flex-1 overflow-hidden">
             {rightMode === 'design' ? (
-              <TokensPanel tokens={doc.tokens} disabled={!editable} onChange={b.patchTokens} />
+              <TokensPanel doc={doc} disabled={!editable} onChange={b.patchTokens} onChangeCode={b.patchCode} />
             ) : selected ? (
               <ControlsPanel
                 key={selected.id}

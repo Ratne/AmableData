@@ -25,6 +25,8 @@ export interface FolderStoreConfig {
   readonly itemsTable: string;
   /** SQL predicate selecting live items (counted and movable), e.g. `deleted_at IS NULL`. */
   readonly liveItems: string;
+  /** SQL expression: the folder carries code of its own (landing pages only). */
+  readonly hasCode?: string;
 }
 
 export interface FolderPorts {
@@ -44,16 +46,17 @@ interface FolderRow {
   parent_id: string | null;
   name: string;
   position: number;
+  has_code: number;
   created_at: number;
   updated_at: number;
 }
 
 export function createFolderStore(db: SqlDb, config: FolderStoreConfig, ports: FolderPorts) {
-  const { kind, foldersTable: F, itemsTable: I, liveItems } = config;
+  const { kind, foldersTable: F, itemsTable: I, liveItems, hasCode = '0' } = config;
 
   const rows = (): FolderRow[] =>
     db.all<FolderRow>(
-      `SELECT id, kind, parent_id, name, position, created_at, updated_at FROM ${F} WHERE kind = ?`,
+      `SELECT id, kind, parent_id, name, position, (${hasCode}) AS has_code, created_at, updated_at FROM ${F} WHERE kind = ?`,
       kind,
     );
 
@@ -61,7 +64,7 @@ export function createFolderStore(db: SqlDb, config: FolderStoreConfig, ports: F
 
   const folderOrThrow = (id: string): FolderRow => {
     const row = db.all<FolderRow>(
-      `SELECT id, kind, parent_id, name, position, created_at, updated_at FROM ${F} WHERE id = ? AND kind = ?`,
+      `SELECT id, kind, parent_id, name, position, (${hasCode}) AS has_code, created_at, updated_at FROM ${F} WHERE id = ? AND kind = ?`,
       id,
       kind,
     )[0];
@@ -218,6 +221,7 @@ export function createFolderStore(db: SqlDb, config: FolderStoreConfig, ports: F
           depth,
           item_count: counts.get(row.id) ?? 0,
           total_count: totals.get(row.id) ?? total(row.id, new Set()),
+          has_code: row.has_code === 1,
           created_at: toIso(row.created_at),
           updated_at: toIso(row.updated_at),
         });

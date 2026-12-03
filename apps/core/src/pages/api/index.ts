@@ -9,7 +9,9 @@ import { registerPublishingRoutes } from './publishing';
 import { registerPageLockRoutes } from './edit-lock';
 import { registerSavedSectionsRoutes } from './saved-sections';
 import { registerPersonalClipboardRoutes } from './personal-clipboard';
+import { registerFolderCodeRoutes } from './folder-code';
 import { registerMediaRoutes } from './media';
+import { registerMediaUploadRoutes } from './media-uploads';
 
 /** Landing pages REST v2 routes (relative to `/api/v2/t/{slug}`). */
 export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
@@ -29,6 +31,7 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
     },
   });
 
+  registerFolderCodeRoutes(router);
   registerPageRecordRoutes(router);
   registerExportImportRoutes(router);
   registerDraftRoutes(router);
@@ -36,5 +39,6 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
   registerPageLockRoutes(router);
   registerSavedSectionsRoutes(router);
   registerPersonalClipboardRoutes(router);
+  registerMediaUploadRoutes(router);
   registerMediaRoutes(router);
 }

@@ -57,7 +57,7 @@ export const permissionsIt = {
   'perm.pages:write.desc':
     'Preparare e modificare bozze e gestire i media, comprese le immagini delle email.',
   'perm.pages:publish.label': 'Pubblicare pagine',
-  'perm.pages:publish.desc': 'Pubblicare pagine e modificare percorsi o domini pubblici.',
+  'perm.pages:publish.desc': 'Pubblicare pagine, modificare percorsi o domini pubblici e cambiare CSS e script delle cartelle.',
   'perm.shortlinks:read.label': 'Leggere link brevi',
   'perm.shortlinks:read.desc': 'Consultare link brevi e destinazioni.',
   'perm.shortlinks:write.label': 'Gestire link brevi',

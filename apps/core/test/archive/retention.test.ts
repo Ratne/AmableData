@@ -296,3 +296,31 @@ describe('runScheduledArchive', () => {
     expect(await runScheduledArchive(deps)).toMatchObject({ status: 'idle' });
   });
 });
+
+describe('media trash', () => {
+  it('removes files deleted more than 30 days ago from storage, then forgets them', async () => {
+    const db = dos.get(TENANT).crm.db;
+    const add = async (name: string, deletedAt: number | null) => {
+      db.run(
+        `INSERT INTO media_files (id, r2_key, file, filename, content_type, size, created_at, deleted_at) VALUES (?, ?, ?, ?, 'application/zip', 1, 0, ?)`,
+        name, `media/${name}`, `${name}.zip`, name, deletedAt,
+      );
+      await r2.asBucket().put(`media/${name}`, 'x');
+    };
+    await add('live', null);
+    await add('recent', NOW - 29 * DAY);
+    await add('old', NOW - 31 * DAY);
+    const left = async () => ({
+      rows: db.all<{ id: string }>('SELECT id FROM media_files ORDER BY id').map((row) => row.id),
+      objects: (await Promise.all(['live', 'old', 'recent'].map(async (n) => ((await r2.get(`media/${n}`)) ? n : '')))).filter(Boolean),
+    });
+
+    // A failed delete keeps the rows for the next pass and does not stop the rest of the retention.
+    const broken = { ...deps, bucket: { ...deps.bucket, delete: () => Promise.reject(new Error('R2 down')) } as unknown as R2Bucket };
+    expect((await archiveTenant(broken, TENANT, NOW + 60_000)).complete).toBe(true);
+    expect(await left()).toEqual({ rows: ['live', 'old', 'recent'], objects: ['live', 'old', 'recent'] });
+
+    expect((await archiveTenant(deps, TENANT, NOW + 60_000)).complete).toBe(true);
+    expect(await left()).toEqual({ rows: ['live', 'recent'], objects: ['live', 'recent'] });
+  });
+});

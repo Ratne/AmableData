@@ -186,6 +186,16 @@ export function useBuilderDocument(options: {
     [applyLocal],
   );
 
+  /** Page CSS and head/footer HTML; an emptied field is dropped from the document. */
+  const patchCode = useCallback(
+    (patch: Partial<Record<'customCss' | 'headHtml' | 'footerHtml', string>>) => {
+      const next = { ...docRef.current, ...patch };
+      for (const key of ['customCss', 'headHtml', 'footerHtml'] as const) if (next[key] === '') delete next[key];
+      applyLocal({ kind: 'replace_document', doc: next });
+    },
+    [applyLocal],
+  );
+
   /** Inserts an existing node under a parent (null = root body) at an index (default: last). */
   const insertNode = useCallback(
     (node: ElementNode, parentId: string | null, index?: number) => {
@@ -282,6 +292,7 @@ export function useBuilderDocument(options: {
     replaceDocument,
     replaceNode,
     patchTokens,
+    patchCode,
     addNode,
     insertNode,
     removeNode,

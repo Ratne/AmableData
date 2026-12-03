@@ -176,6 +176,52 @@ describe('publish → edge SSR', () => {
     expect(html).not.toContain('b-container');
   });
 
+  it('applies folder code to live pages without publishing, also through the HTML cache', async () => {
+    const stored = new Map<string, Response>();
+    vi.stubGlobal('caches', {
+      default: {
+        match: (req: Request) => Promise.resolve(stored.get(req.url)?.clone()),
+        put: (req: Request, res: Response) => {
+          res.headers.set('age', '120');
+          return Promise.resolve(void stored.set(req.url, res));
+        },
+      },
+    });
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    // The edge memoizes resolutions per isolate for 10 s.
+    const get = async () => {
+      now += 11_000;
+      const res = await edge('https://t.acme.example/p/acme/coded');
+      // Cached or not, the browser asks again after a minute.
+      expect([res.headers.get('cache-control'), res.headers.get('age')]).toEqual(['public, max-age=60', null]);
+      return { html: await res.text(), csp: res.headers.get('content-security-policy') ?? '' };
+    };
+    try {
+      const root = db.op('pages.folders.create', { name: 'Brand' });
+      const sub = db.op('pages.folders.create', { name: 'Promo', parent_id: root.id });
+      const page = db.op('pages.create', { title: 'Coded', path: '/coded', folder_id: sub.id });
+      db.op('pages.publish', { id: page.id });
+      const before = await get();
+      expect(before.csp).not.toContain("'unsafe-inline' https:;");
+
+      db.op('pages.folders.setCode', { id: root.id, data: { css: '.brand{color:red}', head: '<script>px()</script>' } });
+      const after = await get();
+      expect(after.html).toContain('<style data-b-style>.brand{color:red}</style>');
+      expect(after.html).toContain('<script>px()</script>');
+      expect(after.csp).toContain("script-src 'self' 'unsafe-inline' https:");
+      expect((await get()).html).toBe(after.html);
+      expect(stored.size).toBe(2);
+
+      db.op('pages.folders.moveItems', { ids: [page.id], folder_id: null });
+      const moved = await get();
+      expect(moved).toEqual(before);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('answers 404 for unknown pages, unpublished pages and unknown hosts', async () => {
     expect((await edge('https://t.acme.example/p/acme/nope')).status).toBe(404);
     expect((await edge('https://unknown.example/')).status).toBe(404);

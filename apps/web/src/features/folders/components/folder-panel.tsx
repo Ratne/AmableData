@@ -22,6 +22,7 @@ import { Input } from '@amable/ui/ui/input';
 import type { QueryKey } from '@tanstack/react-query';
 import {
   ChevronRight,
+  CodeXml,
   Ellipsis,
   Folder as FolderIcon,
   FolderInput,
@@ -44,6 +45,7 @@ import { useI18n } from '../../../i18n';
 import { useFolderMutation } from '../api';
 import {
   canMoveFolder,
+  codeChanges,
   FOLDER_MIME,
   indexFolders,
   readDrag,
@@ -52,6 +54,8 @@ import {
   type FolderIndex,
   type FolderSelection,
 } from '../lib/tree';
+
+import { FolderCodeDialog } from './folder-code-dialog';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -106,6 +110,8 @@ export interface FolderPanelProps {
   readonly selection: FolderSelection;
   readonly onSelect: (selection: FolderSelection) => void;
   readonly canWrite: boolean;
+  /** Landing pages: may edit the CSS and scripts of a folder. */
+  readonly canEditCode?: boolean;
   /** Query key of the item list, refreshed after every folder change. */
   readonly itemsKey: QueryKey;
   /** Items dropped on a folder (`null` = Unfiled). */
@@ -120,6 +126,7 @@ export function FolderPanel({
   selection,
   onSelect,
   canWrite,
+  canEditCode = false,
   itemsKey,
   onDropItems,
   className,
@@ -134,7 +141,11 @@ export function FolderPanel({
     { mode: 'create'; parent: Folder | null } | { mode: 'rename'; folder: Folder } | null
   >(null);
   const [deleting, setDeleting] = useState<Folder | null>(null);
-  const [movingFolder, setMovingFolder] = useState<Folder | null>(null);
+  const [coding, setCoding] = useState<Folder | null>(null);
+  /** `to`: dropped on a folder whose CSS and scripts differ, to be confirmed. */
+  const [movingFolder, setMovingFolder] = useState<{ folder: Folder; to?: string | null } | null>(
+    null,
+  );
 
   useEffect(() => {
     if (selection !== 'all' && selection !== 'none' && index.byId.has(selection))
@@ -187,6 +198,11 @@ export function FolderPanel({
         return;
       }
       if (canMoveFolder(index, payload.id, target, maxDepth) === 'ok') {
+        const folder = index.byId.get(payload.id);
+        if (folder !== undefined && codeChanges(index, folder.parent_id, target)) {
+          setMovingFolder({ folder, to: target });
+          return;
+        }
         moveFolder.mutate({ id: payload.id, parent: target });
         if (target !== null) open([target]);
       }
@@ -252,6 +268,12 @@ export function FolderPanel({
                 <FolderIcon className="size-4 shrink-0" aria-hidden />
               )}
               <span className="truncate">{folder.name}</span>
+              {folder.has_code ? (
+                <CodeXml
+                  className="size-3.5 shrink-0 text-(--obsidian-dashboard-shell-text-subtle)"
+                  aria-label={t('folders.code.badge')}
+                />
+              ) : null}
             </button>
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-(--obsidian-dashboard-shell-text-subtle) group-hover:hidden">
               {count(folder.total_count)}
@@ -277,9 +299,14 @@ export function FolderPanel({
                   <DashboardMenuItem onSelect={() => setNaming({ mode: 'rename', folder })}>
                     <Pencil aria-hidden /> {t('folders.rename')}
                   </DashboardMenuItem>
-                  <DashboardMenuItem onSelect={() => setMovingFolder(folder)}>
+                  <DashboardMenuItem onSelect={() => setMovingFolder({ folder })}>
                     <FolderInput aria-hidden /> {t('folders.moveTo')}
                   </DashboardMenuItem>
+                  {canEditCode ? (
+                    <DashboardMenuItem onSelect={() => setCoding(folder)}>
+                      <CodeXml aria-hidden /> {t('folders.code.action')}
+                    </DashboardMenuItem>
+                  ) : null}
                   <DashboardMenuSeparator />
                   <DashboardMenuItem
                     className="text-(--obsidian-dashboard-shell-danger) data-[highlighted]:text-(--obsidian-dashboard-shell-danger)"
@@ -377,6 +404,9 @@ export function FolderPanel({
           }}
         />
       ) : null}
+      {coding !== null ? (
+        <FolderCodeDialog folder={coding} onClose={() => setCoding(null)} />
+      ) : null}
       {deleting !== null ? (
         <DeleteFolderDialog
           kind={kind}
@@ -397,18 +427,19 @@ export function FolderPanel({
       ) : null}
       {movingFolder !== null ? (
         <FolderPickerDialog
-          title={t('folders.moveFolderTitle', { name: movingFolder.name })}
+          title={t('folders.moveFolderTitle', { name: movingFolder.folder.name })}
           folders={folders}
           rootLabel={t('folders.root')}
-          initial={movingFolder.parent_id}
+          initial={movingFolder.folder.parent_id}
+          preselected={movingFolder.to}
           disabled={(target) =>
-            folderDropError(t, index, movingFolder.id, target, maxDepth) !== null
+            folderDropError(t, index, movingFolder.folder.id, target, maxDepth) !== null
           }
           pending={moveFolder.isPending}
           onClose={() => setMovingFolder(null)}
           onConfirm={(target) => {
             moveFolder.mutate(
-              { id: movingFolder.id, parent: target },
+              { id: movingFolder.folder.id, parent: target },
               { onSuccess: () => setMovingFolder(null) },
             );
           }}
@@ -527,6 +558,7 @@ function DeleteFolderDialog({
             {empty
               ? t('folders.deleteEmpty')
               : t('folders.deleteNotEmpty', { folders: subfolders, items: folder.item_count })}
+            {folder.has_code ? ` ${t('folders.code.deleteWarning')}` : null}
           </DialogDescription>
         </DialogHeader>
         {empty ? null : (
@@ -572,6 +604,7 @@ export function FolderPickerDialog({
   folders,
   rootLabel,
   initial,
+  preselected,
   disabled,
   pending,
   onClose,
@@ -583,13 +616,19 @@ export function FolderPickerDialog({
   rootLabel: string;
   /** Current location (confirming it again is disabled); undefined when the items are spread over several. */
   initial?: string | null;
+  /** Destination selected when the dialog opens (default: the current location). */
+  preselected?: string | null | undefined;
   disabled?: (target: string | null) => boolean;
   pending?: boolean;
   onClose: () => void;
   onConfirm: (target: string | null) => void;
 }) {
   const { t } = useI18n();
-  const [target, setTarget] = useState<string | null | undefined>(initial);
+  const [target, setTarget] = useState<string | null | undefined>(
+    preselected === undefined ? initial : preselected,
+  );
+  const index = useMemo(() => indexFolders(folders), [folders]);
+  const newCode = target !== undefined && target !== initial && codeChanges(index, initial, target);
   const option = (id: string | null, label: string, depth: number, icon: ReactNode) => {
     const off = disabled?.(id) === true;
     const active = target === id;
@@ -637,6 +676,11 @@ export function FolderPickerDialog({
             ),
           )}
         </ul>
+        {newCode ? (
+          <p role="status" className="text-sm text-amber-700 dark:text-amber-300">
+            {t('folders.code.moveWarning')}
+          </p>
+        ) : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose}>
             {t('folders.cancel')}

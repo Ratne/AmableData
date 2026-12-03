@@ -17,6 +17,7 @@ import {
   type PendingPartition,
   type RetentionSettings,
 } from './model';
+import { trashCutoff } from '../pages/media';
 import type { ArchiveOpResult } from './store';
 
 /**
@@ -35,6 +36,7 @@ const ARCHIVE_MAX_TENANTS_PER_TICK = 5;
 const ARCHIVE_LEASE_MS = 10 * 60 * 1000;
 const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
 const PRUNE_BATCH = 2000;
+const MEDIA_PURGE_BATCH = 100;
 /** Months handled per database and tick: a backlog (first run, shorter retention) drains over several ticks. */
 const MAX_MONTHS_PER_RUN = 24;
 
@@ -230,6 +232,21 @@ async function purgeOutboxes(deps: ArchiveDeps, tenantId: string, now: number, r
   return true;
 }
 
+/** Media files past their time in the trash: objects first, so a failed delete is tried again the next day. */
+async function purgeMedia(deps: ArchiveDeps, tenantId: string, now: number, expired: Deadline): Promise<boolean> {
+  for (;;) {
+    if (expired()) return false;
+    const files = await archiveCall<Array<{ id: string; r2_key: string }>>(deps, tenantId, 'tenant_db', 'expiredMedia', {
+      before: trashCutoff(now),
+      limit: MEDIA_PURGE_BATCH,
+    });
+    if (files.length === 0) return true;
+    await deps.bucket.delete(files.map((file) => file.r2_key));
+    await archiveCall(deps, tenantId, 'tenant_db', 'forgetMedia', { ids: files.map((file) => file.id) });
+    if (files.length < MEDIA_PURGE_BATCH) return true;
+  }
+}
+
 /** Full retention pass of one tenant (both databases) until done or `deadline`. */
 export async function archiveTenant(deps: ArchiveDeps, tenantId: string, deadline: number): Promise<TenantArchiveReport> {
   const report: TenantArchiveReport = { complete: false, archivedRows: 0, objects: 0, prunedRows: 0, outboxRows: 0 };
@@ -238,6 +255,12 @@ export async function archiveTenant(deps: ArchiveDeps, tenantId: string, deadlin
   const settings = await archiveCall<RetentionSettings>(deps, tenantId, 'tenant_db', 'settings.get', {});
   const cutoffs = streamCutoffs(settings, now);
   if (!(await purgeOutboxes(deps, tenantId, now, report, expired))) return report;
+  // A storage failure must not hold back the rest: the files are tried again on the next pass.
+  const purged = await purgeMedia(deps, tenantId, now, expired).catch((error: unknown) => {
+    console.error(`[archive] media trash of ${tenantId} failed:`, error instanceof Error ? error.message : error);
+    return true;
+  });
+  if (!purged) return report;
   for (const db of ['tenant_db', 'mail_db'] as const) {
     if (!(await archiveDatabase(deps, tenantId, db, cutoffs, report, expired))) return report;
   }

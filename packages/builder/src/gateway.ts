@@ -1,4 +1,4 @@
-import type { PageDocument } from "./document";
+import type { FolderCode, PageDocument } from "./document";
 
 /** A published page as the core gateway hands it to the edge for SSR. */
 export interface PublishedPage {
@@ -13,6 +13,8 @@ export interface PublishedPage {
     noindex: boolean;
   };
   settings: { analytics_site_id: string | null; favicon: string | null; lang: string | null };
+  /** Current code of the page's folders, root first (not part of the published version). */
+  folder_code: FolderCode[];
 }
 
 /**

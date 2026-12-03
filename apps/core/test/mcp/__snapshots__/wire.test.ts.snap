@@ -604,7 +604,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Validate a page document or saved draft",
     },
-    "inputSchemaSha256": "8d57e96d70cabd448e463b1b5092e7e0cf82f0697ad7e845870d4f57dc797950",
+    "inputSchemaSha256": "f559f1bada1968a440e62203b6a8af96a2f7274fc1b39c6cc15907891d64839b",
     "name": "validate_page",
   },
   {
@@ -734,9 +734,9 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
-      "title": "List uploaded images",
+      "title": "List library files",
     },
-    "inputSchemaSha256": "9e71c4c968e583aa30db873ddb8cf99dce04e56809077d8be881758f488e3ded",
+    "inputSchemaSha256": "810b5bd75a35ad069cf0d463dbf4bee224eac94e670449bd79a0719bd20885c1",
     "name": "list_media",
   },
   {

@@ -36,6 +36,26 @@ export function ancestorsOf(index: FolderIndex, id: string): Folder[] {
   return chain;
 }
 
+/**
+ * Whether items moved from one folder to another get different CSS and scripts.
+ * `from` undefined: the items come from several folders.
+ */
+export function codeChanges(
+  index: FolderIndex,
+  from: string | null | undefined,
+  to: string | null,
+): boolean {
+  const codeOf = (id: string | null) =>
+    id === null
+      ? ''
+      : ancestorsOf(index, id)
+          .filter((folder) => folder.has_code)
+          .map((folder) => folder.id)
+          .join();
+  if (from === undefined) return [...index.byId.values()].some((folder) => folder.has_code);
+  return codeOf(from) !== codeOf(to);
+}
+
 /** A folder and every folder below it. */
 export function subtreeIds(index: FolderIndex, id: string): Set<string> {
   const out = new Set<string>();

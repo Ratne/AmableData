@@ -52,7 +52,7 @@ export const permissionsEn = {
   'perm.pages:write.label': 'Edit pages',
   'perm.pages:write.desc': 'Prepare drafts and manage media, including email images.',
   'perm.pages:publish.label': 'Publish pages',
-  'perm.pages:publish.desc': 'Publish pages and change public paths or domains.',
+  'perm.pages:publish.desc': 'Publish pages, change public paths or domains, and edit folder CSS and scripts.',
   'perm.shortlinks:read.label': 'Read short links',
   'perm.shortlinks:read.desc': 'View short links and destinations.',
   'perm.shortlinks:write.label': 'Manage short links',

@@ -29,6 +29,8 @@ export const folderSchema = z.object({
   item_count: z.number().int(),
   /** Items in this folder and every subfolder. */
   total_count: z.number().int(),
+  /** Landing page folders: the folder has its own CSS or head/footer HTML. */
+  has_code: z.boolean(),
   created_at: timestampSchema,
   updated_at: timestampSchema,
 });
@@ -97,6 +99,30 @@ export const moveFolderItemsResultSchema = z.object({
   missing: z.array(idSchema),
 });
 export type MoveFolderItemsResult = z.infer<typeof moveFolderItemsResultSchema>;
+
+/** Max length of each code field. */
+export const FOLDER_CODE_MAX = 100_000;
+const folderCodeFields = {
+  css: z.string().max(FOLDER_CODE_MAX),
+  /** HTML added before `</head>` (scripts, styles, meta). */
+  head: z.string().max(FOLDER_CODE_MAX),
+  /** HTML added before `</body>`. */
+  footer: z.string().max(FOLDER_CODE_MAX),
+};
+
+/** CSS and head/footer HTML shared by the landing pages of a folder and its subfolders. */
+export const pageFolderCodeSchema = z.object({
+  folder_id: idSchema,
+  ...folderCodeFields,
+  updated_at: timestampSchema,
+  /** Parent folders with code, root first: theirs is applied before this one. */
+  inherited: z.array(z.object({ folder_id: idSchema, name: z.string(), ...folderCodeFields })),
+});
+export type PageFolderCode = z.infer<typeof pageFolderCodeSchema>;
+
+/** Omitted fields are left unchanged; an empty string clears one. */
+export const folderCodeInputSchema = z.strictObject(folderCodeFields).partial();
+export type FolderCodeInput = z.infer<typeof folderCodeInputSchema>;
 
 /** Query filter shared by the item lists (`/automations`, `/pages`). */
 export const folderFilterQuery = {

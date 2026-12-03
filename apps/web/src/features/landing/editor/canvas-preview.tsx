@@ -4,6 +4,7 @@ import {
   missingPhosphorWeights,
   renderBuilderDocumentHtml,
   type BuilderDocument,
+  type FolderCode,
 } from '@amable/builder';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useI18n } from '../../../i18n';
@@ -45,6 +46,7 @@ export function CanvasPreview({
   pageId,
   tenantSlug,
   restrictedMediaBase,
+  folderCode,
   deviceWidth,
   zoom,
   selectedId,
@@ -60,6 +62,8 @@ export function CanvasPreview({
   pageId: string;
   tenantSlug: string;
   restrictedMediaBase?: string | undefined;
+  /** Code of the page's folders; the canvas only uses the CSS. */
+  folderCode: readonly FolderCode[];
   deviceWidth: number;
   zoom: CanvasZoom;
   selectedId: string | null;
@@ -128,6 +132,7 @@ export function CanvasPreview({
       const parsed = editorCanvasDocument(
         renderBuilderDocumentHtml(doc, {
           mode: 'editor',
+          folderCode,
           tenantSlug,
           pageId,
           ...(restrictedMediaBase !== undefined
@@ -177,7 +182,7 @@ export function CanvasPreview({
     return () => window.clearTimeout(timer);
     // docKey captures every change of the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docKey, iconTick, tenantSlug, pageId, restrictedMediaBase]);
+  }, [docKey, iconTick, tenantSlug, pageId, restrictedMediaBase, folderCode]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

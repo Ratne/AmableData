@@ -8,6 +8,7 @@ import { Spinner } from '@amable/ui/ui/spinner';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImageIcon, Trash2, Upload } from 'lucide-react';
 import { useContext, useRef, useState } from 'react';
+import { useDebounced } from '../../../components/feature-kit';
 import { useI18n } from '../../../i18n';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
 import type { MediaFile } from '../api/types';
@@ -53,7 +54,7 @@ function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (f
   return { upload, uploading };
 }
 
-function formatSize(bytes: number): string {
+export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -79,15 +80,12 @@ export function MediaLibraryDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   const { upload, uploading } = useMediaUpload(kind, forEmail);
   const [filter, setFilter] = useState('');
+  const q = useDebounced(filter.trim(), 250);
   const media = useCursorQuery({
-    queryKey: landingKeys.media(slug),
-    queryFn: ({ pageParam }) => api.media.list(pageParam),
+    queryKey: [...landingKeys.media(slug), { type: kind, q }],
+    queryFn: ({ pageParam }) => api.media.list({ type: kind, ...(q === '' ? {} : { q }), cursor: pageParam }),
   });
-  const items = (media.data?.pages.flatMap((p) => p.data) ?? []).filter(
-    (m) =>
-      isVideo(m.content_type) === (kind === 'video') &&
-      (filter.trim() === '' ? true : m.filename.toLowerCase().includes(filter.trim().toLowerCase())),
-  );
+  const items = media.data?.pages.flatMap((p) => p.data) ?? [];
   const writable = can('pages:write');
 
   const remove = async (file: MediaFile) => {

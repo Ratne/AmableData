@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ancestorsOf,
   canMoveFolder,
+  codeChanges,
   createTarget,
   draggedIds,
   folderQuery,
@@ -23,6 +24,7 @@ const folder = (id: string, parent_id: string | null, depth: number): Folder => 
   depth,
   item_count: 0,
   total_count: 0,
+  has_code: false,
   created_at: '2026-10-16T00:00:00.000Z',
   updated_at: '2026-10-16T00:00:00.000Z',
 });
@@ -82,5 +84,26 @@ describe('folder tree helpers', () => {
     expect(readDrag(transfer({ [ITEMS_MIME]: 'not json' }))).toBeNull();
     expect(readDrag(transfer({ [ITEMS_MIME]: '[]' }))).toBeNull();
     expect(readDrag(transfer({ 'text/plain': 'hi' }))).toBeNull();
+  });
+});
+
+describe('codeChanges', () => {
+  const withCode = (f: Folder): Folder => ({ ...f, has_code: true });
+  const index = indexFolders([
+    withCode(folder('brand', null, 1)),
+    folder('sub', 'brand', 2),
+    withCode(folder('promo', 'brand', 2)),
+    folder('plain', null, 1),
+  ]);
+
+  it('is true only when the CSS and scripts inherited from the folders differ', () => {
+    expect(codeChanges(index, null, 'plain')).toBe(false);
+    expect(codeChanges(index, 'brand', 'sub')).toBe(false);
+    expect(codeChanges(index, 'sub', 'promo')).toBe(true);
+    expect(codeChanges(index, 'plain', 'sub')).toBe(true);
+    expect(codeChanges(index, 'promo', null)).toBe(true);
+    // Items from several folders.
+    expect(codeChanges(index, undefined, 'plain')).toBe(true);
+    expect(codeChanges(indexFolders([folder('plain', null, 1)]), undefined, 'plain')).toBe(false);
   });
 });

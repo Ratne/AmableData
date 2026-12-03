@@ -5,6 +5,7 @@ import type {
 } from '@amable/api-types';
 import type { CrmContext } from '../crm/context';
 import * as clipboard from './clipboard';
+import * as folderCode from './folder-code';
 import * as library from './library';
 import * as pages from './pages';
 
@@ -50,10 +51,17 @@ export const pagesOps = {
   'pages.mediaByFiles': library.mediaByFiles,
   'pages.mediaBySha': library.mediaBySha,
   'pages.deleteMedia': library.deleteMedia,
+  'pages.renameMedia': library.renameMedia,
+  'pages.getDeletedMedia': library.getDeletedMedia,
+  'pages.restoreMedia': library.restoreMedia,
   // folders
   'pages.folders.list': (ctx: CrmContext, _input: Record<string, never>) => pages.pageFolders(ctx).tree(),
   'pages.folders.get': (ctx: CrmContext, input: { id: string }) => pages.pageFolders(ctx).get(input),
   'pages.folders.create': (ctx: CrmContext, input: CreateFolderInput) => pages.pageFolders(ctx).create(input),
+  'pages.folders.effectiveCode': (ctx: CrmContext, input: { id: string | null }) =>
+    folderCode.effectiveFolderCode(ctx, input.id),
+  'pages.folders.getCode': folderCode.getFolderCode,
+  'pages.folders.setCode': folderCode.setFolderCode,
   'pages.folders.update': (ctx: CrmContext, input: { id: string; data: UpdateFolderInput }) =>
     pages.pageFolders(ctx).update(input),
   'pages.folders.delete': (ctx: CrmContext, input: { id: string; mode: 'empty' | 'move_to_parent' }) =>

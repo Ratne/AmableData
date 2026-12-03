@@ -18,6 +18,7 @@ import {
   FileText,
   Filter,
   Footprints,
+  FolderUp,
   FormInput,
   Gauge,
   Globe,
@@ -174,6 +175,13 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
         path: 'landing-pages',
         labelKey: 'nav.landingPages',
         icon: LayoutTemplate,
+        permission: 'pages:read',
+      },
+      {
+        id: 'files',
+        path: 'files',
+        labelKey: 'nav.files',
+        icon: FolderUp,
         permission: 'pages:read',
       },
       {

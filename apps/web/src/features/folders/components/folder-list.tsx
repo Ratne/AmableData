@@ -145,6 +145,7 @@ export function useMoveToDialog(
     ids: string[];
     label: string | null;
     current: string | null | undefined;
+    to?: string | null | undefined;
   } | null>(null);
   const dialog =
     state === null ? null : (
@@ -157,6 +158,7 @@ export function useMoveToDialog(
         folders={tree?.data ?? []}
         rootLabel={t('folders.unfiled')}
         initial={state.current}
+        preselected={state.to}
         pending={move.isPending}
         onClose={() => setState(null)}
         onConfirm={(target) =>
@@ -170,12 +172,14 @@ export function useMoveToDialog(
     open: (
       items: ReadonlyArray<{ id: string; folder_id: string | null }>,
       label: string | null,
+      to?: string | null,
     ) => {
       const folders = new Set(items.map((item) => item.folder_id));
       setState({
         ids: items.map((item) => item.id),
         label: items.length === 1 ? label : null,
         current: folders.size === 1 ? [...folders][0] : undefined,
+        to,
       });
     },
   };

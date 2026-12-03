@@ -122,7 +122,7 @@ export const pageTools = [
     title: 'Copy a page into a new draft',
     hint: 'Copies the draft, SEO, settings, host and folder. Optionally supply a title or a new path. Returns the new page ID and draft_revision.',
   },
-  { name: 'list_media', operation: 'GET /media', title: 'List uploaded images' },
+  { name: 'list_media', operation: 'GET /media', title: 'List library files' },
   {
     name: 'upload_media',
     operation: 'PUT /media',

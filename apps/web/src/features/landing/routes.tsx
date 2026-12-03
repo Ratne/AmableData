@@ -33,4 +33,16 @@ const landingSettingsRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/page-settings'), 'PageSettingsPage'),
 });
 
-export const landingRoutes = [landingListRoute, landingPageRoute, landingEditorRoute, landingSettingsRoute] as const;
+const filesRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'files',
+  component: lazyRouteComponent(() => import('./pages/files'), 'FilesPage'),
+});
+
+export const landingRoutes = [
+  landingListRoute,
+  landingPageRoute,
+  landingEditorRoute,
+  landingSettingsRoute,
+  filesRoute,
+] as const;

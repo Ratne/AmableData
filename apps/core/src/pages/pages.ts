@@ -21,6 +21,7 @@ import {
   utf8Bytes,
   validatePageDocument,
   type BuilderWarning,
+  type FolderCode,
   type PageDocument,
 } from '@amable/builder';
 import type { CrmContext } from '../crm/context';
@@ -29,6 +30,7 @@ import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
 import { decodeCursor, encodeCursor, paginate, parseJson, toIso } from '../crm/util';
 import { createFolderStore, type FolderStore } from '../folders/store';
+import { effectiveFolderCode } from './folder-code';
 import { maskCredentialText } from '../mcp/result';
 import { applyDraftOperations } from './draft-ops';
 import { publicationNeedsOutbound } from './publication-assets';
@@ -309,7 +311,13 @@ function storedDocument(json: string): PageDocument {
 export function pageFolders(ctx: CrmContext): FolderStore {
   return createFolderStore(
     ctx.db,
-    { kind: 'page', foldersTable: 'folders', itemsTable: 'page_pages', liveItems: 'deleted_at IS NULL' },
+    {
+      kind: 'page',
+      foldersTable: 'folders',
+      itemsTable: 'page_pages',
+      liveItems: 'deleted_at IS NULL',
+      hasCode: `css || head_html || footer_html != ''`,
+    },
     ctx,
   );
 }
@@ -879,6 +887,7 @@ export interface ResolvedPage {
   document: PageDocument;
   seo: StoredSeo;
   settings: StoredSettings;
+  folder_code: FolderCode[];
 }
 
 /**
@@ -911,6 +920,7 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
     document: storedDocument(row.v_document),
     seo: readSeo(row.v_seo),
     settings: readSettings(row.v_settings),
+    folder_code: effectiveFolderCode(ctx, row.folder_id),
   };
 }
 

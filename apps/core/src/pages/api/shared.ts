@@ -3,7 +3,7 @@ import { SITE_ID_RE, tenantSitesStub } from '@amable/app-edge/analytics';
 import { namespace } from '../../analytics/service';
 import { domainService } from '../../domains/runtime';
 import { errorResponseSchema, idSchema, type MediaFile } from '@amable/api-types';
-import { renderBuilderDocumentHtml, type BuilderWarning } from '@amable/builder';
+import { renderBuilderDocumentHtml, type BuilderWarning, type FolderCode } from '@amable/builder';
 import { DEFAULT_ALLOWED_TAGS, sanitizeHtml } from '@amable/auth/security';
 import '@amable/builder/phosphor-all';
 import type { Context } from 'hono';
@@ -118,6 +118,7 @@ export function serializeMedia(c: Ctx, row: MediaRow): MediaFile {
     url: `${edgeOrigin(c.env)}/m/${slug}/${row.file}`,
     preview_url: `/api/v2/t/${slug}/media/${row.id}/content`,
     created_at: new Date(row.created_at).toISOString(),
+    deleted_at: row.deleted_at === null ? null : new Date(row.deleted_at).toISOString(),
   };
 }
 
@@ -135,12 +136,19 @@ export function exportFileName(page: Pick<PageRecord, 'path'>): string {
 /** Draft rendered exactly like the public page, without the tracker. */
 const previewTags = { ...DEFAULT_ALLOWED_TAGS, a: [] };
 
-export function renderDraft(page: PageDetailRecord, slug: string, edge: string, restrict = false): string {
+export function renderDraft(
+  page: PageDetailRecord,
+  slug: string,
+  edge: string,
+  folderCode: readonly FolderCode[],
+  restrict = false,
+): string {
   const url = publicUrl(edge, slug, page);
   const mediaBaseUrl = `${edge}/m/${slug}/`;
   return renderBuilderDocumentHtml(page.draft, {
     mode: 'public',
     preview: true,
+    folderCode,
     tenantSlug: slug,
     pageId: page.id,
     mediaBaseUrl,

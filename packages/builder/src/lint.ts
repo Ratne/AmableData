@@ -110,7 +110,10 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
     const anchors = new Set(listAnchors(doc.body).map(({ id }) => id));
     const popups = new Set(listPopups(doc.body).map(({ id }) => id));
     for (const family of tokenFontFamilies(doc.tokens)) fonts.add(family);
-    if (doc.customCss !== undefined) lintMarkup(doc.customCss, 'customCss');
+    for (const key of ['customCss', 'headHtml', 'footerHtml'] as const) {
+      if (doc[key] !== undefined) lintMarkup(doc[key], key);
+    }
+    if (doc.headHtml?.trim() || doc.footerHtml?.trim()) hasRawHtml = true;
 
     const lintControl = (def: ControlDef, key: string, value: unknown, path: string) => {
       if (value === undefined || value === null || value === '') return;
