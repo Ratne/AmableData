@@ -13,6 +13,9 @@ import { useParams } from '@tanstack/react-router';
 import { ApiError } from '../../lib/api';
 import { useTenantMeQuery } from '../../lib/feature-hooks';
 import { request } from '../../lib/tenant-api';
+import type { AgentPolicy, AgentRisk, ExpiryDays } from './agent-keys';
+
+export type ApiKeyStatus = 'active' | 'expired' | 'revoked' | 'creator_inactive';
 
 export interface ApiKey {
   readonly id: string;
@@ -23,6 +26,37 @@ export interface ApiKey {
   readonly createdAt: number;
   readonly lastUsedAt: number | null;
   readonly revokedAt: number | null;
+  readonly revokedBy: string | null;
+  readonly kind: 'api' | 'agent';
+  readonly description: string | null;
+  readonly expiresAt: number | null;
+  readonly policy: AgentPolicy | null;
+  readonly status: ApiKeyStatus;
+}
+
+export interface AgentKeyFields {
+  name: string;
+  description: string | null;
+  scopes: Permission[];
+  expires_in_days: ExpiryDays | null;
+  policy: AgentPolicy;
+}
+
+export interface McpCall {
+  readonly id: string;
+  readonly tool: string;
+  readonly operation: string | null;
+  readonly risk_class: AgentRisk;
+  readonly outcome: 'ok' | 'error' | 'denied' | 'declined';
+  readonly duration_ms: number;
+  readonly ip: string | null;
+  readonly created_at: number;
+}
+
+export interface CallFilters {
+  cursor?: string;
+  outcome?: McpCall['outcome'];
+  risk_class?: AgentRisk;
 }
 
 export type { DeliveryStatus, DomainKind, TenantDomain, WebhookDelivery, WebhookEndpoint };
@@ -49,9 +83,19 @@ function developersApi(slug: string) {
   return {
     apiKeys: {
       list: () => request<{ apiKeys: ApiKey[] }>(`${admin}/api-keys`),
-      create: (input: { name: string; scopes: Permission[] }) =>
+      create: (input: { name: string; scopes: Permission[] } | (AgentKeyFields & { kind: 'agent' })) =>
         post<{ id: string; key: string; prefix: string; scopes: Permission[] }>(`${admin}/api-keys`, input),
-      revoke: (id: string) => request<{ ok: true }>(`${admin}/api-keys/${id}`, { method: 'DELETE' }),
+      update: (id: string, input: Partial<AgentKeyFields>) =>
+        request<{ apiKey: Omit<ApiKey, 'status'> }>(`${admin}/api-keys/${encodeURIComponent(id)}`, {
+          method: 'PATCH',
+          json: input,
+        }),
+      revoke: (id: string) => request<{ ok: true }>(`${admin}/api-keys/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      calls: (id: string, query: CallFilters) =>
+        request<{ calls: McpCall[]; next_cursor: string | null }>(
+          `${admin}/api-keys/${encodeURIComponent(id)}/calls`,
+          { query },
+        ),
     },
     webhooks: {
       eventTypes: () => request<{ data: string[] }>(`${v2}/webhooks/event-types`),
@@ -85,6 +129,8 @@ export type DevelopersApi = ReturnType<typeof developersApi>;
 export const devKeys = {
   root: (slug: string) => ['developers', slug] as const,
   apiKeys: (slug: string) => ['developers', slug, 'api-keys'] as const,
+  apiKeyCalls: (slug: string, id: string, filters: Omit<CallFilters, 'cursor'>) =>
+    ['developers', slug, 'api-key-calls', id, filters] as const,
   webhooks: (slug: string) => ['developers', slug, 'webhooks'] as const,
   eventTypes: (slug: string) => ['developers', slug, 'event-types'] as const,
   deliveries: (slug: string, id: string, status: string) => ['developers', slug, 'deliveries', id, status] as const,

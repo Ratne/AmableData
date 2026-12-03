@@ -183,6 +183,15 @@ export const developersEn = {
     'In production, sending stays blocked until a sending domain is verified.',
   'dev.sending.connect': 'Set up a sending domain',
   'dev.sending.updateDns': 'Update the domains DNS',
+  'dev.agents.error.scope_exceeds_role': 'Your role cannot grant one or more of the selected permissions.',
+  'dev.agents.error.scope_not_allowed_for_agent': 'One or more of the selected permissions cannot be granted to agent keys.',
+  'dev.agents.error.agent_key_mcp_only': 'This key can only connect through the MCP server.',
+  'dev.agents.error.api_key_changed': 'The key changed. Reload the details and try again.',
+  'dev.agents.error.api_key_not_found': 'The key is no longer available.',
+  'dev.agents.error.mcp_disabled': 'MCP access is suspended for this workspace.',
+  'dev.agents.error.validation_failed': 'Check the key details and try again.',
+  'dev.agents.error.step_up_required': 'Verify your identity to continue.',
+  'dev.agents.error.generic': 'The operation could not be completed. Try again.',
 } as const;
 
 export type DevelopersMessageKey = keyof typeof developersEn;

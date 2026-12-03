@@ -186,4 +186,13 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
     "In produzione l'invio resta bloccato finché un dominio di invio non è verificato.",
   'dev.sending.connect': 'Configura un dominio di invio',
   'dev.sending.updateDns': 'Aggiorna i DNS dei domini',
+  'dev.agents.error.scope_exceeds_role': 'Il tuo ruolo non può concedere uno o più dei permessi selezionati.',
+  'dev.agents.error.scope_not_allowed_for_agent': 'Uno o più dei permessi selezionati non sono disponibili per le chiavi agente.',
+  'dev.agents.error.agent_key_mcp_only': 'Questa chiave può collegarsi solo tramite il server MCP.',
+  'dev.agents.error.api_key_changed': 'La chiave è cambiata. Ricarica il dettaglio e riprova.',
+  'dev.agents.error.api_key_not_found': 'La chiave non è più disponibile.',
+  'dev.agents.error.mcp_disabled': 'L’accesso MCP è sospeso per questo workspace.',
+  'dev.agents.error.validation_failed': 'Controlla i dati della chiave e riprova.',
+  'dev.agents.error.step_up_required': 'Verifica la tua identità per continuare.',
+  'dev.agents.error.generic': 'Impossibile completare l’operazione. Riprova.',
 };
