@@ -197,6 +197,8 @@ export const formsEn = {
   'forms.embed.open': 'Open',
   'forms.embed.unsaved': 'You have unsaved changes: embeds show the last saved version.',
   'forms.embed.landingHint': 'On amable landing pages, drag the Form widget and pick this form.',
+  'forms.preview.hide': 'Hide preview',
+  'forms.preview.show': 'Preview',
   'forms.preview.title': 'Live preview',
   'forms.preview.unavailable': 'The preview could not be loaded.',
 

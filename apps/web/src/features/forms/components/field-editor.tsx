@@ -68,8 +68,8 @@ export function FieldList({
     if (first !== undefined) onSelect(first.id);
   };
   return (
-    <div className="grid gap-2">
-      <ol className="grid gap-1.5" aria-label={t('forms.builder.fields')}>
+    <div className="grid grid-cols-1 gap-2">
+      <ol className="grid grid-cols-1 gap-1.5" aria-label={t('forms.builder.fields')}>
         {fields.map((field, index) => (
           <li key={field.id}>
             <div

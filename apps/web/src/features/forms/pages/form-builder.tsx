@@ -1,5 +1,5 @@
 import { formDefinitionSchema, type FormDefinition, type FormField } from '@amable/forms';
-import { DashboardButton, PageBody, PageToolbar, toast } from '@amable/ui';
+import { cn, DashboardButton, PageBody, PageToolbar, toast } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
 import { Switch } from '@amable/ui/ui/switch';
@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@amable/ui/ui/tabs';
 import { Textarea } from '@amable/ui/ui/textarea';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { ExternalLink, Save } from 'lucide-react';
+import { ExternalLink, Eye, EyeOff, Save } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
@@ -55,6 +55,7 @@ function Builder({ form }: { form: TypedForm }) {
   const [selectedId, setSelectedId] = useState<string | null>(form.definition.fields[0]?.id ?? null);
   const [tab, setTab] = useState<BuilderTab>('fields');
   const [dirty, setDirty] = useState(false);
+  const [preview, setPreview] = useState(false);
 
   useEffect(() => {
     if (!dirty) return undefined;
@@ -134,19 +135,24 @@ function Builder({ form }: { form: TypedForm }) {
           </div>
         }
         actions={
-          canWrite ? (
-            <DashboardButton
-              variant="primary"
-              disabled={!writable || !dirty || save.isPending || !validation.success || name.trim() === ''}
-              onClick={() => save.mutate(undefined)}
-            >
-              <Save aria-hidden /> {dirty ? t('common.save') : t('forms.builder.saved')}
+          <>
+            <DashboardButton aria-expanded={preview} onClick={() => setPreview(!preview)}>
+              {preview ? <EyeOff aria-hidden /> : <Eye aria-hidden />} {t(preview ? 'forms.preview.hide' : 'forms.preview.show')}
             </DashboardButton>
-          ) : null
+            {canWrite ? (
+              <DashboardButton
+                variant="primary"
+                disabled={!writable || !dirty || save.isPending || !validation.success || name.trim() === ''}
+                onClick={() => save.mutate(undefined)}
+              >
+                <Save aria-hidden /> {dirty ? t('common.save') : t('forms.builder.saved')}
+              </DashboardButton>
+            ) : null}
+          </>
         }
       />
       <EditLockBanner lock={lock} canTakeover={canWrite} />
-      <PageBody className="grid gap-4 pt-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,460px)]">
+      <PageBody className={cn('grid grid-cols-1 gap-4 pt-2', preview && 'xl:grid-cols-[minmax(0,1fr)_minmax(0,420px)]')}>
         <div className="grid min-w-0 content-start gap-4">
           {firstIssue ? (
             <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive" role="alert">
@@ -161,7 +167,7 @@ function Builder({ form }: { form: TypedForm }) {
                 </TabsTrigger>
               ))}
             </TabsList>
-            <TabsContent value="fields" className="grid gap-4 pt-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)]">
+            <TabsContent value="fields" className={cn('grid grid-cols-1 items-start gap-4 pt-3', preview ? '2xl:grid-cols-2' : 'lg:grid-cols-2')}>
               <SectionCard title={t('forms.builder.fields')}>
                 <FieldList
                   definition={definition}
@@ -374,13 +380,15 @@ function Builder({ form }: { form: TypedForm }) {
             </TabsContent>
           </Tabs>
         </div>
-        <aside className="min-w-0 xl:sticky xl:top-4 xl:self-start">
-          <SectionCard title={t('forms.preview.title')}>
-            <div className="rounded-lg border bg-white p-4 text-black">
-              <FormPreview config={config} />
-            </div>
-          </SectionCard>
-        </aside>
+        {preview ? (
+          <aside className="min-w-0 max-xl:order-first xl:sticky xl:top-4 xl:self-start">
+            <SectionCard title={t('forms.preview.title')}>
+              <div className="rounded-lg border bg-white p-4 text-black">
+                <FormPreview config={config} />
+              </div>
+            </SectionCard>
+          </aside>
+        ) : null}
       </PageBody>
     </>
   );

@@ -204,6 +204,8 @@ export const formsIt: Readonly<Record<FormsMessageKey, string>> = {
     'Hai modifiche non salvate: i form incorporati mostrano l’ultima versione salvata.',
   'forms.embed.landingHint':
     'Nelle landing page amable trascina il widget Form e scegli questo form.',
+  'forms.preview.hide': 'Nascondi anteprima',
+  'forms.preview.show': 'Anteprima',
   'forms.preview.title': 'Anteprima dal vivo',
   'forms.preview.unavailable': 'Impossibile caricare l’anteprima.',
 
