@@ -100,6 +100,28 @@ export const pageTools = [
       'Ask the user for approval. Returns the page with draft status. The draft and published versions remain available. ' +
       locked,
   },
+  {
+    name: 'list_page_versions',
+    operation: 'GET /pages/{id}/versions',
+    title: 'List the published versions of a page',
+    hint: 'Returns version IDs and publication metadata, newest first.',
+  },
+  {
+    name: 'restore_page_version',
+    operation: 'POST /pages/{id}/versions/{versionId}/restore',
+    title: 'Restore a page draft from a published version',
+    hint:
+      'Overwrites the draft. Pass its current draft_revision as base_revision. Ask for approval and publish_page separately to make the restored document live. ' +
+      stale +
+      ' ' +
+      locked,
+  },
+  {
+    name: 'duplicate_page',
+    operation: 'POST /pages/{id}/duplicate',
+    title: 'Copy a page into a new draft',
+    hint: 'Copies the draft, SEO, settings, host and folder. Optionally supply a title or a new path. Returns the new page ID and draft_revision.',
+  },
   { name: 'list_media', operation: 'GET /media', title: 'List uploaded images' },
   {
     name: 'upload_media',

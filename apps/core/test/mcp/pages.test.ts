@@ -784,3 +784,78 @@ it('edits an exact outline node ID through MCP and marks the result for workspac
     await client.close();
   }
 });
+
+it('publishes, restores and duplicates a page through MCP', async () => {
+  const h = await createHarness();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'versions-fixture@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const folder = await owner.post('/api/v2/t/acme/pageFolders', { name: 'Launch folder' });
+  expect(folder.status).toBe(201);
+  await stepUp(h, owner);
+  const issued = await owner.post('/api/t/acme/api-keys', {
+    name: 'Page versions fixture',
+    scopes: ['pages:read', 'pages:write', 'pages:publish'],
+  });
+  expect(issued.status).toBe(201);
+  const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+  const run = async (name: string, args: Record<string, unknown>, isError = false) => {
+    const result = await client.callTool({ name, arguments: args });
+    expect(result.isError, name).toBe(isError);
+    const [content] = result.content;
+    if (content?.type !== 'text') throw new Error('Expected tool output: ' + name);
+    return JSON.parse(content.text) as Record<string, unknown>;
+  };
+  const document = (title: string) => ({
+    body: [{ id: 'hero', type: 'heading', settings: { title } }],
+  });
+  try {
+    await connect();
+    const created = await run('create_page', {
+      title: 'Launch',
+      path: '/versions',
+      host: 'pages.example.test',
+      folder_id: folder.body['id'],
+      document: document('First headline'),
+    });
+    const id = created['id'];
+    const seo = { title: 'Search title' };
+    const settings = { lang: 'it' };
+    const metadata = await run('update_page', { id, seo, settings });
+    expect(metadata['draft_revision']).toBe(2);
+    const first = await run('publish_page', { id, base_revision: metadata['draft_revision'] });
+    const edited = await run('save_page_draft', {
+      id, base_revision: metadata['draft_revision'], document: document('Second headline'),
+    });
+    expect(edited['draft_revision']).toBe(3);
+    await run('publish_page', { id, base_revision: edited['draft_revision'] });
+    const versions = await run('list_page_versions', { id });
+    expect(versions['data']).toMatchObject([{ version: 2 }, { version: 1 }]);
+    const versionId = (first['version'] as { id: string }).id;
+    expect(
+      await run('restore_page_version', { id, versionId, base_revision: metadata['draft_revision'] }, true),
+    ).toMatchObject({
+      status: 409,
+      error: 'stale_draft',
+      draft_revision: 3,
+    });
+    const restored = await run('restore_page_version', { id, versionId, base_revision: edited['draft_revision'] });
+    expect(restored).toMatchObject({ draft_revision: 4, draft: document('First headline') });
+    const third = await run('publish_page', { id, base_revision: restored['draft_revision'] });
+    expect(third['version']).toMatchObject({ version: 3 });
+    expect(await run('duplicate_page', { id, path: '/version-copy' })).toMatchObject({
+      status: 'draft',
+      path: '/version-copy',
+      host: 'pages.example.test',
+      folder_id: folder.body['id'],
+      seo,
+      settings,
+      draft: document('First headline'),
+    });
+    expect(await run('unpublish_page', { id })).toMatchObject({ status: 'draft' });
+  } finally {
+    await client.close();
+  }
+});
