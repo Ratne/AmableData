@@ -1,12 +1,195 @@
 import { generateApiKey } from '@amable/auth';
-import { expect, it } from 'vitest';
+import { app as edgeApp, type Env as EdgeEnv } from '@amable/app-edge';
+import { expect, it, vi } from 'vitest';
 import { insertApiKey } from '../../src/auth/store';
+import { handleEdgeGateway } from '../../src/public/gateway';
 import { compactPageWriteResult } from '../../src/mcp/tools/pages';
 import { fakeTenantDbNamespace, outbox } from '../crm/helpers';
-import { inspectableTenantDb } from '../forms/helpers';
+import { collectWaits, inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
 import { mcpClient } from './helpers';
+
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+
+async function pageFlow(
+  run: (fixture: Awaited<ReturnType<typeof pageFlowFixture>>) => Promise<void>,
+) {
+  const fixture = await pageFlowFixture();
+  try {
+    await fixture.connection.connect();
+    await run(fixture);
+  } finally {
+    await fixture.connection.client.close();
+  }
+}
+
+async function pageFlowFixture() {
+  const h = await createHarness();
+  const sessions = fakeEditSessions();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  h.env.EDIT_SESSION = sessions.namespace;
+  h.env.EDGE_ORIGIN = 'https://edge.example.test';
+  h.env.EDGE_GATEWAY_SECRET = 'fixture-local-edge-gateway';
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'page-flow@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const { key, hash, prefix } = await generateApiKey('agent');
+  await insertApiKey(h.env.DB, {
+    tenantId: tenant.id,
+    createdBy: creator.id,
+    name: 'Page workflow fixture',
+    hash,
+    prefix,
+    scopes: ['pages:read', 'pages:write', 'pages:publish', 'forms:read', 'forms:write'],
+    kind: 'agent',
+    policy: '{"publish":"allow","outbound":"allow"}',
+    now: h.clock.now,
+  });
+  const connection = mcpClient(h, key, '2026');
+  const waits = collectWaits();
+  const env = {
+    EDGE_GATEWAY_SECRET: h.env.EDGE_GATEWAY_SECRET,
+    CORE: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+        handleEdgeGateway(new Request(input, init), h.env, waits.ctx),
+    } as unknown as Fetcher,
+  } as EdgeEnv;
+  return {
+    connection,
+    sessions,
+    tenant,
+    creator,
+    edge: (url: string) => edgeApp.request(url, {}, env, waits.ctx),
+    call: async (name: string, args: Record<string, unknown>, isError = false) => {
+      const result = await connection.client.callTool({ name, arguments: args });
+      expect(result.isError, name).toBe(isError);
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected tool output: ' + name);
+      return JSON.parse(content.text) as Record<string, unknown>;
+    },
+  };
+}
+
+it('authors a canvas page with a form and serves the published SEO and embed', async () => {
+  await pageFlow(async ({ call, edge }) => {
+    expect(await call('describe_page_builder', { widget: 'form' })).toMatchObject({ type: 'form' });
+    const form = await call('call_operation', {
+      id: 'publishing.post_forms',
+      body: { name: 'Newsletter fixture', status: 'active' },
+    });
+    const formId = String(form['id']);
+    const document = {
+      body: [
+        { id: 'title', type: 'heading', settings: { title: 'Join the newsletter', htmlTag: 'h1' } },
+        { id: 'form', type: 'form', settings: { formId } },
+      ],
+    };
+    expect(await call('validate_page', { document })).toMatchObject({ valid: true, warnings: [] });
+    const created = await call('create_page', {
+      title: 'Newsletter',
+      path: '/newsletter',
+      document,
+    });
+    const id = created['id'];
+    const seo = { title: 'Newsletter signup', description: 'Get the latest news' };
+    const updated = await call('update_page', { id, seo });
+    expect(updated['draft_revision']).toBe(2);
+    const marker = 'data-amable-form="' + formId + '"';
+    const preview = await call('preview_page', { id });
+    expect(preview['html']).toEqual(expect.stringContaining(marker));
+    const published = await call('publish_page', { id, base_revision: updated['draft_revision'] });
+    expect(published).toMatchObject({ page: { status: 'published' }, warnings: [] });
+    const url = (published['page'] as { public_url: string }).public_url;
+    const response = await edge(url);
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain(marker);
+    expect(html).toContain('<title>Newsletter signup</title>');
+    expect(html).toContain('content="Get the latest news"');
+  });
+});
+
+it('previews and publishes an HTML page with the expected public CSP', async () => {
+  await pageFlow(async ({ call, edge }) => {
+    const form = await call('call_operation', {
+      id: 'publishing.post_forms',
+      body: { name: 'HTML fixture', status: 'active' },
+    });
+    const embeds = await call('describe_page_builder', { topic: 'embeds' });
+    const template = (embeds['form'] as { snippet: string }).snippet;
+    const html =
+      '<!doctype html><html lang="en"><head><title>Join us</title></head><body>' +
+      template.replace('<formId>', String(form['id'])).replace('<pageId>', 'fixture') +
+      '</body></html>';
+    const document = { editorKind: 'html', html };
+    expect(await call('validate_page', { document })).toMatchObject({ valid: true, warnings: [] });
+    const created = await call('create_page', {
+      title: 'HTML signup',
+      path: '/html-signup',
+      document,
+    });
+    const id = created['id'];
+    expect(await call('preview_page', { id })).toEqual({ html });
+    const published = await call('publish_page', { id, base_revision: created['draft_revision'] });
+    const response = await edge((published['page'] as { public_url: string }).public_url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-security-policy')).toEqual(
+      expect.stringContaining("script-src 'self' 'unsafe-inline' https:"),
+    );
+    expect(response.headers.get('content-security-policy')).toEqual(
+      expect.stringContaining("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"),
+    );
+    expect(await response.text()).toBe(html);
+  });
+});
+
+it('re-reads a stale draft and stops on a lock held by the agent key creator', async () => {
+  await pageFlow(async ({ call, sessions, tenant, creator }) => {
+    const document = { body: [{ id: 'title', type: 'heading', settings: { title: 'First' } }] };
+    const created = await call('create_page', {
+      title: 'Edit fixture',
+      path: '/edit-fixture',
+      document,
+    });
+    const id = String(created['id']);
+    const outline = await call('get_page', { id, draft: 'outline' });
+    expect(outline).toMatchObject({
+      draft_revision: 1,
+      draft: { body: [{ id: 'title', label: 'First' }] },
+    });
+    const edit = (title: string, revision: unknown) => ({
+      id,
+      base_revision: revision,
+      ops: [{ kind: 'update_node', node_id: 'title', settings: { title } }],
+    });
+    expect(
+      await call('update_page_draft', edit('Second', outline['draft_revision'])),
+    ).toMatchObject({ draft_revision: 2 });
+    expect(
+      await call('update_page_draft', edit('Third', outline['draft_revision']), true),
+    ).toMatchObject({
+      error: 'stale_draft',
+      status: 409,
+      draft_revision: 2,
+    });
+    const fresh = await call('get_page', { id, node_id: 'title' });
+    expect(fresh).toMatchObject({ draft: { settings: { title: 'Second' } } });
+    expect(await call('update_page_draft', edit('Third', fresh['draft_revision']))).toMatchObject({
+      draft_revision: 3,
+    });
+    sessions.hold(`${tenant.id}:${id}`, creator.id, 'Page fixture editor');
+    expect(await call('update_page_draft', edit('Fourth', 3), true)).toMatchObject({
+      error: 'locked',
+      status: 423,
+      holder: { user_name: 'Page fixture editor' },
+    });
+    expect(await call('get_page', { id, node_id: 'title' })).toMatchObject({
+      draft_revision: 3,
+      draft: { settings: { title: 'Third' } },
+    });
+  });
+});
 
 it('persists workspace-only preview restrictions after a restricted agent edits a page', async () => {
   const h = await createHarness();
@@ -350,8 +533,21 @@ it('validates good and bad documents through MCP with only pages:read', async ()
   try {
     await connect();
     const listed = await client.listTools();
-    expect(listed.tools.map(({ name }) => name)).toContain('validate_page');
-    expect(listed.tools.map(({ name }) => name)).not.toContain('save_page_draft');
+    const names = listed.tools.map(({ name }) => name);
+    expect(names).toContain('validate_page');
+    for (const write of [
+      'create_page',
+      'update_page',
+      'save_page_draft',
+      'update_page_draft',
+      'publish_page',
+      'unpublish_page',
+      'restore_page_version',
+      'duplicate_page',
+      'upload_media',
+    ]) {
+      expect(names).not.toContain(write);
+    }
     for (const [type, valid] of [
       ['heading', true],
       ['unknown-widget', false],
