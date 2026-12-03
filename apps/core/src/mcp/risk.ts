@@ -445,8 +445,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'email.patch_email_snippets_id': { class: 'outbound', reason: 'Update a snippet.' },
   'email.post_suppressions': { class: 'write', reason: 'Suppress an address.' },
   'email.delete_suppressions_email': {
-    class: 'write',
-    reason: 'Remove an address from the suppression list.',
+    class: 'outbound',
+    reason: 'Remove a suppression so future or queued emails may reach the address.',
   },
   'email.post_contacts_id_emails': {
     class: 'outbound',
@@ -459,7 +459,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'email.post_email_settings_resume': {
     class: 'admin',
-    reason: 'Lift an automatic sending suspension.',
+    reason: 'Lift the workspace and provider sending suspension.',
+    external: true,
   },
   'email.post_broadcasts': { class: 'write', reason: 'Create a draft broadcast.' },
   'email.delete_broadcasts_id': {

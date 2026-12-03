@@ -7,7 +7,7 @@ import { inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, seedTenant, seedUser } from '../helpers/harness';
 
-type TestPolicy = Partial<Record<'outbound' | 'irreversible', 'allow' | 'deny' | 'confirm'>>;
+type TestPolicy = Partial<Record<'admin' | 'outbound' | 'irreversible', 'allow' | 'deny' | 'confirm'>>;
 
 export async function createEmailMcpHarness() {
   const h = await createHarness();

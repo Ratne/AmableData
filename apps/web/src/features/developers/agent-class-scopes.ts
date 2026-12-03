@@ -38,6 +38,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'saved_searches:write',
     'settings:manage',
     'subscriptions:write',
+    'suppressions:write',
     'tasks:write',
     'templates:write',
     'webhooks:manage',
