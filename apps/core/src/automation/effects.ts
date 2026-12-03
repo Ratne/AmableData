@@ -24,6 +24,10 @@ const effects = {
   end: ['internal', 'End the enrollment'],
 } as const satisfies Record<StepType, readonly [AutomationEffect['kind'], string]>;
 
+export function automationStepEffect(type: StepType): AutomationEffect['kind'] {
+  return effects[type][0];
+}
+
 export function automationEffects(graph: AutomationGraph): AutomationEffect[] {
   return graph.nodes.flatMap((node) =>
     node.type === 'sequence'
