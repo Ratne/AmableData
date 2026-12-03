@@ -296,7 +296,7 @@ describe('MCP tools', () => {
       'call_operation',
       'describe_page_builder',
     ]);
-    expect(names.slice(-14)).toEqual([
+    expect(names.slice(-15)).toEqual([
       'validate_automation',
       'describe_email_builder',
       'describe_form_builder',
@@ -311,8 +311,9 @@ describe('MCP tools', () => {
       'update_booking_event_type',
       'list_automation_enrollments',
       'get_automation_stats',
+      'describe_automation_builder',
     ]);
-    expect(tools.length).toBe(20 + CURATED_TOOLS.length);
+    expect(tools.length).toBe(21 + CURATED_TOOLS.length);
   });
 
   it('runs each curated tool against its own endpoint', async () => {

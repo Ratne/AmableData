@@ -317,7 +317,7 @@ describe('MCP wire contract', () => {
     }
 
     const full = await list(fullKey);
-    expect(full).toHaveLength(91);
+    expect(full).toHaveLength(92);
     const structuredTools = [
       'whoami',
       'validate_automation',

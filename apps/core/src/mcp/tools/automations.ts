@@ -1,5 +1,7 @@
 import {
   automationEffectSchema,
+  GOAL_TRIGGER_TYPES,
+  STEP_TYPES,
   automationGraphSchema,
   automationIdParamSchema,
   automationSchema,
@@ -17,6 +19,14 @@ import {
 import { z } from 'zod';
 import type { CatalogOperation, JsonObject } from '../catalog';
 import { dispatch } from '../dispatch';
+import { canReadAutomationReference } from '../reference/automation-resources';
+import {
+  automationOverview,
+  automationStepReference,
+  automationTopicReference,
+  automationTopics,
+  automationTriggerReference,
+} from '../reference/automations';
 import { maskCredentialText } from '../result';
 import { agentPolicy, operationDenial, riskClassFor, riskOf } from '../risk';
 import {
@@ -229,3 +239,55 @@ export const automationMonitoringSpecs = [
     mapOutput: projectAutomationStats,
   },
 ] satisfies readonly CuratedSpec[];
+
+const describeArgs = z.strictObject({
+  topic: z
+    .enum(automationTopics)
+    .optional()
+    .describe('Read filters, validation, email_step or recipes.'),
+  trigger: z
+    .enum(GOAL_TRIGGER_TYPES)
+    .optional()
+    .describe('Read one goal trigger and its input schema.'),
+  step: z.enum(STEP_TYPES).optional().describe('Read one step, its input schema and effect.'),
+});
+const describeTitle = 'Automation builder reference';
+
+export const describeAutomationTool: McpTool = {
+  definition: {
+    name: 'describe_automation_builder',
+    title: describeTitle,
+    description:
+      'Read automation graph semantics, valid trigger and step types with examples, decision filters, validation fixes, email content or recipes. Omit arguments for the overview. Requires any automations permission.',
+    inputSchema: { ...(z.toJSONSchema(describeArgs) as JsonObject), maxProperties: 1 },
+    annotations: {
+      title: describeTitle,
+      readOnlyHint: true,
+      destructiveHint: false,
+      idempotentHint: true,
+      openWorldHint: false,
+    },
+  },
+  operation: null,
+  visibleTo: canReadAutomationReference,
+  async run(args) {
+    const parsed = describeArgs.safeParse(args);
+    if (!parsed.success || Object.keys(args).length > 1) {
+      return text(
+        {
+          error: 'invalid_arguments',
+          message: 'Pass one topic, one trigger, one step, or omit all three.',
+          topics: automationTopics,
+          triggers: GOAL_TRIGGER_TYPES,
+          steps: STEP_TYPES,
+        },
+        true,
+      );
+    }
+    const { topic, trigger, step } = parsed.data;
+    if (topic !== undefined) return text(automationTopicReference(topic));
+    if (trigger !== undefined) return text(automationTriggerReference(trigger));
+    if (step !== undefined) return text(automationStepReference(step));
+    return text(automationOverview());
+  },
+};

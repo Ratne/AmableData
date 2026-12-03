@@ -23,7 +23,12 @@ import {
   validateBroadcastSpec,
 } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
-import { automationGoalGuidance, automationMonitoringSpecs, validateAutomationTool } from './tools/automations';
+import {
+  automationGoalGuidance,
+  automationMonitoringSpecs,
+  describeAutomationTool,
+  validateAutomationTool,
+} from './tools/automations';
 import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
@@ -1144,6 +1149,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
     ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
     ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
+    describeAutomationTool,
   ];
   cachedTools = { catalog, tools };
   return tools;

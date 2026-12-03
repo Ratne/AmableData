@@ -50,6 +50,89 @@ beforeAll(async () => {
   key = String(result.body['key']);
 });
 
+it('serves the automation reference as a tool and permission-gated resources', async () => {
+  const uri = 'amable://reference/automations';
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    const listed = await client.listResources();
+    expect(listed.resources).toHaveLength(44);
+    for (const [suffix, args, expected] of [
+      ['', {}, { nodes: ['goal', 'sequence', 'decision', 'note'] }],
+      ['/topics/filters', { topic: 'filters' }, { tool: 'describe_search' }],
+      ['/triggers/lead_score', { trigger: 'lead_score' }, { events: ['contact.score_changed'] }],
+      ['/steps/delay', { step: 'delay' }, { effect: 'internal' }],
+    ] as const) {
+      const result = await client.callTool({
+        name: 'describe_automation_builder',
+        arguments: args,
+      });
+      expect(result.isError).toBe(false);
+      const resource = await client.readResource({ uri: uri + suffix });
+      expect(resource.contents).toHaveLength(1);
+      const [contents] = resource.contents;
+      if (contents === undefined || !('text' in contents))
+        throw new Error('Expected a text resource');
+      expect(result.content).toEqual([{ type: 'text', text: contents.text }]);
+      expect(JSON.parse(contents.text)).toMatchObject(expected);
+    }
+    const invalid = await client.callTool({
+      name: 'describe_automation_builder',
+      arguments: { trigger: 'missing' },
+    });
+    expect(invalid.isError).toBe(true);
+    expect(JSON.stringify(invalid.content)).toContain('lead_score');
+  } finally {
+    await client.close();
+  }
+  const legacy = mcpClient(h, key, '2025');
+  try {
+    await legacy.connect();
+    const resource = await legacy.client.readResource({ uri: uri + '/topics/filters' });
+    expect(resource.contents).toEqual([
+      expect.objectContaining({
+        uri: uri + '/topics/filters',
+        text: expect.stringContaining('describe_search'),
+      }),
+    ]);
+  } finally {
+    await legacy.client.close();
+  }
+  const denied = await owner.post('/api/t/acme/api-keys', {
+    name: 'No automation scope',
+    scopes: ['contacts:read'],
+  });
+  const restricted = mcpClient(h, String(denied.body['key']), '2026');
+  try {
+    await restricted.connect();
+    expect(
+      (await restricted.client.listTools()).tools.some(
+        ({ name }) => name === 'describe_automation_builder',
+      ),
+    ).toBe(false);
+    await expect(restricted.client.readResource({ uri })).rejects.toThrow();
+  } finally {
+    await restricted.client.close();
+  }
+  const deniedRead = await h.client().post(
+    '/api/mcp/t/acme',
+    {
+      jsonrpc: '2.0',
+      id: 'resource-fixture',
+      method: 'resources/read',
+      params: { uri },
+    },
+    { authorization: `Bearer ${String(denied.body['key'])}` },
+  );
+  expect(deniedRead.status).toBe(200);
+  expect(deniedRead.body).toMatchObject({
+    jsonrpc: '2.0',
+    id: 'resource-fixture',
+    error: { code: expect.any(Number) },
+  });
+  expect(deniedRead.body).not.toHaveProperty('result');
+});
+
 it('applies the validation response budget after redacting credential-shaped fixture IDs', async () => {
   const identifier = (i: number) => ['whsec', `fixture${String(i).padStart(3, '0')}`].join('_');
   const sequences = Array.from({ length: 7 }, (_, j) =>

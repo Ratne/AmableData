@@ -7,10 +7,11 @@ import {
   EMAIL_REFERENCE_URI,
 } from './email';
 
+import { canReadAutomationReference, registerAutomationResources } from './automation-resources';
 import { canReadFormReference, registerFormResources } from './forms';
 
 export function canReadReferences(permissions: ReadonlySet<Permission>): boolean {
-  return canReadEmailReference(permissions) || canReadFormReference(permissions);
+  return canReadEmailReference(permissions) || canReadFormReference(permissions) || canReadAutomationReference(permissions);
 }
 
 export function registerReferences(server: McpServer, permissions: ReadonlySet<Permission>): void {
@@ -31,4 +32,5 @@ export function registerReferences(server: McpServer, permissions: ReadonlySet<P
     );
   }
   registerFormResources(server, permissions);
+  registerAutomationResources(server, permissions);
 }

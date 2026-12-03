@@ -1003,6 +1003,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
     "name": "get_automation_stats",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Automation builder reference",
+    },
+    "inputSchemaSha256": "38205651d8ecf4b93a27275f95614dfe1229695e7f0e4436be8c66b7b9f532e5",
+    "name": "describe_automation_builder",
+  },
 ]
 `;
 
