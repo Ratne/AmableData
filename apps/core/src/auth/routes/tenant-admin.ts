@@ -104,7 +104,6 @@ tenantAdminRoutes.get(
   outboundHoldPath,
   requireSession(),
   requireOutboundHoldOwner,
-  requireMcpStepUp,
   async (c) => c.json(await callCrm(c, 'workspace.outboundHold.status', {})),
 );
 

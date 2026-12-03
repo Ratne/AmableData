@@ -102,6 +102,40 @@ describe('scheduled outbound workspace hold', () => {
     expect(status()).toEqual({ generation: 2, held: true });
   });
 
+  it('keeps scheduled sends running while a restricted actor uploads files and works on page drafts', () => {
+    const tenant = createTestTenant();
+    const held = () => tenant.op('workspace.outboundHold.status', {}).held;
+    const restricted: typeof tenant.op = (name, input) => tenant.op(name, input, restrictedActor);
+
+    const media = restricted('pages.createMedia', {
+      id: 'fixture-media', r2_key: 'fixture/key', file: 'fixture.png', filename: 'fixture.png',
+      content_type: 'image/png', size: 10, sha256: null,
+    });
+    const page = restricted('pages.create', { title: 'Fixture', path: '/fixture' });
+    const { draft } = tenant.op('pages.get', { id: page.id });
+    expect(restricted('pages.saveDraft', { id: page.id, document: draft, base_revision: page.draft_revision }))
+      .toMatchObject({ ok: true });
+    restricted('pages.update', { id: page.id, data: { title: 'Renamed', path: '/renamed' } });
+    restricted('pages.duplicate', { id: page.id });
+    expect(tenant.op('pages.get', { id: page.id }).title).toBe('Renamed');
+    expect(tenant.op('workspace.outboundHold.status', {})).toEqual({ generation: 0, held: false });
+
+    // A hold that is already there stays, with the generation its owner is about to approve.
+    restricted('contacts.create', { given_name: 'Fixture' });
+    restricted('pages.update', { id: page.id, data: { title: 'Again' } });
+    expect(tenant.op('workspace.outboundHold.approve', { generation: 1 }).held).toBe(false);
+
+    // What visitors or scheduled emails can see still needs the owner.
+    tenant.op('pages.publish', { id: page.id });
+    restricted('pages.update', { id: page.id, data: { title: 'Draft title of a live page' } });
+    expect(held()).toBe(false);
+    restricted('pages.update', { id: page.id, data: { path: '/moved' } });
+    expect(held()).toBe(true);
+    tenant.op('workspace.outboundHold.approve', { generation: 2 });
+    restricted('pages.deleteMedia', { id: media.id });
+    expect(held()).toBe(true);
+  });
+
   it('checks the scheduling generation before the CRM operation and retains the idempotent result', () => {
     const tenant = createTestTenant();
     const scheduled = {
@@ -156,14 +190,12 @@ describe('scheduled outbound workspace hold', () => {
     expect(
       (await h.client().post(route, { generation: 1 }, { authorization: `Bearer ${key}` })).status,
     ).toBe(403);
-    expect((await ownerSession.get(route)).body).toMatchObject({ error: 'step_up_required' });
+    expect(await ownerSession.get(route)).toMatchObject({ status: 200, body: { generation: 1, held: true } });
+    expect((await adminSession.get(route)).status).toBe(403);
+    expect((await ownerSession.post(route, { generation: 1 })).body).toMatchObject({ error: 'step_up_required' });
     await stepUp(h, adminSession);
     expect((await adminSession.post(route, { generation: 1 })).status).toBe(403);
     await stepUp(h, ownerSession);
-    expect(await ownerSession.get(route)).toMatchObject({
-      status: 200,
-      body: { generation: 1, held: true },
-    });
 
     workspace.op('contacts.create', { given_name: 'New fixture' }, restrictedActor);
     expect(await ownerSession.post(route, { generation: 1 })).toMatchObject({

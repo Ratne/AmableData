@@ -46,6 +46,7 @@ import { emailKeys, errorMessage, useEmailApi, useEmailMutation, usePermissions 
 import { EmailPreviewDialog, TestSendDialog, useLiquidFields } from '../../email/components';
 import { useBrandTheme, useImagePicker } from '../../email/editor-props';
 import { blockText } from '../../email/format';
+import { SenderFields } from '../../email/sender-fields';
 import {
   audienceFromSegment,
   buildChecklist,
@@ -274,14 +275,14 @@ export function BroadcastWizard({ broadcast }: { broadcast: Broadcast }) {
         }
       />
       <EditLockBanner lock={lock} canTakeover={can('broadcasts:send')} />
-      <PageBody className="grid gap-4 pt-4">
+      <PageBody className="grid grid-cols-1 gap-4 pt-4">
         <SendingDomainBanner slug={slug} />
         <Stepper step={step} state={wizardState} onOpen={(target) => void go(target)} />
         {current === 'recipients' ? (
           <RecipientsStep key={reloads} draft={draft} patch={patch} editable={editable} estimate={estimate.data ?? null} refreshing={estimate.isFetching} />
         ) : null}
         {current === 'email' ? (
-          <EmailStep key={reloads} broadcast={broadcast} draft={draft} patch={patch} editable={editable} canTest={canWrite} fromEmail={fromEmail} flush={() => flush(draft)} />
+          <EmailStep key={reloads} broadcast={broadcast} draft={draft} patch={patch} editable={editable} canTest={canWrite} flush={() => flush(draft)} />
         ) : null}
         {current === 'review' ? (
           <ReviewStep
@@ -518,7 +519,6 @@ function EmailStep({
   patch,
   editable,
   canTest,
-  fromEmail,
   flush,
 }: {
   broadcast: Broadcast;
@@ -527,7 +527,6 @@ function EmailStep({
   editable: boolean;
   /** Test sends stay available read-only (they send the saved draft). */
   canTest: boolean;
-  fromEmail: string | null;
   flush: () => Promise<void>;
 }) {
   const { t, locale } = useI18n();
@@ -574,24 +573,12 @@ function EmailStep({
           <CardHeader>
             <CardTitle>{t('broadcasts.wizard.sender')}</CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-2">
-            <div className="grid gap-1.5 sm:col-span-2">
-              <Label>{t('broadcasts.wizard.fromEmail')}</Label>
-              <p className="flex items-center gap-2 text-sm">
-                {fromEmail ?? <span className="text-destructive">{t('broadcasts.wizard.error.sender_missing')}</span>}
-                <Link to="/t/$tenant/settings/email" params={{ tenant: slug }} className="text-xs underline underline-offset-2">
-                  {t('broadcasts.wizard.editSender')}
-                </Link>
-              </p>
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="bc-from">{t('email.common.fromName')}</Label>
-              <Input id="bc-from" value={draft.fromName} onChange={(e) => patch({ fromName: e.target.value })} disabled={!editable} />
-            </div>
-            <div className="grid gap-1.5">
-              <Label htmlFor="bc-reply">{t('broadcasts.wizard.replyTo')}</Label>
-              <Input id="bc-reply" type="email" value={draft.replyTo} onChange={(e) => patch({ replyTo: e.target.value })} disabled={!editable} />
-            </div>
+          <CardContent>
+            <SenderFields
+              value={{ from_name: draft.fromName, reply_to: draft.replyTo }}
+              disabled={!editable}
+              onChange={(sender) => patch({ fromName: sender.from_name, replyTo: sender.reply_to })}
+            />
           </CardContent>
         </Card>
         <Card>
@@ -612,7 +599,7 @@ function EmailStep({
               </span>
             </CardTitle>
           </CardHeader>
-          <CardContent className="grid gap-3">
+          <CardContent className="grid grid-cols-1 gap-3">
             <div className="grid gap-1.5">
               <Label htmlFor="bc-subject">{t('email.common.subject')}</Label>
               <Input id="bc-subject" value={draft.subject} onChange={(e) => patch({ subject: e.target.value })} disabled={!editable} />

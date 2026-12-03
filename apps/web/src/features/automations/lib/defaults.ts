@@ -1,4 +1,4 @@
-import type { GoalTrigger, GoalTriggerType, GraphNode, Step, StepType } from '@amable/api-types';
+import type { GoalTrigger, GoalTriggerType, GraphNode, Step, StepOf, StepType } from '@amable/api-types';
 import { uniqueId } from './ids';
 
 /**
@@ -98,6 +98,12 @@ function tomorrow(): string {
   return date.toISOString().slice(0, 10);
 }
 
+/** The step with a template to choose: the subject and text written in the step stay behind. */
+export function emailFromTemplate(step: StepOf<'send_email'>): StepOf<'send_email'> {
+  const { subject: _s, preheader: _p, body: _b, ...rest } = step;
+  return { ...rest, template_id: '' };
+}
+
 export function defaultStep(type: StepType, id: string): Step {
   switch (type) {
     case 'delay':
@@ -107,7 +113,7 @@ export function defaultStep(type: StepType, id: string): Step {
     case 'field_timer':
       return { id, type, field: 'birthday', time: '09:00', yearly: true };
     case 'send_email':
-      return { id, type, subject: 'Hello {{ contact.first_name }}', body: EMPTY_DOC };
+      return { id, type, body: EMPTY_DOC };
     case 'apply_tag':
     case 'remove_tag':
       return { id, type, tag_ids: [] };

@@ -44,6 +44,7 @@ import {
   approveOutboundHold,
   automationEmailExpired,
   holdOutbound,
+  writeNeedsHold,
   readOutboundHold,
   requireOutboundHoldGeneration,
 } from './outbound-hold';
@@ -340,7 +341,11 @@ export function runCrmOp(
         : null;
       assertWriteClaim(ctx, actor.auditedWrite?.claim);
       const result = fn(ctx, input);
-      if (before !== null && env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n > before) {
+      if (
+        before !== null &&
+        env.db.all<{ n: number }>('SELECT total_changes() AS n')[0]!.n > before &&
+        writeNeedsHold(ctx, op, input)
+      ) {
         holdOutbound(ctx);
       }
       if (actor.auditedWrite !== undefined) commitWriteReceipt(ctx, actor.auditedWrite, result);

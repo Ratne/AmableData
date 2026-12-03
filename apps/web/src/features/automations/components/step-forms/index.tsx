@@ -1,8 +1,9 @@
-import type { Step, StepOf } from '@amable/api-types';
+import { emailStepSubject, type Step, type StepOf } from '@amable/api-types';
 import type { JSONContent } from '@amable/editor';
 import { Input } from '@amable/ui/ui/input';
 import { useI18n } from '../../../../i18n';
 import { ChoiceSelect, UserMultiSelect, TagMultiSelect } from '../../../crm/components/inputs';
+import { useReferences } from '../../api/hooks';
 import { clean } from '../../lib/clean';
 import { AppActionForm, useAppStepLabel } from '../app-forms';
 import { DurationInput, Field, NumberInput, ReferenceMultiPicker, SwitchRow } from '../form-bits';
@@ -339,6 +340,7 @@ export function StepForm({
 export function useStepSummary(): (step: Step) => string {
   const { t } = useI18n();
   const appLabel = useAppStepLabel();
+  const templates = useReferences('/emailTemplates');
   return (step: Step) => {
     switch (step.type) {
       case 'app_action':
@@ -350,7 +352,12 @@ export function useStepSummary(): (step: Step) => string {
       case 'field_timer':
         return step.field;
       case 'send_email':
-        return step.subject ?? step.template_id ?? '';
+        return (
+          emailStepSubject(step) ??
+          (step.template_id === undefined
+            ? ''
+            : (templates.data?.find((ref) => ref.id === step.template_id)?.name ?? t('auto.step.template')))
+        );
       case 'apply_tag':
       case 'remove_tag':
         return String(step.tag_ids.length);

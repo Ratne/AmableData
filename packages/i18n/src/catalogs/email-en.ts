@@ -11,6 +11,8 @@ export const emailEn = {
   'email.common.subject': 'Subject',
   'email.common.fromName': 'Sender name',
   'email.common.replyTo': 'Reply-to',
+  'email.sender.customize': 'Customize',
+  'email.sender.useDefault': 'Use the default sender',
   'email.settings.replyToHint':
     'Where replies to every CRM email go (broadcasts, automations, single emails). Useful when you send from a subdomain that does not receive mail: send from hi@s.yourdomain.com and replies reach hi@yourdomain.com. Broadcasts, templates and automations can set a different one.',
   'email.common.updated': 'Updated',
@@ -282,9 +284,7 @@ export const emailEn = {
   'broadcasts.wizard.estimate': 'Estimated recipients',
   'broadcasts.wizard.estimateEmpty': 'Choose tags or saved searches to see who receives it.',
   'broadcasts.wizard.sender': 'Sender',
-  'broadcasts.wizard.fromEmail': 'From address',
   'broadcasts.wizard.editSender': 'Change in email settings',
-  'broadcasts.wizard.replyTo': 'Reply-to',
   'broadcasts.wizard.preheader': 'Preheader',
   'broadcasts.wizard.checklist': 'Pre-send checklist',
   'broadcasts.wizard.summary': 'Summary',

@@ -465,6 +465,19 @@ export type Step = z.infer<typeof stepSchema>;
 export type StepType = Step['type'];
 export type StepOf<T extends StepType> = Extract<Step, { type: T }>;
 
+/**
+ * Subject an email step sets itself; without one a template uses its own. The
+ * editor used to start every step with this text and to keep it, out of sight,
+ * after a template was chosen: there it is not something the user wrote.
+ */
+export function emailStepSubject(
+  step: Pick<StepOf<'send_email'>, 'subject' | 'template_id'>,
+): string | undefined {
+  return step.template_id !== undefined && step.subject === 'Hello {{ contact.first_name }}'
+    ? undefined
+    : step.subject;
+}
+
 export const sequenceNodeSchema = z.strictObject({
   id: nodeIdSchema,
   type: z.literal('sequence'),

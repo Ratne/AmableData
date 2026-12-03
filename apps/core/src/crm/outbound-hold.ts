@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { pagesOps } from '../pages/ops';
 import type { CrmContext } from './context';
 import { first } from './db/sql';
 import { CrmError } from './errors';
@@ -49,6 +50,31 @@ function nextGeneration(generation: number): number {
     throw new CrmError('internal_error', 'Workspace outbound hold generation exhausted.');
   }
   return generation + 1;
+}
+
+/** Uploads, page drafts and saved sections reach nobody until somebody publishes or sends them. */
+const UNPUBLISHED_WORK = new Set<string>([
+  'pages.create',
+  'pages.duplicate',
+  'pages.import',
+  'pages.saveDraft',
+  'pages.applyDraftOps',
+  'pages.restoreVersion',
+  'pages.createSavedSection',
+  'pages.updateSavedSection',
+  'pages.createMedia',
+] satisfies (keyof typeof pagesOps)[]);
+
+/** Whether a write by an agent key without `outbound` has to pause scheduled sends. */
+export function writeNeedsHold(ctx: Pick<CrmContext, 'db'>, op: string, input: unknown): boolean {
+  if (op !== 'pages.update') return !UNPUBLISHED_WORK.has(op);
+  // The title, SEO and settings are part of the draft; the address of a live page changes at once.
+  const { id, data } = input as { id: string; data: { path?: unknown; host?: unknown } };
+  if (data.path === undefined && data.host === undefined) return false;
+  return (
+    first<{ status: string }>(ctx.db, 'SELECT status FROM page_pages WHERE id = ?', id)?.status !==
+    'draft'
+  );
 }
 
 export function holdOutbound(ctx: CrmContext): void {

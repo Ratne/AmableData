@@ -7,6 +7,7 @@ import {
   signWebhook,
 } from '@amable/auth/security';
 import {
+  emailStepSubject,
   updateContactSchema,
   type AutomationSettings,
   type Contact,
@@ -261,7 +262,7 @@ async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promi
     contactId: ctx.contactId,
     content: {
       templateId: step.template_id ?? null,
-      subject: step.subject ?? null,
+      subject: emailStepSubject(step) ?? null,
       preheader: step.preheader ?? null,
       body: step.body ?? null,
       fromName: step.from_name ?? null,

@@ -75,6 +75,13 @@ interface SendingStatus {
   readonly dns_update_needed?: string[];
 }
 
+interface OutboundHold {
+  readonly generation: number;
+  readonly held: boolean;
+  /** Present while a workspace restore is unfinished: the pause cannot be lifted yet. */
+  readonly restoring?: number;
+}
+
 function developersApi(slug: string) {
   const admin = `/api/t/${encodeURIComponent(slug)}`;
   const v2 = `/api/v2/t/${encodeURIComponent(slug)}`;
@@ -85,6 +92,10 @@ function developersApi(slug: string) {
       get: () => request<{ enabled: boolean }>(`${admin}/mcp-access`),
       set: (enabled: boolean) =>
         request<{ enabled: boolean }>(`${admin}/mcp-access`, { method: 'PUT', json: { enabled } }),
+    },
+    outboundHold: {
+      get: () => request<OutboundHold>(`${admin}/mcp-outbound-hold`),
+      resume: (generation: number) => post<OutboundHold>(`${admin}/mcp-outbound-hold`, { generation }),
     },
     apiKeys: {
       list: () => request<{ apiKeys: ApiKey[] }>(`${admin}/api-keys`),
@@ -135,6 +146,7 @@ export const devKeys = {
   root: (slug: string) => ['developers', slug] as const,
   apiKeys: (slug: string) => ['developers', slug, 'api-keys'] as const,
   mcpAccess: (slug: string) => ['developers', slug, 'mcp-access'] as const,
+  outboundHold: (slug: string) => ['developers', slug, 'outbound-hold'] as const,
   apiKeyCalls: (slug: string, id: string, filters: Omit<CallFilters, 'cursor'>) =>
     ['developers', slug, 'api-key-calls', id, filters] as const,
   webhooks: (slug: string) => ['developers', slug, 'webhooks'] as const,

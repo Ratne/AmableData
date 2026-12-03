@@ -4,6 +4,7 @@ import { createRoute, Outlet, useMatches, useParams, useRouterState } from '@tan
 import { useMemo } from 'react';
 import { AppWindow } from 'lucide-react';
 import { text as localized, useAppScreens } from '../features/apps/api';
+import { OutboundHoldBanner } from '../features/developers/outbound-hold-banner';
 import { EmailLiquidHelperProvider } from '../features/email/liquid/provider';
 import { GlobalSearch } from '../features/search/command-palette';
 import { SupportSessionBanner } from '../features/support/banner';
@@ -126,6 +127,7 @@ function TenantLayout() {
       }
     >
       <UpdateBanner />
+      <OutboundHoldBanner />
       <SupportSessionBanner tenant={tenant} />
       <EmailLiquidHelperProvider>
         <Outlet />

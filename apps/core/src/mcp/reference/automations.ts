@@ -227,6 +227,7 @@ export const automationSteps = {
     purpose: 'Queue an email from a template or inline subject and rich text body.',
     gotchas: [
       'The step uses its window or the automation send window. A queued result does not imply delivery.',
+      'With template_id, omit subject to use the template subject.',
     ],
     ids_from: [templates],
     example: { type: 'send_email', id: 'step-email', subject: 'Welcome', body: messageBody },

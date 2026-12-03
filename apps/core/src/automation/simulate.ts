@@ -1,5 +1,6 @@
 import {
   DEFAULT_HANDLE,
+  emailStepSubject,
   updateContactSchema,
   type AutomationGraph,
   type AutomationSettings,
@@ -361,7 +362,7 @@ export async function simulateAutomation(
       step.type === 'send_email'
         ? {
             ...(step.template_id !== undefined ? { template_id: step.template_id } : {}),
-            ...(step.subject !== undefined ? { subject: step.subject } : {}),
+            ...(emailStepSubject(step) !== undefined ? { subject: emailStepSubject(step) } : {}),
           }
         : undefined;
     path.push({

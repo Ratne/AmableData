@@ -425,6 +425,24 @@ describe('scheduler', () => {
     expect(h.emails[0]?.content.subject).toBe('Hi');
   });
 
+  it('sends a template with its own subject when the step only carries the old editor default', async () => {
+    const h = createEngineHarness();
+    const t = h.tag('Go');
+    const steps = [
+      { id: 'stale', type: 'send_email' as const, template_id: 'tpl_1', subject: 'Hello {{ contact.first_name }}' },
+      { id: 'chosen', type: 'send_email' as const, template_id: 'tpl_1', subject: 'Chosen here' },
+      { id: 'inline', type: 'send_email' as const, subject: 'Hello {{ contact.first_name }}', body: doc },
+    ];
+    await h.publish(graph([goal('g', [{ type: 'tag_applied', tag_ids: [t] }]), seq('s', steps)], [edge('g', 's')]));
+    h.tenant.op('contacts.applyTags', { id: h.contact(), data: { tag_ids: [t] } });
+    await h.flush();
+    expect(h.emails.map((m) => [m.content.templateId, m.content.subject])).toEqual([
+      ['tpl_1', null],
+      ['tpl_1', 'Chosen here'],
+      [null, 'Hello {{ contact.first_name }}'],
+    ]);
+  });
+
   it('suspends positions on unpublish and resumes them on publish', async () => {
     const h = createEngineHarness();
     const t = h.tag('Go');

@@ -13,6 +13,8 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
   'email.common.subject': 'Oggetto',
   'email.common.fromName': 'Nome mittente',
   'email.common.replyTo': 'Rispondi a',
+  'email.sender.customize': 'Personalizza',
+  'email.sender.useDefault': 'Usa il mittente predefinito',
   'email.settings.replyToHint':
     'Dove arrivano le risposte a tutte le email del CRM (broadcast, automazioni, email singole). Utile quando invii da un sottodominio che non riceve posta: invii da hi@s.tuodominio.com e le risposte arrivano a hi@tuodominio.com. Broadcast, template e automazioni possono indicarne uno diverso.',
   'email.common.updated': 'Aggiornato',
@@ -283,9 +285,7 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
   'broadcasts.wizard.estimate': 'Destinatari stimati',
   'broadcasts.wizard.estimateEmpty': 'Scegli tag o ricerche salvate per vedere chi la riceve.',
   'broadcasts.wizard.sender': 'Mittente',
-  'broadcasts.wizard.fromEmail': 'Indirizzo mittente',
   'broadcasts.wizard.editSender': 'Modifica nelle impostazioni email',
-  'broadcasts.wizard.replyTo': 'Rispondi a',
   'broadcasts.wizard.preheader': 'Preheader',
   'broadcasts.wizard.checklist': 'Controlli prima dell’invio',
   'broadcasts.wizard.summary': 'Riepilogo',

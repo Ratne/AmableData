@@ -228,7 +228,9 @@ automation entrances and goals, external webhook deliveries and Analytics
 alerts. External contact-validation hooks also skip individual writes and
 CSV imports from those keys.
 
-After a CRM write from an agent key without `outbound`, the workspace pauses
+Uploading a file, saving a section and working on a page draft do not pause
+anything. After any other CRM write from an agent key without
+`outbound`, including a new address for a live page, the workspace pauses
 scheduled automation effects, broadcast delivery, bank transfer summaries,
 booking emails, and invitations and reminders for signature requests started by
 automations. Bookings and calendar operations continue. Booking emails keep the
@@ -237,7 +239,8 @@ Pending automation emails use only time outside the pause toward their normal
 expiry. Manual signatures, signature completion and expiry continue during a
 pause. Signature emails use the signer address recorded on the request.
 
-A workspace owner can read the pause with `GET /api/t/:slug/mcp-outbound-hold`.
+Workspace owners see a notice in the app while the pause is on, with a button to
+resume. The same state is available at `GET /api/t/:slug/mcp-outbound-hold`.
 With a recently verified second factor, the owner can review the workspace and
 resume scheduled work with `POST /api/t/:slug/mcp-outbound-hold` and a JSON body
 containing the current `generation`. The route returns `409` if the generation
