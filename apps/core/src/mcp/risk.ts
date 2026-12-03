@@ -795,6 +795,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_forms_form_id_connections': {
     class: 'admin',
+    external: true,
     reason: 'Configures an integration that can send submission data outside the workspace.',
     secretInput: ['secret', 'config.headers'],
     secretOutput: ['signing_secret', 'secret_hint', 'config.headers'],
@@ -805,6 +806,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.patch_forms_form_id_connections_connection_id': {
     class: 'admin',
+    external: true,
     reason: 'Changes how submission data is delivered to an integration.',
     secretInput: ['secret', 'config.headers'],
     secretOutput: ['secret_hint', 'config.headers'],

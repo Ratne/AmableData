@@ -219,6 +219,8 @@ describe('MCP agent policy', () => {
     ['crm.post_subscriptions_id_resume', 'money'],
     ['crm.post_subscriptions_id_change_plan', 'money'],
     ['crm.post_billing_run', 'money'],
+    ['publishing.post_forms_form_id_connections', 'admin'],
+    ['publishing.patch_forms_form_id_connections_connection_id', 'admin'],
     ['publishing.get_booking_event_types_event_type_id_availability', 'read'],
     ['publishing.get_booking_calendars_calendar_id_sync', 'read'],
     ['publishing.delete_booking_calendars_calendar_id_google', 'admin'],
@@ -238,6 +240,18 @@ describe('MCP agent policy', () => {
         : {}),
       ...(id === 'crm.post_orders_id_refunds'
         ? { body: { amount_minor: 100, stripe: false } }
+        : {}),
+      ...(id === 'publishing.post_forms_form_id_connections'
+        ? {
+            body: {
+              type: 'webhook',
+              name: 'Webhook fixture',
+              config: { url: 'https://receiver.example.test/forms' },
+            },
+          }
+        : {}),
+      ...(id === 'publishing.patch_forms_form_id_connections_connection_id'
+        ? { body: { enabled: true } }
         : {}),
       ...(id === 'email.patch_email_settings'
         ? { body: { reply_to: 'support@example.test' } }
