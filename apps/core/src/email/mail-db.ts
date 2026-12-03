@@ -94,7 +94,9 @@ export class MailDb extends DurableObject<Env> {
   async mail(tenantId: string, op: string, input: unknown): Promise<MailResult<unknown>> {
     const deps = this.bind(tenantId);
     const result = await runMailOp(deps, op, input);
-    if (hasPendingEmailEvents(deps)) await deps.scheduleAlarm(Date.now() + BRIDGE_DELAY_MS);
+    // Looking up template references must not wake delivery for pending events.
+    if (op !== 'templates.existing' && hasPendingEmailEvents(deps))
+      await deps.scheduleAlarm(Date.now() + BRIDGE_DELAY_MS);
     return result;
   }
 

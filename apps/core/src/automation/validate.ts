@@ -1,6 +1,7 @@
 import { SsrfBlockedError, assertSafeUrl } from '@amable/auth/security';
 import {
   DEFAULT_HANDLE,
+  updateContactSchema,
   type AutomationGraph,
   type AutomationSettings,
   type GraphNode,
@@ -31,6 +32,7 @@ interface ValidationContext {
   apps?: AppActionCatalog;
   /** Without it `send_signature_request` steps are not checked against the templates. */
   esignTemplates?: EsignTemplateCatalog;
+  additionalIssues?: readonly ValidationIssue[];
 }
 
 /**
@@ -42,7 +44,7 @@ export function validateGraph(
   settings: AutomationSettings,
   context: ValidationContext,
 ): ValidationResult {
-  const issues: ValidationIssue[] = [];
+  const issues: ValidationIssue[] = [...(context.additionalIssues ?? [])];
   const add = (
     severity: ValidationIssue['severity'],
     code: string,
@@ -210,6 +212,29 @@ export function validateGraph(
 
   // ---- node contents
   graph.nodes.forEach((node, i) => validateNode(node, `nodes[${i}]`, add, context));
+  if (settings.reentry === 'multiple') {
+    const entryTriggers = graph.nodes.flatMap((node) =>
+      node.type === 'goal' && node.accept !== 'enrolled_only' ? node.triggers : [],
+    );
+    const appliedTags = new Set(entryTriggers.flatMap((trigger) => trigger.type === 'tag_applied' ? trigger.tag_ids : []));
+    const removedTags = new Set(entryTriggers.flatMap((trigger) => trigger.type === 'tag_removed' ? trigger.tag_ids : []));
+    const score = entryTriggers.some((trigger) => trigger.type === 'lead_score');
+    const appointments = entryTriggers.some((trigger) => trigger.type === 'appointment_booked' && trigger.include_crm_appointments === true);
+    const stages = entryTriggers.filter((trigger) => trigger.type === 'opportunity_stage_changed');
+    graph.nodes.forEach((node, i) => {
+      if (node.type !== 'sequence') return;
+      node.steps.forEach((step, j) => {
+        const selfTrigger = (step.type === 'apply_tag' && step.tag_ids.some((id) => appliedTags.has(id))) ||
+          (step.type === 'remove_tag' && step.tag_ids.some((id) => removedTags.has(id))) ||
+          (step.type === 'set_field' && step.field === 'score_value' && score) ||
+          (step.type === 'create_appointment' && appointments) ||
+          (step.type === 'move_opportunity_stage' && stages.some((trigger) =>
+            (trigger.pipeline_id === undefined || trigger.pipeline_id === step.pipeline_id) &&
+            (trigger.to_stage_ids?.length ? trigger.to_stage_ids.includes(step.stage_id) : true)));
+        if (selfTrigger) add('warning', 'self_trigger', 'This step can re-enroll the contact by emitting an entry goal event.', `nodes[${i}].steps[${j}]`, node.id);
+      });
+    });
+  }
   if (settings.time_zone !== undefined && !isValidTimeZone(settings.time_zone)) {
     add(
       'error',
@@ -306,7 +331,13 @@ function validateStep(
           `${path}.value`,
           nodeId,
         );
+        return;
       }
+      const data = step.field.startsWith('custom.')
+        ? { custom_fields: { [step.field.slice(7)]: step.value } }
+        : { [step.field]: step.value };
+      const parsed = updateContactSchema.safeParse(data);
+      if (!parsed.success) add('error', 'invalid_value', parsed.error.issues[0]?.message ?? 'Invalid contact field value.', `${path}.value`, nodeId);
       return;
     case 'http_request':
       try {

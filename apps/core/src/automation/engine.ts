@@ -28,6 +28,7 @@ import type {
   TriggerApiGoalResult,
   UpdateAutomationInput,
   ValidateAutomationGraphInput,
+  ValidationIssue,
   ValidationResult,
 } from '@amable/api-types';
 import { EMPTY_GRAPH, LOG_KINDS } from '@amable/api-types';
@@ -122,6 +123,8 @@ function needsOutboundGeneration(step: Step, state: StepState): boolean {
 export interface CatalogInput {
   apps?: AppActionCatalog;
   esignTemplates?: EsignTemplateCatalog;
+  additionalIssues?: ValidationIssue[];
+  expected_revision?: number;
 }
 
 export interface EngineActor {
@@ -214,6 +217,27 @@ export class AutomationEngine implements StepHost {
     return { ...automationView(this.db, row), draft_graph: parseGraph(row.draft_graph) };
   }
 
+  templateUsage({ templateId }: { templateId: string }): { automation_id: string; name: string }[] {
+    return this.db.all(
+      `WITH in_use AS (
+         SELECT a.id AS automation_id, a.published_version_id AS version_id
+         FROM eng_automations a WHERE a.status = 'active' AND a.deleted_at IS NULL
+         UNION
+         SELECT e.automation_id, e.version_id FROM eng_enrollments e WHERE e.status = 'active'
+       )
+       SELECT DISTINCT a.id AS automation_id, a.name
+       FROM in_use u JOIN eng_automations a ON a.id = u.automation_id
+       JOIN eng_versions v ON v.id = u.version_id
+       WHERE a.deleted_at IS NULL AND EXISTS (
+         SELECT 1 FROM json_each(v.graph, '$.nodes') n, json_each(n.value, '$.steps') s
+         WHERE json_extract(n.value, '$.type') = 'sequence'
+           AND json_extract(s.value, '$.type') = 'send_email'
+           AND json_extract(s.value, '$.template_id') = ?
+       ) ORDER BY a.id`,
+      templateId,
+    );
+  }
+
   createAutomation(actor: EngineActor, input: CreateAutomationInput): AutomationDetail {
     const folderId = this.folders.assertTarget(input.folder_id);
     const id = this.ports.newId();
@@ -294,6 +318,7 @@ export class AutomationEngine implements StepHost {
 
   validateDraft(input: { id: string } & CatalogInput): DraftValidationResult {
     const row = this.automationOrThrow(input.id);
+    this.assertDraftRevision(row, input.expected_revision);
     return {
       ...this.validateCandidate({ graph: parseGraph(row.draft_graph), settings: parseSettings(row.settings), ...input }),
       draft_revision: row.draft_revision,
@@ -318,6 +343,7 @@ export class AutomationEngine implements StepHost {
 
   publish(actor: EngineActor, input: { id: string } & CatalogInput): PublishResult {
     const row = this.automationOrThrow(input.id);
+    this.assertDraftRevision(row, input.expected_revision);
     const graph = parseGraph(row.draft_graph);
     const result = this.validateCandidate({ graph, settings: parseSettings(row.settings), ...input });
     if (!result.valid) {
@@ -388,6 +414,12 @@ export class AutomationEngine implements StepHost {
       version: versionSummaryView(version),
       issues: result.issues,
     };
+  }
+
+  private assertDraftRevision(row: AutomationRow, expected: number | undefined): void {
+    if (expected !== undefined && expected !== row.draft_revision) {
+      throw new CrmError('conflict', `draft revision is ${row.draft_revision}: reload and reapply changes`);
+    }
   }
 
   unpublish(input: { id: string }): Automation {

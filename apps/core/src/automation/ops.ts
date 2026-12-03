@@ -27,6 +27,8 @@ const automationOps = {
   'automations.list': (e: AutomationEngine, _a: EngineActor, input: ListAutomationsQuery) =>
     e.listAutomations(input),
   'automations.get': (e: AutomationEngine, _a: EngineActor, input: Id) => e.getAutomation(input),
+  'automations.templateUsage': (e: AutomationEngine, _a: EngineActor, input: { templateId: string }) =>
+    e.templateUsage(input),
   'automations.create': (e: AutomationEngine, a: EngineActor, input: CreateAutomationInput) =>
     e.createAutomation(a, input),
   'automations.update': (
@@ -126,6 +128,7 @@ export type AutomationOpInput<K extends AutomationOpName> = Parameters<Automatio
 export type AutomationOpOutput<K extends AutomationOpName> = Awaited<ReturnType<AutomationOps[K]>>;
 
 const operationsWithoutArm = new Set<AutomationOpName>([
+  'automations.templateUsage',
   'automations.validate',
   'automations.validateCandidate',
   'automations.get',

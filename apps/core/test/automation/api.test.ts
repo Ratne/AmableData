@@ -13,7 +13,7 @@ import {
 } from '../helpers/harness';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
-import { edge, fakeEngineNamespace, goal, graph, seq } from './helpers';
+import { doc, edge, fakeEngineNamespace, goal, graph, seq } from './helpers';
 
 const BASE = '/api/v2/t/acme';
 
@@ -142,7 +142,7 @@ describe('automation REST v2', () => {
     const draft = graph(
       [
         goal('entry', [{ type: 'api', call_name: 'validation-fixture' }]),
-        seq('sequence', [{ id: 'mail', type: 'send_email', template_id: 'fixture' }]),
+        seq('sequence', [{ id: 'mail', type: 'send_email', subject: 'Fixture', body: doc }]),
       ],
       [edge('entry', 'sequence')],
     );
@@ -205,6 +205,154 @@ describe('automation REST v2', () => {
       lookup.mockRestore();
       sync.mockRestore();
     }
+  });
+
+  it('rejects publishing a decision whose filter cannot compile', async () => {
+    const draft = graph([
+      goal('g', [{ type: 'api', call_name: 'invalid-decision' }]),
+      {
+        id: 'd', type: 'decision', position: { x: 0, y: 0 },
+        branches: [{ id: 'high', filter: { type: 'group', op: 'and', conditions: [{ type: 'field', field: 'unknown_fixture_field', operator: 'gte', value: 10 }] } }],
+      },
+      seq('s', [{ id: 'end', type: 'end' }]),
+    ], [edge('g', 'd'), edge('d', 's', 'high'), edge('d', 's', 'default')]);
+    const created = await marketer.post(`${BASE}/automations`, { name: 'Invalid branch', graph: draft });
+    expect(created.status).toBe(201);
+    const base = `${BASE}/automations/${String(created.body['id'])}`;
+    const result = await marketer.post(`${base}/publish`);
+    expect(result).toMatchObject({ status: 422, body: { error: 'validation_failed', details: [
+      { path: 'nodes[1].branches[0].filter.conditions[0].field', message: expect.stringContaining('invalid_filter') },
+    ] } });
+    expect((await marketer.get(base)).body).toMatchObject({ status: 'draft', draft_revision: 1 });
+    expect((await marketer.post(`${base}/validate`)).body['issues']).toEqual([
+      expect.objectContaining({ code: 'invalid_filter', severity: 'error' }),
+    ]);
+  });
+
+  it('requires sensitive read permission for a standard key to publish a sensitive filter', async () => {
+    const field = await owner.post(`${BASE}/customFields/contacts`, {
+      key: 'confidential_reference',
+      label: 'Confidential reference',
+      type: 'TEXT',
+      sensitive: true,
+    });
+    expect(field.status).toBe(201);
+    const draft = graph(
+      [
+        goal('g', [{ type: 'api', call_name: 'sensitive-filter-fixture' }]),
+        {
+          id: 'd', type: 'decision', position: { x: 0, y: 0 },
+          branches: [{
+            id: 'matches',
+            filter: {
+              type: 'group', op: 'and',
+              conditions: [{ type: 'field', field: 'custom.confidential_reference', operator: 'equals', value: 'fixture' }],
+            },
+          }],
+        },
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('g', 'd'), edge('d', 's', 'matches'), edge('d', 's', 'default')],
+    );
+    const created = await owner.post(`${BASE}/automations`, { name: 'Sensitive filter', graph: draft });
+    expect(created.status).toBe(201);
+    await stepUp(h, owner);
+    const publish = async (scopes: string[]) => {
+      const key = await owner.post('/api/t/acme/api-keys', { name: 'Publish fixture', scopes });
+      expect(key.status).toBe(201);
+      return h.client().post(
+        `${BASE}/automations/${String(created.body['id'])}/publish`,
+        undefined,
+        { authorization: `Bearer ${String(key.body['key'])}` },
+      );
+    };
+    const denied = await publish(['automations:publish']);
+    expect(denied).toMatchObject({ status: 422, body: { error: 'validation_failed' } });
+    expect(JSON.stringify(denied.body)).not.toContain('confidential_reference');
+    expect((await owner.get(`${BASE}/automations/${String(created.body['id'])}`)).body)
+      .toMatchObject({ status: 'draft' });
+    expect(await publish(['automations:publish', 'contacts:read_sensitive']))
+      .toMatchObject({ status: 200, body: { automation: { status: 'active' } } });
+  });
+
+  it('checks analytics references against the workspace index without opening site processes', async () => {
+    const currentSite = 'st_aaaaaaaaaaaaaaaaaaaa';
+    const missingSite = 'st_bbbbbbbbbbbbbbbbbbbb';
+    const indexList = vi.fn(async () => [currentSite]);
+    const get = vi.fn((name: string) => ({
+      indexList,
+      getSite: async () => name === `site:${currentSite}`
+        ? { site: { id: currentSite }, tenantId, deleted: false }
+        : null,
+    }));
+    const previousAnalytics = h.env.ANALYTICS;
+    h.env.ANALYTICS = { idFromName: (name: string) => name, get } as unknown as typeof previousAnalytics;
+    try {
+      const draft = graph(
+        [
+          goal('g', [
+            { type: 'web_goal', site_id: currentSite, goal_name: 'fixture' },
+            { type: 'web_goal', site_id: missingSite, goal_name: 'fixture' },
+          ]),
+          seq('s', [{ id: 'end', type: 'end' }]),
+        ],
+        [edge('g', 's')],
+      );
+      const result = await owner.post(`${BASE}/automations/validate`, { graph: draft });
+      expect(result).toMatchObject({
+        status: 200,
+        body: { valid: true, issues: [
+          { code: 'unknown_reference', path: 'nodes[0].triggers[1].site_id' },
+        ] },
+      });
+      expect(get.mock.calls).toEqual([[`tenant:${tenantId}`]]);
+      expect(indexList).toHaveBeenCalledTimes(1);
+    } finally {
+      h.env.ANALYTICS = previousAnalytics;
+    }
+  });
+
+  it('reports missing tags and self-triggering steps without blocking publication', async () => {
+    const draft = graph(
+      [goal('g', [{ type: 'tag_applied', tag_ids: ['fixture-missing'] }]), seq('s', [{ id: 'tag', type: 'apply_tag', tag_ids: ['fixture-missing'] }])],
+      [edge('g', 's')],
+    );
+    const created = await marketer.post(`${BASE}/automations`, { name: 'Warnings', graph: draft, settings: { reentry: 'multiple' } });
+    expect(created.status).toBe(201);
+    const base = `${BASE}/automations/${String(created.body['id'])}`;
+    const result = await marketer.post(`${base}/publish`);
+    expect(result.status).toBe(200);
+    expect(result.body['issues']).toEqual(expect.arrayContaining([
+      expect.objectContaining({ severity: 'warning', code: 'unknown_reference', message: expect.stringContaining('fixture-missing') }),
+      expect.objectContaining({ severity: 'warning', code: 'self_trigger' }),
+    ]));
+  });
+
+  it('limits inline and saved preview diagnostics to the caller’s read scopes', async () => {
+    const draft = graph([
+      goal('g', [{ type: 'api', call_name: 'visible-fixture' }]),
+      seq('s', [
+        { id: 'signature', type: 'send_signature_request', template_id: 'signature-fixture' },
+        { id: 'action', type: 'app_action', app_id: 'fixture-app', action_key: 'echo', input: {} },
+      ]),
+    ], [edge('g', 's')]);
+    const created = await owner.post(`${BASE}/automations`, { name: 'Preview diagnostics', graph: draft });
+    expect(created.status).toBe(201);
+    await stepUp(h, owner);
+    const reader = await owner.post('/api/t/acme/api-keys', { name: 'Read-only fixture', scopes: ['automations:read'] });
+    expect(reader.status).toBe(201);
+    const headers = { authorization: `Bearer ${String(reader.body['key'])}` };
+    const url = `${BASE}/automations/${String(created.body['id'])}`;
+    const inline = await h.client().post(`${BASE}/automations/validate`, { graph: draft }, headers);
+    expect(inline).toMatchObject({ status: 200, body: { valid: true, issues: [] } });
+    const saved = await h.client().post(url + '/validate', {}, headers);
+    expect(saved).toMatchObject({ status: 200, body: { valid: true, issues: [] } });
+    const full = await owner.post(url + '/validate');
+    expect(full).toMatchObject({ status: 200, body: { valid: false, issues: expect.arrayContaining([
+      expect.objectContaining({ code: 'unknown_signature_template' }),
+      expect.objectContaining({ code: 'app_not_installed' }),
+    ]) } });
+    expect((await owner.post(url + '/publish')).status).toBe(422);
   });
 
   it('only settings managers change the tenant time zone', async () => {

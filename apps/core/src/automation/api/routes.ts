@@ -33,24 +33,20 @@ import {
   updateEngineSettingsSchema,
   validateAutomationGraphSchema,
   validationResultSchema,
+  type AutomationGraph,
 } from '@amable/api-types';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { appActionCatalog } from '../../apps/actions';
-import { getAuth, getTenant, type AppEnv } from '../../middleware';
-import { callCrm, CrmHttpError, crmRoute, json, jsonBody } from '../../crm/api/core';
-import type { CrmResult } from '../../crm/ops';
-import type { Engine } from '../../do/engine';
+import { getTenant, type AppEnv } from '../../middleware';
+import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import type { CatalogInput } from '../engine';
+import { inspectAutomationGraph } from '../references';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { registerFolderRoutes } from '../../folders/routes';
-import type { Env } from '../../env';
-import type { AutomationOpInput, AutomationOpName, AutomationOpOutput } from '../ops';
+import { callEngine, engineStub } from './engine-client';
 import { isReadOnlyPreviewPost } from '../../crm/api/read-only-post';
 
-/** Stub of the tenant's Engine DO (tenant id comes from the verified context only). */
-function engineStub(env: Env, tenantId: string): DurableObjectStub<Engine> {
-  return env.ENGINE.get(env.ENGINE.idFromName(tenantId));
-}
+export { callEngine } from './engine-client';
 
 /**
  * Mounts the engine pieces outside the REST router (which registers its
@@ -85,29 +81,18 @@ export function mountAutomationApi(app: Hono<AppEnv>): void {
 }
 
 /** Installed app actions and signature templates, checked by publish validation. */
-async function publishCatalogs(c: Context<AppEnv>): Promise<CatalogInput> {
-  const [apps, esignTemplates] = await Promise.all([
-    appActionCatalog(c.env, getTenant(c).tenant.id),
-    callCrm(c, 'esign.templates.catalog', {}),
+async function publishCatalogs(c: Context<AppEnv>, graph: AutomationGraph, readableOnly = false): Promise<CatalogInput> {
+  const tenant = getTenant(c);
+  const [apps, esignTemplates, additionalIssues] = await Promise.all([
+    !readableOnly || tenant.can('apps:manage') ? appActionCatalog(c.env, tenant.tenant.id) : undefined,
+    !readableOnly || tenant.can('esign:read') ? callCrm(c, 'esign.templates.catalog', {}) : undefined,
+    inspectAutomationGraph(c, graph),
   ]);
-  return { apps, esignTemplates };
-}
-
-/** Runs an automation operation in the verified tenant's Engine DO; domain errors become HTTP errors. */
-export async function callEngine<K extends AutomationOpName>(
-  c: Context<AppEnv>,
-  op: K,
-  input: AutomationOpInput<K>,
-): Promise<AutomationOpOutput<K>> {
-  const tenantId = getTenant(c).tenant.id;
-  const result = (await engineStub(c.env, tenantId).automation(
-    tenantId,
-    op,
-    { userId: getAuth(c).user.id },
-    input,
-  )) as CrmResult<AutomationOpOutput<K>>;
-  if (!result.ok) throw new CrmHttpError(result.error);
-  return result.value;
+  return {
+    ...(apps === undefined ? {} : { apps }),
+    ...(esignTemplates === undefined ? {} : { esignTemplates }),
+    additionalIssues,
+  };
 }
 
 /**
@@ -225,10 +210,13 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { body: jsonBody(validateAutomationGraphSchema) },
       responses: { 200: json(validationResultSchema, 'Validation issues and predicted effects') },
     }),
-    async (c) => c.json(await callEngine(c, 'automations.validateCandidate', {
-      ...c.req.valid('json'),
-      ...(await publishCatalogs(c)),
-    }), 200),
+    async (c) => {
+      const input = c.req.valid('json');
+      return c.json(await callEngine(c, 'automations.validateCandidate', {
+        ...input,
+        ...(await publishCatalogs(c, input.graph, true)),
+      }), 200);
+    },
   );
   app.openapi(
     crmRoute('automations:read', {
@@ -239,14 +227,18 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: automationIdParamSchema },
       responses: { 200: json(draftValidationResultSchema, 'Validation issues, predicted effects and the checked draft revision') },
     }),
-    async (c) =>
-      c.json(
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const draft = await callEngine(c, 'automations.get', { id });
+      return c.json(
         await callEngine(c, 'automations.validate', {
-          ...c.req.valid('param'),
-          ...(await publishCatalogs(c)),
+          id,
+          ...(await publishCatalogs(c, draft.draft_graph, true)),
+          expected_revision: draft.draft_revision,
         }),
         200,
-      ),
+      );
+    },
   );
   app.openapi(
     crmRoute('automations:publish', {
@@ -260,11 +252,14 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       responses: { 200: json(publishResultSchema, 'The published version'), ...LOCKED_RESPONSE },
     }),
     async (c) => {
-      await assertEditable(c, 'automations', c.req.valid('param').id);
+      const { id } = c.req.valid('param');
+      await assertEditable(c, 'automations', id);
+      const draft = await callEngine(c, 'automations.get', { id });
       return c.json(
         await callEngine(c, 'automations.publish', {
-          ...c.req.valid('param'),
-          ...(await publishCatalogs(c)),
+          id,
+          ...(await publishCatalogs(c, draft.draft_graph)),
+          expected_revision: draft.draft_revision,
         }),
         200,
       );

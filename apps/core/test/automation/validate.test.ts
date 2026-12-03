@@ -104,6 +104,18 @@ describe('publish validation', () => {
     ]);
   });
 
+  it('checks set_field values with the same contact update schema as the engine', () => {
+    const g = graph([
+      entry,
+      seq('s', [
+        { id: 'bad', type: 'set_field', field: 'score_value', value: '10' },
+        { id: 'good', type: 'set_field', field: 'score_value', value: 10, mode: 'increment' },
+      ]),
+    ], [edge('g', 's')]);
+    const result = validateGraph(g, {}, { automationId: 'a1', lookup });
+    expect(result.issues).toEqual([expect.objectContaining({ code: 'invalid_value', path: 'nodes[1].steps[0].value' })]);
+  });
+
   it('requires a JSON object body for the custom HTTP payload', () => {
     const http = (body?: string) =>
       graph(

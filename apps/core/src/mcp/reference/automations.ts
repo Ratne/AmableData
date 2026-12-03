@@ -658,6 +658,12 @@ export const automationRecipes: readonly Recipe[] = [
 ];
 
 export const automationValidationCodes = {
+  invalid_value: 'Provide a value accepted by the contact update schema for the selected field.',
+  invalid_filter:
+    'Fix the branch condition identified by its path. Use describe_search for field and operator syntax.',
+  unknown_reference:
+    'Resolve the referenced ID in the workspace using the trigger or step reference.',
+  self_trigger: 'Review whether the step emits its own entry event. Consider limiting re-entry.',
   duplicate_node_id: 'Give every node a different ID.',
   duplicate_step_id: 'Give every step an ID distinct from all other steps and nodes.',
   duplicate_branch_id:

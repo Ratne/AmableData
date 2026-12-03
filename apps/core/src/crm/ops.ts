@@ -12,6 +12,7 @@ import type {
 import { createCrmContext, type CrmActor, type CrmContext, type SearchMode } from './context';
 import type { SqlDb } from './db/sql';
 import { CrmError, type CrmErrorShape } from './errors';
+import { automationValidationData } from '../automation/crm-validation';
 import { assignOwnerRoundRobin } from './automation-assignment';
 import {
   contactIdsByMonthDay,
@@ -229,6 +230,7 @@ const crmOps = {
   'events.pending': events.pendingEvents,
   'events.ack': events.ackEvents,
   'automation.contactIdsByMonthDay': contactIdsByMonthDay,
+  'automation.validationData': automationValidationData,
   'automation.assignOwner': assignOwnerRoundRobin,
   'automation.onceReceipts': onceReceipts,
   'automation.pruneOnceReceipts': pruneOnceReceipts,

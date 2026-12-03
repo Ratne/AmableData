@@ -79,9 +79,14 @@ it('keeps reference topics within budget and validates all five recipes', () => 
 });
 
 it('documents every validation code, including app action input codes', () => {
-  const source = readFileSync(new URL('../../src/automation/validate.ts', import.meta.url), 'utf8');
-  const literalCodes = [...source.matchAll(/add\(\s*'(?:error|warning)',\s*'([^']+)'/g)].map(
-    (match) => match[1],
+  const sources = ['validate.ts', 'crm-validation.ts', 'references.ts'].map((name) =>
+    readFileSync(new URL('../../src/automation/' + name, import.meta.url), 'utf8'),
+  );
+  const literalCodes = sources.flatMap((source) =>
+    [
+      ...source.matchAll(/add\(\s*'(?:error|warning)',\s*'([^']+)'/g),
+      ...source.matchAll(/code:\s*'(invalid_filter|unknown_reference)'/g),
+    ].map((match) => match[1]),
   );
   const appInput = readFileSync(
     new URL('../../../../packages/core/src/apps/input.ts', import.meta.url),

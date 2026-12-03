@@ -2,6 +2,7 @@ import type { BroadcastSchedule, TestSendInput } from '@amable/api-types';
 import type { EmailSendRequest } from '@amable/core';
 import * as broadcasts from '../broadcast/service';
 import { getBroadcastRow } from '../broadcast/store';
+import { chunks, placeholders } from '../crm/db/sql';
 import { MailError, type MailDeps, type MailErrorShape } from './context';
 import * as library from './library';
 import { ackEmailEvents, pendingEmailEvents } from './outbox';
@@ -29,6 +30,11 @@ const mailOps = {
   // templates & snippets
   'templates.list': library.listTemplates,
   'templates.get': library.getTemplate,
+  'templates.existing': (deps: MailDeps, { ids }: { ids: string[] }): string[] =>
+    chunks(ids).flatMap((chunk) => deps.db.all<{ id: string }>(
+      `SELECT id FROM mail_templates WHERE deleted_at IS NULL AND id IN (${placeholders(chunk.length)})`,
+      ...chunk,
+    ).map(({ id }) => id)),
   'templates.create': library.createTemplate,
   'templates.update': library.updateTemplate,
   'templates.delete': library.deleteTemplate,
