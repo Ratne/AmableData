@@ -1,6 +1,9 @@
 import { z } from '@hono/zod-openapi';
+import { SITE_ID_RE, tenantSitesStub } from '@amable/app-edge/analytics';
+import { namespace } from '../../analytics/service';
+import { domainService } from '../../domains/runtime';
 import { errorResponseSchema, idSchema, type MediaFile } from '@amable/api-types';
-import { renderBuilderDocumentHtml } from '@amable/builder';
+import { renderBuilderDocumentHtml, type BuilderWarning } from '@amable/builder';
 import { DEFAULT_ALLOWED_TAGS, sanitizeHtml } from '@amable/auth/security';
 import '@amable/builder/phosphor-all';
 import type { Context } from 'hono';
@@ -48,6 +51,61 @@ export function restrictPreviewAssets(c: Ctx): boolean {
 
 export function workspaceMediaBase(c: Ctx) {
   return `${edgeOrigin(c.env)}/m/${getTenant(c).tenant.slug}/`;
+}
+
+export async function listPageHosts(c: Ctx) {
+  const { tenant } = getTenant(c);
+  const domains = await domainService(c.env).list(tenant.id);
+  return {
+    default_base_url: publicUrl(edgeOrigin(c.env), tenant.slug, { host: null, path: '/' }),
+    data: domains
+      .filter(({ kind }) => kind === 'app')
+      .map(({ hostname, status, paths }) => ({ hostname, status, paths })),
+  };
+}
+
+async function isAnalyticsSiteAvailable(c: Ctx, siteId: string): Promise<boolean> {
+  if (!SITE_ID_RE.test(siteId)) return false;
+  const siteIds = await tenantSitesStub(namespace(c), getTenant(c).tenant.id).indexList();
+  // Advisory only: an interrupted delete can temporarily leave a stale index entry.
+  // Never open the site DO during page validation or publication diagnostics.
+  return siteIds.includes(siteId);
+}
+
+export async function pageMetadataWarnings(c: Ctx, page: PageRecord): Promise<BuilderWarning[]> {
+  const warnings: BuilderWarning[] = [];
+  if (page.host !== null) {
+    const hosts = await listPageHosts(c).catch(() => null);
+    if (
+      !hosts ||
+      !hosts.data.some(({ hostname, status }) => hostname === page.host && status === 'verified')
+    ) {
+      warnings.push({
+        path: 'host',
+        message: 'The page host could not be verified.',
+        hint: 'Use a verified app domain from GET /pageHosts.',
+      });
+    }
+  }
+  const siteId = page.settings.analytics_site_id;
+  if (siteId !== null && !(await isAnalyticsSiteAvailable(c, siteId).catch(() => false))) {
+    warnings.push({
+      path: 'settings.analytics_site_id',
+      message: 'The analytics site is missing or unavailable.',
+      hint: 'Use a site from this workspace or set analytics_site_id to null.',
+    });
+  }
+  if (page.editor_kind === 'canvas') {
+    for (const field of ['title', 'description'] as const) {
+      if (page.seo[field] === null)
+        warnings.push({
+          path: 'seo.' + field,
+          message: 'The SEO ' + field + ' is missing.',
+          hint: 'Set it in the page SEO settings.',
+        });
+    }
+  }
+  return warnings;
 }
 
 export function serializeMedia(c: Ctx, row: MediaRow): MediaFile {

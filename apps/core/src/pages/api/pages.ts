@@ -10,6 +10,7 @@ import {
   landingPageDetailSchema,
   landingPageSchema,
   listPagesQuerySchema,
+  pageHostsSchema,
   pageOf,
   updatePageSchema,
 } from '@amable/api-types';
@@ -17,9 +18,24 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, type AppEnv } from '../../middleware';
-import { errorJson, pagesTag, pageIdParam, restrictPreviewAssets, withUrl, workspaceMediaBase } from './shared';
+import { errorJson, listPageHosts, pagesTag, pageIdParam, restrictPreviewAssets, withUrl, workspaceMediaBase } from './shared';
 
 export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
+  router.openapi(
+    crmRoute('pages:read', {
+      method: 'get',
+      path: '/pageHosts',
+      tags: pagesTag,
+      summary: 'List the workspace app domains for landing pages',
+      responses: {
+        200: json(
+          pageHostsSchema,
+          'Default base URL and app domains with their verification status and configured paths',
+        ),
+      },
+    }),
+    async (c) => c.json(await listPageHosts(c), 200),
+  );
   router.openapi(
     crmRoute('pages:read', {
       method: 'get',

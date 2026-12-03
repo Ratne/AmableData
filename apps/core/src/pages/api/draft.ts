@@ -13,7 +13,7 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { getTenant, type AppEnv } from '../../middleware';
 import { edgeOrigin } from '../../env';
-import { errorJson, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase, type Ctx } from './shared';
+import { errorJson, pageMetadataWarnings, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase, type Ctx } from './shared';
 
 const staleDraftSchema = errorResponseSchema.extend({ draft_revision: z.number().int() });
 
@@ -40,10 +40,12 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       },
     }),
     async (c) => {
-      return c.json(await callCrm(c, 'pages.validate', {
+      const { page, ...result } = await callCrm(c, 'pages.validate', {
         ...c.req.valid('json'),
         workspaceMediaBase: workspaceMediaBase(c),
-      }), 200);
+      });
+      const metadata = page === null ? [] : await pageMetadataWarnings(c, page);
+      return c.json({ ...result, warnings: [...result.warnings, ...metadata] }, 200);
     },
   );
   router.openapi(

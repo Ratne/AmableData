@@ -258,7 +258,7 @@ export async function builderTopic(
       return {
         seo: Object.keys(pageSeoSchema.shape),
         settings: Object.keys(pageSettingsSchema.shape),
-        host: 'Use a verified app domain from GET /domains if your key has domains:manage, or ask the workspace owner for its hostname. Use null for the default workspace URL.',
+        host: 'Use a verified app domain from GET /pageHosts. Use null for the default workspace URL.',
         path: 'Slash-prefixed and normalized to lowercase. Cannot claim an edge route.',
         reserved_prefixes: RESERVED_PREFIXES,
         timing:

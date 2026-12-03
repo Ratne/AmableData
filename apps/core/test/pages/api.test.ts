@@ -329,6 +329,7 @@ describe('pages REST v2', () => {
     const created = await owner.post(`${BASE}/pages`, {
       title: 'Typography fixture',
       path: '/typography-fixture',
+      seo: { title: 'Typography fixture', description: 'Typography validation fixture' },
     });
     expect(created.status).toBe(201);
     const id = String(created.body['id']);
@@ -462,6 +463,157 @@ describe('pages REST v2', () => {
       await Promise.all(pending);
       lookup.mockRestore();
       sync.mockRestore();
+    }
+  });
+
+  it('lists workspace page hosts with pages:read and reports inactive form references', async () => {
+    const owner = clients.owner;
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, paths, created_at) VALUES
+        ('fixture-site', ?, 'pages.example.test', 'app', 'verified', '["/campaign/*"]', 1),
+        ('fixture-pending', ?, 'pending.example.test', 'app', 'pending', '[]', 2),
+        ('fixture-sender', ?, 'mailer.example.test', 'sending', 'verified', '[]', 3)`,
+    )
+      .bind(tenantId, tenantId, tenantId)
+      .run();
+    const form = await owner.post(`${BASE}/forms`, {
+      name: 'Inactive fixture',
+      status: 'inactive',
+    });
+    expect(form).toMatchObject({ status: 201, body: { status: 'inactive' } });
+    const formId = String(form.body['id']);
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'References',
+      path: '/references',
+      host: 'pending.example.test',
+      seo: { title: 'Reference title' },
+      settings: { lang: 'it', analytics_site_id: 'missing' },
+      document: {
+        body: [
+          { id: 'form', type: 'form', settings: { formId } },
+          { id: 'booking', type: 'booking', settings: { eventSlug: 'missing' } },
+          { id: 'checkout', type: 'checkout', settings: { checkoutId: 'missing' } },
+        ],
+      },
+    });
+    expect(created).toMatchObject({
+      status: 201,
+      body: {
+        host: 'pending.example.test',
+        seo: { title: 'Reference title' },
+        settings: { lang: 'it' },
+      },
+    });
+    const id = String(created.body['id']);
+    const paths = [
+      'document.body.0.settings.formId',
+      'document.body.1.settings.eventSlug',
+      'document.body.2.settings.checkoutId',
+      'host',
+      'settings.analytics_site_id',
+      'seo.description',
+    ];
+    const warnings = expect.arrayContaining(paths.map((path) => expect.objectContaining({ path })));
+    const hosts = {
+      default_base_url: 'https://t.acme.example/p/acme',
+      data: [
+        { hostname: 'pages.example.test', status: 'verified', paths: ['/campaign/*'] },
+        { hostname: 'pending.example.test', status: 'pending', paths: [] },
+      ],
+    };
+    expect(await clients.viewer.get(`${BASE}/pageHosts`)).toMatchObject({
+      status: 200,
+      body: hosts,
+    });
+    await stepUp(h, owner);
+    const readKey = await owner.post('/api/t/acme/api-keys', {
+      name: 'Page hosts fixture',
+      scopes: ['pages:read'],
+    });
+    const publishKey = await owner.post('/api/t/acme/api-keys', {
+      name: 'Page publish fixture',
+      scopes: ['pages:publish'],
+    });
+    expect(readKey.status).toBe(201);
+    expect(publishKey.status).toBe(201);
+    const read = mcpClient(h, String(readKey.body['key']), '2026');
+    const publish = mcpClient(h, String(publishKey.body['key']), '2026');
+    const call = async (
+      connection: ReturnType<typeof mcpClient>,
+      name: string,
+      args: Record<string, unknown>,
+    ) => {
+      const result = await connection.client.callTool({ name, arguments: args });
+      expect(result.isError).toBe(false);
+      const [content] = result.content;
+      if (content?.type !== 'text') throw new Error('Expected tool output: ' + name);
+      return JSON.parse(content.text) as Record<string, unknown>;
+    };
+    try {
+      await read.connect();
+      await publish.connect();
+      expect(await call(read, 'call_operation', { id: 'publishing.get_page_hosts' })).toEqual(
+        hosts,
+      );
+      expect(await call(read, 'validate_page', { page_id: id })).toMatchObject({
+        valid: true,
+        warnings,
+      });
+      expect(await call(publish, 'publish_page', { id, base_revision: 1 })).toMatchObject({
+        page: { status: 'published' },
+        warnings,
+      });
+    } finally {
+      await read.client.close();
+      await publish.client.close();
+    }
+    expect((await owner.patch(`${BASE}/forms/${formId}`, { status: 'active' })).status).toBe(200);
+    const checked = await owner.post(`${BASE}/pages/validate`, { page_id: id });
+    expect(checked.body['warnings']).not.toContainEqual(
+      expect.objectContaining({ path: paths[0] }),
+    );
+  });
+
+  it('only reads the analytics index when validating page settings', async () => {
+    const activeId = 'st_aaaaaaaaaaaaaaaaaaaa';
+    const unlistedId = 'st_cccccccccccccccccccc';
+    const indexList = vi.fn(async () => [activeId]);
+    const get = vi.fn((name: string) => {
+      if (name !== `tenant:${tenantId}`) throw new Error('Unexpected non-index stub');
+      return { indexList };
+    });
+    const previousAnalytics = h.env.ANALYTICS;
+    h.env.ANALYTICS = {
+      idFromName: (name: string) => name,
+      get,
+    } as unknown as typeof h.env.ANALYTICS;
+    const warning = expect.objectContaining({ path: 'settings.analytics_site_id' });
+
+    try {
+      for (const [siteId, hasWarning] of [
+        [unlistedId, true],
+        [activeId, false],
+      ] as const) {
+        const created = await clients.owner.post(`${BASE}/pages`, {
+          title: 'Analytics fixture',
+          path: `/analytics-${siteId}`,
+          settings: { analytics_site_id: siteId },
+        });
+        expect(created.status).toBe(201);
+        const checked = await clients.viewer.post(`${BASE}/pages/validate`, {
+          page_id: created.body['id'],
+        });
+        expect(checked).toMatchObject({ status: 200, body: { valid: true } });
+        if (hasWarning) {
+          expect(checked.body['warnings']).toContainEqual(warning);
+        } else {
+          expect(checked.body['warnings']).not.toContainEqual(warning);
+        }
+      }
+      expect(get.mock.calls).toEqual([[`tenant:${tenantId}`], [`tenant:${tenantId}`]]);
+      expect(indexList).toHaveBeenCalledTimes(2);
+    } finally {
+      h.env.ANALYTICS = previousAnalytics;
     }
   });
 

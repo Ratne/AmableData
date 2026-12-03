@@ -32,6 +32,7 @@ import { createFolderStore, type FolderStore } from '../folders/store';
 import { maskCredentialText } from '../mcp/result';
 import { applyDraftOperations } from './draft-ops';
 import { publicationNeedsOutbound } from './publication-assets';
+import { pageReferenceWarnings } from './references';
 
 /**
  * Stored documents are bounded in UTF-8 bytes: the draft (and each published
@@ -260,10 +261,8 @@ export function validatePage(
   ctx: CrmContext,
   input: ValidatePageInput & { workspaceMediaBase: string },
 ) {
-  const raw =
-    input.page_id === undefined
-      ? input.document
-      : parseJson<unknown>(getPageRow(ctx, input.page_id).draft, null);
+  const row = input.page_id === undefined ? null : getPageRow(ctx, input.page_id);
+  const raw = row === null ? input.document : parseJson<unknown>(row.draft, null);
   let document: PageDocument;
   try {
     document = parseDocument(raw);
@@ -275,6 +274,7 @@ export function validatePage(
       throw error;
     return {
       valid: false,
+      page: null,
       errors: error.details ?? [{ path: 'document', message: error.message }],
       warnings: [],
       stats: {
@@ -290,8 +290,12 @@ export function validatePage(
   const { warnings, stats } = lintBuilderDocument(document, input.workspaceMediaBase);
   return {
     valid: true,
+    page: row === null ? null : serializePage(row),
     errors: [],
-    warnings: warnings.map((warning) => ({ ...warning, path: `document.${warning.path}` })),
+    warnings: [
+      ...warnings.map((warning) => ({ ...warning, path: `document.${warning.path}` })),
+      ...(row === null ? [] : pageReferenceWarnings(ctx, document)),
+    ],
     stats,
   };
 }
@@ -498,8 +502,8 @@ export function createPage(
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
-     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets, seo, settings)
+     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.title.trim(),
     path,
@@ -510,6 +514,8 @@ export function createPage(
     now,
     folderId,
     input.restrictPreviewAssets === true ? 1 : 0,
+    JSON.stringify(input.seo ?? {}),
+    JSON.stringify(input.settings ?? {}),
   );
   return { ...getPage(ctx, { id }), ...report };
 }
@@ -766,7 +772,9 @@ export function applyDraftOps(
 export function publishPage(
   ctx: CrmContext,
   input: { id: string; workspaceOnlyMediaBase?: string } & PublishPageInput,
-): { page: PageRecord; version: PageVersion } | StaleDraft {
+):
+  | { page: PageRecord; version: PageVersion; warnings: BuilderWarning[] }
+  | StaleDraft {
   const row = getPageRow(ctx, input.id);
   if (input.base_revision !== undefined && row.draft_revision !== input.base_revision) {
     return staleDraft(row.draft_revision);
@@ -781,6 +789,7 @@ export function publishPage(
   ) {
     throw new CrmError('forbidden', 'Publishing external browser resources or native Form, Booking, or Checkout widgets requires outbound.');
   }
+  const warnings = pageReferenceWarnings(ctx, document);
   const last = ctx.db.all<{ v: number | null }>(
     `SELECT MAX(version) AS v FROM page_versions WHERE page_id = ?`,
     row.id,
@@ -814,6 +823,7 @@ export function publishPage(
   return {
     page: serializePage(getPageRow(ctx, row.id)),
     version: serializeVersion({ id, version, note, published_at: now, published_by: ctx.actor.id }),
+    warnings,
   };
 }
 

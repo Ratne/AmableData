@@ -615,7 +615,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Create a landing page (draft)",
     },
-    "inputSchemaSha256": "24fd0fd661c37f38fb784f385802e0d23d6d1ecf3f5327acda54a7a5cfae3ba8",
+    "inputSchemaSha256": "3c0dd09fbf375385e49383bf9874d8692e382307798266845e68202b4912e898",
     "name": "create_page",
   },
   {

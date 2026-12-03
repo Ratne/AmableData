@@ -207,12 +207,25 @@ export const createPageSchema = z.strictObject({
   document: builderDocumentJsonSchema
     .optional()
     .describe('Canvas widget document or raw HTML with editorKind "html".'),
+  seo: pageSeoSchema.optional(),
+  settings: pageSettingsSchema.optional(),
   folder_id: idSchema
     .nullable()
     .optional()
     .describe('Destination folder ID. Omit or send null for an unfiled page.'),
 });
 export type CreatePageInput = z.infer<typeof createPageSchema>;
+
+export const pageHostsSchema = z.object({
+  default_base_url: z.string(),
+  data: z.array(
+    z.object({
+      hostname: z.string(),
+      status: z.enum(['pending', 'verified', 'failed']),
+      paths: z.array(z.string()),
+    }),
+  ),
+});
 
 export const updatePageSchema = z.strictObject({
   title: z.string().trim().min(1).max(200).optional(),
@@ -319,7 +332,11 @@ export const publishPageSchema = restorePageVersionSchema.extend({
 });
 export type PublishPageInput = z.infer<typeof publishPageSchema>;
 
-export const publishPageResponseSchema = z.object({ page: landingPageSchema, version: pageVersionSchema });
+export const publishPageResponseSchema = z.object({
+  page: landingPageSchema,
+  version: pageVersionSchema,
+  warnings: z.array(pageWarningSchema),
+});
 
 export const pagePreviewSchema = z.object({ html: z.string() });
 

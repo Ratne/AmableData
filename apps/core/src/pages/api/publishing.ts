@@ -12,7 +12,7 @@ import { callCrm, crmRoute, json } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, HttpError, type AppEnv } from '../../middleware';
-import { pagesTag, pageIdParam, restrictPreviewAssets, versionParam, withUrl, workspaceMediaBase, type Ctx } from './shared';
+import { pageMetadataWarnings, pagesTag, pageIdParam, restrictPreviewAssets, versionParam, withUrl, workspaceMediaBase, type Ctx } from './shared';
 
 // Preserve the media types accepted by Hono's automatic JSON parser.
 const JSON_CONTENT_TYPE = /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
@@ -78,7 +78,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
         body: optionalJsonBody(publishPageSchema),
       },
       responses: {
-        200: json(publishPageResponseSchema, 'Published page and version'),
+        200: json(publishPageResponseSchema, 'Published page, version and reference warnings'),
         403: json(errorResponseSchema, 'Publishing external resources or native embeds requires outbound'),
         409: STALE_DRAFT_RESPONSE,
         ...LOCKED_RESPONSE,
@@ -98,7 +98,8 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
         target: id,
         details: { version: result.version.version },
       });
-      return c.json({ page: withUrl(c, result.page), version: result.version }, 200);
+      const warnings = [...result.warnings, ...(await pageMetadataWarnings(c, result.page))];
+      return c.json({ page: withUrl(c, result.page), version: result.version, warnings }, 200);
     },
   );
   router.openapi(
