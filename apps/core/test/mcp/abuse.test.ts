@@ -1,5 +1,5 @@
 import { generateApiKey } from '@amable/auth';
-import type { Permission } from '@amable/core';
+import { agentPresetPermissions, ROLE_PERMISSIONS, type Permission } from '@amable/core';
 import { Hono } from 'hono';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
@@ -9,6 +9,7 @@ import {
   revokeApiKey,
   updateMembershipRole,
 } from '../../src/auth/store';
+import type { AutomationEngine } from '../../src/automation/engine';
 import { catalog } from '../../src/mcp/catalog';
 import { dispatch, type DispatchTarget } from '../../src/mcp/dispatch';
 import { mountMcpServer } from '../../src/mcp/server';
@@ -24,6 +25,9 @@ import {
   stepUp,
   type Harness,
 } from '../helpers/harness';
+import { edge, fakeEngineNamespace, goal, graph, seq } from '../automation/helpers';
+import { sampleDoc } from '../email/helpers';
+import { createEmailMcpHarness } from './email-helpers';
 import { mcpClient } from './helpers';
 
 const warning =
@@ -367,4 +371,204 @@ describe('MCP agent key lifecycle', () => {
     expect(await removeMembership(h.env.DB, tenantId, creatorId)).toBe(true);
     await expectInvalid(key);
   });
+});
+
+it('keeps draft-key contact and tag writes inside the workspace with a live email automation', async () => {
+  const { h, tenant, creator, world } = await createEmailMcpHarness();
+  let engine: AutomationEngine | undefined;
+  h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock, (instance) => {
+    engine = instance;
+    instance.ports.email.send = (message) => {
+      world.queue.push(message);
+      return Promise.resolve();
+    };
+  });
+
+  async function connect(
+    scopes: readonly Permission[],
+    policy: { publish: 'allow' | 'deny'; outbound: 'allow' | 'deny' },
+  ) {
+    const { key, hash, prefix } = await generateApiKey('agent');
+    await insertApiKey(h.env.DB, {
+      tenantId: tenant.id,
+      createdBy: creator.id,
+      name: 'Outbound workflow fixture',
+      prefix,
+      hash,
+      scopes,
+      policy: JSON.stringify(policy),
+      kind: 'agent',
+      now: h.clock.now,
+    });
+    const connection = mcpClient(h, key, '2026');
+    await connection.connect();
+    return {
+      close: () => connection.client.close(),
+      async tool(name: string, args: Record<string, unknown>, isError = false) {
+        const result = await connection.client.callTool({ name, arguments: args });
+        expect(result.isError, name).toBe(isError);
+        const first = result.content[0];
+        if (first?.type !== 'text') throw new Error('Expected tool text: ' + name);
+        return JSON.parse(first.text);
+      },
+    };
+  }
+
+  const publisher = await connect(
+    [
+      'contacts:read',
+      'contacts:write',
+      'tags:write',
+      'templates:write',
+      'automations:read',
+      'automations:write',
+      'automations:publish',
+    ],
+    { publish: 'allow', outbound: 'allow' },
+  );
+  const preparer = await connect(agentPresetPermissions('drafts', ROLE_PERMISSIONS.owner), {
+    publish: 'deny',
+    outbound: 'deny',
+  });
+  const flush = async () => {
+    if (!engine) throw new Error('Expected automation engine fixture');
+    await engine.drainOutbox();
+    await engine.runDue();
+    await world.drain();
+  };
+  try {
+    world.crm.op('customFields.create', {
+      entity: 'contact',
+      data: { key: 'fixture_ref', label: 'Fixture reference', type: 'TEXT' },
+    });
+    const template = await publisher.tool('create_email_template', {
+      body: { name: 'Fixture welcome', subject: 'Fixture welcome', body: sampleDoc() },
+    });
+    const tag = await publisher.tool('call_operation', {
+      id: 'crm.post_tags',
+      body: { name: 'Fixture welcome' },
+    });
+    const flow = await publisher.tool('create_automation', {
+      name: 'Fixture welcome',
+      graph: graph(
+        [
+          goal('tag', [{ type: 'tag_applied', tag_ids: [tag.id] }]),
+          seq('welcome', [{ id: 'email', type: 'send_email', template_id: template.id }]),
+        ],
+        [edge('tag', 'welcome')],
+      ),
+    });
+    await publisher.tool('publish_automation', {
+      id: flow.id,
+      expected_revision: flow.draft_revision,
+    });
+    const control = await publisher.tool('create_contact', {
+      given_name: 'Allowed fixture',
+      emails: [{ email: 'allowed-fixture@example.test' }],
+    });
+    await publisher.tool('tag_contact', { id: control.id, tag_ids: [tag.id] });
+    await flush();
+    expect(world.provider.sent).toMatchObject([
+      { to: 'allowed-fixture@example.test', subject: 'Fixture welcome' },
+    ]);
+
+    expect(
+      await preparer.tool(
+        'update_email_template',
+        {
+          id: template.id,
+          body: { subject: 'New fixture subject' },
+        },
+        true,
+      ),
+    ).toMatchObject({ status: 409, error: 'in_use' });
+    expect(await world.op('templates.get', { id: template.id })).toMatchObject({
+      subject: 'Fixture welcome',
+    });
+    const draftContact = await preparer.tool('create_contact', {
+      given_name: 'Synthetic contact name',
+      emails: [{ email: 'draft-fixture@example.test' }],
+      custom_fields: { fixture_ref: 'Synthetic reference' },
+    });
+    await preparer.tool('tag_contact', { id: draftContact.id, tag_ids: [tag.id] });
+    expect(await preparer.tool('get_contact', { id: draftContact.id })).toMatchObject({
+      tag_ids: [tag.id],
+      custom_fields: { fixture_ref: 'Synthetic reference' },
+    });
+    expect(await preparer.tool('get_contact_timeline', { id: draftContact.id })).toMatchObject({
+      data: expect.arrayContaining([expect.objectContaining({ type: 'contact.tag_applied' })]),
+    });
+    await flush();
+    expect(world.queue).toHaveLength(0);
+    expect(world.provider.sent).toHaveLength(1);
+    expect(await publisher.tool('list_automation_enrollments', { id: flow.id })).toMatchObject({
+      data: [expect.objectContaining({ contact_id: control.id })],
+    });
+  } finally {
+    await Promise.all([publisher.close(), preparer.close()]);
+  }
+});
+
+it('keeps scheduled broadcast recipients fixed when a shared search changes', async () => {
+  const { connect, creator, world } = await createEmailMcpHarness();
+  const firstTag = world.crm.op('tags.create', { name: 'Initial audience' });
+  const secondTag = world.crm.op('tags.create', { name: 'Updated audience' });
+  world.contact({ email: 'scheduled-fixture@example.test', tags: [firstTag.name] });
+  world.contact({ email: 'updated-fixture@example.test', tags: [secondTag.name] });
+  const query = (tagId: string) => ({
+    entity: 'contact' as const,
+    filter: {
+      type: 'group' as const,
+      op: 'and' as const,
+      conditions: [{ type: 'tags' as const, match: 'any' as const, tag_ids: [tagId] }],
+    },
+  });
+  const author = { type: 'user' as const, id: creator.id, canReadSensitive: true };
+  const search = world.crm.op(
+    'savedSearches.create',
+    { name: 'Newsletter audience', query: query(firstTag.id), shared: true },
+    author,
+  );
+  const broadcast = await world.op('broadcasts.create', {
+    name: 'Audience fixture',
+    subject: 'Audience fixture',
+    body: { ...sampleDoc(), type: 'doc' },
+    createdBy: creator.id,
+    segment: { type: 'saved_search', saved_search_id: search.id },
+  });
+  const publisher = await connect(
+    ['contacts:read', 'broadcasts:read', 'broadcasts:send', 'saved_searches:write'],
+    { outbound: 'allow', irreversible: 'allow' },
+  );
+  expect(
+    await publisher('schedule_broadcast', {
+      id: broadcast.id,
+      body: { mode: 'now' },
+      idempotency_key: 'audience-fixture',
+    }),
+  ).toMatchObject({
+    isError: false,
+    data: { broadcast: { status: 'scheduled' }, buckets: [{ count: 1 }] },
+  });
+
+  const prepare = await connect(['contacts:read', 'saved_searches:write']);
+  const edit = {
+    id: 'crm.patch_saved_searches_id',
+    path_params: { id: search.id },
+    body: { query: query(secondTag.id) },
+  };
+  expect(await prepare('call_operation', edit)).toMatchObject({
+    isError: true,
+    data: { error: 'risk_class_disabled', class: 'outbound' },
+  });
+  expect(world.crm.op('savedSearches.get', { id: search.id }, author)).toMatchObject({
+    query: query(firstTag.id),
+  });
+  expect(await publisher('call_operation', edit)).toMatchObject({
+    isError: false,
+    data: { query: query(secondTag.id) },
+  });
+  await world.op('broadcasts.tick', {});
+  await world.drain();
+  expect(world.provider.sent.map(({ to }) => to)).toEqual(['scheduled-fixture@example.test']);
 });
