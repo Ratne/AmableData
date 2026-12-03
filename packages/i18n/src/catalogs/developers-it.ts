@@ -293,4 +293,13 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.agents.activity.previous': 'Pagina precedente',
   'dev.agents.activity.next': 'Pagina successiva',
   'dev.agents.activity.empty': 'Nessuna chiamata corrisponde ai filtri.',
+  'dev.agents.access.label': 'Accesso MCP',
+  'dev.agents.access.suspended': 'Accesso MCP sospeso',
+  'dev.agents.access.pause': 'Sospendi accesso MCP',
+  'dev.agents.access.pauseTitle': 'Sospendere l’accesso MCP?',
+  'dev.agents.access.pauseBody': 'Tutti gli agenti del workspace perderanno l’accesso MCP fino alla riattivazione.',
+  'dev.agents.access.resume': 'Riattiva accesso MCP',
+  'dev.agents.access.resumeTitle': 'Riattivare l’accesso MCP?',
+  'dev.agents.access.resumeBody': 'Gli agenti con una chiave attiva potranno collegarsi di nuovo.',
+  'dev.agents.access.restored': 'Accesso MCP riattivato',
 };

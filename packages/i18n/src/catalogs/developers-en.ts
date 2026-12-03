@@ -290,6 +290,15 @@ export const developersEn = {
   'dev.agents.activity.previous': 'Previous page',
   'dev.agents.activity.next': 'Next page',
   'dev.agents.activity.empty': 'No calls match these filters.',
+  'dev.agents.access.label': 'MCP access',
+  'dev.agents.access.suspended': 'MCP access suspended',
+  'dev.agents.access.pause': 'Suspend MCP access',
+  'dev.agents.access.pauseTitle': 'Suspend MCP access?',
+  'dev.agents.access.pauseBody': 'All agents in this workspace will lose MCP access until you restore it.',
+  'dev.agents.access.resume': 'Restore MCP access',
+  'dev.agents.access.resumeTitle': 'Restore MCP access?',
+  'dev.agents.access.resumeBody': 'Agents with an active key will be able to connect again.',
+  'dev.agents.access.restored': 'MCP access restored',
 } as const;
 
 export type DevelopersMessageKey = keyof typeof developersEn;

@@ -17,6 +17,7 @@ import { devKeys, useDevelopersApi, type ApiKey } from '../api';
 import { Pill, SecretReveal } from '../components';
 import { AgentKeyWizard } from '../agent-key-wizard';
 import { AgentKeyDetail, describePreset } from '../agent-key-detail';
+import { McpAccess } from '../mcp-access';
 import { AgentConfiguration, AgentConnectionTest } from '../agent-connection';
 
 const columns = [
@@ -89,9 +90,14 @@ export function AgentsPage() {
                   {t('dev.agents.backToKeys')}
                 </DashboardButton>
               ) : (
-                <DashboardButton variant="primary" onClick={() => setWizardOpen(true)}>
-                  {t('dev.agents.new')}
-                </DashboardButton>
+                <div className="flex flex-wrap items-center gap-3">
+                  {(access.data?.role === 'owner' || access.data?.role === 'admin') && (
+                    <McpAccess />
+                  )}
+                  <DashboardButton variant="primary" onClick={() => setWizardOpen(true)}>
+                    {t('dev.agents.new')}
+                  </DashboardButton>
+                </div>
               )
             }
           />

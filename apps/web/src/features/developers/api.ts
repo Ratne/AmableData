@@ -81,6 +81,11 @@ function developersApi(slug: string) {
   const post = <T>(path: string, body: unknown = {}) =>
     request<T>(path, { method: 'POST', json: body, idempotent: false });
   return {
+    mcpAccess: {
+      get: () => request<{ enabled: boolean }>(`${admin}/mcp-access`),
+      set: (enabled: boolean) =>
+        request<{ enabled: boolean }>(`${admin}/mcp-access`, { method: 'PUT', json: { enabled } }),
+    },
     apiKeys: {
       list: () => request<{ apiKeys: ApiKey[] }>(`${admin}/api-keys`),
       create: (input: { name: string; scopes: Permission[] } | (AgentKeyFields & { kind: 'agent' })) =>
@@ -129,6 +134,7 @@ export type DevelopersApi = ReturnType<typeof developersApi>;
 export const devKeys = {
   root: (slug: string) => ['developers', slug] as const,
   apiKeys: (slug: string) => ['developers', slug, 'api-keys'] as const,
+  mcpAccess: (slug: string) => ['developers', slug, 'mcp-access'] as const,
   apiKeyCalls: (slug: string, id: string, filters: Omit<CallFilters, 'cursor'>) =>
     ['developers', slug, 'api-key-calls', id, filters] as const,
   webhooks: (slug: string) => ['developers', slug, 'webhooks'] as const,
