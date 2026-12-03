@@ -5,9 +5,9 @@
  *   node scripts/next-release.mjs <sha> <notes-file>
  *
  * Tags are `YYYY.M.N` (UTC month, N restarts at 1 every month). Notes list the
- * `feat`, `fix` and `perf` commits since the previous release; a line starting
- * with `Before you update:` in a commit body goes to the "Before you update"
- * section. Prints nothing (no release) when the commit is already released, or
+ * `feat`, `fix` and `perf` commits since the previous release; a paragraph
+ * starting with `Before you update:` in a commit body goes to the "Before you
+ * update" section. Prints nothing (no release) when the commit is already released, or
  * when the new commits are only chore, ci, docs, test, refactor, build or style,
  * or when the subject of one of them says `[skip release]`.
  */
@@ -50,8 +50,8 @@ const fixes = [];
 const beforeUpdate = [];
 
 for (const { subject, body } of commits) {
-  for (const line of body) {
-    const match = /^Before you update:\s*(.+)$/i.exec(line.trim());
+  for (const paragraph of body.join('\n').split(/\n\s*\n|\n(?=Before you update:)/i)) {
+    const match = /^Before you update:\s*(.+)$/i.exec(paragraph.trim().replace(/\s*\n\s*/g, ' '));
     if (match) beforeUpdate.push(match[1]);
   }
   const match = CONVENTIONAL.exec(subject);
