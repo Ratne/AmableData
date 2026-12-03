@@ -75,11 +75,9 @@ async function authenticate(c: Context<AppEnv>, rateLimitUnits: number): Promise
   if (!/^Bearer\s+\S+$/i.test(c.req.header('authorization') ?? ''))
     return unauthorized(c, 'api_key_required');
   const noop = () => Promise.resolve();
-  // The F11.9 release gate must pass before production accepts agent keys.
-  const agentKeys = c.env.ENVIRONMENT === 'dev' || c.env.ENVIRONMENT === 'test';
   const failure = await requireAuth({
     apiKey: true,
-    agentKeys,
+    agentKeys: true,
     rateLimitUnits,
     recordAppMetrics: false,
     beforeBearerQuota: async (ctx, caller) => {

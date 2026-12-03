@@ -77,12 +77,15 @@ describe('MCP agent credentials', () => {
     expect(await counter()).toBe(1);
   });
 
-  it('keeps production MCP agent credentials inactive before the release gate', async () => {
+  it('accepts agent keys in production on MCP only', async () => {
     const { h, client, headers } = await setup();
     h.env.ENVIRONMENT = 'production';
     const response = await client.post(MCP, contactSearch, headers);
-    expect(response.status).toBe(403);
-    expect(response.body.error).toBe('agent_key_mcp_only');
+    expect(response.status).toBe(200);
+    expect(response.body.result).toMatchObject({ isError: false });
+    const rest = await client.get('/api/v2/t/acme/contacts', headers);
+    expect(rest.status).toBe(403);
+    expect(rest.body.error).toBe('agent_key_mcp_only');
   });
 
   it('continues to accept ordinary API keys on MCP, REST, and internal routes', async () => {

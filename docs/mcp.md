@@ -7,10 +7,6 @@ risk settings of the connected key.
 
 ## Create and connect a key
 
-Agent keys are available on installations where the feature has been enabled
-during rollout. Ask your workspace admin whether it is available before
-setting up a client.
-
 1. Open **AI Agents (MCP)** in the workspace. Create a key and verify the
    action with your second factor. Choose a preset such as **Read only** or
    **Prepare drafts**, then review the permissions and expiry.
@@ -73,7 +69,7 @@ supports up to 128 nested containers.
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | HTTP 401                                  | Verify the workspace address and key. Check expiry, revocation and the creator's membership.                        |
 | HTTP 403 `mcp_disabled`                   | Ask a workspace admin to check the MCP access switch.                                                               |
-| HTTP 403 `agent_key_mcp_only`             | Use the MCP endpoint. If that endpoint returns this error, ask whether agent keys are enabled on this installation. |
+| HTTP 403 `agent_key_mcp_only`             | Agent keys work only on the MCP endpoint, not on the REST API.                                                       |
 | HTTP 429                                  | Wait for the interval in `Retry-After` before retrying.                                                             |
 | Tool `forbidden` or `risk_class_disabled` | Check the named scope or risk class. Use an authorized key only if the action is intended.                          |
 | Tool 409 on an edit                       | Read the current revision, then reapply the changes to that revision.                                               |
