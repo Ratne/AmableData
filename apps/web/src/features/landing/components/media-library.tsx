@@ -1,4 +1,5 @@
 import { MEDIA_CONTENT_TYPES, MEDIA_MAX_BYTES, MEDIA_VIDEO_MAX_BYTES, MEDIA_VIDEO_TYPES } from '@amable/api-types';
+import { workspacePreviewMedia } from '@amable/builder';
 import { cn, toast } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@amable/ui/ui/dialog';
@@ -6,10 +7,11 @@ import { Input } from '@amable/ui/ui/input';
 import { Spinner } from '@amable/ui/ui/spinner';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImageIcon, Trash2, Upload } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useContext, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
 import type { MediaFile } from '../api/types';
+import { PreviewMediaBase } from '../lib/preview-policy';
 import { useCursorQuery } from '../../../lib/feature-hooks';
 
 const ACCEPT = MEDIA_CONTENT_TYPES.join(',');
@@ -213,6 +215,8 @@ export function MediaInput({
   video?: boolean;
 }) {
   const { t } = useI18n();
+  const mediaBase = useContext(PreviewMediaBase);
+  const previewUrl = mediaBase === undefined ? value : workspacePreviewMedia(mediaBase)(value);
   const [open, setOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const { upload, uploading } = useMediaUpload(video ? 'video' : 'image');
@@ -253,11 +257,11 @@ export function MediaInput({
           }}
         />
       </div>
-      {value ? (
+      {previewUrl ? (
         video ? (
-          <video src={value} muted playsInline preload="metadata" className="h-16 w-full rounded border object-cover" />
+          <video src={previewUrl} muted playsInline preload="metadata" className="h-16 w-full rounded border object-cover" />
         ) : (
-          <img src={value} alt="" className="h-16 w-full rounded border object-cover" />
+          <img src={previewUrl} alt="" className="h-16 w-full rounded border object-cover" />
         )
       ) : null}
       {open ? (

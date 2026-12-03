@@ -15,6 +15,7 @@ import {
   sanitizeBuilderDocument,
   utf8Bytes,
   validatePageDocument,
+  type BuilderWarning,
   type PageDocument,
 } from '@amable/builder';
 import type { CrmContext } from '../crm/context';
@@ -47,6 +48,7 @@ interface PageRow {
   folder_id: string | null;
   draft: string;
   draft_revision: number;
+  restrict_preview_assets: number;
   published_version_id: string | null;
   published_at: number | null;
   seo: string;
@@ -72,7 +74,13 @@ interface VersionRow {
 
 /** A page as stored; the API adds `public_url` (needs the tenant slug and edge origin). */
 export type PageRecord = Omit<LandingPage, 'public_url'>;
-export type PageDetailRecord = PageRecord & { draft: PageDocument; draft_revision: number };
+export type PageDetailRecord = PageRecord & {
+  draft: PageDocument;
+  draft_revision: number;
+  restrict_preview_assets?: true;
+};
+
+type DraftAuthoring = { restrictPreviewAssets?: boolean };
 
 interface StoredSeo {
   title: string | null;
@@ -132,18 +140,110 @@ function normalizeHost(raw: string | null | undefined): string | null {
  * HTML pages are author HTML, like the html widget); issues become
  * `validation_failed` under `document.`.
  */
-export function parseDocument(input: unknown, path = 'document'): PageDocument {
+export function parseDocument(
+  input: unknown,
+  path = 'document',
+  diagnostics?: { warn: (warning: BuilderWarning) => void; sanitized: number },
+): PageDocument {
+  if (
+    typeof input === 'object' &&
+    input !== null &&
+    Object.hasOwn(input, 'html') &&
+    !isHtmlDocument(input)
+  ) {
+    throw invalid(
+      path + '.editorKind',
+      'Set editorKind to "html" for a document with root-level html.',
+    );
+  }
   const result = validatePageDocument(input);
   if (!result.ok) {
-    throw invalidMany(result.issues.map((i) => ({ path: `${path}.${i.path}`, message: i.message })));
+    throw invalidMany(
+      result.issues.map((i) => ({ path: `${path}.${i.path}`, message: i.message })),
+    );
   }
+  if (diagnostics !== undefined) discardedKeys(input, result.document, path, diagnostics.warn);
   const clean = isHtmlDocument(result.document)
     ? result.document
-    : sanitizeBuilderDocument(result.document, (html) => sanitizeHtml(html, { allowStyles: true }));
+    : sanitizeBuilderDocument(result.document, (html) => {
+        const sanitized = sanitizeHtml(html, { allowStyles: true });
+        if (diagnostics !== undefined && sanitized !== html) diagnostics.sanitized++;
+        return sanitized;
+      });
   if (utf8Bytes(JSON.stringify(clean)) > MAX_DOCUMENT_BYTES) {
     throw new CrmError('payload_too_large', `document larger than ${MAX_DOCUMENT_BYTES} bytes`);
   }
   return clean;
+}
+
+function discardedKeys(
+  raw: unknown,
+  parsed: unknown,
+  path: string,
+  warn: (warning: BuilderWarning) => void,
+): void {
+  if (
+    raw === parsed ||
+    raw === null ||
+    parsed === null ||
+    typeof raw !== 'object' ||
+    typeof parsed !== 'object'
+  )
+    return;
+  for (const [key, value] of Object.entries(raw)) {
+    const at = path + '.' + key;
+    if (!Object.hasOwn(parsed, key)) {
+      warn({
+        path: at,
+        message: 'Unknown field was discarded.',
+        hint: 'Use the document shape from describe_page_builder.',
+      });
+    } else {
+      discardedKeys(value, (parsed as Record<string, unknown>)[key], at, warn);
+    }
+  }
+}
+
+interface SaveDiagnostics {
+  warnings?: BuilderWarning[];
+  sanitized?: number;
+}
+
+function prepareDraft(
+  input: unknown,
+  mediaBase: string,
+): { document: PageDocument; report: SaveDiagnostics } {
+  const warnings: BuilderWarning[] = [];
+  let remaining = 24_000;
+  const diagnostics = {
+    sanitized: 0,
+    warn(warning: BuilderWarning) {
+      if (remaining === 0) return;
+      const length = JSON.stringify(warning).length + 1;
+      if (length >= remaining || warnings.length === 49) {
+        remaining = 0;
+        warnings.push({
+          path: 'document',
+          message: 'Additional authoring warnings were omitted.',
+          hint: 'Fix the listed issues and validate again.',
+        });
+        return;
+      }
+      remaining -= length;
+      warnings.push(warning);
+    },
+  };
+  const document = parseDocument(input, 'document', diagnostics);
+  for (const warning of lintBuilderDocument(document, mediaBase).warnings) {
+    diagnostics.warn({ ...warning, path: `document.${warning.path}` });
+  }
+  return {
+    document,
+    report: {
+      ...(warnings.length === 0 ? {} : { warnings }),
+      ...(diagnostics.sanitized === 0 ? {} : { sanitized: diagnostics.sanitized }),
+    },
+  };
 }
 
 export function validatePage(
@@ -248,7 +348,12 @@ function serializePage(row: PageRow): PageRecord {
 }
 
 function detail(row: PageRow): PageDetailRecord {
-  return { ...serializePage(row), draft: storedDocument(row.draft), draft_revision: row.draft_revision };
+  return {
+    ...serializePage(row),
+    draft: storedDocument(row.draft),
+    draft_revision: row.draft_revision,
+    ...(row.restrict_preview_assets === 1 ? { restrict_preview_assets: true } : {}),
+  };
 }
 
 function serializeVersion(row: Pick<VersionRow, 'id' | 'version' | 'note' | 'published_at' | 'published_by'>): PageVersion {
@@ -298,17 +403,27 @@ export function getPage(ctx: CrmContext, input: { id: string }): PageDetailRecor
   return detail(getPageRow(ctx, input.id));
 }
 
-export function createPage(ctx: CrmContext, input: CreatePageInput): PageDetailRecord {
+export function createPage(
+  ctx: CrmContext,
+  input: CreatePageInput & DraftAuthoring & { workspaceMediaBase?: string },
+): PageDetailRecord & SaveDiagnostics {
   const path = normalizePath(input.path);
   const host = normalizeHost(input.host);
   assertRouteFree(ctx, host, path, null);
-  const document = input.document === undefined ? emptyBuilderDocument() : parseDocument(input.document);
+  const { document, report } =
+    input.document !== undefined && input.workspaceMediaBase !== undefined
+      ? prepareDraft(input.document, input.workspaceMediaBase)
+      : {
+          document:
+            input.document === undefined ? emptyBuilderDocument() : parseDocument(input.document),
+          report: {},
+        };
   const folderId = pageFolders(ctx).assertTarget(input.folder_id);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id)
-     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
+     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?)`,
     id,
     input.title.trim(),
     path,
@@ -318,8 +433,9 @@ export function createPage(ctx: CrmContext, input: CreatePageInput): PageDetailR
     now,
     now,
     folderId,
+    input.restrictPreviewAssets === true ? 1 : 0,
   );
-  return getPage(ctx, { id });
+  return { ...getPage(ctx, { id }), ...report };
 }
 
 function mergeJson(current: string, patch: Record<string, unknown>): string {
@@ -331,7 +447,7 @@ function mergeJson(current: string, patch: Record<string, unknown>): string {
   return JSON.stringify(merged);
 }
 
-export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePageInput }): PageDetailRecord {
+export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePageInput } & DraftAuthoring): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
   const sets: string[] = [];
   const values: SqlValue[] = [];
@@ -355,6 +471,7 @@ export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePag
     sets.push('settings = ?');
     values.push(mergeJson(row.settings, data.settings));
   }
+  if (input.restrictPreviewAssets === true) sets.push('restrict_preview_assets = 1');
   if (sets.length > 0) {
     sets.push('updated_at = ?');
     values.push(ctx.now());
@@ -403,7 +520,7 @@ function freePath(ctx: CrmContext, host: string | null, base: string): string {
 /** Copies the draft, SEO and settings into a new draft page; versions are not copied. */
 export function duplicatePage(
   ctx: CrmContext,
-  input: { id: string; title?: string | undefined; path?: string | undefined },
+  input: { id: string; title?: string | undefined; path?: string | undefined } & DraftAuthoring,
 ): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
   const path = input.path === undefined ? freePath(ctx, row.host, row.path) : normalizePath(input.path);
@@ -411,8 +528,8 @@ export function duplicatePage(
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id)
-     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
+     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     (input.title ?? `${row.title} (copy)`).slice(0, 200),
     path,
@@ -424,11 +541,12 @@ export function duplicatePage(
     now,
     now,
     row.folder_id,
+    input.restrictPreviewAssets === true ? 1 : row.restrict_preview_assets,
   );
   return getPage(ctx, { id });
 }
 
-export interface ImportPageInput {
+export interface ImportPageInput extends DraftAuthoring {
   /** Chosen by the worker: the document already carries it (embed `data-amable-page`). */
   id: string;
   title: string;
@@ -473,8 +591,8 @@ export function importPage(
   };
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id)
-     VALUES (?, ?, ?, NULL, 'draft', ?, 1, ?, ?, ?, ?, ?, NULL)`,
+    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
+     VALUES (?, ?, ?, NULL, 'draft', ?, 1, ?, ?, ?, ?, ?, NULL, ?)`,
     input.id,
     input.title.trim().slice(0, 200),
     path,
@@ -484,6 +602,7 @@ export function importPage(
     ctx.actor.id,
     now,
     now,
+    input.restrictPreviewAssets === true ? 1 : 0,
   );
   return {
     page: getPage(ctx, { id: input.id }),
@@ -496,7 +615,7 @@ export function importPage(
 
 type StaleDraft = { ok: false; error: 'stale_draft'; draft_revision: number };
 
-export type SaveDraftResult = { ok: true; draft_revision: number } | StaleDraft;
+export type SaveDraftResult = ({ ok: true; draft_revision: number } & SaveDiagnostics) | StaleDraft;
 
 function staleDraft(draft_revision: number): StaleDraft {
   return { ok: false, error: 'stale_draft', draft_revision };
@@ -505,22 +624,27 @@ function staleDraft(draft_revision: number): StaleDraft {
 /** Optimistic concurrency: the save applies only on top of `base_revision`. */
 export function saveDraft(
   ctx: CrmContext,
-  input: { id: string; document: unknown; base_revision: number },
+  input: { id: string; document: unknown; base_revision: number; workspaceMediaBase?: string } & DraftAuthoring,
 ): SaveDraftResult {
   const row = getPageRow(ctx, input.id);
   if (row.draft_revision !== input.base_revision) {
     return staleDraft(row.draft_revision);
   }
-  const document = parseDocument(input.document);
+  const { document, report } =
+    input.workspaceMediaBase === undefined
+      ? { document: parseDocument(input.document), report: {} }
+      : prepareDraft(input.document, input.workspaceMediaBase);
   const revision = row.draft_revision + 1;
   ctx.db.run(
-    `UPDATE page_pages SET draft = ?, draft_revision = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE page_pages SET draft = ?, draft_revision = ?, updated_at = ?,
+      restrict_preview_assets = MAX(restrict_preview_assets, ?) WHERE id = ?`,
     JSON.stringify(document),
     revision,
     ctx.now(),
+    input.restrictPreviewAssets === true ? 1 : 0,
     row.id,
   );
-  return { ok: true, draft_revision: revision };
+  return { ok: true, draft_revision: revision, ...report };
 }
 
 /** Snapshots the (re-validated) draft with the current SEO/settings as the next version and makes it live. */
@@ -590,7 +714,7 @@ export function listVersions(ctx: CrmContext, input: { id: string }): { data: Pa
 /** Replaces the draft with a published version's document (new draft revision). */
 export function restoreVersion(
   ctx: CrmContext,
-  input: { id: string; versionId: string; base_revision?: number | undefined },
+  input: { id: string; versionId: string; base_revision?: number | undefined } & DraftAuthoring,
 ): PageDetailRecord | StaleDraft {
   const row = getPageRow(ctx, input.id);
   if (input.base_revision !== undefined && row.draft_revision !== input.base_revision) {
@@ -603,9 +727,11 @@ export function restoreVersion(
   )[0];
   if (version === undefined) throw notFound('page version', input.versionId);
   ctx.db.run(
-    `UPDATE page_pages SET draft = ?, draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?`,
+    `UPDATE page_pages SET draft = ?, draft_revision = draft_revision + 1, updated_at = ?,
+      restrict_preview_assets = MAX(restrict_preview_assets, ?) WHERE id = ?`,
     version.document,
     ctx.now(),
+    input.restrictPreviewAssets === true ? 1 : 0,
     row.id,
   );
   return getPage(ctx, { id: row.id });

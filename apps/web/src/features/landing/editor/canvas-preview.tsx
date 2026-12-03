@@ -8,7 +8,7 @@ import {
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { useI18n } from '../../../i18n';
 import type { CanvasZoom } from '../lib/devices';
-import { editorCanvasDocument, serializeDocument } from '../lib/preview-html';
+import { canvasPreviewMarkup, editorCanvasDocument, serializeDocument } from '../lib/preview-html';
 
 const CANVAS_SHORTCUTS = ['copy', 'paste', 'duplicate', 'undo', 'redo'] as const;
 export type CanvasShortcut = (typeof CANVAS_SHORTCUTS)[number];
@@ -44,6 +44,7 @@ export function CanvasPreview({
   doc,
   pageId,
   tenantSlug,
+  restrictedMediaBase,
   deviceWidth,
   zoom,
   selectedId,
@@ -58,6 +59,7 @@ export function CanvasPreview({
   doc: BuilderDocument;
   pageId: string;
   tenantSlug: string;
+  restrictedMediaBase?: string | undefined;
   deviceWidth: number;
   zoom: CanvasZoom;
   selectedId: string | null;
@@ -124,7 +126,19 @@ export function CanvasPreview({
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const parsed = editorCanvasDocument(
-        renderBuilderDocumentHtml(doc, { mode: 'editor', tenantSlug, pageId }),
+        renderBuilderDocumentHtml(doc, {
+          mode: 'editor',
+          tenantSlug,
+          pageId,
+          ...(restrictedMediaBase !== undefined
+            ? {
+                restrictedPreview: {
+                  mediaBaseUrl: restrictedMediaBase,
+                  sanitizeMarkup: canvasPreviewMarkup(restrictedMediaBase),
+                },
+              }
+            : {}),
+        }),
       );
       const win = iframeRef.current?.contentWindow;
       try {
@@ -163,7 +177,7 @@ export function CanvasPreview({
     return () => window.clearTimeout(timer);
     // docKey captures every change of the document.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docKey, iconTick, tenantSlug, pageId]);
+  }, [docKey, iconTick, tenantSlug, pageId, restrictedMediaBase]);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {

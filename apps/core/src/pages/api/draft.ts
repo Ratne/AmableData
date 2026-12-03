@@ -11,7 +11,7 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { getTenant, type AppEnv } from '../../middleware';
 import { edgeOrigin } from '../../env';
-import { errorJson, pagesTag, pageIdParam, renderDraft } from './shared';
+import { errorJson, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase } from './shared';
 
 export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -28,9 +28,10 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       },
     }),
     async (c) => {
-      const slug = getTenant(c).tenant.slug;
-      const workspaceMediaBase = `${edgeOrigin(c.env)}/m/${slug}/`;
-      return c.json(await callCrm(c, 'pages.validate', { ...c.req.valid('json'), workspaceMediaBase }), 200);
+      return c.json(await callCrm(c, 'pages.validate', {
+        ...c.req.valid('json'),
+        workspaceMediaBase: workspaceMediaBase(c),
+      }), 200);
     },
   );
   router.openapi(
@@ -58,6 +59,8 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
         id,
         document: body.document,
         base_revision: body.base_revision,
+        workspaceMediaBase: workspaceMediaBase(c),
+        restrictPreviewAssets: restrictPreviewAssets(c),
       });
       if (!result.ok) {
         return c.json(
@@ -69,7 +72,8 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
           409,
         );
       }
-      return c.json({ draft_revision: result.draft_revision }, 200);
+      const { ok: _, ...saved } = result;
+      return c.json(saved, 200);
     },
   );
   router.openapi(
@@ -84,7 +88,7 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const page = await callCrm(c, 'pages.get', { id: c.req.valid('param').id });
       const slug = getTenant(c).tenant.slug;
-      return c.json({ html: renderDraft(page, slug, edgeOrigin(c.env)) }, 200);
+      return c.json({ html: renderDraft(page, slug, edgeOrigin(c.env), restrictPreviewAssets(c)) }, 200);
     },
   );
 }

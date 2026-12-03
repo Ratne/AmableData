@@ -95,6 +95,8 @@ export type LandingPage = z.infer<typeof landingPageSchema>;
 export const landingPageDetailSchema = landingPageSchema.extend({
   draft: builderDocumentJsonSchema,
   draft_revision: z.number().int(),
+  restrict_preview_assets: z.literal(true).optional(),
+  preview_media_base: z.string().optional(),
 });
 export type LandingPageDetail = z.infer<typeof landingPageDetailSchema>;
 
@@ -112,6 +114,11 @@ export type ValidatePageInput = z.infer<typeof validatePageSchema>;
 
 const pageIssueSchema = z.object({ path: z.string(), message: z.string() });
 export const pageWarningSchema = pageIssueSchema.extend({ hint: z.string() });
+const saveDiagnosticsShape = {
+  warnings: z.array(pageWarningSchema).optional().describe('Authoring warnings when the document needs attention.'),
+  sanitized: z.number().int().positive().optional().describe('Number of rich-text values rewritten by sanitization.'),
+};
+export const createPageResponseSchema = landingPageDetailSchema.extend(saveDiagnosticsShape);
 export const validatePageResponseSchema = z.object({
   valid: z.boolean(),
   errors: z.array(pageIssueSchema),
@@ -167,7 +174,10 @@ export const savePageDraftSchema = z.strictObject({
 });
 export type SavePageDraftInput = z.infer<typeof savePageDraftSchema>;
 
-export const savePageDraftResponseSchema = z.object({ draft_revision: z.number().int() });
+export const savePageDraftResponseSchema = z.object({
+  draft_revision: z.number().int(),
+  ...saveDiagnosticsShape,
+});
 
 export const pageVersionSchema = z.object({
   id: idSchema,

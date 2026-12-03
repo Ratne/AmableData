@@ -16,13 +16,19 @@ import { MediaInput } from '../components/media-library';
 import { useLandingChrome } from '../components/page-chrome';
 import { LiveLink, PublishDialog, UnpublishButton, VersionsPanel } from '../components/publish';
 
+import { PreviewMediaBase } from '../lib/preview-policy';
+
 export function PageSettingsPage() {
   const { pageId = '' } = useParams({ strict: false }) as { pageId?: string };
   const page = usePage(pageId);
   useLandingChrome(pageId, page.data, 'settings');
   return (
     <PageState isPending={page.isPending} error={page.error}>
-      {() => (page.data ? <SettingsForm key={`${page.data.id}:${page.data.updated_at}`} page={page.data} /> : null)}
+      {() => page.data ? (
+        <PreviewMediaBase.Provider value={page.data.preview_media_base}>
+          <SettingsForm key={`${page.data.id}:${page.data.updated_at}`} page={page.data} />
+        </PreviewMediaBase.Provider>
+      ) : null}
     </PageState>
   );
 }

@@ -22,6 +22,7 @@ export interface WidgetContext {
   embeds: Set<EmbedKind>;
   /** Draft preview: visitor-bound embeds (post-purchase offer) show sample data. */
   preview: boolean;
+  restrictedPreview?: boolean;
 }
 
 export function defaultWidgetContext(): WidgetContext {
@@ -259,7 +260,9 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     const autoplay = s.autoplay === "yes";
     const controls = s.controls !== "" && s.controls !== "no";
     let media = "";
-    if (type === "youtube") {
+    if (ctx.restrictedPreview && type !== "hosted") {
+      media = "";
+    } else if (type === "youtube") {
       const id = youtubeId(u);
       const params = `rel=0${autoplay ? "&autoplay=1&mute=1" : ""}${controls ? "" : "&controls=0"}`;
       media = id
@@ -271,7 +274,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
         ? `<iframe src="https://player.vimeo.com/video/${esc(id)}${autoplay ? "?autoplay=1&muted=1" : ""}" allow="autoplay; fullscreen" allowfullscreen loading="lazy"></iframe>`
         : "";
     } else {
-      const fileUrl = ctx.media(s.videoFile) || u;
+      const fileUrl = ctx.media(s.videoFile) || (ctx.restrictedPreview ? ctx.media(u) : u);
       media = fileUrl
         ? `<video src="${esc(fileUrl)}"${controls ? " controls" : ""}${autoplay ? " autoplay muted loop playsinline" : ""}></video>`
         : "";
@@ -455,7 +458,8 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     }>${imgs}</div>`;
   },
 
-  "google-maps"(s) {
+  "google-maps"(s, ctx) {
+    if (ctx.restrictedPreview) return '<div class="b-map"></div>';
     const q = encodeURIComponent(str(s.address, "Rome, Italy"));
     const zoom = Number(s.zoom) || 12;
     const key = str(s.apiKey).trim();
@@ -468,7 +472,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
   form(s, ctx) {
     const id = str(s.formId).trim();
     if (!id) return `<div class="b-form-ph">Select a form</div>`;
-    if (ctx.editable) return `<div class="b-form-ph" data-b-embed-ph="form">Form: ${esc(id)}</div>`;
+    if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="form">Form: ${esc(id)}</div>`;
     ctx.embeds.add("forms");
     return `<div data-amable-form="${esc(id)}" data-amable-tenant="${esc(ctx.tenantSlug)}"${pageAttr(ctx)}></div>`;
   },
@@ -476,7 +480,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
   booking(s, ctx) {
     const slug = str(s.eventSlug).trim();
     if (!slug) return `<div class="b-form-ph">Select an event type</div>`;
-    if (ctx.editable) return `<div class="b-form-ph" data-b-embed-ph="booking">Booking: ${esc(slug)}</div>`;
+    if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="booking">Booking: ${esc(slug)}</div>`;
     ctx.embeds.add("booking");
     return `<div data-amable-booking="${esc(slug)}" data-amable-tenant="${esc(ctx.tenantSlug)}"${pageAttr(ctx)}></div>`;
   },
@@ -484,7 +488,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
   checkout(s, ctx) {
     const id = str(s.checkoutId).trim();
     if (!id) return `<div class="b-form-ph">Select a checkout</div>`;
-    if (ctx.editable) return `<div class="b-form-ph" data-b-embed-ph="checkout">Checkout: ${esc(id)}</div>`;
+    if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="checkout">Checkout: ${esc(id)}</div>`;
     ctx.embeds.add("checkout");
     return `<div data-amable-checkout="${esc(id)}" data-amable-tenant="${esc(ctx.tenantSlug)}"${pageAttr(ctx)}></div>`;
   },
@@ -495,7 +499,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     const color = /^#[0-9a-fA-F]{3,8}$/.test(str(s.buttonColor).trim()) ? str(s.buttonColor).trim() : "";
     const accept = str(s.acceptLabel).trim();
     const decline = str(s.declineLabel).trim();
-    if (ctx.editable) {
+    if (ctx.editable || ctx.restrictedPreview) {
       // Static copy of the widget (no script in the canvas) so the Style tab shows live.
       const price = "€47.00";
       const details = buttonsOnly

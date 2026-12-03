@@ -1,10 +1,12 @@
 import { z } from '@hono/zod-openapi';
 import { errorResponseSchema, idSchema, type MediaFile } from '@amable/api-types';
 import { renderBuilderDocumentHtml } from '@amable/builder';
+import { DEFAULT_ALLOWED_TAGS, sanitizeHtml } from '@amable/auth/security';
 import '@amable/builder/phosphor-all';
 import type { Context } from 'hono';
 import { json } from '../../crm/api/core';
-import { getTenant, type AppEnv } from '../../middleware';
+import { getAuth, getTenant, type AppEnv } from '../../middleware';
+import { agentPolicy } from '../../mcp/risk';
 import type { MediaRow } from '../library';
 import type { PageDetailRecord, PageRecord } from '../pages';
 import { edgeOrigin } from '../../env';
@@ -30,7 +32,22 @@ function publicUrl(edge: string, slug: string, page: Pick<PageRecord, 'host' | '
 }
 
 export function withUrl<T extends PageRecord>(c: Ctx, page: T): T & { public_url: string } {
-  return { ...page, public_url: publicUrl(edgeOrigin(c.env), getTenant(c).tenant.slug, page) };
+  return {
+    ...page,
+    public_url: publicUrl(edgeOrigin(c.env), getTenant(c).tenant.slug, page),
+    ...('restrict_preview_assets' in page && page.restrict_preview_assets === true
+      ? { preview_media_base: workspaceMediaBase(c) }
+      : {}),
+  };
+}
+
+export function restrictPreviewAssets(c: Ctx): boolean {
+  const policy = agentPolicy(getAuth(c));
+  return policy !== null && policy.outbound !== 'allow';
+}
+
+export function workspaceMediaBase(c: Ctx) {
+  return `${edgeOrigin(c.env)}/m/${getTenant(c).tenant.slug}/`;
 }
 
 export function serializeMedia(c: Ctx, row: MediaRow): MediaFile {
@@ -58,14 +75,25 @@ export function exportFileName(page: Pick<PageRecord, 'path'>): string {
 }
 
 /** Draft rendered exactly like the public page, without the tracker. */
-export function renderDraft(page: PageDetailRecord, slug: string, edge: string): string {
+const previewTags = { ...DEFAULT_ALLOWED_TAGS, a: [] };
+
+export function renderDraft(page: PageDetailRecord, slug: string, edge: string, restrict = false): string {
   const url = publicUrl(edge, slug, page);
+  const mediaBaseUrl = `${edge}/m/${slug}/`;
   return renderBuilderDocumentHtml(page.draft, {
     mode: 'public',
     preview: true,
     tenantSlug: slug,
     pageId: page.id,
-    mediaBaseUrl: `${edge}/m/${slug}/`,
+    mediaBaseUrl,
+    ...(restrict || page.restrict_preview_assets
+      ? {
+          restrictedPreview: {
+            mediaBaseUrl,
+            sanitizeMarkup: (html) => sanitizeHtml(html, { allowedTags: previewTags, allowStyles: true }),
+          },
+        }
+      : {}),
     scriptOrigin: edge,
     meta: {
       title: page.seo.title ?? page.title,

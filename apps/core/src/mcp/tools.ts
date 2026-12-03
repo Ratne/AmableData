@@ -22,7 +22,7 @@ import {
   sendTestEmailTool,
   validateBroadcastSpec,
 } from './tools/email';
-import { pageValidationSpec } from './tools/pages';
+import { compactPageWriteResult, pageValidationSpec } from './tools/pages';
 import {
   automationGoalGuidance,
   automationMonitoringSpecs,
@@ -92,10 +92,16 @@ export function toolTextFits(value: unknown): boolean {
   return serializeToolText(value).length <= MAX_RESULT_CHARS;
 }
 
-export function text(value: unknown, isError = false): ToolResult {
+export function text(
+  value: unknown,
+  isError = false,
+  compact?: (maskedJson: string, maxChars: number) => string | undefined,
+): ToolResult {
   const serialized = serializeToolText(value);
   if (serialized.length <= MAX_RESULT_CHARS)
     return { content: [{ type: 'text', text: serialized }], isError };
+  const fit = compact?.(serialized, MAX_RESULT_CHARS);
+  if (fit !== undefined) return { content: [{ type: 'text', text: fit }], isError };
   const preview = JSON.stringify({
     truncated: true,
     total_chars: serialized.length,
@@ -205,9 +211,17 @@ export async function runOperation(
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) {
     const projected = project === undefined ? data : await project(data);
+    const compact =
+      typeof projected === 'object' &&
+      projected !== null &&
+      (op.id === 'publishing.post_pages' || op.id === 'publishing.put_pages_id_draft')
+        ? compactPageWriteResult
+        : undefined;
     const output = text(
       (op.id === 'email.get_broadcasts_id_estimate' ? fitToolList(projected, 'checks') : projected) ??
         { ok: true, status: result.status },
+      false,
+      compact,
     );
     if (!op.readOnly && policy !== null && policy.outbound !== 'allow') {
       output.content.push({

@@ -12,7 +12,7 @@ import { callCrm, crmRoute, json } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, HttpError, type AppEnv } from '../../middleware';
-import { pagesTag, pageIdParam, versionParam, withUrl, type Ctx } from './shared';
+import { pagesTag, pageIdParam, restrictPreviewAssets, versionParam, withUrl, type Ctx } from './shared';
 
 // Preserve the media types accepted by Hono's automatic JSON parser.
 const JSON_CONTENT_TYPE = /^application\/(?:[a-z.-]+\+)?json(?:;\s*[a-z0-9-]+=[^;]+)*$/i;
@@ -141,7 +141,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
       const { id, versionId } = c.req.valid('param');
       const body = await readOptionalJson(c, restorePageVersionSchema);
       await assertEditable(c, 'pages', id);
-      const result = await callCrm(c, 'pages.restoreVersion', { id, versionId, ...body });
+      const result = await callCrm(c, 'pages.restoreVersion', { id, versionId, ...body, restrictPreviewAssets: restrictPreviewAssets(c) });
       if ('ok' in result) return staleDraft(c, result.draft_revision);
       return c.json(withUrl(c, result) as never, 200);
     },

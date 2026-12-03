@@ -1,3 +1,5 @@
+import { workspacePreviewMedia } from '@amable/builder';
+
 /**
  * `srcdoc` frames inherit the SPA's CSP (`script-src 'nonce-…' 'strict-dynamic'`),
  * so the renderer's inline scripts only run when they carry the page nonce.
@@ -13,6 +15,38 @@ export function withSpaNonce(html: string): string {
   const nonce = spaNonce();
   if (nonce === null) return html;
   return html.replace(/<script\b(?![^>]*\bnonce=)/gi, `<script nonce="${nonce}"`);
+}
+
+const PREVIEW_HTML_TAGS = new Set(
+  'a b blockquote br code div em h1 h2 h3 h4 hr i img li mark ol p pre s span strong sub sup table tbody td th thead tr u ul'.split(' '),
+);
+
+/** Parse author markup in an inert template before it reaches the live canvas iframe. */
+export function canvasPreviewMarkup(mediaBaseUrl: string): (html: string) => string {
+  const localMedia = workspacePreviewMedia(mediaBaseUrl);
+  return (html) => {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    for (const element of template.content.querySelectorAll('*')) {
+      if (element.namespaceURI !== 'http://www.w3.org/1999/xhtml' || !PREVIEW_HTML_TAGS.has(element.localName)) {
+        element.remove();
+        continue;
+      }
+      for (const { name, value } of [...element.attributes]) {
+        if (element.localName === 'img' && name === 'src') {
+          const src = localMedia(value);
+          if (src) {
+            element.setAttribute('src', src);
+            continue;
+          }
+        }
+        if (!['class', 'alt', 'title', 'width', 'height', 'dir', 'lang', 'colspan', 'rowspan'].includes(name)) {
+          element.removeAttribute(name);
+        }
+      }
+    }
+    return template.innerHTML;
+  };
 }
 
 const UNSAFE_URL = /^\s*(javascript|vbscript|data:text\/html)/i;

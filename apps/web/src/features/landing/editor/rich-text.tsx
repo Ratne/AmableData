@@ -1,8 +1,9 @@
 import { cn } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Bold, Code2, Italic, Link2, List, ListOrdered, RemoveFormatting, Underline } from 'lucide-react';
-import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { useContext, useEffect, useRef, useState, type ComponentType } from 'react';
 import { useI18n } from '../../../i18n';
+import { PreviewMediaBase } from '../lib/preview-policy';
 import { sanitizePastedHtml } from './paste-html';
 
 type Command = 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList' | 'removeFormat' | 'createLink';
@@ -17,6 +18,8 @@ export function RichTextField({ value, onChange, disabled }: { value: string; on
   const ref = useRef<HTMLDivElement>(null);
   const last = useRef(value);
   const [codeView, setCodeView] = useState(false);
+  const restricted = useContext(PreviewMediaBase) !== undefined;
+  const showSource = restricted || codeView;
 
   useEffect(() => {
     const el = ref.current;
@@ -29,13 +32,13 @@ export function RichTextField({ value, onChange, disabled }: { value: string; on
   // On mount and whenever the visual view returns: the contentEditable div is
   // remounted empty, so it is filled by hand with the current value.
   useEffect(() => {
-    if (!codeView && ref.current) {
+    if (!showSource && ref.current) {
       ref.current.innerHTML = value;
       last.current = value;
     }
     // `value` edits are handled by the sync effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [codeView]);
+  }, [showSource]);
 
   const emit = () => {
     const html = ref.current?.innerHTML ?? '';
@@ -68,7 +71,7 @@ export function RichTextField({ value, onChange, disabled }: { value: string; on
 
   return (
     <div className="rounded-md border">
-      <div className="flex flex-wrap items-center gap-0.5 border-b p-1">
+      {restricted ? null : <div className="flex flex-wrap items-center gap-0.5 border-b p-1">
         {tools.map(({ command, icon: Icon, label }) => (
           <Button
             key={command}
@@ -99,8 +102,8 @@ export function RichTextField({ value, onChange, disabled }: { value: string; on
         >
           <Code2 className="size-3.5" />
         </Button>
-      </div>
-      {codeView ? (
+      </div>}
+      {showSource ? (
         <textarea
           value={value}
           disabled={disabled}

@@ -11,6 +11,7 @@ export * from './icons';
 export * from './phosphor';
 export * from './widgets';
 export * from './render';
+export { workspacePreviewMedia } from './preview-assets';
 export * from './validate';
 export * from './lint';
 export * from './gateway';

@@ -169,16 +169,19 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
             );
           }
           break;
-        case 'typography':
+        case 'typography': {
           if (
             typeof fields?.fontFamily === 'string' &&
             fields.fontFamily &&
             !fields.fontFamily.startsWith('var(')
           )
             fonts.add(fields.fontFamily);
+          const weight = fields?.fontWeight;
           if (
-            fields?.fontWeight &&
-            !['normal', 'bold', '400', '500', '600', '700'].includes(String(fields.fontWeight))
+            weight !== undefined &&
+            weight !== '' &&
+            ((typeof weight !== 'string' && typeof weight !== 'number') ||
+              !['normal', 'bold', '400', '500', '600', '700'].includes(String(weight)))
           ) {
             warn(
               path + '.fontWeight',
@@ -187,6 +190,7 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
             );
           }
           break;
+        }
         case 'icon':
           if (value !== 'none' && icon(value) === '')
             warn(path, 'Unknown icon.', 'Use a glyph from the fonts_icons topic.');

@@ -21,7 +21,7 @@ import {
 } from '../transfer';
 import { edgeOrigin } from '../../env';
 import { sha256Hex } from '@amable/auth';
-import { pagesTag, pageIdParam, withUrl, errorJson, exportFileName } from './shared';
+import { pagesTag, pageIdParam, withUrl, restrictPreviewAssets, errorJson, exportFileName } from './shared';
 
 export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -158,6 +158,7 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
             files,
           });
         const result = await callCrm(c, 'pages.import', {
+          restrictPreviewAssets: restrictPreviewAssets(c),
           id,
           title: manifest.page.title,
           path: manifest.page.path,

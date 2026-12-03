@@ -249,6 +249,132 @@ describe('pages REST v2', () => {
     expect(String(preview.body['html'])).toContain('<meta name="robots" content="noindex,nofollow"/>');
   });
 
+  it('rejects ambiguous raw HTML and returns draft authoring and sanitization diagnostics', async () => {
+    const owner = clients.owner;
+    const invalid = await owner.post(`${BASE}/pages`, {
+      title: 'HTML shape',
+      path: '/html-shape',
+      document: { html: '<p>Draft</p>' },
+    });
+    expect(invalid).toMatchObject({
+      status: 422,
+      body: { details: [{ path: 'document.editorKind' }] },
+    });
+    const document = {
+      extra: 'Discarded',
+      body: [
+        {
+          id: 'hero',
+          type: 'container',
+          settings: { _direction: 'row' },
+          children: [
+            {
+              id: 'text',
+              type: 'text',
+              settings: {
+                editor: '<p>Fixture copy.</p><script type="text/plain">Sample text</script>',
+              },
+            },
+          ],
+        },
+      ],
+    };
+    const warnings = expect.arrayContaining([
+      expect.objectContaining({ path: 'document.extra' }),
+      expect.objectContaining({ path: 'document.body.0.settings._direction' }),
+    ]);
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Page diagnostics',
+      path: '/page-diagnostics',
+      document,
+    });
+    expect(created).toMatchObject({
+      status: 201,
+      body: { draft_revision: 1, sanitized: 1, warnings },
+    });
+    expect(created.body['draft']).not.toHaveProperty('extra');
+    const id = created.body['id'];
+    const badUpdate = await owner.request('PUT', `${BASE}/pages/${String(id)}/draft`, {
+      document: { html: '<p>Ambiguous</p>' },
+      base_revision: 1,
+    });
+    expect(badUpdate).toMatchObject({
+      status: 422,
+      body: { details: [{ path: 'document.editorKind' }] },
+    });
+    await stepUp(h, owner);
+    const issued = await owner.post('/api/t/acme/api-keys', {
+      name: 'Diagnostics fixture',
+      scopes: ['pages:write'],
+    });
+    expect(issued.status).toBe(201);
+    const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+    try {
+      await connect();
+      const saved = await client.callTool({
+        name: 'save_page_draft',
+        arguments: { id, document, base_revision: 1 },
+      });
+      expect(saved.isError).toBe(false);
+      const [content] = saved.content;
+      if (content?.type !== 'text') throw new Error('Expected save diagnostics');
+      expect(JSON.parse(content.text)).toMatchObject({ draft_revision: 2, sanitized: 1, warnings });
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('warns about a non-scalar font weight during validation and keeps it in a saved draft', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Typography fixture',
+      path: '/typography-fixture',
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body['id']);
+    const path = `${BASE}/pages/${id}`;
+    const document = {
+      body: [
+        {
+          id: 'hero',
+          type: 'heading',
+          styles: [{ props: { typography: { fontWeight: ['700'] } } }],
+        },
+        {
+          id: 'subheading',
+          type: 'heading',
+          styles: [{ props: { typography: { fontWeight: 700 } } }],
+        },
+      ],
+    };
+    const warnings = [
+      {
+        path: 'document.body.0.styles.0.props.typography.fontWeight',
+        message: expect.any(String),
+        hint: expect.any(String),
+      },
+    ];
+    expect(await clients.viewer.post(`${BASE}/pages/validate`, { document })).toMatchObject({
+      status: 200,
+      body: { valid: true, errors: [], warnings },
+    });
+    expect((await owner.get(path)).body).toMatchObject({ draft_revision: 1 });
+    expect(
+      await owner.request('PUT', `${path}/draft`, { document, base_revision: 1 }),
+    ).toMatchObject({
+      status: 200,
+      body: { draft_revision: 2, warnings },
+    });
+    expect(await owner.get(path)).toMatchObject({
+      status: 200,
+      body: { draft_revision: 2, draft: { body: document.body } },
+    });
+    expect(await clients.viewer.post(`${BASE}/pages/validate`, { page_id: id })).toMatchObject({
+      status: 200,
+      body: { valid: true, errors: [], warnings },
+    });
+  });
+
   it('validates input or stored drafts without changing the saved revision', async () => {
     const owner = clients.owner;
     const created = await owner.post(`${BASE}/pages`, {

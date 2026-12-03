@@ -1,3 +1,5 @@
+import { previewAssetCsp, workspacePreviewMedia } from "./preview-assets";
+import { sanitizeBuilderDocument } from "./validate";
 import {
   type BuilderDocument,
   type ElementNode,
@@ -989,6 +991,7 @@ const POPUP_WIDTHS = ["sm", "md", "lg", "full"];
 /** State of one render pass. */
 interface RenderPass {
   editable: boolean;
+  sanitizeMarkup?: (html: string) => string;
   cssOut: string[];
   widgets: WidgetContext;
   hasRawHtml: boolean;
@@ -1129,7 +1132,10 @@ function renderNode(node: ElementNode, pass: RenderPass): string {
       shapeDividerHtml(node.settings, "Bottom");
   } else {
     if (node.type === "html") pass.hasRawHtml = true;
-    inner = renderWidgetInner(node.type, node.settings, pass.widgets);
+    inner =
+      node.type === "html" && pass.sanitizeMarkup
+        ? pass.sanitizeMarkup(String(node.settings.html ?? ""))
+        : renderWidgetInner(node.type, node.settings, pass.widgets);
   }
   const emptyAttr = editable && node.type === "container" && node.children.length === 0
     ? " data-b-container-empty"
@@ -1180,6 +1186,10 @@ export interface RenderOptions {
    * empty state.
    */
   preview?: boolean;
+  restrictedPreview?: {
+    mediaBaseUrl: string;
+    sanitizeMarkup: (html: string) => string;
+  };
 }
 
 /** A rendered page plus what the caller needs to build its Content-Security-Policy. */
@@ -1239,18 +1249,32 @@ function renderHtmlPage(doc: HtmlDocument, opts: RenderOptions): RenderedPage {
 
 /** Render a page document to a full HTML page, with the data needed for its CSP. */
 export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): RenderedPage {
-  if (isHtmlDocument(doc)) return renderHtmlPage(doc, opts);
+  const restricted = opts.restrictedPreview;
   const editable = opts.mode === "editor" || (opts.mode === undefined && opts.editable === true);
+  const csp = restricted
+    ? `<meta http-equiv="Content-Security-Policy" content="${esc(previewAssetCsp(restricted.mediaBaseUrl, editable))}"/>`
+    : "";
+  if (isHtmlDocument(doc)) {
+    if (!restricted) return renderHtmlPage(doc, opts);
+    return {
+      html: `<!doctype html><html><head><meta charset="utf-8"/>${csp}</head><body>${restricted.sanitizeMarkup(doc.html)}</body></html>`,
+      inlineScripts: [], embeds: [], hasRawHtml: true, hasTracker: false,
+    };
+  }
+  if (restricted) doc = sanitizeBuilderDocument(doc, restricted.sanitizeMarkup);
   const pageId = opts.pageId ?? null;
+  const media = restricted ? workspacePreviewMedia(restricted.mediaBaseUrl) : mediaResolver(opts.mediaBaseUrl);
   const pass: RenderPass = {
     editable,
     cssOut: [],
+    ...(restricted ? { sanitizeMarkup: restricted.sanitizeMarkup } : {}),
     hasRawHtml: false,
     widgets: {
       editable,
       tenantSlug: opts.tenantSlug ?? "",
       pageId,
-      media: mediaResolver(opts.mediaBaseUrl),
+      media,
+      restrictedPreview: restricted !== undefined,
       embeds: new Set(),
       preview: opts.preview ?? false,
     },
@@ -1258,15 +1282,23 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
   const body = withPageMenu(doc.body)
     .map((n) => renderNode(n, pass))
     .join("\n");
-  const fonts = collectFonts(doc);
-  const meta = opts.meta ?? {};
+  const fonts = restricted ? [] : collectFonts(doc);
+  const meta = { ...opts.meta };
+  if (restricted) {
+    const favicon = media(meta.favicon);
+    if (favicon) meta.favicon = favicon;
+    else delete meta.favicon;
+    delete meta.canonical;
+    delete meta.ogImage;
+  }
   const origin = opts.scriptOrigin ?? "";
-  const inlineScripts = [RUNTIME_JS];
-  const tail: string[] = [`<script>${RUNTIME_JS}</script>`];
+  const runBuilder = !restricted || editable;
+  const inlineScripts = runBuilder ? [RUNTIME_JS] : [];
+  const tail: string[] = runBuilder ? [`<script>${RUNTIME_JS}</script>`] : [];
   for (const kind of pass.widgets.embeds) {
     tail.push(`<script async src="${esc(origin + EMBED_SCRIPTS[kind])}"></script>`);
   }
-  const siteId = editable ? null : (opts.trackerSiteId ?? null);
+  const siteId = editable || restricted ? null : (opts.trackerSiteId ?? null);
   let tracker = "";
   if (siteId) {
     inlineScripts.push(trackerStub());
@@ -1278,7 +1310,7 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
 <html lang="${esc(meta.lang || "en")}">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width,initial-scale=1"/>
+${csp ? csp + "\n" : ""}<meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${esc(meta.title || "Landing")}</title>
 ${headMeta(meta, pageId)}
 ${googleFontsLink(fonts)}

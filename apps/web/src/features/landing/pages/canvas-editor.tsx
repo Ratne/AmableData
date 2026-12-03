@@ -20,7 +20,7 @@ import { useI18n } from '../../../i18n';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock, type EditLockStatus } from '../../../lib/edit-lock/use-edit-lock';
 import { errorMessage, landingKeys, useLanding, usePage, usePermissions } from '../api/hooks';
-import { isCanvasPage, isHtmlPage, type CanvasPageWithDraft, type LandingPage } from '../api/types';
+import { isCanvasPage, isHtmlPage, type CanvasPageWithDraft } from '../api/types';
 import { PageState } from '../components/common';
 import { useLandingChrome } from '../components/page-chrome';
 import { PublishDialog } from '../components/publish';
@@ -47,6 +47,8 @@ import {
 } from '../lib/devices';
 import { HtmlEditor } from './html-editor';
 
+import { PreviewMediaBase } from '../lib/preview-policy';
+
 export function CanvasEditorPage() {
   const { pageId = '' } = useParams({ strict: false }) as { pageId?: string };
   const page = usePage(pageId);
@@ -56,7 +58,11 @@ export function CanvasEditorPage() {
       {() => {
         if (!page.data) return null;
         if (isHtmlPage(page.data)) return <HtmlEditor key={page.data.id} initial={page.data} meta={page.data} />;
-        return isCanvasPage(page.data) ? <Editor key={page.data.id} initial={page.data} meta={page.data} /> : null;
+        return isCanvasPage(page.data) ? (
+          <PreviewMediaBase.Provider value={page.data.preview_media_base}>
+            <Editor key={page.data.id} initial={page.data} meta={page.data} />
+          </PreviewMediaBase.Provider>
+        ) : null;
       }}
     </PageState>
   );
@@ -82,7 +88,7 @@ function typingInField(): boolean {
   return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || (el as HTMLElement).isContentEditable;
 }
 
-function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: LandingPage }) {
+function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasPageWithDraft }) {
   const { t } = useI18n();
   const label = useBuilderLabel();
   const { slug, api } = useLanding();
@@ -470,6 +476,8 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: Landing
           ) : null}
           <div className="relative min-h-0 flex-1 overflow-hidden">
             <CanvasPreview
+              key={meta.preview_media_base ?? ''}
+              restrictedMediaBase={meta.preview_media_base}
               doc={previewDoc}
               pageId={meta.id}
               tenantSlug={slug}
