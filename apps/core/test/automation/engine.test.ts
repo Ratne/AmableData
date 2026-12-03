@@ -1,5 +1,5 @@
 import { verifyWebhook } from '@amable/auth';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { backoffMs, LOG_RETENTION_MS, MAX_ATTEMPTS } from '../../src/automation/engine';
 import { beginOutboundHoldRestore } from '../../src/crm/outbound-hold';
 import {
@@ -267,6 +267,56 @@ describe('goal matching from the outbox', () => {
 });
 
 describe('scheduler', () => {
+  it('keeps already queued work and its alarm unchanged during automation reads', async () => {
+    const h = createEngineHarness();
+    const draft = graph(
+      [
+        goal('entry', [{ type: 'api', call_name: 'alarm-fixture' }]),
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('entry', 's')],
+    );
+    const id = await h.publish(draft);
+    const contactId = h.contact('First fixture');
+    const queued = await h.op('automations.enroll', {
+      id,
+      data: { contact_id: contactId, node_id: 's' },
+    });
+    const versionId = queued.version_id;
+    const scheduledAt = h.clock.now;
+    expect(h.alarm.at).toBe(scheduledAt);
+    // Let the queued job become overdue without firing the alarm.
+    h.clock.now += 1;
+
+    const arm = vi.spyOn(h.engine, 'arm');
+    const detail = await h.op('automations.get', { id });
+    expect(detail.published_version?.id).toBe(versionId);
+    expect((await h.op('automations.versions', { id }))[0]?.id).toBe(versionId);
+    expect((await h.op('automations.version', { id, versionId })).graph).toEqual(draft);
+    expect((await h.op('automations.stats', { id })).enrollments.active).toBe(1);
+    expect((await h.op('automations.enrollments', { id, query: { limit: 50 } })).data).toEqual([
+      expect.objectContaining({ id: queued.id, status: 'active' }),
+    ]);
+    const enrollment = await h.op('automations.enrollment', { id, enrollmentId: queued.id });
+    expect(enrollment.positions).toEqual([expect.objectContaining({ status: 'scheduled' })]);
+    expect((await h.op('automations.validate', { id })).valid).toBe(true);
+    expect((await h.op('automations.validateCandidate', { graph: draft })).valid).toBe(true);
+    expect.soft(arm).not.toHaveBeenCalled();
+    expect(h.alarm.at).toBe(scheduledAt);
+
+    const updated = await h.op('automations.update', {
+      id,
+      data: { name: 'Updated alarm fixture' },
+    });
+    expect(updated.name).toBe('Updated alarm fixture');
+    expect(arm).toHaveBeenCalledOnce();
+    expect(h.alarm.at).toBe(h.clock.now);
+    await h.engine.runDue();
+    expect((await h.op('automations.enrollment', { id, enrollmentId: queued.id })).status).toBe(
+      'completed',
+    );
+  });
+
   it('keeps the alarm on the earliest job and runs timers in due order', async () => {
     const h = createEngineHarness();
     const t1 = h.tag('Short');

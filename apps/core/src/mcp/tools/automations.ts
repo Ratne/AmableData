@@ -2,17 +2,32 @@ import {
   automationEffectSchema,
   automationGraphSchema,
   automationIdParamSchema,
+  automationSchema,
   automationSettingsSchema,
+  automationStatsSchema,
+  automationVersionSchema,
+  enrollmentSchema,
   nodeIdSchema,
+  pageOf,
   triggerApiGoalResultSchema,
   validateAutomationGraphSchema,
   validationResultSchema,
+  type StepType,
 } from '@amable/api-types';
 import { z } from 'zod';
-import type { JsonObject } from '../catalog';
+import type { CatalogOperation, JsonObject } from '../catalog';
 import { dispatch } from '../dispatch';
 import { maskCredentialText } from '../result';
-import { MAX_RESULT_CHARS, text, type McpTool } from '../tools';
+import { agentPolicy, operationDenial, riskClassFor, riskOf } from '../risk';
+import {
+  fitToolList,
+  MAX_RESULT_CHARS,
+  text,
+  toolTextFits,
+  type CuratedSpec,
+  type McpTool,
+  type ToolContext,
+} from '../tools';
 
 const validateArgs = z.union([automationIdParamSchema.strict(), validateAutomationGraphSchema]);
 const compactGraphSchema = automationGraphSchema.extend({
@@ -115,3 +130,102 @@ export function automationGoalGuidance(data: unknown): unknown {
         ],
   };
 }
+
+const publishedVersionRef = automationSchema.pick({ published_version: true });
+
+async function publishedGraph(id: string, ctx: ToolContext) {
+  const { caller } = ctx;
+  if (caller === null) return null;
+  const policy = agentPolicy(caller.auth);
+  const canRead = (op: CatalogOperation | undefined): op is CatalogOperation => {
+    if (op === undefined || !op.readOnly) return false;
+    const risk = riskOf(op.id, ctx.catalog);
+    return (
+      risk !== undefined &&
+      riskClassFor(risk, undefined) === 'read' &&
+      operationDenial(op, risk, caller.tenant.permissions, policy, 'read') === null
+    );
+  };
+  const get = ctx.catalog.byId.get('crm.get_automations_id');
+  const version = ctx.catalog.byId.get('crm.get_automations_id_versions_version_id');
+  if (!canRead(get) || !canRead(version)) return null;
+
+  const automation = await dispatch(ctx.target, get, { pathParams: { id } });
+  if (!automation.ok) return null;
+  const reference = publishedVersionRef.safeParse(automation.data);
+  if (!reference.success || reference.data.published_version === null) return null;
+  const detail = await dispatch(ctx.target, version, {
+    pathParams: { id, versionId: reference.data.published_version.id },
+  });
+  if (!detail.ok) return null;
+  const parsed = automationVersionSchema.safeParse(detail.data);
+  return parsed.success ? parsed.data.graph : null;
+}
+
+async function projectAutomationStats(
+  data: unknown,
+  _args: Record<string, unknown>,
+  ctx: ToolContext,
+) {
+  const counters = automationStatsSchema.safeParse(data);
+  if (!counters.success) return data;
+  const { nodes, ...summary } = counters.data;
+  const graph = await publishedGraph(summary.automation_id, ctx);
+  const publishedNodes = new Map(graph?.nodes.map((node) => [node.id, node]));
+  const publishedSteps = new Map<string, Map<string, StepType>>();
+  for (const node of publishedNodes.values()) {
+    if (node.type === 'sequence') {
+      publishedSteps.set(node.id, new Map(node.steps.map((step) => [step.id, step.type])));
+    }
+  }
+  const enriched = nodes.map((counter) => {
+    const node = publishedNodes.get(counter.node_id);
+    return {
+      ...counter,
+      node_label: node === undefined || node.type === 'note' ? null : (node.label ?? null),
+      step_type:
+        counter.step_id === null
+          ? null
+          : (publishedSteps.get(counter.node_id)?.get(counter.step_id) ?? null),
+    };
+  });
+  const output = { ...summary, nodes: enriched };
+  if (maskCredentialText(JSON.stringify(output)).length <= MAX_RESULT_CHARS) return output;
+  enriched.sort((a, b) => b.errors - a.errors || b.active - a.active);
+  return fitToolList(output, 'nodes');
+}
+
+const enrollmentPage = pageOf(enrollmentSchema).loose();
+
+function projectAutomationEnrollments(data: unknown): unknown {
+  if (toolTextFits(data)) return data;
+  const page = enrollmentPage.safeParse(data);
+  if (!page.success) return data;
+  const enrollments = page.data.data.map(({ positions, ...enrollment }) => ({
+    ...enrollment,
+    positions_omitted: positions.length,
+  }));
+  return {
+    ...page.data,
+    data: enrollments,
+    positions_omitted: enrollments.reduce((total, row) => total + row.positions_omitted, 0),
+    note: 'Read omitted positions and the execution log with call_operation: crm.get_automations_id_enrollments_enrollment_id.',
+  };
+}
+
+export const automationMonitoringSpecs = [
+  {
+    name: 'list_automation_enrollments',
+    operation: 'GET /automations/{id}/enrollments',
+    title: 'List automation enrollments',
+    hint: 'Filter by status, node_id or contact_id. Use scope: visited to find enrollments that left a node. Read execution logs and email delivery outcomes with call_operation: crm.get_automations_id_enrollments_enrollment_id and email.get_contacts_id_emails.',
+    mapOutput: projectAutomationEnrollments,
+  },
+  {
+    name: 'get_automation_stats',
+    operation: 'GET /automations/{id}/stats',
+    title: 'Read automation statistics',
+    hint: 'Counts with labels and step types from the current published version when available. Large results prioritize errors and active positions, retain enrollment totals, and report omitted rows in nodes_omitted.',
+    mapOutput: projectAutomationStats,
+  },
+] satisfies readonly CuratedSpec[];

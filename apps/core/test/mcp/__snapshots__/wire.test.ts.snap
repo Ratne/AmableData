@@ -981,6 +981,28 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "731b95185efc90fdd628442680ab267d03762816f650915f282591614ff1e02a",
     "name": "update_booking_event_type",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List automation enrollments",
+    },
+    "inputSchemaSha256": "b12b623323ddee5e4b3dccf05cd4a8569f1d5c89c06ddf982cdc333338a8735a",
+    "name": "list_automation_enrollments",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Read automation statistics",
+    },
+    "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
+    "name": "get_automation_stats",
+  },
 ]
 `;
 

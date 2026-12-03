@@ -125,13 +125,24 @@ export type AutomationOpName = keyof AutomationOps;
 export type AutomationOpInput<K extends AutomationOpName> = Parameters<AutomationOps[K]>[2];
 export type AutomationOpOutput<K extends AutomationOpName> = Awaited<ReturnType<AutomationOps[K]>>;
 
+const operationsWithoutArm = new Set<AutomationOpName>([
+  'automations.validate',
+  'automations.validateCandidate',
+  'automations.get',
+  'automations.stats',
+  'automations.enrollments',
+  'automations.enrollment',
+  'automations.versions',
+  'automations.version',
+]);
+
 function isAutomationOp(op: string): op is AutomationOpName {
   return Object.hasOwn(automationOps, op);
 }
 
 /**
  * Runs one operation: the synchronous part inside one SQLite transaction
- * (async operations open their own), then re-arms the scheduler. Domain errors
+ * (async operations open their own), then re-arms the scheduler when required. Domain errors
  * become `{ ok: false }` results; anything else surfaces as a 500.
  */
 export async function runAutomationOp(
@@ -154,7 +165,7 @@ export async function runAutomationOp(
   ) => unknown;
   try {
     const value = await db.transaction(() => fn(engine, actor, input));
-    if (op !== 'automations.validate' && op !== 'automations.validateCandidate') await engine.arm();
+    if (!operationsWithoutArm.has(op)) await engine.arm();
     return { ok: true, value };
   } catch (error) {
     if (error instanceof CrmError) return { ok: false, error: error.toShape() };

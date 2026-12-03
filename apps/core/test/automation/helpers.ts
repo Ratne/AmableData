@@ -223,6 +223,7 @@ export function createEngineHarness(
 export function fakeEngineNamespace(
   tenantDbs: Env['TENANT_DB'],
   clock: { now: number },
+  onEngine?: (engine: AutomationEngine, tenantId: string) => void,
 ): Env['ENGINE'] {
   const engines = new Map<string, { db: SqlDb; engine: AutomationEngine }>();
   const nextId = monotonicFactory();
@@ -251,6 +252,7 @@ export function fakeEngineNamespace(
         });
         entry = { db, engine };
         engines.set(id, entry);
+        onEngine?.(engine, id);
       }
       const current = entry;
       return {
@@ -289,7 +291,7 @@ export const goal = (
   ...extra,
 });
 
-export const seq = (id: string, steps: Step[]): GraphNode => ({
+export const seq = (id: string, steps: Step[]): Extract<GraphNode, { type: 'sequence' }> => ({
   id,
   type: 'sequence',
   position: pos(),

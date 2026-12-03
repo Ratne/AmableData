@@ -23,7 +23,7 @@ import {
   validateBroadcastSpec,
 } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
-import { automationGoalGuidance, validateAutomationTool } from './tools/automations';
+import { automationGoalGuidance, automationMonitoringSpecs, validateAutomationTool } from './tools/automations';
 import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
@@ -83,6 +83,10 @@ function serializeToolText(value: unknown): string {
   return maskCredentialText(typeof value === 'string' ? value : JSON.stringify(value));
 }
 
+export function toolTextFits(value: unknown): boolean {
+  return serializeToolText(value).length <= MAX_RESULT_CHARS;
+}
+
 export function text(value: unknown, isError = false): ToolResult {
   const serialized = serializeToolText(value);
   if (serialized.length <= MAX_RESULT_CHARS)
@@ -96,10 +100,10 @@ export function text(value: unknown, isError = false): ToolResult {
   return { content: [{ type: 'text', text: preview }], isError };
 }
 
-export function fitToolList(value: unknown, key: 'checks' | 'warnings'): unknown {
+export function fitToolList(value: unknown, key: 'checks' | 'warnings' | 'nodes'): unknown {
   if (typeof value !== 'object' || value === null) return value;
   const items = (value as Record<string, unknown>)[key];
-  if (!Array.isArray(items) || items.length === 0 || serializeToolText(value).length <= MAX_RESULT_CHARS) {
+  if (!Array.isArray(items) || items.length === 0 || toolTextFits(value)) {
     return value;
   }
   const withItems = (count: number) => ({
@@ -112,7 +116,7 @@ export function fitToolList(value: unknown, key: 'checks' | 'warnings'): unknown
   let high = items.length - 1;
   while (low < high) {
     const count = Math.ceil((low + high) / 2);
-    if (serializeToolText(withItems(count)).length <= MAX_RESULT_CHARS) low = count;
+    if (toolTextFits(withItems(count))) low = count;
     else high = count - 1;
   }
   return withItems(low);
@@ -195,7 +199,7 @@ export async function runOperation(
   if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) {
-    const projected = project === undefined ? data : project(data);
+    const projected = project === undefined ? data : await project(data);
     const output = text(
       (op.id === 'email.get_broadcasts_id_estimate' ? fitToolList(projected, 'checks') : projected) ??
         { ok: true, status: result.status },
@@ -1139,6 +1143,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     sendTestEmailTool,
     ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
     ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
+    ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
   ];
   cachedTools = { catalog, tools };
   return tools;

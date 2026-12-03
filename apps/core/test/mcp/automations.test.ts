@@ -1,7 +1,16 @@
-import { validationResultSchema } from '@amable/api-types';
-import { beforeAll, expect, it } from 'vitest';
+import {
+  enrollmentSchema,
+  pageOf,
+  publishResultSchema,
+  validationResultSchema,
+} from '@amable/api-types';
+import type { Permission } from '@amable/core';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { z } from 'zod';
+import type { AutomationEngine } from '../../src/automation/engine';
+import { catalog } from '../../src/mcp/catalog';
 import { maskCredentialText } from '../../src/mcp/result';
-import { MAX_RESULT_CHARS } from '../../src/mcp/tools';
+import { buildTools, MAX_RESULT_CHARS, type ToolContext } from '../../src/mcp/tools';
 import { fakeEngineNamespace, edge, goal, graph, seq } from '../automation/helpers';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import {
@@ -20,11 +29,14 @@ const BASE = '/api/v2/t/acme';
 let h: Harness;
 let owner: TestClient;
 let key: string;
+let engine: AutomationEngine;
 
 beforeAll(async () => {
   h = await createHarness();
   h.env.TENANT_DB = fakeTenantDbNamespace();
-  h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
+  h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock, (instance) => {
+    engine = instance;
+  });
   const tenant = await seedTenant(h, 'acme');
   const user = await seedUser(h, { email: 'automation-owner@example.test' });
   await addMember(h, user.id, tenant.id, 'owner');
@@ -227,3 +239,311 @@ it('explains empty goal matches and denies both immediate-start tools without ou
     await Promise.all([allowed.client.close(), denied.client.close()]);
   }
 });
+
+it('finds and diagnoses a failed enrollment with metadata from the published graph', async () => {
+  const draft = graph(
+    [
+      goal('g', [{ type: 'api', call_name: 'failure-fixture' }]),
+      {
+        ...seq('s', [
+          {
+            id: 'order',
+            type: 'create_order',
+            items: [{ product_id: 'missing-product', quantity: 1 }],
+          },
+        ]),
+        label: 'Published fixture',
+      },
+    ],
+    [edge('g', 's')],
+  );
+  const created = await owner.post(`${BASE}/automations`, {
+    name: 'Failure fixture',
+    graph: draft,
+  });
+  expect(created.status).toBe(201);
+  const id = String(created.body['id']);
+  const published = await owner.post(`${BASE}/automations/${id}/publish`);
+  expect(published.status).toBe(200);
+  const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Fixture' });
+  const enrollment = await owner.post(`${BASE}/automations/${id}/enrollments`, {
+    contact_id: contact.body['id'],
+    node_id: 's',
+  });
+  expect(enrollment.status).toBe(201);
+  await engine.runDue();
+  const replacement = {
+    ...draft,
+    nodes: draft.nodes.map((node) =>
+      node.id === 's' ? { ...seq('s', [{ id: 'end', type: 'end' }]), label: 'New draft' } : node,
+    ),
+  };
+  expect(
+    (
+      await owner.request('PUT', `${BASE}/automations/${id}/draft`, {
+        revision: 1,
+        graph: replacement,
+      })
+    ).status,
+  ).toBe(200);
+  const repairKey = await owner.post('/api/t/acme/api-keys', {
+    name: 'Repair fixture',
+    scopes: ['automations:read', 'automations:write', 'automations:publish'],
+  });
+  expect(repairKey.status).toBe(201);
+  const { client, connect } = mcpClient(h, String(repairKey.body['key']), '2026');
+  try {
+    await connect();
+    const call = async (name: string, args: Record<string, unknown>) => {
+      const result = await client.callTool({ name, arguments: args });
+      expect(result.isError).toBe(false);
+      if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
+        throw new Error('Expected tool text');
+      return JSON.parse(result.content[0]['text']) as Record<string, unknown>;
+    };
+    const stats = await call('get_automation_stats', { id });
+    expect(stats['nodes']).toContainEqual(
+      expect.objectContaining({
+        node_id: 's',
+        step_id: 'order',
+        node_label: 'Published fixture',
+        step_type: 'create_order',
+        errors: 1,
+      }),
+    );
+    const list = await call('list_automation_enrollments', {
+      id,
+      status: 'failed',
+      node_id: 's',
+      scope: 'visited',
+      contact_id: contact.body['id'],
+    });
+    expect(list['data']).toEqual([
+      expect.objectContaining({ id: enrollment.body['id'], status: 'failed' }),
+    ]);
+    const details = await call('call_operation', {
+      id: 'crm.get_automations_id_enrollments_enrollment_id',
+      path_params: { id, enrollmentId: enrollment.body['id'] },
+    });
+    expect(details['log']).toContainEqual(
+      expect.objectContaining({ kind: 'step_failed', step_id: 'order' }),
+    );
+    await call('call_operation', {
+      id: 'crm.post_automations_id_publish',
+      path_params: { id },
+    });
+    const repaired = await call('enroll_in_automation', {
+      id,
+      contact_id: contact.body['id'],
+      node_id: 's',
+    });
+    await engine.runDue();
+    const completed = await call('list_automation_enrollments', {
+      id,
+      status: 'completed',
+      contact_id: contact.body['id'],
+    });
+    expect(completed['data']).toEqual([
+      expect.objectContaining({ id: repaired['id'], status: 'completed' }),
+    ]);
+  } finally {
+    await client.close();
+  }
+});
+
+it('keeps the enrollments and REST cursor when positions exceed the tool budget', async () => {
+  const sequences = Array.from({ length: 300 }, (_, i) =>
+    seq(`fixture-enrollment-sequence-${i}`, [{ id: `fixture-end-step-${i}`, type: 'end' }]),
+  );
+  const draft = graph(
+    [goal('entry', [{ type: 'api', call_name: 'enrollment-budget-fixture' }]), ...sequences],
+    sequences.map(({ id }) => edge('entry', id)),
+  );
+  const created = await owner.post(`${BASE}/automations`, {
+    name: 'Enrollment budget fixture',
+    graph: draft,
+  });
+  expect(created.status).toBe(201);
+  const id = String(created.body['id']);
+  const path = `${BASE}/automations/${id}/enrollments`;
+  expect((await owner.post(`${BASE}/automations/${id}/publish`)).status).toBe(200);
+  for (let i = 0; i < 3; i++) {
+    const contact = await owner.post(`${BASE}/contacts`, {
+      given_name: `Enrollment budget fixture ${i}`,
+    });
+    expect(contact.status).toBe(201);
+    expect(
+      (await owner.post(path, { contact_id: contact.body['id'], node_id: 'entry' })).status,
+    ).toBe(201);
+  }
+
+  const readRest = async (query: string) => {
+    const response = await owner.get(`${path}?${query}`);
+    expect(response.status).toBe(200);
+    return pageOf(enrollmentSchema).parse(response.body);
+  };
+  const small = await readRest('limit=1');
+  const wide = await readRest('limit=2');
+  expect(JSON.stringify(small).length).toBeLessThan(MAX_RESULT_CHARS);
+  expect(JSON.stringify(wide).length).toBeGreaterThan(MAX_RESULT_CHARS);
+  expect(wide.data.map(({ positions }) => positions.length)).toEqual([300, 300]);
+
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    const list = async (limit: number, cursor?: string) => {
+      const result = await client.callTool({
+        name: 'list_automation_enrollments',
+        arguments: { id, limit, ...(cursor === undefined ? {} : { cursor }) },
+      });
+      expect(result.isError).toBe(false);
+      if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
+        throw new Error('Expected tool text');
+      const output = result.content[0]['text'];
+      expect(output.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+      return JSON.parse(output) as Record<string, unknown>;
+    };
+    expect(await list(1)).toEqual(small);
+    const compact = await list(2);
+    expect(compact['next_cursor']).toEqual(wide.next_cursor);
+    expect(compact['data']).toEqual(
+      wide.data.map(({ positions, ...enrollment }) => ({
+        ...enrollment,
+        positions_omitted: positions.length,
+      })),
+    );
+    expect(compact['positions_omitted']).toBe(600);
+    expect(compact['note']).toContain('crm.get_automations_id_enrollments_enrollment_id');
+
+    const cursor = z.string().parse(compact['next_cursor']);
+    const next = await readRest(`limit=2&cursor=${encodeURIComponent(cursor)}`);
+    expect(next.data).toHaveLength(1);
+    expect(next.next_cursor).toBeNull();
+    expect(await list(2, cursor)).toEqual(next);
+  } finally {
+    await client.close();
+  }
+});
+
+it('keeps enrollment totals and reports omitted counters for a large published graph', async () => {
+  const syntheticCredential = ['whsec', 'fixturexyz'].join('_');
+  const sequences = Array.from({ length: 14 }, (_, j) => ({
+    ...seq(
+      'large-sequence-' + j,
+      Array.from({ length: 100 }, (_, i) => ({ id: 'step-' + (j * 100 + i), type: 'end' })),
+    ),
+    label: j === 0 ? 'Fixture' : syntheticCredential,
+  }));
+  const draft = graph(
+    [goal('entry', [{ type: 'api', call_name: 'stats-fixture' }]), ...sequences],
+    sequences.map(({ id }) => edge('entry', id)),
+  );
+  const created = await owner.post(`${BASE}/automations`, {
+    name: 'Large published fixture',
+    graph: draft,
+  });
+  expect(created.status).toBe(201);
+  const id = String(created.body['id']);
+  const published = await owner.post(`${BASE}/automations/${id}/publish`);
+  expect(published.status).toBe(200);
+  const { version } = publishResultSchema.parse(published.body);
+  const raw = await owner.get(`${BASE}/automations/${id}/stats`);
+  expect(raw.status).toBe(200);
+  expect(JSON.stringify(raw.body).length).toBeGreaterThan(MAX_RESULT_CHARS);
+  const { client, connect } = mcpClient(h, key, '2026');
+  const get = vi.spyOn(engine, 'getAutomation');
+  const getVersion = vi.spyOn(engine, 'getVersion');
+  const arm = vi.spyOn(engine, 'arm');
+  try {
+    await connect();
+    const result = await client.callTool({ name: 'get_automation_stats', arguments: { id } });
+    expect(result.isError).toBe(false);
+    if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
+      throw new Error('Expected tool text');
+    const output = result.content[0]['text'];
+    expect(output.length).toBeLessThanOrEqual(MAX_RESULT_CHARS);
+    expect(output).not.toContain(syntheticCredential);
+    expect(output).toContain('[hidden: read it in the web app]');
+    const parsed = JSON.parse(output);
+    expect(parsed.enrollments).toEqual({ active: 0, completed: 0, removed: 0, failed: 0 });
+    expect(parsed.nodes_omitted).toBeGreaterThan(0);
+    expect(parsed.nodes.length + parsed.nodes_omitted).toBe(1415);
+    expect(parsed.nodes).toContainEqual(
+      expect.objectContaining({ step_type: 'end', node_label: 'Fixture' }),
+    );
+    expect(get).toHaveBeenCalledExactlyOnceWith({ id });
+    expect(getVersion).toHaveBeenCalledExactlyOnceWith({ id, versionId: version.id });
+    expect(arm).not.toHaveBeenCalled();
+  } finally {
+    arm.mockRestore();
+    getVersion.mockRestore();
+    get.mockRestore();
+    await client.close();
+  }
+});
+
+it.each(['crm.get_automations_id', 'crm.get_automations_id_versions_version_id'])(
+  'returns counters without fetching graph metadata when %s is unavailable to the caller',
+  async (deniedOperation) => {
+    const registry = catalog();
+    const byId = new Map(registry.byId);
+    const operation = byId.get(deniedOperation)!;
+    byId.set(deniedOperation, { ...operation, permission: 'users:manage' });
+    const permissions = new Set<Permission>(['automations:read']);
+    const automationId = 'fixture';
+    const stats = {
+      automation_id: automationId,
+      enrollments: { active: 0, completed: 0, removed: 0, failed: 0 },
+      nodes: [
+        { node_id: 'sequence', step_id: 'step', active: 0, entered: 0, completed: 0, errors: 0 },
+      ],
+    };
+    const reads: string[] = [];
+    const ctx: ToolContext = {
+      catalog: { ...registry, byId },
+      caller: {
+        auth: {
+          kind: 'session',
+          apiKey: null,
+          user: {
+            id: 'fixture',
+            email: 'fixture@example.test',
+            name: null,
+            locale: 'en',
+            theme: 'system',
+            lastTenantId: null,
+          },
+          session: { publicId: 'fixture', hash: 'fixture', stepUpAt: null },
+        },
+        tenant: {
+          tenant: { id: 'fixture', slug: 'acme', name: 'Fixture' },
+          role: 'viewer',
+          mcpDisabledAt: null,
+          permissions,
+          can: (permission) => permissions.has(permission),
+        },
+      },
+      target: {
+        origin: 'https://mcp.example.test',
+        authorization: '',
+        slug: 'acme',
+        requestId: null,
+        async fetcher(request) {
+          reads.push(new URL(request.url).pathname);
+          return Response.json(stats);
+        },
+      },
+      edgeOrigin: 'https://mcp.example.test',
+    };
+    const tool = buildTools(ctx.catalog).find(
+      (candidate) => candidate.definition.name === 'get_automation_stats',
+    )!;
+    const result = await tool.run({ id: automationId }, ctx);
+    expect(result.isError).toBe(false);
+    expect(reads).toEqual([`/api/v2/t/acme/automations/${automationId}/stats`]);
+    expect(JSON.parse(result.content[0]!.text)).toEqual({
+      ...stats,
+      nodes: [{ ...stats.nodes[0], node_label: null, step_type: null }],
+    });
+  },
+);
