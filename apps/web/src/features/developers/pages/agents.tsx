@@ -1,3 +1,4 @@
+import type { Role } from '@amable/core';
 import { DashboardButton, PageBody, PageToolbar, usePageChrome } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@amable/ui/ui/card';
@@ -15,6 +16,7 @@ import { agentErrorKey, agentKeyStatus, enabledClasses, serverAddress } from '..
 import { devKeys, useDevelopersApi, type ApiKey } from '../api';
 import { Pill, SecretReveal } from '../components';
 import { AgentKeyWizard } from '../agent-key-wizard';
+import { AgentKeyDetail, describePreset } from '../agent-key-detail';
 import { AgentConfiguration, AgentConnectionTest } from '../agent-connection';
 
 const columns = [
@@ -52,7 +54,9 @@ export function AgentsPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const rows = keys.data?.apiKeys.filter((key) => key.kind === 'agent') ?? [];
   const selected = rows.find((key) => key.id === selectedId);
-  const names = new Map(members.data?.members.map((m) => [m.userId, m.name ?? m.email]));
+  const creators = new Map(
+    members.data?.members.map((m) => [m.userId, { name: m.name ?? m.email, role: m.role }]),
+  );
   const address = serverAddress(window.location.origin, slug);
   usePageChrome({
     title: created ? t('dev.agents.created.title') : (selected?.name ?? t('dev.agents.title')),
@@ -115,15 +119,13 @@ export function AgentsPage() {
                 <AgentConnectionTest address={address} secret={created.key} />
               </>
             ) : selected ? (
-              <>
-                <Card>
-                  <CardHeader>
-                    <CardTitle>{selected.name}</CardTitle>
-                  </CardHeader>
-                  {selected.description && <CardContent>{selected.description}</CardContent>}
-                </Card>
-                <AgentConfiguration address={address} />
-              </>
+              <AgentKeyDetail
+                key={selected.id}
+                agentKey={selected}
+                address={address}
+                permissions={permissions}
+                creator={selected.createdBy === null ? undefined : creators.get(selected.createdBy)}
+              />
             ) : (
               <>
                 <Card>
@@ -167,7 +169,7 @@ export function AgentsPage() {
                     ) : (
                       <AgentTable
                         rows={rows.filter((key) => showRevoked || key.status !== 'revoked')}
-                        names={names}
+                        creators={creators}
                         onSelect={setSelectedId}
                       />
                     )}
@@ -184,11 +186,11 @@ export function AgentsPage() {
 
 function AgentTable({
   rows,
-  names,
+  creators,
   onSelect,
 }: {
   rows: ApiKey[];
-  names: Map<string, string>;
+  creators: Map<string, { name: string; role: Role }>;
   onSelect: (id: string) => void;
 }) {
   const { t, locale } = useI18n();
@@ -204,6 +206,7 @@ function AgentTable({
       <TableBody className="max-lg:block">
         {rows.map((key) => {
           const status = agentKeyStatus(key);
+          const creator = key.createdBy === null ? undefined : creators.get(key.createdBy);
           const cells: ReactNode[] = [
             <div className="min-w-0">
               <button
@@ -221,7 +224,7 @@ function AgentTable({
               )}
             </div>,
             <div>
-              {t('agentPreset.custom.label')}
+              {t(`agentPreset.${describePreset(key, creator?.role)}.label`)}
               <p className="text-xs text-muted-foreground">
                 {t('dev.apiKeys.scopeCount', { count: key.scopes.length })}
               </p>
@@ -240,7 +243,7 @@ function AgentTable({
             </Pill>,
             key.expiresAt === null ? t('dev.never') : formatDate(locale, key.expiresAt),
             key.lastUsedAt === null ? t('dev.never') : formatDateTime(locale, key.lastUsedAt),
-            (key.createdBy === null ? null : names.get(key.createdBy)) ?? '–',
+            creator?.name ?? '–',
           ];
           return (
             <TableRow

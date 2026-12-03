@@ -254,6 +254,23 @@ export const developersEn = {
   'dev.agents.configuration.test': 'Test connection',
   'dev.agents.configuration.connected': 'Connected, {count} tools available.',
   'dev.agents.error.connection': 'The connection failed. Check whether the key is active and try again.',
+  'dev.agents.detail.summary': 'Summary',
+  'dev.agents.detail.permissions': 'Permissions',
+  'dev.agents.detail.activity': 'Activity',
+  'dev.agents.detail.configuration': 'Configuration',
+  'dev.agents.detail.classHeading': 'Classes and permissions',
+  'dev.agents.detail.byPermissions': 'Based on permissions',
+  'dev.agents.detail.allowed': 'Allowed',
+  'dev.agents.detail.denied': 'Denied',
+  'dev.agents.detail.confirm': 'Requires confirmation',
+  'dev.agents.detail.inactive': 'The creator no longer belongs to the workspace. Create a new key to reconnect the agent.',
+  'dev.agents.edit.title': 'Edit agent key',
+  'dev.agents.edit.open': 'Edit',
+  'dev.agents.edit.saved': 'Agent key updated',
+  'dev.agents.revoke.title': 'Revoke this key?',
+  'dev.agents.revoke.body': 'Agents using this key will lose access.',
+  'dev.agents.revoke.action': 'Revoke key',
+  'dev.agents.revoke.done': 'Agent key revoked',
 } as const;
 
 export type DevelopersMessageKey = keyof typeof developersEn;
