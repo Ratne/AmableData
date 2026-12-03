@@ -23,6 +23,17 @@ export function findAutomationTemplateUsage(c: Context<AppEnv>, templateId: stri
   return callEngine(c, 'automations.templateUsage', { templateId });
 }
 
+export function findAutomationUsageForTemplates(
+  c: Context<AppEnv>,
+  templateIds: readonly string[],
+  snippetKey?: string,
+) {
+  return callEngine(c, 'automations.templatesUsage', {
+    templateIds,
+    ...(snippetKey === undefined ? {} : { snippetKey }),
+  });
+}
+
 type ReferenceKind = V2ExternalReferenceKind | CrmReferenceKind;
 type V2ExternalReferenceKind = 'site' | 'user' | 'email_template';
 type AddReference = (kind: ReferenceKind, id: string | undefined, field: string) => void;

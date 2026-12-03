@@ -33,7 +33,7 @@ export interface CompiledContent {
 
 const SNIPPET_RE = /snippets\.([a-z][a-z0-9_]{0,62})/g;
 
-function snippetKeysOf(compiled: CompiledEmail): string[] {
+export function snippetKeysOf(compiled: CompiledEmail): string[] {
   const keys = new Set<string>();
   for (const source of [compiled.htmlTemplate, compiled.textTemplate, compiled.subjectTemplate]) {
     for (const match of source.matchAll(SNIPPET_RE)) if (match[1] !== undefined) keys.add(match[1]);

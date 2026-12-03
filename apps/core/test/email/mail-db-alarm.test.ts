@@ -12,7 +12,7 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-it('leaves the alarm unchanged when checking template references', async () => {
+it('leaves the alarm unchanged when checking template and snippet references', async () => {
   const db = new DatabaseSync(':memory:');
   let ready: Promise<unknown> | undefined;
   let alarm: number | null = null;
@@ -60,19 +60,41 @@ it('leaves the alarm unchanged when checking template references', async () => {
     expect(template).toMatchObject({ ok: true, value: { id: expect.any(String) } });
     if (!template.ok) throw new Error('Failed to create a template fixture');
     const { id } = template.value as { id: string };
+    const snippet = await mail.mail('t_acme', 'snippets.create', {
+      key: 'alarm_fixture',
+      name: 'Alarm snippet',
+      body: 'Fixture',
+    });
+    if (!snippet.ok) throw new Error('Failed to create a snippet fixture');
+    const snippetId = (snippet.value as { id: string }).id;
+
     db.prepare(
       'INSERT INTO mail_outbox (id, type, payload, actor_type, occurred_at) VALUES (?, ?, ?, ?, ?)',
     ).run('fixture-event', 'email.sent', '{}', 'system', Date.now());
 
-    expect(await mail.mail('t_acme', 'templates.existing', { ids: [id] })).toEqual({
-      ok: true,
-      value: [id],
-    });
-    expect(setAlarm).not.toHaveBeenCalled();
+    const references = [
+      { op: 'templates.existing', input: { ids: [id] }, expected: [id] },
+      {
+        op: 'templates.getWithUsage',
+        input: { id },
+        expected: expect.objectContaining({ id, used_by: { broadcasts: [] } }),
+      },
+      {
+        op: 'snippets.getWithUsage',
+        input: { id: snippetId },
+        expected: expect.objectContaining({ id: snippetId, used_by: { broadcasts: [], templates: [] } }),
+      },
+    ];
+    for (const { op, input, expected } of references) {
+      expect(await mail.mail('t_acme', op, input)).toEqual({ ok: true, value: expected });
+      expect(setAlarm).not.toHaveBeenCalled();
+    }
     alarm = Date.now() + 60_000;
     const existing = alarm;
-    await mail.mail('t_acme', 'templates.existing', { ids: [id] });
-    expect(alarm).toBe(existing);
+    for (const { op, input } of references) {
+      await mail.mail('t_acme', op, input);
+      expect(alarm).toBe(existing);
+    }
 
     await mail.mail('t_acme', 'templates.update', { id, data: { name: 'Updated fixture' } });
     expect(setAlarm).toHaveBeenCalledTimes(1);

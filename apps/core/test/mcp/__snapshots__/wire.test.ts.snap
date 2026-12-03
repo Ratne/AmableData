@@ -747,7 +747,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Get an email template",
     },
-    "inputSchemaSha256": "2a1d944d71409082cf50b76f36913a508d338c4ad51defbe7a3f5556cf6eb0ee",
+    "inputSchemaSha256": "8d0a16bf9bf9f0fefbc1b21d51f8aa58de211f2efb90ba5ceca56b29904d3b34",
     "name": "get_email_template",
   },
   {
@@ -769,7 +769,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Update an email template",
     },
-    "inputSchemaSha256": "5971d3c11c5913cfadf301c2379e1279ebbd816f61437d0acff31d31f44cb565",
+    "inputSchemaSha256": "6a491af84f351d75e1bd9de17c066b0b7dd557a29ed01e89c260f294efb32d62",
     "name": "update_email_template",
   },
   {

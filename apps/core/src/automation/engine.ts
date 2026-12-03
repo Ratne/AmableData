@@ -40,6 +40,7 @@ import { isMaskedCredentialValue } from '../mcp/result';
 import { chunks, first, placeholders, type SqlDb } from '../crm/db/sql';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { decodeCursor, encodeCursor, parseJson, toIso } from '../crm/util';
+import { snippetMatcher } from '../email/usage';
 import { createFolderStore, type FolderStore } from '../folders/store';
 import { countContactEnrollments, listContactEnrollments } from './contact-enrollments';
 import { automationEffects, requirePublishEffects, type PublishPolicy } from './effects';
@@ -258,23 +259,77 @@ export class AutomationEngine implements StepHost {
   }
 
   templateUsage({ templateId }: { templateId: string }): { automation_id: string; name: string }[] {
-    return this.db.all(
-      `WITH in_use AS (
-         SELECT a.id AS automation_id, a.published_version_id AS version_id
-         FROM eng_automations a WHERE a.status = 'active' AND a.deleted_at IS NULL
-         UNION
-         SELECT e.automation_id, e.version_id FROM eng_enrollments e WHERE e.status = 'active'
-       )
-       SELECT DISTINCT a.id AS automation_id, a.name
-       FROM in_use u JOIN eng_automations a ON a.id = u.automation_id
-       JOIN eng_versions v ON v.id = u.version_id
-       WHERE a.deleted_at IS NULL AND EXISTS (
-         SELECT 1 FROM json_each(v.graph, '$.nodes') n, json_each(n.value, '$.steps') s
-         WHERE json_extract(n.value, '$.type') = 'sequence'
-           AND json_extract(s.value, '$.type') = 'send_email'
-           AND json_extract(s.value, '$.template_id') = ?
-       ) ORDER BY a.id`,
-      templateId,
+    return this.templatesUsage({ templateIds: [templateId] });
+  }
+
+  templatesUsage({
+    templateIds,
+    snippetKey,
+  }: {
+    templateIds: readonly string[];
+    snippetKey?: string;
+  }): { automation_id: string; name: string }[] {
+    const activeVersions = `WITH in_use AS (
+       SELECT a.id AS automation_id, a.published_version_id AS version_id
+       FROM eng_automations a WHERE a.status = 'active' AND a.deleted_at IS NULL
+       UNION
+       SELECT e.automation_id, e.version_id FROM eng_enrollments e WHERE e.status = 'active'
+     )`;
+    const versionRows = `FROM in_use u JOIN eng_automations a ON a.id = u.automation_id
+       JOIN eng_versions v ON v.id = u.version_id`;
+    const steps = "json_each(v.graph, '$.nodes') n, json_each(n.value, '$.steps') s";
+    const emailStep = `json_extract(n.value, '$.type') = 'sequence'
+       AND json_extract(s.value, '$.type') = 'send_email'`;
+    type Usage = { automation_id: string; name: string };
+    const uses = new Map(
+      this.db.all<Usage>(
+        `${activeVersions}
+         SELECT DISTINCT a.id AS automation_id, a.name ${versionRows}
+          WHERE a.deleted_at IS NULL AND EXISTS (
+            SELECT 1 FROM ${steps}
+             WHERE ${emailStep}
+               AND json_extract(s.value, '$.template_id') IN (SELECT value FROM json_each(?))
+          ) ORDER BY a.id`,
+        JSON.stringify(templateIds),
+      ).map((use) => [use.automation_id, use]),
+    );
+    if (snippetKey !== undefined) {
+      const path = `snippets.${snippetKey}`;
+      const pageSize = 16;
+      let after: [string, string, number, number] = ['', '', -1, -1];
+      type Source = Usage & {
+        version_id: string;
+        node_index: number;
+        step_index: number;
+        subject: string;
+        body: string;
+      };
+      for (;;) {
+        const rows = this.db.all<Source>(
+          `${activeVersions}
+           SELECT a.id AS automation_id, a.name, v.id AS version_id, n.key AS node_index,
+             s.key AS step_index, COALESCE(json_extract(s.value, '$.subject'), '') AS subject,
+             COALESCE(json_extract(s.value, '$.body'), '{"type":"doc"}') AS body
+             ${versionRows}, ${steps}
+            WHERE a.deleted_at IS NULL AND ${emailStep}
+              AND (a.id, v.id, n.key, s.key) > (?, ?, ?, ?)
+              AND (instr(json_extract(s.value, '$.subject'), ?) > 0
+                OR instr(json_extract(s.value, '$.body'), ?) > 0)
+            ORDER BY a.id, v.id, n.key, s.key LIMIT ?`,
+          ...after, path, path, pageSize,
+        );
+        for (const { automation_id, name, body, subject } of rows) {
+          if (!uses.has(automation_id) && snippetMatcher({ body, subject }, snippetKey)?.(subject)) {
+            uses.set(automation_id, { automation_id, name });
+          }
+        }
+        if (rows.length < pageSize) break;
+        const last = rows[rows.length - 1]!;
+        after = [last.automation_id, last.version_id, last.node_index, last.step_index];
+      }
+    }
+    return [...uses.values()].sort(({ automation_id: a }, { automation_id: b }) =>
+      a < b ? -1 : a > b ? 1 : 0,
     );
   }
 

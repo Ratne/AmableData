@@ -1,4 +1,5 @@
 import { z, type OpenAPIHono } from '@hono/zod-openapi';
+import type { Context } from 'hono';
 import {
   addSuppressionSchema,
   createEmailTemplateSchema,
@@ -9,6 +10,8 @@ import {
   emailSettingsSchema,
   emailTemplatePageSchema,
   emailTemplateSchema,
+  getEmailTemplateResponseSchema,
+  getSnippetResponseSchema,
   idParamSchema,
   listSuppressionsQuerySchema,
   pageQuerySchema,
@@ -26,13 +29,80 @@ import {
   updateEmailTemplateSchema,
   updateSnippetSchema,
 } from '@amable/api-types';
+import { findAutomationTemplateUsage, findAutomationUsageForTemplates } from '../automation/references';
 import { crmRoute, json, jsonBody } from '../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
-import { audit, getAuth, type AppEnv } from '../middleware';
+import { audit, getAuth, getTenant, type AppEnv } from '../middleware';
 import { callMail } from './http';
 import { hideRenderedEmailSubject } from './subject-visibility';
 import { emailPreviewContext } from './liquid-api';
 import { sendTestEmail } from './test-send';
+
+async function visibleAutomationUsage(
+  c: Context<AppEnv>,
+  templateIds: readonly string[],
+  snippetKey?: string,
+) {
+  if (!getTenant(c).permissions.has('automations:read')) return {};
+  const automations = snippetKey === undefined
+    ? await findAutomationTemplateUsage(c, templateIds[0]!)
+    : await findAutomationUsageForTemplates(c, templateIds, snippetKey);
+  return { automations };
+}
+
+const conflictUsage = getSnippetResponseSchema.shape.used_by.partial();
+const usageConflictResponse = json(
+  z.object({
+    error: z.enum(['in_use', 'usage_unverified']),
+    message: z.string(),
+    used_by: conflictUsage,
+  }),
+  'Active usage or queue usage could not be ruled out',
+);
+type KnownEmailUsage = z.infer<typeof conflictUsage>;
+
+async function unusedEmailIssue(
+  c: Context<AppEnv>,
+  mail: Pick<KnownEmailUsage, 'broadcasts' | 'templates'>,
+  findAutomations: () => Promise<NonNullable<KnownEmailUsage['automations']>>,
+) {
+  const permissions = getTenant(c).permissions;
+  const usedBy: KnownEmailUsage = permissions.has('broadcasts:read') ? { ...mail } : {};
+  if (permissions.has('automations:read')) {
+    try {
+      usedBy.automations = await findAutomations();
+    } catch {
+      // An unavailable usage store cannot authorize a guarded edit.
+    }
+  }
+  if (Object.values(usedBy).some((uses) => uses.length > 0)) {
+    return {
+      error: 'in_use' as const,
+      message: 'This content has known uses. Create a copy and ask a workspace user to switch the references.',
+      used_by: usedBy,
+    };
+  }
+  return usageUnverified(usedBy);
+}
+
+function usageUnverified(usedBy: KnownEmailUsage = {}) {
+  // EMAIL_SEND has no authoritative index of pending content.
+  return {
+    error: 'usage_unverified' as const,
+    message: 'Queued email references cannot be ruled out. Ask a workspace user to make this change.',
+    used_by: usedBy,
+  };
+}
+
+async function unusedSnippetIssue(c: Context<AppEnv>, id: string) {
+  const snippet = await callMail(c, 'snippets.getWithUsage', { id });
+  const templateIds = getTenant(c).permissions.has('broadcasts:read')
+    ? snippet.used_by.templates.map((item) => item.template_id)
+    : [];
+  return unusedEmailIssue(c, snippet.used_by, () =>
+    findAutomationUsageForTemplates(c, templateIds, snippet.key),
+  );
+}
 
 /** Email REST v2 routes (templates, snippets, suppressions, messages, settings), relative to /api/v2/t/{slug}. */
 export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -71,9 +141,13 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: templates,
       summary: 'Get an email template',
       request: { params: idParamSchema },
-      responses: { 200: json(emailTemplateSchema, 'The template') },
+      responses: { 200: json(getEmailTemplateResponseSchema, 'The template and its known uses') },
     }),
-    async (c) => c.json(await callMail(c, 'templates.get', c.req.valid('param')), 200),
+    async (c) => {
+      const template = await callMail(c, 'templates.getWithUsage', c.req.valid('param'));
+      const automations = await visibleAutomationUsage(c, [template.id]);
+      return c.json({ ...template, used_by: { ...template.used_by, ...automations } }, 200);
+    },
   );
   app.openapi(
     crmRoute('templates:write', {
@@ -82,12 +156,17 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: templates,
       summary: 'Update an email template',
       request: { params: idParamSchema, body: jsonBody(updateEmailTemplateSchema) },
-      responses: { 200: json(emailTemplateSchema, 'The template'), ...LOCKED_RESPONSE },
+      responses: { 200: json(emailTemplateSchema, 'The template'), ...LOCKED_RESPONSE, 409: usageConflictResponse },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'templates', id);
-      return c.json(await callMail(c, 'templates.update', { id, data: c.req.valid('json') }), 200);
+      const { if_unused, ...data } = c.req.valid('json');
+      if (if_unused === true) {
+        const template = await callMail(c, 'templates.getWithUsage', { id });
+        return c.json(await unusedEmailIssue(c, template.used_by, () => findAutomationTemplateUsage(c, id)), 409);
+      }
+      return c.json(await callMail(c, 'templates.update', { id, data }), 200);
     },
   );
   app.openapi(
@@ -148,9 +227,13 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: snippets,
       summary: 'Create a snippet',
       request: { body: jsonBody(createSnippetSchema) },
-      responses: { 201: json(snippetSchema, 'The snippet') },
+      responses: { 201: json(snippetSchema, 'The snippet'), 409: usageConflictResponse },
     }),
-    async (c) => c.json(await callMail(c, 'snippets.create', c.req.valid('json')), 201),
+    async (c) => {
+      const { if_unused, ...data } = c.req.valid('json');
+      if (if_unused === true) return c.json(usageUnverified(), 409);
+      return c.json(await callMail(c, 'snippets.create', data), 201);
+    },
   );
   app.openapi(
     crmRoute('broadcasts:read', {
@@ -159,9 +242,13 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: snippets,
       summary: 'Get a snippet',
       request: { params: idParamSchema },
-      responses: { 200: json(snippetSchema, 'The snippet') },
+      responses: { 200: json(getSnippetResponseSchema, 'The snippet and its known uses') },
     }),
-    async (c) => c.json(await callMail(c, 'snippets.get', c.req.valid('param')), 200),
+    async (c) => {
+      const snippet = await callMail(c, 'snippets.getWithUsage', c.req.valid('param'));
+      const automations = await visibleAutomationUsage(c, snippet.used_by.templates.map((item) => item.template_id), snippet.key);
+      return c.json({ ...snippet, used_by: { ...snippet.used_by, ...automations } }, 200);
+    },
   );
   app.openapi(
     crmRoute('templates:write', {
@@ -170,13 +257,14 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: snippets,
       summary: 'Update a snippet',
       request: { params: idParamSchema, body: jsonBody(updateSnippetSchema) },
-      responses: { 200: json(snippetSchema, 'The snippet') },
+      responses: { 200: json(snippetSchema, 'The snippet'), 409: usageConflictResponse },
     }),
-    async (c) =>
-      c.json(
-        await callMail(c, 'snippets.update', { id: c.req.valid('param').id, data: c.req.valid('json') }),
-        200,
-      ),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const { if_unused, ...data } = c.req.valid('json');
+      if (if_unused === true) return c.json(await unusedSnippetIssue(c, id), 409);
+      return c.json(await callMail(c, 'snippets.update', { id, data }), 200);
+    },
   );
   app.openapi(
     crmRoute('templates:write', {
@@ -184,10 +272,17 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/emailSnippets/{id}',
       tags: snippets,
       summary: 'Delete a snippet',
-      request: { params: idParamSchema },
-      responses: { 200: json(deletedResponseSchema, 'Deleted') },
+      request: {
+        params: idParamSchema,
+        query: z.object({ if_unused: z.enum(['true', 'false']).optional().describe('Require proof of no active or queued usage.') }),
+      },
+      responses: { 200: json(deletedResponseSchema, 'Deleted'), 409: usageConflictResponse },
     }),
-    async (c) => c.json(await callMail(c, 'snippets.delete', c.req.valid('param')), 200),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      if (c.req.valid('query').if_unused === 'true') return c.json(await unusedSnippetIssue(c, id), 409);
+      return c.json(await callMail(c, 'snippets.delete', { id }), 200);
+    },
   );
 
   // ---------------------------------------------------------- suppressions

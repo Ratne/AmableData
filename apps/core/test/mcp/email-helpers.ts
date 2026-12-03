@@ -3,6 +3,7 @@ import type { Permission } from '@amable/core';
 import { expect } from 'vitest';
 import { insertApiKey } from '../../src/auth/store';
 import { configureSender, fakeMailDbNamespace } from '../email/helpers';
+import { fakeEngineNamespace } from '../automation/helpers';
 import { inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, seedTenant, seedUser } from '../helpers/harness';
@@ -16,6 +17,7 @@ export async function createEmailMcpHarness() {
   const sessions = fakeEditSessions();
   h.env.MAIL_DB = mail.namespace;
   h.env.TENANT_DB = tenants.namespace;
+  h.env.ENGINE = fakeEngineNamespace(tenants.namespace, h.clock);
   h.env.EDIT_SESSION = sessions.namespace;
 
   const tenant = await seedTenant(h, 'acme');

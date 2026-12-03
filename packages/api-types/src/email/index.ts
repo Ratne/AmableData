@@ -30,6 +30,7 @@ export const createEmailTemplateSchema = z.strictObject({
 export type CreateEmailTemplateInput = z.infer<typeof createEmailTemplateSchema>;
 
 export const updateEmailTemplateSchema = z.strictObject({
+  if_unused: z.boolean().optional().describe('Require proof the resource has no active or queued uses before changing it.'),
   name: createEmailTemplateSchema.shape.name.optional(),
   subject: z.string().trim().max(300).optional().describe('New subject line; supports Liquid.'),
   body: richTextSchema.optional().describe('Replacement Tiptap document. Omit to keep the current body.'),
@@ -53,6 +54,16 @@ export const emailTemplateSchema = z.object({
 });
 export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
 
+const emailUsageSchema = z.object({
+  broadcasts: z.array(z.object({ broadcast_id: idSchema, name: z.string() })),
+  automations: z.array(z.object({ automation_id: idSchema, name: z.string() })).optional()
+    .describe('Included when the caller can read automations.'),
+});
+
+export const getEmailTemplateResponseSchema = emailTemplateSchema.extend({
+  used_by: emailUsageSchema.describe('Known uses in current broadcast and automation records. Pending queue entries are outside this lookup.'),
+});
+
 export const emailTemplateSummarySchema = emailTemplateSchema.omit({ body: true });
 export type EmailTemplateSummary = z.infer<typeof emailTemplateSummarySchema>;
 export const emailTemplatePageSchema = pageOf(emailTemplateSummarySchema);
@@ -66,6 +77,7 @@ export const snippetKeySchema = z
   .describe('Permanent Liquid name, used as {{ snippets.<key> }}.');
 
 export const createSnippetSchema = z.strictObject({
+  if_unused: z.boolean().optional().describe('Require proof that no active or queued emails reference this key.'),
   key: snippetKeySchema,
   name: z.string().trim().min(1).max(200).describe('Display name of the snippet.'),
   body: z.string().max(20_000).describe('Liquid source rendered per recipient as escaped text.'),
@@ -73,6 +85,7 @@ export const createSnippetSchema = z.strictObject({
 export type CreateSnippetInput = z.infer<typeof createSnippetSchema>;
 
 export const updateSnippetSchema = z.strictObject({
+  if_unused: z.boolean().optional().describe('Require proof the resource has no active or queued uses before changing it.'),
   name: z.string().trim().min(1).max(200).optional().describe('New display name of the snippet.'),
   body: z.string().max(20_000).optional().describe('New Liquid source rendered per recipient as escaped text.'),
 });
@@ -87,6 +100,11 @@ export const snippetSchema = z.object({
   updated_at: timestampSchema,
 });
 export type Snippet = z.infer<typeof snippetSchema>;
+export const getSnippetResponseSchema = snippetSchema.extend({
+  used_by: emailUsageSchema.extend({
+    templates: z.array(z.object({ template_id: idSchema, name: z.string() })),
+  }).describe('Known uses in templates, current broadcasts and automations, including inline email content. Pending queue entries are outside this lookup.'),
+});
 export const snippetListSchema = z.object({ data: z.array(snippetSchema) });
 
 // ---------------------------------------------------------- suppressions

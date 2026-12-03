@@ -10,6 +10,7 @@ import {
   type TestClient,
 } from '../helpers/harness';
 import { fakeTenantDbNamespace } from '../crm/helpers';
+import { fakeEngineNamespace } from '../automation/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { configureSender, fakeMailDbNamespace, sampleDoc, type MailWorld } from './helpers';
 
@@ -29,6 +30,7 @@ const userIds: Record<string, string> = {};
 beforeAll(async () => {
   h = await createHarness();
   h.env.TENANT_DB = fakeTenantDbNamespace();
+  h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
   const mail = fakeMailDbNamespace();
   h.env.MAIL_DB = mail.namespace;
   h.env.EDIT_SESSION = sessions.namespace;

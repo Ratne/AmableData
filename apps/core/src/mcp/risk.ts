@@ -435,16 +435,32 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason: 'Create an email template (Tiptap JSON; the compiled HTML is cached).',
   },
   'email.delete_email_templates_id': { class: 'irreversible', reason: 'Delete an email template.' },
-  'email.patch_email_templates_id': { class: 'outbound', reason: 'Update an email template.' },
+  'email.patch_email_templates_id': {
+    class: 'outbound',
+    reason: 'Update a template. A guarded edit requires proof of no active or queued use.',
+    when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
+  },
   'email.post_email_templates_id_test': {
     class: 'outbound',
     reason:
       'Sends a test email to workspace members, or only to the key creator when recipients are omitted.',
     when: [{ field: 'user_ids', is: 'absent', class: 'write' }],
   },
-  'email.post_email_snippets': { class: 'write', reason: 'Create a snippet.' },
-  'email.delete_email_snippets_id': { class: 'irreversible', reason: 'Delete a snippet.' },
-  'email.patch_email_snippets_id': { class: 'outbound', reason: 'Update a snippet.' },
+  'email.post_email_snippets': {
+    class: 'outbound',
+    reason: 'Create a snippet key that existing email may reference. Guarded creation requires proof of no active or queued use.',
+    when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
+  },
+  'email.delete_email_snippets_id': {
+    class: 'irreversible',
+    reason: 'Delete a snippet. A guarded deletion requires proof of no active or queued use.',
+    when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
+  },
+  'email.patch_email_snippets_id': {
+    class: 'outbound',
+    reason: 'Update a snippet. A guarded edit requires proof of no active or queued use.',
+    when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
+  },
   'email.post_suppressions': { class: 'write', reason: 'Suppress an address.' },
   'email.delete_suppressions_email': {
     class: 'outbound',

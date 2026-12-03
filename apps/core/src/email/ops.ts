@@ -12,6 +12,7 @@ import { mailReportOps } from './report-queries';
 import { queueSingleEmail } from './single';
 import * as suppressions from './suppressions';
 import * as tracking from './tracking';
+import { snippetWithUsage, templateWithUsage } from './usage';
 import { handleProviderWebhook } from './webhooks';
 
 interface TestSendOperation {
@@ -30,6 +31,7 @@ const mailOps = {
   // templates & snippets
   'templates.list': library.listTemplates,
   'templates.get': library.getTemplate,
+  'templates.getWithUsage': templateWithUsage,
   'templates.existing': (deps: MailDeps, { ids }: { ids: string[] }): string[] =>
     chunks(ids).flatMap((chunk) => deps.db.all<{ id: string }>(
       `SELECT id FROM mail_templates WHERE deleted_at IS NULL AND id IN (${placeholders(chunk.length)})`,
@@ -48,6 +50,7 @@ const mailOps = {
   },
   'snippets.list': (deps: MailDeps, _input: Record<string, never>) => library.listSnippets(deps),
   'snippets.get': library.getSnippet,
+  'snippets.getWithUsage': snippetWithUsage,
   'snippets.create': library.createSnippet,
   'snippets.update': library.updateSnippet,
   'snippets.delete': library.deleteSnippet,

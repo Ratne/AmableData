@@ -1,5 +1,5 @@
 import {
-  emailTemplateSchema,
+  getEmailTemplateResponseSchema,
   idSchema,
   testSendSchema,
 } from '@amable/api-types';
@@ -115,8 +115,8 @@ export const emailTemplateSpecs = [
     name: 'get_email_template',
     operation: 'GET /emailTemplates/{id}',
     title: 'Get an email template',
-    hint: 'By default returns the document and metadata. Select fields to keep the result small.',
-    responseFields: Object.keys(emailTemplateSchema.shape),
+    hint: 'Select used_by for known uses. Automation references require automations:read. Pending queue entries are outside this lookup. Large MCP results can include used_by_omitted counts and body_omitted.',
+    responseFields: Object.keys(getEmailTemplateResponseSchema.shape),
   },
   {
     name: 'create_email_template',
@@ -129,7 +129,7 @@ export const emailTemplateSpecs = [
     name: 'update_email_template',
     operation: 'PATCH /emailTemplates/{id}',
     title: 'Update an email template',
-    hint: `${editWarning} ${compiledWarning} Returns template metadata.`,
+    hint: `${editWarning} Keys without outbound require proof of no active or queued use. On usage_unverified, create a copy or ask a workspace user. ${compiledWarning} Returns template metadata.`,
     omitResponseFields: ['body'],
   },
 ] as const;

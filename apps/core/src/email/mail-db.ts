@@ -42,6 +42,11 @@ import { armPointInTime } from '../do/point-in-time';
  * event bus (armed shortly after any op that left events pending).
  */
 const nextUlid = monotonicFactory();
+const operationsWithoutArm = new Set([
+  'templates.existing',
+  'templates.getWithUsage',
+  'snippets.getWithUsage',
+]);
 
 export class MailDb extends DurableObject<Env> {
   private readonly db: SqlDb;
@@ -95,7 +100,7 @@ export class MailDb extends DurableObject<Env> {
     const deps = this.bind(tenantId);
     const result = await runMailOp(deps, op, input);
     // Looking up template references must not wake delivery for pending events.
-    if (op !== 'templates.existing' && hasPendingEmailEvents(deps))
+    if (!operationsWithoutArm.has(op) && hasPendingEmailEvents(deps))
       await deps.scheduleAlarm(Date.now() + BRIDGE_DELAY_MS);
     return result;
   }

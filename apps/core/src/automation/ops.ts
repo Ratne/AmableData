@@ -32,6 +32,9 @@ const automationOps = {
     e.getPublicationCandidate(input),
   'automations.templateUsage': (e: AutomationEngine, _a: EngineActor, input: { templateId: string }) =>
     e.templateUsage(input),
+  'automations.templatesUsage': (
+    e: AutomationEngine, _a: EngineActor, input: { templateIds: readonly string[]; snippetKey?: string },
+  ) => e.templatesUsage(input),
   'automations.create': (e: AutomationEngine, a: EngineActor, input: CreateAutomationInput) =>
     e.createAutomation(a, input),
   'automations.update': (
@@ -140,6 +143,7 @@ const operationsWithoutArm = new Set<AutomationOpName>([
   'automations.metadata',
   'automations.publicationCandidate',
   'automations.templateUsage',
+  'automations.templatesUsage',
   'automations.validate',
   'automations.validateCandidate',
   'automations.get',

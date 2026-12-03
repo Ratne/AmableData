@@ -131,14 +131,57 @@ export function fitToolList(
     [`${key}_omitted`]: items.length - count,
   });
   // Keep the longest prefix that fits alongside the rest of the result and the omitted count.
+  return longestFittingPrefix(items.length - 1, withItems);
+}
+
+function longestFittingPrefix(high: number, project: (count: number) => object): object {
   let low = 0;
-  let high = items.length - 1;
   while (low < high) {
     const count = Math.ceil((low + high) / 2);
-    if (toolTextFits(withItems(count))) low = count;
+    if (serializeToolText(project(count)).length <= MAX_RESULT_CHARS) low = count;
     else high = count - 1;
   }
-  return withItems(low);
+  return project(low);
+}
+
+function compactEmailUsage(value: unknown): unknown {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('used_by' in value) ||
+    typeof value.used_by !== 'object' ||
+    value.used_by === null ||
+    serializeToolText(value).length <= MAX_RESULT_CHARS
+  ) {
+    return value;
+  }
+
+  const usage = value.used_by;
+  const lists = Object.entries(usage).filter((entry): entry is [string, unknown[]] =>
+    Array.isArray(entry[1]),
+  );
+  const maximum = Math.max(0, ...lists.map(([, items]) => items.length));
+  const project = (metadata: object, count: number) => {
+    const omitted = lists
+      .filter(([, items]) => items.length > count)
+      .map(([name, items]) => [name, items.length - count]);
+    return {
+      ...metadata,
+      used_by: {
+        ...usage,
+        ...Object.fromEntries(lists.map(([name, items]) => [name, items.slice(0, count)])),
+      },
+      ...(omitted.length === 0 ? {} : { used_by_omitted: Object.fromEntries(omitted) }),
+    };
+  };
+  let metadata: object = value;
+  if ('body' in value && serializeToolText(project(metadata, 0)).length > MAX_RESULT_CHARS) {
+    const { body: _body, ...rest } = value;
+    metadata = { ...rest, body_omitted: true };
+  }
+  const complete = project(metadata, maximum);
+  if (serializeToolText(complete).length <= MAX_RESULT_CHARS) return complete;
+  return longestFittingPrefix(maximum, (count) => project(metadata, count));
 }
 
 function errorHint(
@@ -175,7 +218,28 @@ export async function runOperation(
     if (details !== undefined) details.status = 403;
     return text({ error: 'operation_unavailable', id: op.id }, true);
   }
-  const riskClass = riskClassFor(risk, input.body);
+  const policy = agentPolicy(ctx.caller?.auth);
+  const guardedEmailDelete = op.id === 'email.delete_email_snippets_id';
+  if (policy !== null && policy.outbound !== 'allow') {
+    if (guardedEmailDelete) {
+      input = { ...input, query: { ...input.query, if_unused: 'true' } };
+    } else if (
+      op.id === 'email.patch_email_templates_id' ||
+      op.id === 'email.patch_email_snippets_id' ||
+      op.id === 'email.post_email_snippets'
+    ) {
+      const body = input.body;
+      if (body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body))) {
+        input = { ...input, body: { ...body, if_unused: true } };
+      }
+    }
+  }
+  const riskClass = riskClassFor(
+    risk,
+    guardedEmailDelete
+      ? { if_unused: input.query?.['if_unused'] === true || input.query?.['if_unused'] === 'true' }
+      : input.body,
+  );
   if (details !== undefined) details.riskClass = riskClass;
   const agentCredential =
     ctx.caller?.auth.apiKey?.kind === 'agent' ||
@@ -194,7 +258,6 @@ export async function runOperation(
       );
     }
   }
-  const policy = agentPolicy(ctx.caller?.auth);
   const denied = operationDenial(
     op,
     risk,
@@ -218,7 +281,12 @@ export async function runOperation(
   if (details !== undefined) details.status = result.status;
   const data = maskSecretOutput(result.data, risk.secretOutput ?? []);
   if (result.ok) {
-    const projected = project === undefined ? data : await project(data);
+    let projected = project === undefined ? data : await project(data);
+    if (op.id === 'email.get_broadcasts_id_estimate') projected = fitToolList(projected, 'checks');
+    if (op.id === 'email.get_email_templates_id' || op.id === 'email.get_email_snippets_id') {
+      projected = compactEmailUsage(projected);
+    }
+    if (op.id === 'crm.post_automations_id_simulate') projected = capSimulationResult(projected);
     const compact =
       typeof projected === 'object' &&
       projected !== null &&
@@ -226,11 +294,7 @@ export async function runOperation(
         ? compactPageWriteResult
         : undefined;
     const output = text(
-      (op.id === 'crm.post_automations_id_simulate'
-        ? capSimulationResult(projected)
-        : op.id === 'email.get_broadcasts_id_estimate'
-          ? fitToolList(projected, 'checks')
-          : projected) ?? { ok: true, status: result.status },
+      projected ?? { ok: true, status: result.status },
       false,
       compact,
       op.id === 'publishing.get_pages_id' ? pageResultTruncationNote : undefined,
@@ -254,16 +318,19 @@ export async function runOperation(
     result.status === 429 && retryAfter !== null
       ? `Rate limit reached. Wait ${retryAfter} seconds before retrying.`
       : errorHint(result.status, code, missing);
+  const response = {
+    status: result.status,
+    ...body,
+    ...(op.module === 'email' && body['details'] === undefined && body['info'] !== undefined
+      ? { details: body['info'] }
+      : {}),
+    ...(retryAfter === null ? {} : { retry_after: retryAfter }),
+    ...(hint === null ? {} : { hint }),
+  };
   return text(
-    {
-      status: result.status,
-      ...body,
-      ...(op.module === 'email' && body['details'] === undefined && body['info'] !== undefined
-        ? { details: body['info'] }
-        : {}),
-      ...(retryAfter === null ? {} : { retry_after: retryAfter }),
-      ...(hint === null ? {} : { hint }),
-    },
+    op.module === 'email' && (code === 'in_use' || code === 'usage_unverified')
+      ? compactEmailUsage(response)
+      : response,
     true,
   );
 }
