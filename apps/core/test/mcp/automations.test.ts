@@ -171,3 +171,59 @@ it('validates saved and inline draft graphs through the MCP endpoint', async () 
     await client.close();
   }
 });
+
+it('explains empty goal matches and denies both immediate-start tools without outbound', async () => {
+  const scopes = ['automations:read', 'automations:write', 'automations:trigger'];
+  const standard = await owner.post('/api/t/acme/api-keys', { name: 'Goal fixture', scopes });
+  const restricted = await owner.post('/api/t/acme/api-keys', {
+    name: 'No outbound fixture',
+    scopes,
+    kind: 'agent',
+    policy: { outbound: 'deny' },
+  });
+  expect(standard.status).toBe(201);
+  expect(restricted.status).toBe(201);
+  const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Fixture' });
+  const args = {
+    callName: 'unmatched-fixture',
+    contact_id: contact.body['id'],
+    event_id: 'event-fixture',
+  };
+  const allowed = mcpClient(h, String(standard.body['key']), '2026');
+  const denied = mcpClient(h, String(restricted.body['key']), '2026');
+  try {
+    await allowed.connect();
+    const empty = await allowed.client.callTool({
+      name: 'trigger_automation_goal',
+      arguments: args,
+    });
+    expect(empty.isError).toBe(false);
+    if (!Array.isArray(empty.content) || empty.content[0]?.['type'] !== 'text')
+      throw new Error('Expected tool text');
+    expect(JSON.parse(empty.content[0]['text'])).toMatchObject({
+      matched: [],
+      duplicate: false,
+      possible_reasons: expect.arrayContaining([expect.stringContaining('exact call name')]),
+    });
+
+    await denied.connect();
+    const available = (await denied.client.listTools()).tools.map(({ name }) => name);
+    for (const [name, parameters] of [
+      ['trigger_automation_goal', args],
+      ['enroll_in_automation', { id: 'fixture-automation', contact_id: contact.body['id'] }],
+    ] as const) {
+      expect(available).not.toContain(name);
+      const call = await denied.client.callTool({ name, arguments: parameters });
+      expect(call.isError).toBe(true);
+      if (!Array.isArray(call.content) || call.content[0]?.['type'] !== 'text')
+        throw new Error('Expected tool text');
+      expect(JSON.parse(call.content[0]['text'])).toMatchObject({
+        error: 'risk_class_disabled',
+        class: 'outbound',
+        hint: expect.stringContaining('outbound'),
+      });
+    }
+  } finally {
+    await Promise.all([allowed.client.close(), denied.client.close()]);
+  }
+});

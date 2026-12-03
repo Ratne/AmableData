@@ -4,6 +4,7 @@ import {
   automationIdParamSchema,
   automationSettingsSchema,
   nodeIdSchema,
+  triggerApiGoalResultSchema,
   validateAutomationGraphSchema,
   validationResultSchema,
 } from '@amable/api-types';
@@ -99,3 +100,18 @@ export const validateAutomationTool: McpTool = {
     };
   },
 };
+
+export function automationGoalGuidance(data: unknown): unknown {
+  const parsed = triggerApiGoalResultSchema.safeParse(data);
+  if (!parsed.success || parsed.data.matched.length > 0) return data;
+  return {
+    ...parsed.data,
+    possible_reasons: parsed.data.duplicate
+      ? ['An event with this event_id was already processed.']
+      : [
+          'No active automation has an API goal with this exact call name.',
+          'The goal accepts only contacts already enrolled.',
+          'The contact already achieved the goal or re-entry is disabled after a previous enrollment.',
+        ],
+  };
+}

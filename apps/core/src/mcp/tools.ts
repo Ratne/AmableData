@@ -23,7 +23,7 @@ import {
   validateBroadcastSpec,
 } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
-import { validateAutomationTool } from './tools/automations';
+import { automationGoalGuidance, validateAutomationTool } from './tools/automations';
 import { createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
@@ -456,11 +456,14 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     name: 'trigger_automation_goal',
     operation: 'POST /automationGoals/{callName}/trigger',
     title: 'Fire an API goal of the automations for a contact',
+    hint: 'Fires now. Reuse event_id on retry.',
+    mapOutput: automationGoalGuidance,
   },
   {
     name: 'enroll_in_automation',
     operation: 'POST /automations/{id}/enrollments',
     title: 'Enroll a contact in an automation',
+    hint: 'Starts now. Ignores re-entry rules.',
   },
   { name: 'list_forms', operation: 'GET /forms', title: 'List forms' },
   {
