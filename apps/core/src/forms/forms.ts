@@ -322,7 +322,8 @@ export function submissionFieldPolicy(ctx: CrmContext, input: { formId: string }
   const { ordinary, legacyOrdinary } = classifySubmissionFields(ctx, storedDefinition(row).fields);
   return {
     ordinary,
-    legacyOrdinary: row.created_at === row.updated_at ? legacyOrdinary : {},
+    // Workerd RPC serializes plain objects, while the internal map has no prototype.
+    legacyOrdinary: row.created_at === row.updated_at ? { ...legacyOrdinary } : {},
     formCreatedAt: row.created_at,
   };
 }

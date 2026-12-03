@@ -7,6 +7,7 @@ import { insertApiKey } from '../../src/auth/store';
 import { encryptSubmission } from '../../src/forms/crypto';
 import { formsGatewayHandlers } from '../../src/forms/gateway';
 import { FakeR2 } from '../backup/helpers';
+import { createTestTenant } from '../crm/helpers';
 import { collectWaits, gatewayCtx, inspectableTenantDb, leadDefinition } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
@@ -573,4 +574,12 @@ it('withholds cached values when the submission snapshot or the replay body is u
   } finally {
     log.mockRestore();
   }
+});
+
+it('returns a plain submission policy record for an unedited form', () => {
+  const tenant = createTestTenant();
+  const form = tenant.op('forms.create', { name: 'Unedited form', definition: leadDefinition() });
+  const result = tenant.op('forms.submissionFieldPolicy', { formId: form.id });
+  expect(result?.legacyOrdinary).toMatchObject({ first_name: 0, email: 0 });
+  expect(Object.getPrototypeOf(result?.legacyOrdinary)).toBe(Object.prototype);
 });
