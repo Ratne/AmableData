@@ -87,30 +87,43 @@ export function AgentKeyActivity({ id }: { id: string }) {
         ) : calls.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('dev.agents.activity.empty')}</p>
         ) : (
-          <Table>
-            <TableHeader>
+          <Table className="max-lg:block">
+            <TableHeader className="max-lg:sr-only">
               <TableRow>
                 {columns.map((column) => (
                   <TableHead key={column}>{t(`dev.agents.activity.${column}`)}</TableHead>
                 ))}
               </TableRow>
             </TableHeader>
-            <TableBody>
-              {calls.map((call) => (
-                <TableRow key={call.id}>
-                  <TableCell>{formatDateTime(locale, call.created_at)}</TableCell>
-                  <TableCell className="font-mono text-xs">{call.tool}</TableCell>
-                  <TableCell>{call.operation ?? '–'}</TableCell>
-                  <TableCell>{t(`risk.${call.risk_class}.label`)}</TableCell>
-                  <TableCell>
-                    <Pill tone={call.outcome === 'ok' ? 'success' : 'neutral'}>
-                      {t(`dev.agents.activity.outcome.${call.outcome}`)}
-                    </Pill>
-                  </TableCell>
-                  <TableCell>{call.duration_ms} ms</TableCell>
-                  <TableCell>{call.ip ?? '–'}</TableCell>
-                </TableRow>
-              ))}
+            <TableBody className="max-lg:block">
+              {calls.map((call) => {
+                const cells = [
+                  formatDateTime(locale, call.created_at),
+                  <code className="break-all text-xs">{call.tool}</code>,
+                  <span className="break-all">{call.operation ?? '–'}</span>,
+                  t(`risk.${call.risk_class}.label`),
+                  <Pill tone={call.outcome === 'ok' ? 'success' : 'neutral'}>
+                    {t(`dev.agents.activity.outcome.${call.outcome}`)}
+                  </Pill>,
+                  `${call.duration_ms} ms`,
+                  call.ip ?? '–',
+                ];
+                return (
+                  <TableRow key={call.id} className="max-lg:block max-lg:py-2">
+                    {columns.map((column, index) => (
+                      <TableCell
+                        key={column}
+                        className="whitespace-normal align-top max-lg:grid max-lg:grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] max-lg:gap-2"
+                      >
+                        <span className="text-xs text-muted-foreground lg:hidden" aria-hidden>
+                          {t(`dev.agents.activity.${column}`)}
+                        </span>
+                        <div className="min-w-0">{cells[index]}</div>
+                      </TableCell>
+                    ))}
+                  </TableRow>
+                );
+              })}
             </TableBody>
           </Table>
         )}

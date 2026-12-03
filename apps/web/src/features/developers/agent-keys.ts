@@ -9,7 +9,7 @@ import {
 import type { ApiKey } from './api';
 import { POLICY_CLASSES, type PolicyClass } from './agent-class-scopes';
 
-export { hasClassScope, POLICY_CLASSES, type PolicyClass } from './agent-class-scopes';
+export { hasClassScope, POLICY_CLASSES } from './agent-class-scopes';
 export type AgentRisk = 'read' | 'write' | PolicyClass | 'secret';
 export type AgentPolicy = Partial<Record<PolicyClass, 'allow' | 'deny' | 'confirm'>>;
 

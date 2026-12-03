@@ -15,7 +15,7 @@ import { useTenantMeQuery } from '../../lib/feature-hooks';
 import { request } from '../../lib/tenant-api';
 import type { AgentPolicy, AgentRisk, ExpiryDays } from './agent-keys';
 
-export type ApiKeyStatus = 'active' | 'expired' | 'revoked' | 'creator_inactive';
+type ApiKeyStatus = 'active' | 'expired' | 'revoked' | 'creator_inactive';
 
 export interface ApiKey {
   readonly id: string;

@@ -113,7 +113,7 @@ export function AgentsPage() {
               }}
             />
           )}
-          <PageBody className="grid min-w-0 gap-4 pt-4">
+          <PageBody className="grid min-w-0 grid-cols-1 gap-4 pt-4">
             {created ? (
               <>
                 <SecretReveal

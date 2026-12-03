@@ -89,9 +89,9 @@ export function AgentKeyDetail({
   return (
     <>
       <Tabs defaultValue="summary">
-        <TabsList className="h-auto max-w-full flex-wrap justify-start gap-y-1">
+        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 sm:inline-flex sm:w-fit">
           {tabs.map((tab) => (
-            <TabsTrigger key={tab} value={tab}>
+            <TabsTrigger key={tab} value={tab} className="h-auto min-h-9">
               {t(`dev.agents.detail.${tab}`)}
             </TabsTrigger>
           ))}

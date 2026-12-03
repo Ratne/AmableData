@@ -23,9 +23,9 @@ export function SecretReveal({ title, value, hint }: { title: string; value: str
   return (
     <Alert>
       <AlertTitle>{title}</AlertTitle>
-      <AlertDescription className="grid gap-2">
+      <AlertDescription className="min-w-0 grid-cols-1 gap-2">
         <p>{hint}</p>
-        <div className="flex items-center gap-2">
+        <div className="flex w-full min-w-0 items-center gap-2">
           <code className="min-w-0 flex-1 truncate rounded bg-(--obsidian-dashboard-shell-panel-muted,#0000000d) px-2 py-1 font-mono text-xs" data-testid="secret-value">
             {value}
           </code>
