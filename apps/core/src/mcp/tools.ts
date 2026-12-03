@@ -22,7 +22,7 @@ import {
   sendTestEmailTool,
   validateBroadcastSpec,
 } from './tools/email';
-import { compactPageWriteResult, pageResultTruncationNote, pageValidationSpec } from './tools/pages';
+import { compactPageWriteResult, pageDraftOpsSpec, pageResultTruncationNote, pageValidationSpec } from './tools/pages';
 import {
   automationDefinitionTools,
   automationGoalGuidance,
@@ -586,6 +586,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
     operation: 'GET /pages/{id}/preview',
     title: 'Rendered HTML of the draft',
   },
+  pageDraftOpsSpec,
   {
     name: 'publish_page',
     operation: 'POST /pages/{id}/publish',

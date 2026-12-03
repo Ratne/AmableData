@@ -6,6 +6,7 @@ import type {
   PageVersion,
   PublishPageInput,
   UpdatePageInput,
+  UpdatePageDraftInput,
   ValidatePageInput,
 } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
@@ -29,6 +30,7 @@ import { emit } from '../crm/events';
 import { decodeCursor, encodeCursor, paginate, parseJson, toIso } from '../crm/util';
 import { createFolderStore, type FolderStore } from '../folders/store';
 import { maskCredentialText } from '../mcp/result';
+import { applyDraftOperations } from './draft-ops';
 
 /**
  * Stored documents are bounded in UTF-8 bytes: the draft (and each published
@@ -218,6 +220,7 @@ interface SaveDiagnostics {
 function prepareDraft(
   input: unknown,
   mediaBase: string,
+  path = 'document',
 ): { document: PageDocument; report: SaveDiagnostics } {
   const warnings: BuilderWarning[] = [];
   let remaining = 24_000;
@@ -239,7 +242,7 @@ function prepareDraft(
       warnings.push(warning);
     },
   };
-  const document = parseDocument(input, 'document', diagnostics);
+  const document = parseDocument(input, path, diagnostics);
   for (const warning of lintBuilderDocument(document, mediaBase).warnings) {
     diagnostics.warn({ ...warning, path: `document.${warning.path}` });
   }
@@ -706,6 +709,14 @@ export function saveDraft(
     input.workspaceMediaBase === undefined
       ? { document: parseDocument(input.document), report: {} }
       : prepareDraft(input.document, input.workspaceMediaBase);
+  return {
+    ok: true,
+    draft_revision: writeDraft(ctx, row, document, input.restrictPreviewAssets),
+    ...report,
+  };
+}
+
+function writeDraft(ctx: CrmContext, row: PageRow, document: PageDocument, restricted = false): number {
   const revision = row.draft_revision + 1;
   ctx.db.run(
     `UPDATE page_pages SET draft = ?, draft_revision = ?, updated_at = ?,
@@ -713,10 +724,32 @@ export function saveDraft(
     JSON.stringify(document),
     revision,
     ctx.now(),
-    input.restrictPreviewAssets === true ? 1 : 0,
+    restricted ? 1 : 0,
     row.id,
   );
-  return { ok: true, draft_revision: revision, ...report };
+  return revision;
+}
+
+export function applyDraftOps(
+  ctx: CrmContext,
+  input: UpdatePageDraftInput & DraftAuthoring & { id: string; workspaceMediaBase: string },
+) {
+  const row = getPageRow(ctx, input.id);
+  if (row.draft_revision !== input.base_revision) return staleDraft(row.draft_revision);
+  const draft = parseDocument(parseJson<unknown>(row.draft, null), 'draft');
+  if (isHtmlDocument(draft)) throw invalid('ops', 'Node operations require a canvas draft.');
+  const edited = applyDraftOperations(draft, input.ops);
+  const { document, report } = prepareDraft(
+    edited,
+    input.workspaceMediaBase,
+    'ops.' + (input.ops.length - 1),
+  );
+  return {
+    ok: true as const,
+    draft_revision: writeDraft(ctx, row, document, input.restrictPreviewAssets),
+    warnings: report.warnings ?? [],
+    ...(report.sanitized === undefined ? {} : { sanitized: report.sanitized }),
+  };
 }
 
 /** Snapshots the (re-validated) draft with the current SEO/settings as the next version and makes it live. */

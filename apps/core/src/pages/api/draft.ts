@@ -4,6 +4,8 @@ import {
   pagePreviewSchema,
   savePageDraftResponseSchema,
   savePageDraftSchema,
+  updatePageDraftResponseSchema,
+  updatePageDraftSchema,
   validatePageResponseSchema,
   validatePageSchema,
 } from '@amable/api-types';
@@ -11,7 +13,17 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { getTenant, type AppEnv } from '../../middleware';
 import { edgeOrigin } from '../../env';
-import { errorJson, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase } from './shared';
+import { errorJson, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase, type Ctx } from './shared';
+
+const staleDraftSchema = errorResponseSchema.extend({ draft_revision: z.number().int() });
+
+function staleDraft(c: Ctx, revision: number) {
+  return c.json({
+    error: 'stale_draft',
+    message: `The draft is at revision ${revision}.`,
+    draft_revision: revision,
+  }, 409);
+}
 
 export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -39,15 +51,11 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       method: 'put',
       path: '/pages/{id}/draft',
       tags: pagesTag,
-      summary:
-        'Save the draft document (optimistic concurrency on base_revision; needs the edit lock)',
+      summary: 'Save the draft at base_revision when the edit lock permits the write',
       request: { params: pageIdParam, body: jsonBody(savePageDraftSchema) },
       responses: {
         200: json(savePageDraftResponseSchema, 'New draft revision'),
-        409: json(
-          errorResponseSchema.extend({ draft_revision: z.number().int() }),
-          'The draft moved on (`stale_draft`)',
-        ),
+        409: json(staleDraftSchema, 'The draft moved on (`stale_draft`)'),
         ...LOCKED_RESPONSE,
       },
     }),
@@ -62,18 +70,37 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
         workspaceMediaBase: workspaceMediaBase(c),
         restrictPreviewAssets: restrictPreviewAssets(c),
       });
-      if (!result.ok) {
-        return c.json(
-          {
-            error: 'stale_draft',
-            message: `the draft is at revision ${result.draft_revision}`,
-            draft_revision: result.draft_revision,
-          },
-          409,
-        );
-      }
+      if (!result.ok) return staleDraft(c, result.draft_revision);
       const { ok: _, ...saved } = result;
       return c.json(saved, 200);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:write', {
+      method: 'post',
+      path: '/pages/{id}/draft/ops',
+      tags: pagesTag,
+      summary: 'Apply node operations to a canvas draft as one revision',
+      request: { params: pageIdParam, body: jsonBody(updatePageDraftSchema) },
+      responses: {
+        200: json(updatePageDraftResponseSchema, 'New draft revision and authoring warnings'),
+        409: json(staleDraftSchema, 'The draft moved on (`stale_draft`)'),
+        422: errorJson('Invalid operation. See the ops index in the error path.'),
+        ...LOCKED_RESPONSE,
+      },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      await assertEditable(c, 'pages', id);
+      const result = await callCrm(c, 'pages.applyDraftOps', {
+        id,
+        ...c.req.valid('json'),
+        workspaceMediaBase: workspaceMediaBase(c),
+        restrictPreviewAssets: restrictPreviewAssets(c),
+      });
+      if (!result.ok) return staleDraft(c, result.draft_revision);
+      const { ok: _, ...receipt } = result;
+      return c.json(receipt, 200);
     },
   );
   router.openapi(

@@ -25,6 +25,7 @@ export const pagesOps = {
   'pages.duplicate': pages.duplicatePage,
   'pages.import': pages.importPage,
   'pages.saveDraft': pages.saveDraft,
+  'pages.applyDraftOps': pages.applyDraftOps,
   'pages.publish': pages.publishPage,
   'pages.unpublish': pages.unpublishPage,
   'pages.versions': pages.listVersions,

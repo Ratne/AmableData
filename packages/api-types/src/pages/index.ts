@@ -200,6 +200,55 @@ export const savePageDraftResponseSchema = z.object({
   ...saveDiagnosticsShape,
 });
 
+const draftNodeId = z.string().min(1).max(64);
+const draftNode = z
+  .record(z.string(), z.unknown())
+  .describe('Canvas node with an id, type, optional settings, styles and children.');
+const draftDestination = {
+  parent_id: draftNodeId
+    .nullable()
+    .describe('Container or popup node ID, or null for the document root.'),
+  index: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('Zero-based position in the destination after any move.'),
+};
+const draftOpSchema = z.discriminatedUnion('kind', [
+  z
+    .strictObject({
+      kind: z.literal('update_node'),
+      node_id: draftNodeId,
+      settings: z.record(z.string(), z.unknown()).optional(),
+      styles: z
+        .array(z.record(z.string(), z.unknown()))
+        .max(10)
+        .optional()
+        .describe('Style variants { breakpoint, state, props } to replace.'),
+    })
+    .refine(
+      (value) => value.settings !== undefined || value.styles !== undefined,
+      'Supply settings or styles.',
+    ),
+  z.strictObject({ kind: z.literal('insert_node'), node: draftNode, ...draftDestination }),
+  z.strictObject({ kind: z.literal('move_node'), node_id: draftNodeId, ...draftDestination }),
+  z.strictObject({ kind: z.literal('remove_node'), node_id: draftNodeId }),
+  z.strictObject({ kind: z.literal('replace_node'), node_id: draftNodeId, node: draftNode }),
+  z.strictObject({ kind: z.literal('patch_tokens'), patch: z.record(z.string(), z.string()) }),
+]);
+export const updatePageDraftSchema = z.strictObject({
+  base_revision: savePageDraftSchema.shape.base_revision,
+  ops: z
+    .array(draftOpSchema)
+    .min(1)
+    .max(50)
+    .describe('Edits applied in order and saved atomically.'),
+});
+export type UpdatePageDraftInput = z.infer<typeof updatePageDraftSchema>;
+export const updatePageDraftResponseSchema = savePageDraftResponseSchema.extend({
+  warnings: z.array(pageWarningSchema),
+});
+
 export const pageVersionSchema = z.object({
   id: idSchema,
   version: z.number().int(),

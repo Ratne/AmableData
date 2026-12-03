@@ -309,12 +309,12 @@ it('reads the outline and one node of a 500-node draft through MCP', async () =>
     document: { body },
   });
   expect(created.status).toBe(201);
-  expect(JSON.stringify(created.body['draft']).length).toBeGreaterThan(300_000);
+  expect(new TextEncoder().encode(JSON.stringify(created.body['draft'])).byteLength).toBeGreaterThan(300_000);
   const id = created.body['id'];
   await stepUp(h, owner);
   const issued = await owner.post('/api/t/acme/api-keys', {
     name: 'Outline fixture',
-    scopes: ['pages:read'],
+    scopes: ['pages:read', 'pages:write'],
   });
   expect(issued.status).toBe(201);
   const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
@@ -356,6 +356,27 @@ it('reads the outline and one node of a 500-node draft through MCP', async () =>
       message: expect.stringContaining('missing'),
     });
     expect((await get({ draft: 'none' })).body).not.toHaveProperty('draft');
+    const name = 'update_page_draft';
+    const title = 'Edited fixture headline';
+    const edit = {
+      id,
+      base_revision: outline.body['draft_revision'],
+      ops: [{ kind: 'update_node', node_id: 'heading-0', settings: { title } }],
+    };
+    const envelope = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: edit } };
+    expect(new TextEncoder().encode(JSON.stringify(envelope)).byteLength).toBeLessThan(2_000);
+    const updated = await client.callTool({ name, arguments: edit });
+    expect(updated.isError).toBe(false);
+    const [content] = updated.content;
+    if (content?.type !== 'text') throw new Error('Expected the new revision');
+    expect(JSON.parse(content.text)).toEqual({ draft_revision: 2, warnings: [] });
+    expect((await get({ node_id: 'heading-0' })).body).toMatchObject({
+      draft: { id: 'heading-0', settings: { title } }, draft_revision: 2,
+    });
+    expect((await get({ node_id: 'heading-499' })).body).toMatchObject({ draft: body[499] });
+    const preview = await owner.get(`/api/v2/t/acme/pages/${String(id)}/preview`);
+    expect(preview.status).toBe(200);
+    expect(preview.body['html']).toContain(title);
   } finally {
     await client.close();
   }
@@ -493,6 +514,69 @@ it('fits paginated outline receipts after masking synthetic credential-shaped te
     expect(entries[0]?.id).toContain('[hidden: read it in the web app]');
     expect(entries.at(-1)?.id).toBe(exactId);
     expect(await get({ node_id: exactId })).toMatchObject({ draft: { id: exactId } });
+  } finally {
+    await client.close();
+  }
+});
+
+it('edits an exact outline node ID through MCP and marks the result for workspace previews', async () => {
+  const h = await createHarness();
+  h.env.EDGE_ORIGIN = 'https://edge.example.test';
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'outline-edit@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const nodeId = ' heading "a" ';
+  const page = await owner.post('/api/v2/t/acme/pages', {
+    title: 'Outline edit',
+    path: '/outline-edit',
+    document: { body: [{ id: nodeId, type: 'heading', settings: { title: 'Before' } }] },
+  });
+  const id = page.body['id'];
+  await stepUp(h, owner);
+  const issued = await owner.post('/api/t/acme/api-keys', {
+    kind: 'agent', name: 'Restricted outline editor', scopes: ['pages:read', 'pages:write'],
+    policy: { outbound: 'deny' },
+  });
+  expect(issued.status).toBe(201);
+  const { client, connect } = mcpClient(h, String(issued.body['key']), '2026');
+  const call = async (name: string, args: Record<string, unknown>, error = false) => {
+    const result = await client.callTool({ name, arguments: { id, ...args } });
+    expect(result.isError).toBe(error);
+    const [content] = result.content;
+    if (content?.type !== 'text') throw new Error('Expected tool output');
+    return JSON.parse(content.text) as Record<string, unknown>;
+  };
+  try {
+    await connect();
+    const outline = await call('get_page', { draft: 'outline' });
+    const [node] = (outline['draft'] as { body: { id: string }[] }).body;
+    expect(node?.id).toBe(nodeId);
+    const settings = { title: 'Updated outline node' };
+    const ops = [{ kind: 'update_node', node_id: node?.id, settings }];
+    expect(await call('update_page_draft', { base_revision: 1, ops })).toMatchObject({
+      draft_revision: 2, warnings: expect.any(Array),
+    });
+    expect(await call('update_page_draft', { base_revision: 1, ops }, true)).toMatchObject({
+      status: 409, error: 'stale_draft', draft_revision: 2,
+    });
+    expect(await call('get_page', { node_id: node?.id })).toMatchObject({
+      restrict_preview_assets: true, draft: { id: nodeId, settings },
+    });
+    const preview = await owner.get(`/api/v2/t/acme/pages/${String(id)}/preview`);
+    expect(preview.body['html']).toContain(settings.title);
+    expect(preview.body['html']).toContain('Content-Security-Policy');
+    const imported = Object.fromEntries(
+      Array.from({ length: 40 }, (_, index) => ['Imported label ' + index + ' ' + 'copy '.repeat(600), 'Fixture']),
+    );
+    expect(await call('update_page_draft', {
+      base_revision: 2,
+      ops: [{ kind: 'update_node', node_id: nodeId, settings: imported }],
+    })).toMatchObject({
+      draft_revision: 3,
+      warnings: expect.arrayContaining([expect.objectContaining({ message: 'Additional authoring warnings were omitted.' })]),
+    });
   } finally {
     await client.close();
   }

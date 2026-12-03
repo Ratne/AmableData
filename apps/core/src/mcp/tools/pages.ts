@@ -30,3 +30,10 @@ export function compactPageWriteResult(maskedJson: string, maxChars: number): st
 
 export const pageResultTruncationNote =
   'Read the draft with draft: "outline", pass outline_page.next_cursor as outline_cursor, then use an exact node_id to read a canvas subtree. Use draft: "none" for metadata.';
+
+export const pageDraftOpsSpec = {
+  name: 'update_page_draft',
+  operation: 'POST /pages/{id}/draft/ops',
+  title: 'Edit nodes in a canvas page draft',
+  hint: 'Use get_page with draft: "outline", follow any outline_cursor and copy exact node IDs and draft_revision. Send 1–50 ordered edits with base_revision. Returns draft_revision and warnings. On 409, re-read the draft, reapply your changes and save. On 423, stop and tell the user who holds the lock.',
+} as const;

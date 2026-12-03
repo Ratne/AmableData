@@ -501,6 +501,116 @@ describe('pages REST v2', () => {
     });
   });
 
+  it('applies node operations atomically and guards the revision and the edit lock', async () => {
+    const owner = clients.owner;
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Draft edits',
+      path: '/draft-edits',
+      document: {
+        body: [
+          {
+            id: 'hero',
+            type: 'container',
+            children: [
+              { id: 'title', type: 'heading', settings: { title: 'First', htmlTag: 'h1' } },
+            ],
+            styles: [
+              { props: { _direction: 'column' } },
+              { breakpoint: 'mobile', props: { _direction: 'column' } },
+            ],
+          },
+        ],
+      },
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body['id']);
+    const path = `${BASE}/pages/${id}`;
+    const target = `${path}/draft/ops`;
+    const original = await owner.get(path);
+    const update = { kind: 'update_node', node_id: 'title', settings: { title: 'Updated' } };
+    const missing = await owner.post(target, {
+      base_revision: 1,
+      ops: [{ ...update, node_id: 'missing' }],
+    });
+    expect(missing).toMatchObject({
+      status: 422,
+      body: { error: 'validation_failed', details: [{ path: 'ops.0.node_id' }] },
+    });
+    const batch = [update, { kind: 'move_node', node_id: 'hero', parent_id: 'hero', index: 0 }];
+    expect(await owner.post(target, { base_revision: 1, ops: batch })).toMatchObject({
+      status: 422,
+      body: { details: [{ path: 'ops.1.parent_id' }] },
+    });
+    expect(
+      await owner.post(target, {
+        base_revision: 1,
+        ops: [
+          {
+            kind: 'insert_node',
+            parent_id: null,
+            index: 1,
+            node: {
+              id: 'outside',
+              type: 'container',
+              children: [{ id: 'title', type: 'heading' }],
+            },
+          },
+        ],
+      }),
+    ).toMatchObject({
+      status: 422,
+      body: { details: [{ path: 'ops.0.node', message: expect.stringContaining('title') }] },
+    });
+    expect((await owner.get(path)).body).toEqual(original.body);
+    const lockName = `${tenantId}:${id}`;
+    sessions.hold(lockName, users.admin, 'Editor');
+    try {
+      expect(await owner.post(target, { base_revision: 1, ops: [update] })).toMatchObject({
+        status: 423,
+        body: { error: 'locked', holder: { user_name: 'Editor' } },
+      });
+    } finally {
+      sessions.release(lockName);
+    }
+    const ops = [
+      update,
+      { kind: 'update_node', node_id: 'hero', styles: [{ props: { _direction: 'row' } }] },
+      { kind: 'insert_node', parent_id: 'hero', index: 1, node: { id: 'next', type: 'spacer' } },
+      { kind: 'move_node', node_id: 'next', parent_id: null, index: 1 },
+      { kind: 'replace_node', node_id: 'next', node: { id: 'new', type: 'spacer' } },
+      { kind: 'insert_node', parent_id: 'hero', index: 1, node: { id: 'temporary', type: 'spacer' } },
+      { kind: 'remove_node', node_id: 'temporary' },
+      { kind: 'patch_tokens', patch: { primary: '#123456' } },
+    ];
+    expect(await owner.post(target, { base_revision: 1, ops })).toMatchObject({
+      status: 200,
+      body: { draft_revision: 2, warnings: [] },
+    });
+    expect(await owner.get(path)).toMatchObject({
+      status: 200,
+      body: {
+        draft_revision: 2,
+        draft: {
+          tokens: { primary: '#123456' },
+          body: [
+          {
+              children: [{ settings: { title: 'Updated', htmlTag: 'h1' } }],
+              styles: [
+                { breakpoint: 'mobile', props: { _direction: 'column' } },
+                { breakpoint: 'desktop', props: { _direction: 'row' } },
+              ],
+          },
+          { id: 'new', type: 'spacer' },
+          ],
+        },
+      },
+    });
+    expect(await owner.post(target, { base_revision: 1, ops: [update] })).toMatchObject({
+      status: 409,
+      body: { error: 'stale_draft', draft_revision: 2 },
+    });
+  });
+
   it('reports the current revision when publish or restore sees a stale draft', async () => {
     const owner = clients.owner;
     const created = await owner.post(`${BASE}/pages`, {

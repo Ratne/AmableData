@@ -664,6 +664,17 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
   },
   {
     "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false,
+      "title": "Edit nodes in a canvas page draft",
+    },
+    "inputSchemaSha256": "6607ef22c8805eb2fdbb78106b0dfd815dd332fd7a54507c25859c0929ded151",
+    "name": "update_page_draft",
+  },
+  {
+    "annotations": {
       "destructiveHint": true,
       "idempotentHint": false,
       "openWorldHint": true,

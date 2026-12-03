@@ -949,6 +949,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason:
       'Save the draft document (optimistic concurrency on base_revision; needs the edit lock).',
   },
+  'publishing.post_pages_id_draft_ops': {
+    class: 'write',
+    reason: 'Edit selected canvas nodes in the draft at the expected revision.',
+  },
   'publishing.post_pages_id_publish': {
     class: 'publish',
     reason: 'Publish the current draft as a new version.',

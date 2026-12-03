@@ -1,10 +1,33 @@
 import {
   type BuilderDocument,
   type ElementNode,
+  type StyleVariant,
   findNode,
   mapNode,
   removeNode,
 } from "./document";
+
+/** Merge a node's settings and replace the style variants named in the edit. */
+export function updateCanvasNode(
+  doc: BuilderDocument,
+  nodeId: string,
+  settings: Record<string, unknown> | undefined,
+  styles: StyleVariant[] | undefined,
+): BuilderDocument {
+  return {
+    ...doc,
+    body: mapNode(doc.body, nodeId, (node) => ({
+      ...node,
+      settings: settings === undefined ? node.settings : { ...node.settings, ...settings },
+      styles: styles === undefined ? node.styles : [
+        ...node.styles.filter((existing) => !styles.some((incoming) =>
+          incoming.breakpoint === existing.breakpoint && incoming.state === existing.state,
+        )),
+        ...styles,
+      ],
+    })),
+  };
+}
 
 /**
  * Collaborative editing operations for a canvas document. These mirror the
