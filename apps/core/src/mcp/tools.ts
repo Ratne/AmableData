@@ -24,7 +24,7 @@ import {
 } from './tools/email';
 import { pageValidationSpec } from './tools/pages';
 import { automationGoalGuidance, validateAutomationTool } from './tools/automations';
-import { createBookingHint } from './tools/booking';
+import { bookingEventTypeSpecs, createBookingHint } from './tools/booking';
 import { sendEsignRequestHint } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
 import { formRecordSpecs, formSubmissionsSpec, validateFormTool } from './tools/forms';
@@ -178,6 +178,7 @@ export async function runOperation(
     ctx.caller?.tenant.permissions,
     policy,
     riskClass,
+    input.body,
   );
   if (denied !== null) {
     if (details !== undefined) details.status = 403;
@@ -1137,6 +1138,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     validateFormTool(catalog),
     sendTestEmailTool,
     ...formRecordSpecs.map((spec) => curatedTool(spec, catalog)),
+    ...bookingEventTypeSpecs.map((spec) => curatedTool(spec, catalog)),
   ];
   cachedTools = { catalog, tools };
   return tools;

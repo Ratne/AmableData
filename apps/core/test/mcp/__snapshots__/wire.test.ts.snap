@@ -948,6 +948,39 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
     "inputSchemaSha256": "7354ed03d49de4124dc02c1d18cbbfecfadff118ad9501b2f6e7748728ad40bb",
     "name": "get_form_embed",
   },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List booking event types",
+    },
+    "inputSchemaSha256": "e72befb75f035fd094aa257a47f2113ff947290f382fc1945193a63409c69040",
+    "name": "list_booking_event_types",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Create a booking event type",
+    },
+    "inputSchemaSha256": "0c0cad9819c1fcc01f84b016538fc13b9121d18898b0754f608e6fa041c72db4",
+    "name": "create_booking_event_type",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Update a booking event type",
+    },
+    "inputSchemaSha256": "731b95185efc90fdd628442680ab267d03762816f650915f282591614ff1e02a",
+    "name": "update_booking_event_type",
+  },
 ]
 `;
 

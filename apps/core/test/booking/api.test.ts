@@ -68,6 +68,22 @@ beforeAll(async () => {
 afterAll(() => overrideBookingRuntime(null));
 
 describe('booking REST v2 permissions by role', () => {
+  it('preserves the confirmation body when only its subject changes', async () => {
+    const path = `${BASE}/bookingEventTypes`;
+    const created = await clients.owner.post(path, {
+      slug: 'patch-fixture', title: 'Patch fixture', duration_minutes: 30, host_calendar_ids: [calendarId], active: false,
+      messages: { confirmation_subject: 'Before', confirmation_body: 'Fixture body' },
+    });
+    expect(created.status).toBe(201);
+    const id = String(created.body.id);
+    const changed = await clients.owner.patch(`${path}/${id}`, { messages: { confirmation_subject: 'After' } });
+    expect(changed.status).toBe(200);
+    expect(changed.body.messages).toEqual({ confirmation_subject: 'After', confirmation_body: 'Fixture body' });
+    const conflict = await clients.owner.patch(`${path}/${id}`, { if_active: true, messages: { confirmation_body: 'Do not write' } });
+    expect(conflict.status).toBe(409);
+    expect((await clients.owner.get(`${path}/${id}`)).body.messages).toEqual(changed.body.messages);
+  });
+
   it('lets every role read calendars, event types and bookings', async () => {
     for (const path of ['/bookingCalendars', `/bookingCalendars/${calendarId}/availability`, '/bookingEventTypes', `/bookingEventTypes/${eventTypeId}/embed`, '/bookings']) {
       expectByRole(await forEachRole(async (c) => (await c.get(`${BASE}${path}`)).status), READERS, 200);

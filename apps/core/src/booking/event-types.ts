@@ -307,6 +307,9 @@ export function updateEventType(
 ): BookingEventType {
   const current = getEventTypeRow(ctx, input.id);
   const data = input.data;
+  if (data.if_active !== undefined && data.if_active !== (current.active === 1)) {
+    throw new CrmError('conflict', 'the event type active state has changed', [{ path: 'if_active', message: 'status_changed' }]);
+  }
   if (data.slug !== undefined && data.slug !== current.slug) assertSlugFree(ctx, data.slug, input.id);
   if (data.host_calendar_ids !== undefined) assertCalendars(ctx, data.host_calendar_ids);
   if (data.tag_ids !== undefined) assertTags(ctx, data.tag_ids);

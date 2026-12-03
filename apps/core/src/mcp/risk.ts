@@ -18,8 +18,8 @@ export interface RiskEntry {
   readonly when?: readonly RiskRule[];
   readonly secretInput?: readonly string[];
   readonly secretOutput?: readonly string[];
-  /** This operation can contact an external service. Agent keys also need outbound. */
-  readonly external?: true;
+  /** Agent keys also need outbound, either always or when the named string is nonempty. */
+  readonly external?: true | { readonly nonEmptyString: string };
 }
 
 const READ: RiskEntry = { class: 'read', reason: 'Reads workspace data.' };
@@ -861,8 +861,9 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_booking_event_types': {
     class: 'publish',
-    reason: 'The event type can immediately take bookings unless disabled explicitly.',
+    reason: 'The event type can immediately take bookings unless disabled explicitly. A redirect also requires outbound.',
     when: [{ field: 'active', is: { equals: false }, class: 'write' }],
+    external: { nonEmptyString: 'redirect_url' },
   },
   'publishing.delete_booking_event_types_event_type_id': {
     class: 'irreversible',
@@ -870,7 +871,12 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.patch_booking_event_types_event_type_id': {
     class: 'publish',
-    reason: 'Update an event type (open widgets refresh live).',
+    reason: 'Updating an event type refreshes open widgets even for drafts and requires outbound.',
+    external: true,
+    when: [
+      { field: 'active', is: { equals: true }, class: 'publish' },
+      { field: 'if_active', is: { equals: false }, class: 'write' },
+    ],
   },
   'publishing.get_booking_event_types_event_type_id_availability': {
     class: 'read',
@@ -1210,12 +1216,24 @@ function classDenial(
   };
 }
 
+function requiresOutbound(external: RiskEntry['external'], body: unknown): boolean {
+  if (external === true) return true;
+  if (
+    external === undefined || body === null || typeof body !== 'object' || Array.isArray(body)
+  ) return false;
+  const field = external.nonEmptyString;
+  if (!Object.hasOwn(body, field)) return false;
+  const value = (body as Record<string, unknown>)[field];
+  return typeof value === 'string' && value !== '';
+}
+
 export function operationDenial(
   op: CatalogOperation,
   entry: RiskEntry | undefined,
   granted: ReadonlySet<Permission> | undefined,
   policy: AgentPolicy,
   selected?: RiskClass,
+  body?: unknown,
 ): RiskDenial | null {
   if (entry === undefined)
     return { error: 'operation_unavailable', hint: 'Operation has no risk classification.' };
@@ -1230,7 +1248,7 @@ export function operationDenial(
   const classes = selected === undefined ? possibleRiskClasses(entry) : [selected];
   const denials = classes.map((value) => classDenial(value, policy, selected !== undefined));
   if (denials.every((denial) => denial !== null)) return denials[0]!;
-  if (entry.external === true && policy !== null)
+  if (policy !== null && requiresOutbound(entry.external, body))
     return classDenial('outbound', policy, selected !== undefined);
   return null;
 }
@@ -1255,7 +1273,7 @@ export function riskAnnotations(
       ),
     idempotentHint: readOnly || (!secretMutation && !operation.readOnly && operation.idempotent),
     openWorldHint:
-      entry?.external === true ||
+      entry?.external !== undefined ||
       classes.some((value) => value !== 'read' && value !== 'secret' && value !== 'write'),
   };
 }

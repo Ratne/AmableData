@@ -191,9 +191,13 @@ const questionsSchema = z
   });
 
 /** Empty strings use the built-in (localized) template. Liquid: `{{ contact.first_name }}`, `{{ booking.start_time }}`… */
+const bookingMessageFields = {
+  confirmation_subject: z.string().max(300),
+  confirmation_body: z.string().max(20_000),
+};
 export const bookingMessagesSchema = z.object({
-  confirmation_subject: z.string().max(300).default(''),
-  confirmation_body: z.string().max(20_000).default(''),
+  confirmation_subject: bookingMessageFields.confirmation_subject.default(''),
+  confirmation_body: bookingMessageFields.confirmation_body.default(''),
 });
 export type BookingMessages = z.infer<typeof bookingMessagesSchema>;
 
@@ -279,34 +283,37 @@ export const createBookingEventTypeSchema = z.strictObject({
   slug: eventTypeFields.slug,
   title: eventTypeFields.title,
   duration_minutes: eventTypeFields.duration_minutes,
-  host_calendar_ids: eventTypeFields.host_calendar_ids,
+  host_calendar_ids: eventTypeFields.host_calendar_ids.describe('Host calendar IDs. PATCH replaces the entire list.'),
   host_weights: eventTypeFields.host_weights.optional(),
   description: eventTypeFields.description.optional(),
   location: eventTypeFields.location.optional(),
-  slot_interval_minutes: eventTypeFields.slot_interval_minutes.optional(),
+  slot_interval_minutes: eventTypeFields.slot_interval_minutes.optional().describe('Proposed start interval, default duration.'),
   buffer_before_minutes: eventTypeFields.buffer_before_minutes.optional(),
   buffer_after_minutes: eventTypeFields.buffer_after_minutes.optional(),
-  min_notice_minutes: eventTypeFields.min_notice_minutes.optional(),
-  max_days_ahead: eventTypeFields.max_days_ahead.optional(),
+  min_notice_minutes: eventTypeFields.min_notice_minutes.optional().describe('Default 240 minutes.'),
+  max_days_ahead: eventTypeFields.max_days_ahead.optional().describe('Default 60 days.'),
   max_per_day: eventTypeFields.max_per_day.optional(),
-  assignment: eventTypeFields.assignment.optional(),
-  phone: eventTypeFields.phone.optional(),
-  questions: eventTypeFields.questions.optional(),
-  tag_ids: eventTypeFields.tag_ids.optional(),
-  notifications: eventTypeFields.notifications.optional(),
+  assignment: eventTypeFields.assignment.optional().describe('Default round_robin.'),
+  phone: eventTypeFields.phone.optional().describe('Default optional.'),
+  questions: eventTypeFields.questions.optional().describe('PATCH replaces all questions.'),
+  tag_ids: eventTypeFields.tag_ids.optional().describe('PATCH replaces all tag IDs.'),
+  notifications: eventTypeFields.notifications.optional().describe('PATCH replaces all reminders and follow-ups. An empty list disables them.'),
   allow_reschedule: eventTypeFields.allow_reschedule.optional(),
   allow_cancel: eventTypeFields.allow_cancel.optional(),
-  messages: eventTypeFields.messages.optional(),
+  messages: eventTypeFields.messages.optional().describe('Empty strings use localized defaults. Liquid variables include {{ contact.first_name }} and {{ booking.start_time }}.'),
   success_message: eventTypeFields.success_message.optional(),
   redirect_url: eventTypeFields.redirect_url.optional(),
-  locale: eventTypeFields.locale.optional(),
+  locale: eventTypeFields.locale.optional().describe('Default auto, based on the widget visitor language.'),
   turnstile_enabled: eventTypeFields.turnstile_enabled.optional(),
-  active: eventTypeFields.active.optional(),
+  active: eventTypeFields.active.optional().describe('REST defaults to true. The MCP create tool defaults to false.'),
   color: eventTypeFields.color.optional(),
 });
 export type CreateBookingEventTypeInput = z.infer<typeof createBookingEventTypeSchema>;
 
-export const updateBookingEventTypeSchema = createBookingEventTypeSchema.partial();
+export const updateBookingEventTypeSchema = createBookingEventTypeSchema.partial().extend({
+  messages: z.object(bookingMessageFields).partial().optional().describe('Send the confirmation properties to change. Omitted properties are preserved.'),
+  if_active: z.boolean().optional().describe('Require this current active flag or return 409.'),
+});
 export type UpdateBookingEventTypeInput = z.infer<typeof updateBookingEventTypeSchema>;
 
 export const bookingEventTypeSchema = z.object({
