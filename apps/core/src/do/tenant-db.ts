@@ -45,9 +45,25 @@ import { armPointInTime } from './point-in-time';
  * Normal RPCs and alarms initialize the database under blockConcurrencyWhile.
  * The metadata estimate can read its existing schema without initializing it.
  */
-/** Ops after which signature timers may have moved (automation steps create requests through `automation.once`). */
-function affectsEsignSchedule(op: string): boolean {
-  return op.startsWith('esign.') || op === 'automation.once';
+/** Only RPC mutations that can move an invitation, reminder, expiry or sealing timer. */
+function affectsEsignSchedule(op: string, input: unknown): boolean {
+  switch (op) {
+    case 'esign.requests.create':
+    case 'esign.requests.createFromAutomation':
+    case 'esign.requests.void':
+    case 'esign.requests.remind':
+    case 'esign.requests.retryFinalize':
+    case 'esign.signer.complete':
+    case 'esign.signer.decline':
+    case 'esign.markFinalized':
+    case 'esign.markFinalizeFailed':
+      return true;
+    case 'automation.once':
+      return input !== null && typeof input === 'object' &&
+        'op' in input && input.op === 'esign.requests.createFromAutomation';
+    default:
+      return false;
+  }
 }
 
 const ESIGN_RETRY_MS = 60_000;
@@ -91,7 +107,7 @@ export class TenantDb extends DurableObject<Env> {
     if (
       result.ok &&
       (op === 'workspace.outboundHold.approve' ||
-        affectsBillingSchedule(op) || affectsEsignSchedule(op) || affectsChargeSchedule(op))
+        affectsBillingSchedule(op) || affectsEsignSchedule(op, input) || affectsChargeSchedule(op))
     ) {
       this.armAlarm();
     }
