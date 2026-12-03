@@ -21,11 +21,14 @@ export function isValidFilter(filter: string): boolean {
 }
 
 /**
- * Liquid string literals have no escape sequences, so the quote character is
- * chosen to fit the value and delimiter sequences are removed.
+ * The quote character is chosen to fit the value, delimiter sequences are
+ * removed and backslashes doubled: a last one would escape the closing quote.
  */
 export function liquidString(value: string): string {
-  const cleaned = value.replace(/\{\{|\}\}|\{%|%\}/g, '').replace(/[\r\n]+/g, ' ');
+  const cleaned = value
+    .replace(/\{\{|\}\}|\{%|%\}/g, '')
+    .replace(/[\r\n]+/g, ' ')
+    .replace(/\\/g, '\\\\');
   if (!cleaned.includes('"')) return `"${cleaned}"`;
   if (!cleaned.includes("'")) return `'${cleaned}'`;
   return `"${cleaned.replace(/"/g, '')}"`;

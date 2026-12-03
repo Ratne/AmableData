@@ -31,13 +31,15 @@ function linkTarget(href: string | null): string | null {
   return /^(https?:|mailto:|tel:)/i.test(trimmed) ? trimmed : null;
 }
 
-function inline(nodes: readonly TiptapNode[] | undefined): string {
+/** `upper` is for the words only: Liquid and link addresses are case-sensitive. */
+function inline(nodes: readonly TiptapNode[] | undefined, upper = false): string {
   if (!nodes) return '';
   return nodes
     .map((node) => {
       switch (node.type) {
         case 'text': {
-          const text = literal(node.text ?? '');
+          const words = node.text ?? '';
+          const text = literal(upper ? words.toUpperCase() : words);
           const link = node.marks?.find((mark) => mark.type === 'link');
           const href = link ? linkTarget(attrNullableString(link, 'href')) : null;
           return href && href !== node.text ? `${text} (${href})` : text;
@@ -57,7 +59,7 @@ function inline(nodes: readonly TiptapNode[] | undefined): string {
           return alt ? `[${literal(alt)}]` : '';
         }
         default:
-          return inline(node.content);
+          return inline(node.content, upper);
       }
     })
     .join('');
@@ -98,8 +100,7 @@ function block(node: TiptapNode, input: TextSerializeInput): string[] {
     case 'paragraph':
       return [inline(node.content)];
     case 'heading': {
-      const text = inline(node.content);
-      return attrNumber(node, 'level', 2) <= 1 ? [text.toUpperCase()] : [text];
+      return [inline(node.content, attrNumber(node, 'level', 2) <= 1)];
     }
     case 'bulletList':
       return list(node, false, false, input);
@@ -164,7 +165,11 @@ function block(node: TiptapNode, input: TextSerializeInput): string[] {
       return blocks(node.content, input);
     case LIQUID_NODES.raw:
       // Raw blocks often carry markup meant for the HTML part; the text part keeps only the Liquid and the words.
-      return [attrString(node, 'code').replace(/<[^>]*>/g, '')];
+      return [
+        attrString(node, 'code')
+          .replace(/<(style|script|title)\b[\s\S]*?<\/\1\s*>/gi, '')
+          .replace(/<[^>]*>/g, ''),
+      ];
     default:
       return node.content ? blocks(node.content, input) : [];
   }
