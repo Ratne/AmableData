@@ -19,7 +19,7 @@ import { bookingDeliveryId, bookingEpoch } from './revision';
 import type { BookingCalendarVersion } from './calendar-core';
 
 export const BOOKING_EFFECT_PREFIX = 'booking.pending-effects:';
-export const BOOKING_EFFECT_RETRY_MS = 60_000;
+const BOOKING_EFFECT_RETRY_MS = 60_000;
 
 export interface BookingEffectInput {
   tenantId: string;
