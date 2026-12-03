@@ -260,6 +260,7 @@ export async function builderTopic(
         settings: Object.keys(pageSettingsSchema.shape),
         host: 'Use a verified app domain from GET /pageHosts. Use null for the default workspace URL.',
         path: 'Slash-prefixed and normalized to lowercase. Cannot claim an edge route.',
+        system_fonts: 'For a canvas with system fonts, use empty strings for both document.tokens.fontHeading and document.tokens.fontBody.',
         reserved_prefixes: RESERVED_PREFIXES,
         timing:
           'Changing path or host changes a published page URL immediately. Draft content, title, SEO and settings take effect on the next publish.',

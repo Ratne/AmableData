@@ -78,7 +78,7 @@ const main = {
     subject: z.toJSONSchema(createEmailTemplateSchema.shape.subject),
     from_name: 'Optional display name; the sender address comes from workspace email settings.',
     reply_to: 'Optional reply-to address.',
-    preheader: 'Use a top-level emailPreheader node for inbox preview text.',
+    preheader: 'In a template or preview, place inbox preview text in a top-level emailPreheader node inside body.content.',
     fixed:
       'Theme, language and sender address come from the workspace or renderer. No attachments.',
   },

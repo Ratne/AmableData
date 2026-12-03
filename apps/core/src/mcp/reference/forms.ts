@@ -293,10 +293,24 @@ const topicReference = {
   crm: () => ({
     targets: CONTACT_MAP_TARGETS,
     custom:
-      'Map to custom.<key> of a contact field. Map sensitive values only to custom fields marked sensitive.',
+      'Map to custom.<key> of a contact field. Define sensitive inputs with sensitive: true and map them only to custom fields marked sensitive.',
+    sensitive_mapping_example: {
+      fields: [
+        { id: 'f_email', key: 'email', kind: 'email', label: 'Email', required: true, map_to: 'email' },
+        {
+          id: 'f_private',
+          key: 'private_note',
+          kind: 'textarea',
+          label: 'Private note',
+          sensitive: true,
+          map_to: 'custom.private_note',
+        },
+      ],
+      sample_values: { email: 'contact@example.test', private_note: 'Synthetic note' },
+    },
     defaults: formCrmSchema.parse({}),
     identity:
-      'Map email or phone to create or match a contact. Use workspace IDs for tag_ids, lead_source_id and owner_id.',
+      'Map an ordinary email or phone to create or match a contact before applying other fields. Use workspace IDs for tag_ids, lead_source_id and owner_id.',
     updates:
       'fill_empty preserves existing values and overwrite replaces mapped values. A checked marketing consent grants single opt-in.',
   }),

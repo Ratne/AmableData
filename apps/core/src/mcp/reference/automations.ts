@@ -760,6 +760,11 @@ export function automationTopicReference(topic: (typeof automationTopics)[number
       return {
         tool: 'describe_search',
         arguments: { entity: 'contact' },
+        example_without_tag: {
+          type: 'group',
+          op: 'and',
+          conditions: [{ type: 'tags', match: 'none', tag_ids: ['workspace-tag-id'] }],
+        },
         rules: [
           'An empty top-level group always matches.',
           'Use absolute dates. Relative dates are unsupported in automation decision filters.',
