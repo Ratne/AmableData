@@ -963,7 +963,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.put_pages_id_draft': {
     class: 'write',
     reason:
-      'Save the draft document (optimistic concurrency on base_revision; needs the edit lock).',
+      'Save the draft at the expected revision, subject to the edit lock.',
   },
   'publishing.post_pages_id_draft_ops': {
     class: 'write',
@@ -971,7 +971,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_pages_id_publish': {
     class: 'publish',
-    reason: 'Publish the current draft as a new version.',
+    reason: 'Publish the current draft. External browser resources and native Form, Booking and Checkout widgets also require outbound.',
   },
   'publishing.post_pages_id_unpublish': {
     class: 'publish',

@@ -22,7 +22,7 @@ import {
   sendTestEmailTool,
   validateBroadcastSpec,
 } from './tools/email';
-import { compactPageWriteResult, pageDraftOpsSpec, pageResultTruncationNote, pageValidationSpec } from './tools/pages';
+import { compactPageWriteResult, pageResultTruncationNote, pageTools } from './tools/pages';
 import {
   automationDefinitionTools,
   automationGoalGuidance,
@@ -631,50 +631,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   },
   { name: 'list_reports', operation: 'GET /reports', title: 'List reports' },
   { name: 'run_report', operation: 'POST /reports/{reportId}/run', title: 'Run a report' },
-  { name: 'list_pages', operation: 'GET /pages', title: 'List landing pages' },
-  pageValidationSpec,
-  {
-    name: 'create_page',
-    operation: 'POST /pages',
-    title: 'Create a landing page (draft)',
-    hint: 'document is a canvas document (widgets) or a raw HTML page { editorKind: "html", html }: call describe_page_builder first. Without document the page starts with one empty container. Embed CRM forms, bookings and checkouts with the snippets of describe_page_builder.',
-  },
-  {
-    name: 'get_page',
-    operation: 'GET /pages/{id}',
-    title: 'Get a landing page with its draft',
-    hint: 'Use draft_revision for the next save. For large drafts, request draft: "outline". Follow outline_page.next_cursor as outline_cursor to read the remaining nodes. Use node_id with an exact ID for a subtree, or draft: "none" for metadata. If the outline cursor is stale, restart without it.',
-  },
-  {
-    name: 'update_page',
-    operation: 'PATCH /pages/{id}',
-    title: 'Update title, path, domain, SEO or settings of a page',
-  },
-  {
-    name: 'save_page_draft',
-    operation: 'PUT /pages/{id}/draft',
-    title: 'Replace the draft document of a page',
-    hint: 'Send the whole document (canvas or { editorKind: "html", html }); see describe_page_builder. 409 stale_draft: get_page and retry with the new draft_revision. Nothing goes live before publish_page.',
-  },
-  {
-    name: 'preview_page',
-    operation: 'GET /pages/{id}/preview',
-    title: 'Rendered HTML of the draft',
-  },
-  pageDraftOpsSpec,
-  {
-    name: 'publish_page',
-    operation: 'POST /pages/{id}/publish',
-    title: 'Publish the draft of a page',
-    hint: 'The page goes live at public_url. Confirm with the user before publishing.',
-  },
-  { name: 'list_media', operation: 'GET /media', title: 'List uploaded images' },
-  {
-    name: 'upload_media',
-    operation: 'PUT /media',
-    title: 'Upload an image for the pages',
-    hint: 'Returns url: use it in media controls ({ url }) or in <img src> of HTML pages. The MCP request limit is 4 MiB. A 3 MiB file already fills it in base64 before JSON overhead.',
-  },
+  ...pageTools,
   listMembersSpec,
   previewEmailSpec,
   ...emailTemplateSpecs,

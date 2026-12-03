@@ -71,7 +71,7 @@ export function landingClient(slug: string) {
         get<CursorPage<LandingPage>>('/pages', { limit: 100, ...params }),
       get: (pageId: string) => get<LandingPageWithDraft>(page(pageId)),
       create: (input: CreatePageInput) => post<LandingPage>('/pages', input),
-      update: (pageId: string, input: UpdatePageInput) => patch<LandingPage>(page(pageId), input),
+      update: (pageId: string, input: UpdatePageInput) => patch<LandingPageWithDraft>(page(pageId), input),
       remove: (pageId: string) => del<unknown>(page(pageId)),
       restore: (pageId: string) => post<LandingPage>(`${page(pageId)}/restore`),
       duplicate: (pageId: string) => post<LandingPage>(`${page(pageId)}/duplicate`),
@@ -97,10 +97,10 @@ export function landingClient(slug: string) {
           json: { document, base_revision: baseRevision },
           keepalive,
         }),
-      publish: (pageId: string, note?: string) =>
+      publish: (pageId: string, baseRevision: number, note?: string) =>
         post<{ page: LandingPage; version: PageVersion }>(
           `${page(pageId)}/publish`,
-          note ? { note } : {},
+          { base_revision: baseRevision, ...(note ? { note } : {}) },
         ),
       unpublish: (pageId: string) => post<LandingPage>(`${page(pageId)}/unpublish`),
       versions: (pageId: string) => get<{ data: PageVersion[] }>(`${page(pageId)}/versions`),

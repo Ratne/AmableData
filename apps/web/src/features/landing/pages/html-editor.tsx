@@ -49,9 +49,10 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
   const [publishing, setPublishing] = useState(false);
   const dirty = source !== baseline;
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (discard = false) => {
     try {
       const fresh = await api.pages.get(initial.id);
+      if (!discard && sourceRef.current !== baselineRef.current) return;
       queryClient.setQueryData(landingKeys.page(slug, initial.id), fresh);
       if (fresh.draft.editorKind !== 'html') return;
       revision.current = fresh.draft_revision;
@@ -83,8 +84,7 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
         setSaveState('error');
         if (error instanceof LandingApiError && error.status === 409 && error.code === 'stale_draft') {
           blocked.current = true;
-          toast.warning(t('landing.editor.staleReloaded'));
-          void reload();
+          setSaveState('stale');
         } else if (error instanceof LandingApiError && error.status === 423) {
           blocked.current = true;
           toast.warning(t('common.lock.lost'));
@@ -98,7 +98,7 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
     })();
     inFlight.current = run;
     return run;
-  }, [api, initial.id, reload, t]);
+  }, [api, initial.id, t]);
 
   useEffect(() => {
     if (!editable || !dirty || blocked.current) return undefined;
@@ -156,9 +156,9 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
         <Pill tone={meta.status === 'published' ? 'success' : 'neutral'}>{t(`landing.status.${meta.status}`)}</Pill>
         <Pill tone="neutral">{t('landing.kind.html')}</Pill>
         <div className="ml-auto flex flex-wrap items-center gap-2">
-          <SaveIndicator state={saveState} dirty={dirty} editable={editable} />
+          <SaveIndicator state={saveState} dirty={dirty} editable={editable} onReload={() => void reload(true)} />
           {editable ? (
-            <Button type="button" variant="ghost" size="icon" aria-label={t('landing.editor.saveNow')} title={t('landing.editor.saveNow')} disabled={!dirty || saveState === 'saving'} onClick={() => void saveNow()}>
+            <Button type="button" variant="ghost" size="icon" aria-label={t('landing.editor.saveNow')} title={t('landing.editor.saveNow')} disabled={!dirty || saveState === 'saving' || saveState === 'stale'} onClick={() => void saveNow()}>
               <Save aria-hidden />
             </Button>
           ) : null}
@@ -206,7 +206,7 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
       </div>
 
       {showPreview ? <PreviewDialog pageId={meta.id} onClose={() => setShowPreview(false)} /> : null}
-      {publishing ? <PublishDialog page={meta} beforePublish={saveNow} onClose={() => setPublishing(false)} /> : null}
+      {publishing ? <PublishDialog page={initial} beforePublish={async () => (await saveNow()) ? revision.current : null} onClose={() => setPublishing(false)} /> : null}
     </div>
   );
 }

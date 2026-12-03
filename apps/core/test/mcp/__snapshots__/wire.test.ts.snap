@@ -593,7 +593,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "List landing pages",
     },
-    "inputSchemaSha256": "c5e4a771e11d63ec5c1bbc483102cf17c73566fa15a7f0a1aad1c33e530bfe01",
+    "inputSchemaSha256": "34d5ca683f17250bc1a890e4ca2b8adb44743bb0abf06315ecd42daf1dc0768a",
     "name": "list_pages",
   },
   {
@@ -615,7 +615,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Create a landing page (draft)",
     },
-    "inputSchemaSha256": "dbdcb1ae3a3318af6c76271c21cbf00ab3bb7938d5271ab53487b49a699949dc",
+    "inputSchemaSha256": "24fd0fd661c37f38fb784f385802e0d23d6d1ecf3f5327acda54a7a5cfae3ba8",
     "name": "create_page",
   },
   {
@@ -637,7 +637,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Update title, path, domain, SEO or settings of a page",
     },
-    "inputSchemaSha256": "34daba3c9c1eef2bd7389396bdb00cfba1f123d06b98d2453ee51d1fcc71be29",
+    "inputSchemaSha256": "7ad1c54a3cf9f4dcaf8bda725f369d533385ae7b0f8a930553bd9ae0a3026d9c",
     "name": "update_page",
   },
   {
@@ -648,7 +648,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Replace the draft document of a page",
     },
-    "inputSchemaSha256": "1659c0d8abc406a58f53234569fbb9548b0915dd039ab4c09c1f0b2c0e36144f",
+    "inputSchemaSha256": "535b71c3ffc1b4cae1b799a1345abafa74a99488e520392d96de1955af14dd71",
     "name": "save_page_draft",
   },
   {
@@ -670,7 +670,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Edit nodes in a canvas page draft",
     },
-    "inputSchemaSha256": "6607ef22c8805eb2fdbb78106b0dfd815dd332fd7a54507c25859c0929ded151",
+    "inputSchemaSha256": "272ba324e7074ea106a2dbfbde59668afacdf669c6e076d913d21090a25f86c4",
     "name": "update_page_draft",
   },
   {
@@ -681,8 +681,19 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Publish the draft of a page",
     },
-    "inputSchemaSha256": "fcd81d0abdb949bdabd1c9ef089d6b96abbd86cae1b807500cd3eac23560470b",
+    "inputSchemaSha256": "0ff06b90232661ef4a8347bd9dbfe6cd3ab998cb8750dae52dc41ecbef14ff24",
     "name": "publish_page",
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Take a landing page offline",
+    },
+    "inputSchemaSha256": "e8ed07831f7e0c0348939f39c7799c19cac332c96968484f751ad5fabe1c0c95",
+    "name": "unpublish_page",
   },
   {
     "annotations": {
@@ -703,7 +714,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Upload an image for the pages",
     },
-    "inputSchemaSha256": "ebff626032440ea5ce51ee318d18ebe69cd8817a0a51b71699c9628fca9b309f",
+    "inputSchemaSha256": "44aebbeb33659ae6066ad5cfabf70328d45f8ec8e261e37852437a26d08e6d6d",
     "name": "upload_media",
   },
   {

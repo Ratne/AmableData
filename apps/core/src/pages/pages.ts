@@ -31,6 +31,7 @@ import { decodeCursor, encodeCursor, paginate, parseJson, toIso } from '../crm/u
 import { createFolderStore, type FolderStore } from '../folders/store';
 import { maskCredentialText } from '../mcp/result';
 import { applyDraftOperations } from './draft-ops';
+import { publicationNeedsOutbound } from './publication-assets';
 
 /**
  * Stored documents are bounded in UTF-8 bytes: the draft (and each published
@@ -527,24 +528,33 @@ export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePag
   const sets: string[] = [];
   const values: SqlValue[] = [];
   const { data } = input;
-  if (data.title !== undefined) {
+  const title = data.title?.trim() ?? row.title;
+  if (title !== row.title) {
     sets.push('title = ?');
-    values.push(data.title.trim());
+    values.push(title);
   }
+  if (data.seo !== undefined) {
+    const seo = mergeJson(row.seo, data.seo);
+    if (JSON.stringify(readSeo(seo)) !== JSON.stringify(readSeo(row.seo))) {
+      sets.push('seo = ?');
+      values.push(seo);
+    }
+  }
+  if (data.settings !== undefined) {
+    const settings = mergeJson(row.settings, data.settings);
+    if (JSON.stringify(readSettings(settings)) !== JSON.stringify(readSettings(row.settings))) {
+      sets.push('settings = ?');
+      values.push(settings);
+    }
+  }
+  if (sets.length > 0) sets.push('draft_revision = draft_revision + 1');
+
   const path = data.path === undefined ? row.path : normalizePath(data.path);
   const host = data.host === undefined ? row.host : normalizeHost(data.host);
   if (path !== row.path || host !== row.host) {
     assertRouteFree(ctx, host, path, row.id);
     sets.push('path = ?', 'host = ?');
     values.push(path, host);
-  }
-  if (data.seo !== undefined) {
-    sets.push('seo = ?');
-    values.push(mergeJson(row.seo, data.seo));
-  }
-  if (data.settings !== undefined) {
-    sets.push('settings = ?');
-    values.push(mergeJson(row.settings, data.settings));
   }
   if (input.restrictPreviewAssets === true) sets.push('restrict_preview_assets = 1');
   if (sets.length > 0) {
@@ -755,13 +765,22 @@ export function applyDraftOps(
 /** Snapshots the (re-validated) draft with the current SEO/settings as the next version and makes it live. */
 export function publishPage(
   ctx: CrmContext,
-  input: { id: string } & PublishPageInput,
+  input: { id: string; workspaceOnlyMediaBase?: string } & PublishPageInput,
 ): { page: PageRecord; version: PageVersion } | StaleDraft {
   const row = getPageRow(ctx, input.id);
   if (input.base_revision !== undefined && row.draft_revision !== input.base_revision) {
     return staleDraft(row.draft_revision);
   }
   const document = parseDocument(parseJson<unknown>(row.draft, {}), 'draft');
+  if (
+    input.workspaceOnlyMediaBase !== undefined &&
+    publicationNeedsOutbound(document, input.workspaceOnlyMediaBase, [
+      readSettings(row.settings).favicon,
+      readSeo(row.seo).og_image,
+    ])
+  ) {
+    throw new CrmError('forbidden', 'Publishing external browser resources or native Form, Booking, or Checkout widgets requires outbound.');
+  }
   const last = ctx.db.all<{ v: number | null }>(
     `SELECT MAX(version) AS v FROM page_versions WHERE page_id = ?`,
     row.id,

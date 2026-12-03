@@ -32,7 +32,8 @@ export const pagePathSchema = z
   .trim()
   .min(1)
   .max(300)
-  .regex(/^\/?[a-zA-Z0-9\-._~/]*$/, 'letters, digits, - . _ ~ and / only');
+  .regex(/^\/?[a-zA-Z0-9\-._~/]*$/, 'letters, digits, - . _ ~ and / only')
+  .describe('Page route, for example /spring. The server normalizes it to lowercase.');
 
 /** Host the page is published on (connected customer hostname); null = only the `/p/<slug>/…` URL. */
 export const pageHostSchema = z
@@ -40,23 +41,54 @@ export const pageHostSchema = z
   .trim()
   .toLowerCase()
   .max(253)
-  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'expected a hostname');
+  .regex(/^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/, 'expected a hostname')
+  .describe('Connected app hostname without a scheme, or null for the default workspace URL.');
 
 export const pageSeoSchema = z.strictObject({
-  title: z.string().trim().max(200).nullable().optional(),
-  description: z.string().trim().max(500).nullable().optional(),
-  og_image: z.string().trim().max(2000).nullable().optional(),
-  canonical: z.string().trim().max(2000).nullable().optional(),
-  noindex: z.boolean().optional(),
+  title: z
+    .string()
+    .trim()
+    .max(200)
+    .nullable()
+    .optional()
+    .describe('Search and social title. Null uses the page title.'),
+  description: z
+    .string()
+    .trim()
+    .max(500)
+    .nullable()
+    .optional()
+    .describe('Search snippet and social description. Null removes it.'),
+  og_image: z.string().trim().max(2000).nullable().optional().describe('Social sharing image URL.'),
+  canonical: z
+    .string()
+    .trim()
+    .max(2000)
+    .nullable()
+    .optional()
+    .describe('Absolute preferred URL for search indexing.'),
+  noindex: z.boolean().optional().describe('Ask search engines to exclude the published page.'),
 });
 export type PageSeo = z.infer<typeof pageSeoSchema>;
 
 export const pageSettingsSchema = z.strictObject({
   /** Analytics site the tracker reports to; null = auto (site matching the host, else first site). */
-  analytics_site_id: z.string().trim().max(64).nullable().optional(),
-  favicon: z.string().trim().max(2000).nullable().optional(),
+  analytics_site_id: z
+    .string()
+    .trim()
+    .max(64)
+    .nullable()
+    .optional()
+    .describe('Analytics site ID. Null selects the site automatically.'),
+  favicon: z.string().trim().max(2000).nullable().optional().describe('Favicon URL.'),
   /** html lang of the page (BCP 47), default "en". */
-  lang: z.string().trim().max(35).nullable().optional(),
+  lang: z
+    .string()
+    .trim()
+    .max(35)
+    .nullable()
+    .optional()
+    .describe('Document language tag, e.g. en or it-IT.'),
 });
 export type PageSettings = z.infer<typeof pageSettingsSchema>;
 
@@ -156,10 +188,14 @@ export const validatePageResponseSchema = z.object({
 
 export const listPagesQuerySchema = z.object({
   ...listQuery,
-  q: z.string().trim().max(200).optional(),
+  q: z.string().trim().max(200).optional().describe('Search page titles and routes.'),
   /** `deleted` lists soft-deleted pages (restorable). */
-  status: z.enum(['draft', 'published', 'deleted']).optional(),
+  status: z
+    .enum(['draft', 'published', 'deleted'])
+    .optional()
+    .describe('Filter by lifecycle status. Use deleted to list the trash.'),
   ...folderFilterQuery,
+  folder_id: folderFilterQuery.folder_id.describe('Folder ID, or none for unfiled pages.'),
 });
 export type ListPagesQuery = z.infer<typeof listPagesQuerySchema>;
 
@@ -168,8 +204,13 @@ export const createPageSchema = z.strictObject({
   path: pagePathSchema,
   host: pageHostSchema.nullable().optional(),
   /** Omitted: an empty document with one container. */
-  document: builderDocumentJsonSchema.optional(),
-  folder_id: idSchema.nullable().optional(),
+  document: builderDocumentJsonSchema
+    .optional()
+    .describe('Canvas widget document or raw HTML with editorKind "html".'),
+  folder_id: idSchema
+    .nullable()
+    .optional()
+    .describe('Destination folder ID. Omit or send null for an unfiled page.'),
 });
 export type CreatePageInput = z.infer<typeof createPageSchema>;
 
@@ -189,9 +230,15 @@ export const duplicatePageSchema = z.strictObject({
 export type DuplicatePageInput = z.infer<typeof duplicatePageSchema>;
 
 export const savePageDraftSchema = z.strictObject({
-  document: builderDocumentJsonSchema,
+  document: builderDocumentJsonSchema.describe(
+    'Complete canvas widget document or raw HTML with editorKind "html".',
+  ),
   /** `draft_revision` the client edited; mismatch → 409 `stale_draft`. */
-  base_revision: z.number().int().nonnegative(),
+  base_revision: z
+    .number()
+    .int()
+    .nonnegative()
+    .describe('Current draft_revision from get_page. A mismatch returns 409 stale_draft.'),
 });
 export type SavePageDraftInput = z.infer<typeof savePageDraftSchema>;
 
@@ -263,7 +310,12 @@ export const restorePageVersionSchema = z.strictObject({
 });
 
 export const publishPageSchema = restorePageVersionSchema.extend({
-  note: z.string().trim().max(500).optional(),
+  note: z
+    .string()
+    .trim()
+    .max(500)
+    .optional()
+    .describe('Note stored in the published version history.'),
 });
 export type PublishPageInput = z.infer<typeof publishPageSchema>;
 
@@ -372,4 +424,11 @@ export type MediaFile = z.infer<typeof mediaFileSchema>;
 export const listMediaQuerySchema = z.object({ ...listQuery });
 export type ListMediaQuery = z.infer<typeof listMediaQuerySchema>;
 
-export const uploadMediaQuerySchema = z.object({ filename: z.string().trim().min(1).max(255) });
+export const uploadMediaQuerySchema = z.object({
+  filename: z
+    .string()
+    .trim()
+    .min(1)
+    .max(255)
+    .describe('File name to display in the workspace media library.'),
+});

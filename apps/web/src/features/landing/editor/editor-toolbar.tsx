@@ -48,6 +48,7 @@ export function EditorToolbar({
   editingPopup,
   onOpenPopups,
   onPreview,
+  onReloadDraft,
   onPublish,
 }: {
   meta: LandingPage;
@@ -69,6 +70,7 @@ export function EditorToolbar({
   editingPopup: boolean;
   onOpenPopups: () => void;
   onPreview: () => void;
+  onReloadDraft: () => void;
   onPublish: () => void;
 }) {
   const { t } = useI18n();
@@ -211,7 +213,7 @@ export function EditorToolbar({
         <SquareStack aria-hidden /> {t('landing.popups.button', { count: popupCount })}
       </Button>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <SaveIndicator state={b.saveState} dirty={b.dirty} editable={editable} />
+        <SaveIndicator state={b.saveState} dirty={b.dirty} editable={editable} onReload={onReloadDraft} />
         {editable ? (
           <Button
             type="button"
@@ -219,7 +221,7 @@ export function EditorToolbar({
             size="icon"
             aria-label={t('landing.editor.saveNow')}
             title={t('landing.editor.saveNow')}
-            disabled={!b.dirty || b.saveState === 'saving'}
+            disabled={!b.dirty || b.saveState === 'saving' || b.saveState === 'stale'}
             onClick={() => void b.saveNow()}
           >
             <Save aria-hidden />

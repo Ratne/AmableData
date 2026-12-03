@@ -46,6 +46,31 @@ function errorCode(fn: () => unknown): string {
 }
 
 describe('pages ops', () => {
+  it('invalidates reviewed publication only when versioned metadata changes', () => {
+    const page = t.op('pages.create', { title: 'Reviewed', path: '/reviewed' });
+    const update = (data: Parameters<typeof t.op<'pages.update'>>[1]['data']) =>
+      t.op('pages.update', { id: page.id, data });
+    expect(update({ title: '  Reviewed  ', path: '/renamed', seo: { noindex: false }, settings: { lang: null } }))
+      .toMatchObject({ draft_revision: 1, path: '/renamed' });
+    expect(update({ title: 'Changed title' }).draft_revision).toBe(2);
+    expect(update({ seo: { title: 'Changed SEO' } }).draft_revision).toBe(3);
+    expect(update({ settings: { favicon: '/m/workspace/fixture.png' } }).draft_revision).toBe(4);
+    expect(update({ seo: { title: 'Changed SEO', description: null } }).draft_revision).toBe(4);
+
+    expect(t.op('pages.publish', { id: page.id, base_revision: 1 })).toEqual({
+      ok: false, error: 'stale_draft', draft_revision: 4,
+    });
+    expect(t.op('pages.get', { id: page.id })).toMatchObject({ status: 'draft', draft_revision: 4 });
+    expect(t.op('pages.versions', { id: page.id }).data).toEqual([]);
+    expect(outbox('page.published')).toEqual([]);
+
+    expect(t.op('pages.publish', { id: page.id, base_revision: 4 })).toMatchObject({
+      page: { title: 'Changed title', status: 'published', seo: { title: 'Changed SEO' } },
+      version: { version: 1 },
+    });
+    expect(outbox('page.published')).toHaveLength(1);
+  });
+
   it('leaves the draft, live version, version history and events unchanged on stale revisions', () => {
     const page = t.op('pages.create', {
       title: 'Revisions',

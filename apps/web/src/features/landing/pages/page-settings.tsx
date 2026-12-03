@@ -3,11 +3,12 @@ import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
 import { Switch } from '@amable/ui/ui/switch';
 import { Textarea } from '@amable/ui/ui/textarea';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { PenTool, Rocket, Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { useAnalyticsSites, useDates, useLanding, useLandingMutation, usePage, usePermissions } from '../api/hooks';
+import { landingKeys, useAnalyticsSites, useDates, useLanding, useLandingMutation, usePage, usePermissions } from '../api/hooks';
 import type { LandingPage, LandingPageWithDraft } from '../api/types';
 
 type Seo = LandingPage['seo'];
@@ -62,6 +63,7 @@ function SettingsForm({ page }: { page: LandingPageWithDraft }) {
   const { slug, api } = useLanding();
   const { can } = usePermissions();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { dateTime } = useDates();
   const sites = useAnalyticsSites();
   const writable = can('pages:write');
@@ -98,7 +100,10 @@ function SettingsForm({ page }: { page: LandingPageWithDraft }) {
         settings: { analytics_site_id: form.analyticsSiteId, favicon: nullable(form.favicon), lang: nullable(form.lang) },
       }),
     success: t('landing.settings.saved'),
-    onSuccess: () => setDirty(false),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(landingKeys.page(slug, page.id), saved);
+      setDirty(false);
+    },
   });
 
   const siteOptions = (sites.data ?? []).map((site) => ({ value: site.id, label: `${site.name} (${site.hostnames.join(', ')})` }));

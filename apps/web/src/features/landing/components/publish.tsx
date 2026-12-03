@@ -5,15 +5,15 @@ import { Spinner } from '@amable/ui/ui/spinner';
 import { Textarea } from '@amable/ui/ui/textarea';
 import { useQuery } from '@tanstack/react-query';
 import { ExternalLink, History, RotateCcw } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { landingKeys, useDates, useLanding, useLandingMutation, usePermissions } from '../api/hooks';
-import type { LandingPage, PageVersion } from '../api/types';
+import type { LandingPage, LandingPageWithDraft, PageVersion } from '../api/types';
 import { ErrorNotice, FormField, Pill } from './common';
 
 /**
  * Publish with an optional note. `beforePublish` lets the editor flush its
- * pending draft first, so what goes live is what the user sees.
+ * pending draft and supply the confirmed revision before publishing.
  */
 export function PublishDialog({
   page,
@@ -21,18 +21,20 @@ export function PublishDialog({
   onClose,
   onPublished,
 }: {
-  page: LandingPage;
-  beforePublish?: () => Promise<boolean>;
+  page: LandingPageWithDraft;
+  beforePublish?: () => Promise<number | null>;
   onClose: () => void;
   onPublished?: (page: LandingPage, version: PageVersion) => void;
 }) {
   const { t } = useI18n();
   const { api } = useLanding();
   const [note, setNote] = useState('');
+  const reviewedRevision = useRef(page.draft_revision);
   const publish = useLandingMutation({
     mutationFn: async () => {
-      if (beforePublish && !(await beforePublish())) throw new Error('draft_not_saved');
-      return api.pages.publish(page.id, note.trim() || undefined);
+      const revision = beforePublish ? await beforePublish() : reviewedRevision.current;
+      if (revision === null) throw new Error('draft_not_saved');
+      return api.pages.publish(page.id, revision, note.trim() || undefined);
     },
     success: (result) => t('landing.publish.done', { version: result.version.version }),
     onSuccess: (result) => {

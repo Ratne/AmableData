@@ -2,7 +2,8 @@ import { generateApiKey } from '@amable/auth';
 import { expect, it } from 'vitest';
 import { insertApiKey } from '../../src/auth/store';
 import { compactPageWriteResult } from '../../src/mcp/tools/pages';
-import { fakeTenantDbNamespace } from '../crm/helpers';
+import { fakeTenantDbNamespace, outbox } from '../crm/helpers';
+import { inspectableTenantDb } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
 import { mcpClient } from './helpers';
@@ -21,7 +22,8 @@ it('persists workspace-only preview restrictions after a restricted agent edits 
   expect(page.status).toBe(201);
   const id = String(page.body['id']);
   const path = `/api/v2/t/acme/pages/${id}`;
-  expect((await owner.patch(path, { settings: { favicon: external } })).status).toBe(200);
+  const metadata = await owner.patch(path, { settings: { favicon: external } });
+  expect(metadata).toMatchObject({ status: 200, body: { draft_revision: 2 } });
   const { key, hash, prefix } = await generateApiKey('agent');
   await insertApiKey(h.env.DB, {
     tenantId: tenant.id,
@@ -41,7 +43,7 @@ it('persists workspace-only preview restrictions after a restricted agent edits 
       name: 'save_page_draft',
       arguments: {
         id,
-        base_revision: 1,
+        base_revision: 2,
         document: {
           body: [
             { id: 'outside', type: 'image', settings: { image: { url: external } } },
@@ -54,7 +56,7 @@ it('persists workspace-only preview restrictions after a restricted agent edits 
     const [content] = save.content;
     if (content?.type !== 'text') throw new Error('Expected the save receipt');
     expect(JSON.parse(content.text)).toMatchObject({
-      draft_revision: 2,
+      draft_revision: 3,
       warnings: expect.arrayContaining([expect.objectContaining({ path: 'document.body.0.settings.image' })]),
     });
   } finally {
@@ -69,13 +71,13 @@ it('persists workspace-only preview restrictions after a restricted agent edits 
   expect(preview.body['html']).toContain('Content-Security-Policy');
 
   const saved = await owner.request('PUT', `${path}/draft`, {
-    base_revision: 2,
+    base_revision: 3,
     document: {
       editorKind: 'html',
       html: '<h1>Raw fixture</h1><img src="' + local + '"><iframe src="' + external + '"></iframe>',
     },
   });
-  expect(saved).toMatchObject({ status: 200, body: { draft_revision: 3 } });
+  expect(saved).toMatchObject({ status: 200, body: { draft_revision: 4 } });
   const copied = await owner.post(`${path}/duplicate`, {});
   expect(copied).toMatchObject({ status: 201, body: { restrict_preview_assets: true } });
   const copiedPreview = await owner.get(`/api/v2/t/acme/pages/${String(copied.body['id'])}/preview`);
@@ -83,6 +85,207 @@ it('persists workspace-only preview restrictions after a restricted agent edits 
   expect(copiedPreview.body['html']).toContain('Raw fixture');
   expect(copiedPreview.body['html']).toContain(local);
   expect(copiedPreview.body['html']).not.toContain(external);
+});
+
+it('allows draft authoring and preview while denying publishing and URL changes', async () => {
+  const h = await createHarness();
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'draft-only@example.test' });
+  await addMember(h, creator.id, tenant.id, 'marketer');
+  const { key, hash, prefix } = await generateApiKey('agent');
+  await insertApiKey(h.env.DB, {
+    tenantId: tenant.id,
+    createdBy: creator.id,
+    name: 'Restricted page author',
+    hash,
+    prefix,
+    scopes: ['pages:read', 'pages:write', 'pages:publish'],
+    kind: 'agent',
+    policy: '{"outbound":"deny","publish":"deny"}',
+    now: h.clock.now,
+  });
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    const listed = (await client.listTools()).tools.map(({ name }) => name);
+    expect(listed).toContain('create_page');
+    expect(listed).not.toContain('publish_page');
+    expect(listed).not.toContain('unpublish_page');
+    const created = await client.callTool({
+      name: 'create_page',
+      arguments: { path: '/draft-only', title: 'Draft only' },
+    });
+    expect(created.isError).toBe(false);
+    const [content] = created.content;
+    if (content?.type !== 'text') throw new Error('Expected the new page');
+    const { id } = JSON.parse(content.text) as { id: string };
+    expect((await client.callTool({ name: 'preview_page', arguments: { id } })).isError).toBe(
+      false,
+    );
+    expect(
+      (
+        await client.callTool({
+          name: 'update_page',
+          arguments: { id, seo: { title: 'Draft SEO' } },
+        })
+      ).isError,
+    ).toBe(false);
+    for (const change of [{ path: '/different' }, { host: 'different.example.test' }]) {
+      const denied = await client.callTool({ name: 'update_page', arguments: { id, ...change } });
+      expect(denied.isError).toBe(true);
+      const [denial] = denied.content;
+      if (denial?.type !== 'text') throw new Error('Expected the denied operation');
+      expect(JSON.parse(denial.text)).toMatchObject({
+        error: 'risk_class_disabled',
+        class: 'publish',
+        hint: expect.stringContaining('disabled'),
+      });
+    }
+  } finally {
+    await client.close();
+  }
+});
+
+it('requires both publish and outbound to publish a draft that loads external resources', async () => {
+  const h = await createHarness();
+  h.env.EDGE_ORIGIN = 'https://edge.example.test';
+  h.env.TENANT_DB = fakeTenantDbNamespace();
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'publisher-fixture@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const clients = [];
+  for (const outbound of ['deny', 'allow']) {
+    const { key, hash, prefix } = await generateApiKey('agent');
+    await insertApiKey(h.env.DB, {
+      tenantId: tenant.id,
+      createdBy: creator.id,
+      name: 'Page publisher fixture ' + outbound,
+      hash,
+      prefix,
+      scopes: ['pages:read', 'pages:publish'],
+      kind: 'agent',
+      policy: JSON.stringify({ publish: 'allow', outbound }),
+      now: h.clock.now,
+    });
+    clients.push(mcpClient(h, key, '2026'));
+  }
+  const [restricted, allowed] = clients;
+  if (!restricted || !allowed) throw new Error('Expected both synthetic keys');
+  const tokens = { fontHeading: '', fontBody: '' };
+  const page = await owner.post('/api/v2/t/acme/pages', {
+    title: 'Workspace asset',
+    path: '/workspace-asset',
+    document: {
+      tokens,
+      body: [{ id: 'hero', type: 'image', settings: { image: { url: '/m/acme/01TEST.png' } } }],
+    },
+  });
+  const external = await owner.post('/api/v2/t/acme/pages', {
+    title: 'External resource',
+    path: '/external-resource',
+    document: {
+      tokens,
+      body: [{ id: 'hero', type: 'image', settings: { image: { url: 'https://fixture.example.test/image.png' } } }],
+    },
+  });
+  expect(page.status).toBe(201);
+  expect(external.status).toBe(201);
+  const metadataPage = await owner.post('/api/v2/t/acme/pages', {
+    title: 'External favicon',
+    path: '/external-favicon',
+    document: { tokens, body: [] },
+  });
+  expect(metadataPage.status).toBe(201);
+  const pagePath = `/api/v2/t/acme/pages/${String(metadataPage.body['id'])}`;
+  expect((await owner.patch(pagePath, { settings: { favicon: 'https://fixture.example.test/icon.png' } })).status).toBe(200);
+  const publish = async ({ client }: typeof restricted, id: unknown, baseRevision = 1) =>
+    client.callTool({ name: 'publish_page', arguments: { id, base_revision: baseRevision } });
+  try {
+    await restricted.connect();
+    await allowed.connect();
+    const denied = await publish(restricted, external.body['id']);
+    expect(denied.isError).toBe(true);
+    const [content] = denied.content;
+    if (content?.type !== 'text') throw new Error('Expected a denial receipt');
+    expect(JSON.parse(content.text)).toMatchObject({
+      status: 403,
+      error: 'forbidden',
+      message: expect.stringContaining('outbound'),
+    });
+    expect(await owner.get(`/api/v2/t/acme/pages/${String(external.body['id'])}/versions`))
+      .toMatchObject({ status: 200, body: { data: [] } });
+    const stale = await publish(restricted, metadataPage.body['id']);
+    expect(stale.isError).toBe(true);
+    expect(stale.content[0]).toMatchObject({ text: expect.stringContaining('stale_draft') });
+    const blockedFavicon = await publish(restricted, metadataPage.body['id'], 2);
+    expect(blockedFavicon.isError).toBe(true);
+    expect(blockedFavicon.content[0]).toMatchObject({ text: expect.stringContaining('requires outbound') });
+    expect(await owner.get(`${pagePath}/versions`)).toMatchObject({ status: 200, body: { data: [] } });
+    expect((await publish(restricted, page.body['id'])).isError).toBe(false);
+    expect((await publish(allowed, external.body['id'])).isError).toBe(false);
+  } finally {
+    await restricted.client.close();
+    await allowed.client.close();
+  }
+});
+
+it('denies publishing native Form, Booking and Checkout without outbound and emits no versions or events', async () => {
+  const h = await createHarness();
+  const tenants = inspectableTenantDb();
+  h.env.TENANT_DB = tenants.namespace;
+  const tenant = await seedTenant(h, 'acme');
+  const creator = await seedUser(h, { email: 'native-embeds@example.test' });
+  await addMember(h, creator.id, tenant.id, 'owner');
+  const owner = await login(h, creator.email);
+  const { key, hash, prefix } = await generateApiKey('agent');
+  await insertApiKey(h.env.DB, {
+    tenantId: tenant.id,
+    createdBy: creator.id,
+    name: 'Restricted publisher fixture',
+    hash,
+    prefix,
+    scopes: ['pages:publish'],
+    kind: 'agent',
+    policy: '{"publish":"allow","outbound":"deny"}',
+    now: h.clock.now,
+  });
+  const { client, connect } = mcpClient(h, key, '2026');
+  try {
+    await connect();
+    for (const [type, settings] of [
+      ['form', { formId: 'fixture' }],
+      ['booking', { eventSlug: 'fixture' }],
+      ['checkout', { checkoutId: 'fixture' }],
+    ] as const) {
+      const created = await owner.post('/api/v2/t/acme/pages', {
+        title: 'Native embed fixture',
+        path: '/native-' + type,
+        document: {
+          tokens: { fontHeading: '', fontBody: '' },
+          body: [{ id: 'widget', type, settings }],
+        },
+      });
+      expect(created.status).toBe(201);
+      const id = created.body['id'];
+      const denied = await client.callTool({ name: 'publish_page', arguments: { id, base_revision: 1 } });
+      expect(denied.isError).toBe(true);
+      const [content] = denied.content;
+      if (content?.type !== 'text') throw new Error('Expected publication denial');
+      expect(JSON.parse(content.text)).toMatchObject({
+        status: 403,
+        error: 'forbidden',
+        message: expect.stringContaining('Form, Booking, or Checkout'),
+      });
+      const path = `/api/v2/t/acme/pages/${String(id)}`;
+      expect(await owner.get(path)).toMatchObject({ status: 200, body: { status: 'draft' } });
+      expect(await owner.get(`${path}/versions`)).toMatchObject({ status: 200, body: { data: [] } });
+    }
+    expect(outbox(tenants.tenant(tenant.id)).filter(({ type }) => type === 'page.published')).toEqual([]);
+  } finally {
+    await client.close();
+  }
 });
 
 it('tells the agent who holds the edit lock when it tries to save a draft', async () => {

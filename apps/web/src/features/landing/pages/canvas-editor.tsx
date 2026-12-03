@@ -105,15 +105,14 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
     api,
     page: initial,
     editable,
-    onStale: () => {
-      toast.warning(t('landing.editor.staleReloaded'));
-      void reloadRef.current();
-    },
     onLocked: () => toast.warning(t('common.lock.lost')),
   });
-  const reload = useCallback(async () => {
+  const dirtyRef = useRef(b.dirty);
+  dirtyRef.current = b.dirty;
+  const reload = useCallback(async (discard = false) => {
     try {
       const fresh = await api.pages.get(initial.id);
+      if (!discard && dirtyRef.current) return;
       queryClient.setQueryData(landingKeys.page(slug, initial.id), fresh);
       if (isCanvasPage(fresh)) b.reset(fresh);
     } catch (error) {
@@ -132,10 +131,10 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
 
   // While waiting behind another editor, keep the read-only canvas fresh.
   useEffect(() => {
-    if (lock.status !== 'waiting') return undefined;
+    if (lock.status !== 'waiting' || b.dirty) return undefined;
     const timer = window.setInterval(() => void reloadRef.current(), 15_000);
     return () => window.clearInterval(timer);
-  }, [lock.status]);
+  }, [lock.status, b.dirty]);
 
   const [deviceKey, setDeviceKey] = useState<DeviceKey>('desktop');
   const [zoom, setZoom] = useState<CanvasZoom>('fit');
@@ -403,6 +402,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
         editingPopup={editingPopupId !== null}
         onOpenPopups={() => setShowPopups(true)}
         onPreview={() => void b.saveNow().then(() => setShowPreview(true))}
+        onReloadDraft={() => void reload(true)}
         onPublish={() => setPublishing(true)}
       />
 
@@ -626,7 +626,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
       {publishing ? (
         <PublishDialog
           page={meta}
-          beforePublish={() => b.saveNow()}
+          beforePublish={b.preparePublish}
           onClose={() => setPublishing(false)}
         />
       ) : null}

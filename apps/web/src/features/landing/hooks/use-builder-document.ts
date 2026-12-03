@@ -26,7 +26,7 @@ interface HistEntry {
   inverse: CanvasOp;
 }
 
-export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'error';
+export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'stale' | 'error';
 
 function parseDraft(page: CanvasPageWithDraft): BuilderDocument {
   const parsed = builderDocumentSchema.safeParse(page.draft);
@@ -44,7 +44,6 @@ export function useBuilderDocument(options: {
   api: LandingClient;
   page: CanvasPageWithDraft;
   editable: boolean;
-  onStale: () => void;
   onLocked: () => void;
 }) {
   const { api, page, editable } = options;
@@ -98,7 +97,7 @@ export function useBuilderDocument(options: {
         setSaveState('error');
         if (error instanceof LandingApiError && error.status === 409 && error.code === 'stale_draft') {
           blocked.current = true;
-          callbacks.current.onStale();
+          setSaveState('stale');
         } else if (error instanceof LandingApiError && error.status === 423) {
           blocked.current = true;
           callbacks.current.onLocked();
@@ -277,6 +276,7 @@ export function useBuilderDocument(options: {
     canRedo: editable && future.current.length > 0,
     reset,
     saveNow,
+    preparePublish: async () => (await saveNow()) ? revision.current : null,
     undo,
     redo,
     replaceDocument,

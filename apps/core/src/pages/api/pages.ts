@@ -91,7 +91,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       method: 'patch',
       path: '/pages/{id}',
       tags: pagesTag,
-      summary: 'Update title, path, host, SEO or settings (live only after the next publish)',
+      summary: 'Update page metadata. Path and host change a live page immediately',
       request: { params: pageIdParam, body: jsonBody(updatePageSchema) },
       responses: { 200: json(landingPageDetailSchema, 'The page'), ...LOCKED_RESPONSE },
     }),

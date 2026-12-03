@@ -1,4 +1,4 @@
-export const pageValidationSpec = {
+const pageValidationSpec = {
   name: 'validate_page',
   operation: 'POST /pages/validate',
   title: 'Validate a page document or saved draft',
@@ -31,9 +31,80 @@ export function compactPageWriteResult(maskedJson: string, maxChars: number): st
 export const pageResultTruncationNote =
   'Read the draft with draft: "outline", pass outline_page.next_cursor as outline_cursor, then use an exact node_id to read a canvas subtree. Use draft: "none" for metadata.';
 
-export const pageDraftOpsSpec = {
+const pageDraftOpsSpec = {
   name: 'update_page_draft',
   operation: 'POST /pages/{id}/draft/ops',
   title: 'Edit nodes in a canvas page draft',
   hint: 'Use get_page with draft: "outline", follow any outline_cursor and copy exact node IDs and draft_revision. Send 1–50 ordered edits with base_revision. Returns draft_revision and warnings. On 409, re-read the draft, reapply your changes and save. On 423, stop and tell the user who holds the lock.',
 } as const;
+
+const stale =
+  'On 409 stale_draft, re-read the draft, re-apply your changes, then save at the new draft_revision.';
+const locked = 'On 423 locked, stop and tell the user who holds the edit lock.';
+
+export const pageTools = [
+  { name: 'list_pages', operation: 'GET /pages', title: 'List landing pages' },
+  pageValidationSpec,
+  {
+    name: 'create_page',
+    operation: 'POST /pages',
+    title: 'Create a landing page (draft)',
+    hint: 'Use describe_page_builder and validate_page before saving a canvas or HTML document. Without a document the page starts with one empty container. Returns the page ID and draft_revision.',
+  },
+  {
+    name: 'get_page',
+    operation: 'GET /pages/{id}',
+    title: 'Get a landing page with its draft',
+    hint: 'Use draft_revision for the next save. For large drafts, request draft: "outline". Follow outline_page.next_cursor as outline_cursor to read the remaining nodes. Use node_id with an exact ID for a subtree, or draft: "none" for metadata. If the outline cursor is stale, restart without it.',
+  },
+  {
+    name: 'update_page',
+    operation: 'PATCH /pages/{id}',
+    title: 'Update title, path, domain, SEO or settings of a page',
+    hint:
+      'Changes to path and host affect a published page immediately and require publish. Title, SEO and settings take effect on the next publish. Use the returned draft_revision for the next save or publish. ' +
+      locked,
+  },
+  {
+    name: 'save_page_draft',
+    operation: 'PUT /pages/{id}/draft',
+    title: 'Replace the draft document of a page',
+    hint:
+      'Send the whole canvas or HTML document. Use update_page_draft to change only selected canvas nodes. ' +
+      stale +
+      ' ' +
+      locked,
+  },
+  {
+    name: 'preview_page',
+    operation: 'GET /pages/{id}/preview',
+    title: 'Rendered HTML of the draft',
+    hint: 'Returns draft HTML for a sandboxed iframe. Drafts touched by a key without outbound preview only workspace assets.',
+  },
+  pageDraftOpsSpec,
+  {
+    name: 'publish_page',
+    operation: 'POST /pages/{id}/publish',
+    title: 'Publish the draft of a page',
+    hint:
+      'Ask the user for approval. External browser resources and native Form, Booking, and Checkout widgets require outbound in addition to publish. The default fonts load Google Fonts. Set tokens.fontHeading and tokens.fontBody to empty strings to use system fonts. Supply the reviewed draft_revision as base_revision. Returns page.public_url and the new version. ' +
+      stale +
+      ' ' +
+      locked,
+  },
+  {
+    name: 'unpublish_page',
+    operation: 'POST /pages/{id}/unpublish',
+    title: 'Take a landing page offline',
+    hint:
+      'Ask the user for approval. Returns the page with draft status. The draft and published versions remain available. ' +
+      locked,
+  },
+  { name: 'list_media', operation: 'GET /media', title: 'List uploaded images' },
+  {
+    name: 'upload_media',
+    operation: 'PUT /media',
+    title: 'Upload an image for the pages',
+    hint: 'Returns url for a media control ({ url }) or an HTML <img src>. Use small files: MCP has a 4 MiB request cap including base64 and JSON overhead.',
+  },
+] as const;
