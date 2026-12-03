@@ -32,6 +32,7 @@ import { t0030OutboxOrigin } from './0030_outbox_origin';
 import { t0031OutboundHoldPeriods } from './0031_outbound_hold_periods';
 import { t0032StripeRenewalAttempts } from './0032_stripe_renewal_attempts';
 import { t0033PagePreviewAssets } from './0033_page_preview_assets';
+import { t0034HoldLegacyRenewals } from './0034_hold_legacy_renewals';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -71,4 +72,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0031OutboundHoldPeriods,
   t0032StripeRenewalAttempts,
   t0033PagePreviewAssets,
+  t0034HoldLegacyRenewals,
 ];

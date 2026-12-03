@@ -1,3 +1,4 @@
+import { tenantMigrations } from '@amable/db';
 import { describe, expect, it } from 'vitest';
 import { createSqlBackup } from '../../src/backup/sql-dump';
 import { nodeBackupSql } from '../backup/helpers';
@@ -640,6 +641,121 @@ describe('automatic charges and the subscription lifecycle', () => {
         metadata: { amable_kind: 'renewal', amable_order: request.order!, amable_attempt: '1' },
       })).toEqual({ handled: true });
       expect(w.t.op('orders.get', { id: request.order! }).status).toBe('paid');
+    });
+  });
+
+  it.each([0, 1])('holds a renewal left open by the previous runner after %i counted attempts', async (attempts) => {
+    const { w, sub } = renewalDue();
+    const orderId = w.t.db.all<{ id: string }>('SELECT id FROM crm_orders WHERE next_charge_at IS NOT NULL')[0]!.id;
+    // The previous runner counted a processing charge as done and scheduled the next attempt a day later.
+    w.t.db.run(
+      'UPDATE crm_orders SET auto_charge_attempts = ?, next_charge_at = ? WHERE id = ?',
+      attempts,
+      w.t.clock.now + DAY,
+      orderId,
+    );
+    const hold = tenantMigrations.find((migration) => migration.name === 'hold_legacy_renewals')!;
+    for (const statement of hold.statements) w.t.db.run(statement);
+    const charged: Array<string | null> = [];
+    await fakeRenewals(w, async (_url, init) => {
+      charged.push(new URLSearchParams(String(init?.body)).get('metadata[amable_order]'));
+      return Response.json({ id: 'pi_next_period', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      w.t.clock.now += DAY + 1;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(charged).toEqual([]);
+      // Stripe confirms the charge of the previous runner.
+      w.t.op('stripe.event', {
+        type: 'intent',
+        intent: {
+          intentId: 'pi_legacy', kind: 'payment', status: 'succeeded', amountReceived: 10_000,
+          customerId: 'cus_1', paymentMethodId: 'pm_1', failureMessage: null,
+        },
+        metadata: { amable_kind: 'renewal', amable_order: orderId, amable_attempt: '1' },
+      });
+      expect(w.t.op('orders.get', { id: orderId }).status).toBe('paid');
+      w.t.clock.now += 32 * DAY;
+      w.t.op('billing.run', {});
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(charged).toHaveLength(1);
+      expect(w.t.op('orders.get', { id: charged[0]! }).subscription_id).toBe(sub.id);
+      expect(charged[0]).not.toBe(orderId);
+    });
+  });
+
+  it('never charges again after a late failure while a counted legacy charge can still succeed', async () => {
+    const { w } = renewalDue();
+    const orderId = w.t.db.all<{ id: string }>('SELECT id FROM crm_orders WHERE next_charge_at IS NOT NULL')[0]!.id;
+    w.t.db.run('UPDATE crm_orders SET auto_charge_attempts = 1 WHERE id = ?', orderId);
+    const hold = tenantMigrations.find((migration) => migration.name === 'hold_legacy_renewals')!;
+    for (const statement of hold.statements) w.t.db.run(statement);
+    expect(w.t.db.all('SELECT attempt, request_hash FROM stripe_renewal_attempts ORDER BY attempt')).toEqual([
+      { attempt: 2, request_hash: 'legacy-unverified' },
+      { attempt: 3, request_hash: 'legacy-unverified' },
+    ]);
+    let requests = 0;
+    await fakeRenewals(w, async () => {
+      requests += 1;
+      return Response.json({ id: 'pi_third', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      w.t.op('stripe.event', {
+        type: 'intent',
+        intent: {
+          intentId: 'pi_second', kind: 'payment', status: 'requires_payment_method', amountReceived: 0,
+          customerId: 'cus_1', paymentMethodId: 'pm_1', failureMessage: 'declined',
+        },
+        metadata: { amable_kind: 'renewal', amable_order: orderId, amable_attempt: '2' },
+      });
+      w.t.clock.now += 6 * DAY;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toBe(0);
+    });
+  });
+
+  it('holds a renewal counted by a release without the ledger after a rollback', async () => {
+    const { w } = renewalDue();
+    w.t.db.run('UPDATE crm_orders SET auto_charge_attempts = 1 WHERE next_charge_at IS NOT NULL');
+    let requests = 0;
+    await fakeRenewals(w, async () => {
+      requests += 1;
+      return Response.json({ id: 'pi_second', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toBe(0);
+      expect(w.t.op('commerce.chargesDue', {})).toEqual([]);
+    });
+  });
+
+  it('holds a processing renewal counted by a release without the ledger after a rollback', async () => {
+    const { w } = renewalDue();
+    let requests = 0;
+    await fakeRenewals(w, async () => {
+      requests += 1;
+      return Response.json({ id: 'pi_first', status: 'processing', amount_received: 0 });
+    }, async () => {
+      await runRenewalCharges({} as Env, w.t.op);
+      expect(requests).toBe(1);
+      w.t.db.run('UPDATE crm_orders SET auto_charge_attempts = 1 WHERE next_charge_at IS NOT NULL');
+      w.t.clock.now += DAY + 1;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 0 });
+      expect(requests).toBe(1);
+    });
+  });
+
+  it('retries a renewal on schedule after a declined charge', async () => {
+    const { w } = renewalDue();
+    const attempts: Array<string | null> = [];
+    await fakeRenewals(w, async (_url, init) => {
+      attempts.push(new URLSearchParams(String(init?.body)).get('metadata[amable_attempt]'));
+      return attempts.length === 1
+        ? Response.json({ error: { type: 'card_error', message: 'declined', decline_code: 'generic_decline',
+            payment_intent: { id: 'pi_first', status: 'requires_payment_method', amount_received: 0 } } }, { status: 402 })
+        : Response.json({ id: 'pi_retry', status: 'succeeded', amount_received: 10_000 });
+    }, async () => {
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 0, failed: 1 });
+      w.t.clock.now += 3 * DAY + 1;
+      expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      expect(attempts).toEqual(['1', '2']);
     });
   });
 

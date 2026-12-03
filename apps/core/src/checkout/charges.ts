@@ -35,6 +35,16 @@ function renewalAttempt(ctx: CrmContext, orderId: string, attempt: number): Rene
   ) ?? null;
 }
 
+function renewalAttemptFailed(ctx: CrmContext, orderId: string, attempt: number): boolean {
+  return first(
+    ctx.db,
+    `SELECT 1 FROM stripe_renewal_attempts a JOIN crm_payments p ON p.transaction_id = a.stripe_intent_id
+     WHERE a.order_id = ? AND a.attempt = ? AND p.order_id = a.order_id AND p.status = 'failed'`,
+    orderId,
+    attempt,
+  ) !== undefined;
+}
+
 export interface DueCharge {
   orderId: string;
   number: string;
@@ -167,6 +177,11 @@ export function prepareRenewalAttempt(
   );
   if (subscription === undefined) return { kind: 'wait' };
   const pending = renewalAttempt(ctx, input.orderId, input.attempt);
+  if (pending === null && input.attempt > 1 && !renewalAttemptFailed(ctx, input.orderId, input.attempt - 1)) {
+    // A release without the ledger counts attempts still processing (rollback): that charge may still succeed.
+    ctx.db.run('UPDATE crm_orders SET next_charge_at = NULL WHERE id = ?', order.id);
+    return { kind: 'wait' };
+  }
   if (
     pending !== null && (pending.reconcile_at !== null ||
       (pending.stripe_intent_id === null && now - pending.started_at >= STRIPE_REPLAY_MS))
