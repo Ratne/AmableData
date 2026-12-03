@@ -129,6 +129,11 @@ export const saveAutomationDraftResultSchema = draftValidationResultSchema
   .omit({ effects: true })
   .extend({ editor_url: z.string() });
 
+export const publishAutomationSchema = z.strictObject({
+  expected_revision: z.number().int().positive().optional(),
+});
+export type PublishAutomationInput = z.infer<typeof publishAutomationSchema>;
+
 export const publishResultSchema = z.object({
   automation: automationSchema,
   version: automationVersionSummarySchema,

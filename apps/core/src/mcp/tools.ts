@@ -27,6 +27,7 @@ import {
   automationDefinitionTools,
   automationGoalGuidance,
   automationMonitoringSpecs,
+  automationPublicationSpecs,
   describeAutomationTool,
   validateAutomationTool,
 } from './tools/automations';
@@ -1166,6 +1167,7 @@ export function buildTools(catalog: Catalog): McpTool[] {
     ...automationMonitoringSpecs.map((spec) => curatedTool(spec, catalog)),
     describeAutomationTool,
     ...automationDefinitionTools(catalog),
+    ...automationPublicationSpecs.map((spec) => curatedTool(spec, catalog)),
   ];
   cachedTools = { catalog, tools };
   return tools;

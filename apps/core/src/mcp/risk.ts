@@ -1,6 +1,8 @@
 import type { Permission } from '@amable/core';
-import type { AuthContext } from '../middleware';
 import { catalog, missingPermissions, type Catalog, type CatalogOperation } from './catalog';
+import type { AgentPolicy } from './policy';
+
+export { agentPolicy } from './policy';
 
 export type RiskClass =
   'read' | 'write' | 'publish' | 'outbound' | 'irreversible' | 'money' | 'admin' | 'secret';
@@ -1157,27 +1159,6 @@ export function riskClassFor(entry: RiskEntry, body: unknown): RiskClass {
 
 function possibleRiskClasses(entry: RiskEntry): readonly RiskClass[] {
   return [entry.class, ...(entry.when ?? []).map((rule) => rule.class)];
-}
-
-const RESTRICTED_CLASSES = ['publish', 'outbound', 'irreversible', 'money', 'admin'] as const;
-type RestrictedClass = (typeof RESTRICTED_CLASSES)[number];
-type RiskMode = 'deny' | 'allow' | 'confirm';
-type AgentPolicy = Readonly<Partial<Record<RestrictedClass, RiskMode>>> | null;
-
-/** Null is the ordinary key policy. An empty agent policy denies all restricted classes. */
-export function agentPolicy(auth: AuthContext | undefined): AgentPolicy {
-  if (auth?.apiKey?.kind !== 'agent') return null;
-  try {
-    const raw: unknown = JSON.parse(auth.apiKey.policy ?? '{}');
-    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return {};
-    for (const [key, value] of Object.entries(raw)) {
-      if (!RESTRICTED_CLASSES.some((candidate) => candidate === key)) return {};
-      if (value !== 'deny' && value !== 'allow' && value !== 'confirm') return {};
-    }
-    return raw as AgentPolicy;
-  } catch {
-    return {};
-  }
 }
 
 type RiskDenial = {

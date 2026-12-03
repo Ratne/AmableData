@@ -56,7 +56,7 @@ it('advertises all tool definitions in their registry order', async () => {
   registerTools(server, tools, ctx);
   await withClient(server, async (client) => {
     const listed = (await client.listTools()).tools;
-    expect(listed).toHaveLength(96);
+    expect(listed).toHaveLength(98);
     expect(listed).toEqual(tools.map((tool) => tool.definition));
   });
 });

@@ -24,6 +24,7 @@ import {
   listContactEnrollmentsQuerySchema,
   listEnrollmentsQuerySchema,
   pageOf,
+  publishAutomationSchema,
   publishResultSchema,
   removeContactResultSchema,
   saveDraftSchema,
@@ -40,10 +41,12 @@ import {
 } from '@amable/api-types';
 import type { Context, Hono, MiddlewareHandler } from 'hono';
 import { appActionCatalog } from '../../apps/actions';
-import { getTenant, type AppEnv } from '../../middleware';
-import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
+import { getAuth, getTenant, type AppEnv } from '../../middleware';
+import { callCrm, CrmHttpError, crmRoute, json, jsonBody } from '../../crm/api/core';
+import { CrmError } from '../../crm/errors';
+import { agentPolicy } from '../../mcp/policy';
 import type { CatalogInput } from '../engine';
-import { inspectAutomationGraph } from '../references';
+import { assertPublicationFilters, inspectAutomationGraph } from '../references';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { registerFolderRoutes } from '../../folders/routes';
 import { callEngine, engineStub } from './engine-client';
@@ -266,22 +269,46 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       tags,
       summary: 'Publish the draft as a new immutable version and activate the automation',
       description:
-        'Running enrollments stay on the version they started with. A draft with errors is rejected with 422 and the issues as `details`.',
-      request: { params: automationIdParamSchema },
+        'Running enrollments stay on their version. Pass expected_revision to reject a changed draft with 409. Validation errors return 422 and blocked agent effects return 403 with details.',
+      request: {
+        params: automationIdParamSchema,
+        body: { ...jsonBody(publishAutomationSchema), required: false },
+      },
       responses: { 200: json(publishResultSchema, 'The published version'), ...LOCKED_RESPONSE },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'automations', id);
-      const draft = await callEngine(c, 'automations.get', { id });
-      return c.json(
-        await callEngine(c, 'automations.publish', {
-          id,
-          ...(await publishCatalogs(c, draft.draft_graph)),
-          expected_revision: draft.draft_revision,
-        }),
-        200,
-      );
+      const candidate = await callEngine(c, 'automations.publicationCandidate', { id });
+      const expectedRevision = c.req.valid('json')?.expected_revision;
+      if (expectedRevision !== undefined && expectedRevision !== candidate.draftRevision) {
+        throw new CrmError(
+          'conflict',
+          `draft revision is ${candidate.draftRevision}: reload and reapply changes`,
+        );
+      }
+      const policy = agentPolicy(getAuth(c));
+      await assertPublicationFilters(c, candidate.historicalFilters);
+      try {
+        return c.json(
+          await callEngine(c, 'automations.publish', {
+            id,
+            ...(await publishCatalogs(c, candidate.graph)),
+            expected_revision: candidate.draftRevision,
+            expectedPublication: candidate.state,
+            ...(policy === null ? {} : { publishPolicy: policy }),
+          }),
+          200,
+        );
+      } catch (error) {
+        if (!(error instanceof CrmHttpError) || error.shape.code !== 'forbidden') throw error;
+        const slug = getTenant(c).tenant.slug;
+        const editor = `/t/${encodeURIComponent(slug)}/automations/${encodeURIComponent(id)}`;
+        throw new CrmHttpError({
+          ...error.shape,
+          message: `${error.message} Ask a workspace user to review and publish in the editor: ${editor}`,
+        });
+      }
     },
   );
   app.openapi(

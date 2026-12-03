@@ -11,10 +11,12 @@ import type { Context } from 'hono';
 import { tenantSitesStub } from '@amable/app-edge/analytics';
 import { callCrm } from '../crm/api/core';
 import { chunks, placeholders } from '../crm/db/sql';
+import { invalidMany } from '../crm/errors';
 import { callMail } from '../email/http';
 import { getTenant, type AppEnv } from '../middleware';
 import { callEngine } from './api/engine-client';
 import type { CrmReferenceIds, CrmReferenceKind, DecisionFilterCheck } from './crm-validation';
+import { decisionFilterChecks } from './graph';
 
 /** Includes pinned versions that still have an active enrollment. */
 export function findAutomationTemplateUsage(c: Context<AppEnv>, templateId: string) {
@@ -162,7 +164,7 @@ export async function inspectAutomationGraph(
   const can = getTenant(c).can;
   const references = new Map<ReferenceKind, Set<string>>();
   const locations: Array<{ kind: ReferenceKind; id: string; path: string; node_id: string }> = [];
-  const filters: DecisionFilterCheck[] = [];
+  const filters = decisionFilterChecks(graph);
   for (const [i, node] of graph.nodes.entries()) {
     const at =
       (path: string): AddReference =>
@@ -180,7 +182,6 @@ export async function inspectAutomationGraph(
     if (node.type === 'decision')
       node.branches.forEach(({ filter }, j) => {
         const path = `branches[${j}].filter`;
-        filters.push({ node_id: node.id, path: `nodes[${i}].${path}`, filter });
         filterReferences(filter, at(path));
       });
   }
@@ -227,4 +228,28 @@ export async function inspectAutomationGraph(
       node_id,
     }));
   return [...crm.filterIssues, ...warnings];
+}
+
+/** Pinned graphs are immutable, but their filters still run with the Engine actor after reactivation. */
+export async function assertPublicationFilters(
+  c: Context<AppEnv>,
+  filters: readonly DecisionFilterCheck[],
+): Promise<void> {
+  for (const batch of chunks(filters)) {
+    const checked = await callCrm(c, 'automation.validationData', {
+      filters: batch,
+      references: {},
+    });
+    if (checked.filterIssues.length > 0) {
+      if (!getTenant(c).can('contacts:read_sensitive')) {
+        throw invalidMany([
+          {
+            path: 'published_versions',
+            message: 'Unknown or unavailable contact filter field.',
+          },
+        ]);
+      }
+      throw invalidMany(checked.filterIssues.map(({ path, message }) => ({ path, message })));
+    }
+  }
 }

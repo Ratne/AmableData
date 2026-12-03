@@ -12,7 +12,7 @@ import type { AutomationEngine } from '../../src/automation/engine';
 import { catalog } from '../../src/mcp/catalog';
 import { maskCredentialText } from '../../src/mcp/result';
 import { buildTools, MAX_RESULT_CHARS, type ToolContext } from '../../src/mcp/tools';
-import { fakeEngineNamespace, edge, goal, graph, seq } from '../automation/helpers';
+import { doc, fakeEngineNamespace, edge, goal, graph, seq } from '../automation/helpers';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import {
   addMember,
@@ -237,7 +237,7 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
     });
     expect(
       await call('update_automation', { id, settings: { reentry: 'multiple' } }),
-    ).toMatchObject({ settings: { reentry: 'multiple' } });
+    ).toMatchObject({ settings: { reentry: 'multiple' }, draft_revision: 3 });
 
     const mixed = {
       ...unpositioned,
@@ -249,8 +249,8 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
         { id: 'small-note', type: 'note', text: 'Small fixture', width: 40, height: 30 },
       ],
     };
-    expect(await call('save_automation_draft', { id, revision: 2, graph: mixed })).toMatchObject({
-      draft_revision: 3,
+    expect(await call('save_automation_draft', { id, revision: 3, graph: mixed })).toMatchObject({
+      draft_revision: 4,
     });
     const anchored = automationGraphSchema.parse(
       (await call('get_automation', { id }))['draft_graph'],
@@ -281,10 +281,10 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
       [goal('entry', [{ type: 'api', call_name: 'issue-budget-fixture' }]), ...manySequences],
       manySequences.map(({ id }) => edge('entry', id)),
     );
-    const limited = await call('save_automation_draft', { id, revision: 3, graph: large });
+    const limited = await call('save_automation_draft', { id, revision: 4, graph: large });
     expect(limited).toMatchObject({
       valid: false,
-      draft_revision: 4,
+      draft_revision: 5,
       editor_url: `/t/acme/automations/${id}`,
       issues_omitted: expect.any(Number),
     });
@@ -615,6 +615,135 @@ it('finds and diagnoses a failed enrollment with metadata from the published gra
     ]);
   } finally {
     await client.close();
+  }
+});
+
+it('blocks publication effects in both MCP paths, including a suspended version', async () => {
+  const entry = goal('entry', [{ type: 'api', call_name: 'publish-policy-fixture' }]);
+  const effectful = graph(
+    [entry, seq('s', [{ id: 'mail', type: 'send_email', subject: 'Fixture', body: doc }])],
+    [edge('entry', 's')],
+  );
+  const safe = graph([entry, seq('s', [{ id: 'end', type: 'end' }])], [edge('entry', 's')]);
+  const fresh = await owner.post(`${BASE}/automations`, {
+    name: 'Effectful draft',
+    graph: effectful,
+  });
+  const internal = await owner.post(`${BASE}/automations`, { name: 'Internal draft', graph: safe });
+  const old = await owner.post(`${BASE}/automations`, {
+    name: 'Suspended fixture',
+    graph: effectful,
+  });
+  expect(fresh.status).toBe(201);
+  expect(internal.status).toBe(201);
+  expect(old.status).toBe(201);
+  const freshId = String(fresh.body['id']);
+  const oldId = String(old.body['id']);
+  const oldPath = `${BASE}/automations/${oldId}`;
+  const published = await owner.post(`${oldPath}/publish`);
+  expect(published.status).toBe(200);
+  const { version } = publishResultSchema.parse(published.body);
+  const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Suspended fixture' });
+  const path = `${oldPath}/enrollments`;
+  const enrolled = await owner.post(path, { contact_id: contact.body['id'], node_id: 's' });
+  expect(enrolled.status).toBe(201);
+  const enrollmentPath = `${path}/${enrolled.body['id']}`;
+  expect((await owner.post(`${oldPath}/unpublish`)).status).toBe(200);
+  expect(
+    (await owner.request('PUT', `${oldPath}/draft`, { revision: 1, graph: safe })).status,
+  ).toBe(200);
+  expect((await owner.post(`${oldPath}/validate`)).body).toMatchObject({
+    valid: true,
+    draft_revision: 2,
+    effects: [expect.objectContaining({ kind: 'internal' })],
+  });
+
+  for (const outbound of ['deny', 'confirm', 'allow'] as const) {
+    const keyResult = await owner.post('/api/t/acme/api-keys', {
+      name: `Publish fixture ${outbound}`,
+      kind: 'agent',
+      scopes: ['automations:publish'],
+      policy: { publish: 'allow', outbound },
+    });
+    expect(keyResult.status).toBe(201);
+    const { client, connect } = mcpClient(h, String(keyResult.body['key']), '2026');
+    try {
+      await connect();
+      if (outbound === 'allow') {
+        const published = await client.callTool({
+          name: 'publish_automation',
+          arguments: { id: oldId, expected_revision: 2 },
+        });
+        expect(published.isError).toBe(false);
+        const resumed = await owner.get(enrollmentPath);
+        expect(resumed.body).toMatchObject({
+          version_id: version.id,
+          positions: [expect.objectContaining({ status: 'scheduled' })],
+        });
+        const stopped = await client.callTool({
+          name: 'unpublish_automation',
+          arguments: { id: oldId },
+        });
+        expect(stopped.isError).toBe(false);
+        expect((await owner.get(oldPath)).body['status']).toBe('inactive');
+        continue;
+      }
+      for (const [id, revision, effectPath] of [
+        [freshId, 1, 'draft.s.mail'],
+        [oldId, 2, `versions.${version.id}.s.mail`],
+      ] as const) {
+        const cases = [
+          {
+            name: 'call_operation',
+            arguments: {
+              id: 'crm.post_automations_id_publish',
+              path_params: { id },
+              body: { expected_revision: revision },
+            },
+          },
+          { name: 'publish_automation', arguments: { id, expected_revision: revision } },
+        ];
+        for (const request of cases) {
+          const result = await client.callTool(request);
+          expect(result.isError).toBe(true);
+          if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
+            throw new Error('Expected tool text');
+          const response = JSON.parse(result.content[0]['text']);
+          expect(response).toMatchObject({
+            status: 403,
+            error: 'forbidden',
+            details: [
+              {
+                path: effectPath,
+                message: expect.stringContaining(outbound === 'deny' ? 'disabled' : 'confirmation'),
+              },
+            ],
+          });
+          expect(response.message).toContain(`/t/acme/automations/${id}`);
+        }
+      }
+      expect((await owner.get(`${BASE}/automations/${freshId}/versions`)).body).toEqual({
+        data: [],
+      });
+      expect((await owner.get(`${oldPath}/versions`)).body['data']).toHaveLength(1);
+      expect((await owner.get(oldPath)).body['status']).toBe('inactive');
+      expect((await owner.get(enrollmentPath)).body).toMatchObject({
+        version_id: version.id,
+        positions: [expect.objectContaining({ status: 'suspended' })],
+      });
+      if (outbound === 'deny') {
+        const result = await client.callTool({
+          name: 'publish_automation',
+          arguments: { id: internal.body['id'] },
+        });
+        expect(result.isError).toBe(false);
+        expect((await owner.get(`${BASE}/automations/${internal.body['id']}`)).body['status']).toBe(
+          'active',
+        );
+      }
+    } finally {
+      await client.close();
+    }
   }
 });
 

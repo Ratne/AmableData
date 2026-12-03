@@ -34,7 +34,7 @@ export function usePublishActions(
         toast.error(t('auto.publish.invalid', { n: errors }));
         return;
       }
-      const published = await api.publish(automationId);
+      const published = await api.publish(automationId, result.draft_revision);
       toast.success(t('auto.publish.done', { n: published.version.number }));
       await queryClient.invalidateQueries({ queryKey: automationKeys.root(slug) });
     } catch (error) {

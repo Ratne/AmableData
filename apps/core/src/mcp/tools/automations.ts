@@ -418,3 +418,16 @@ export function automationDefinitionTools(catalog: Catalog): McpTool[] {
     draftTool(save, true),
   ];
 }
+export const automationPublicationSpecs = [
+  {
+    name: 'publish_automation',
+    operation: 'POST /automations/{id}/publish',
+    title: 'Publish an automation',
+    hint: 'Use validate_automation first and pass its draft_revision as expected_revision. Agent keys need permission for every draft effect and every effect in pinned versions that resume.',
+  },
+  {
+    name: 'unpublish_automation',
+    operation: 'POST /automations/{id}/unpublish',
+    title: 'Stop an automation',
+  },
+] satisfies readonly CuratedSpec[];

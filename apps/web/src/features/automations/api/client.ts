@@ -7,10 +7,10 @@ import type {
   AutomationStatus,
   AutomationVersion,
   AutomationVersionSummary,
+  DraftValidationResult,
   Enrollment,
   EnrollmentDetail,
   PublishResult,
-  ValidationResult,
 } from '@amable/api-types';
 import type { Contact, Page } from '@amable/api-types/crm';
 import { request } from '../../../lib/tenant-api';
@@ -69,9 +69,12 @@ export function automationClient(slug: string) {
         json: { graph, revision },
       }),
     validate: (automationId: string) =>
-      request<ValidationResult>(`${one(automationId)}/validate`, { method: 'POST', json: {} }),
-    publish: (automationId: string) =>
-      request<PublishResult>(`${one(automationId)}/publish`, { method: 'POST', json: {} }),
+      request<DraftValidationResult>(`${one(automationId)}/validate`, { method: 'POST', json: {} }),
+    publish: (automationId: string, expectedRevision: number) =>
+      request<PublishResult>(`${one(automationId)}/publish`, {
+        method: 'POST',
+        json: { expected_revision: expectedRevision },
+      }),
     unpublish: (automationId: string) =>
       request<Automation>(`${one(automationId)}/unpublish`, { method: 'POST', json: {} }),
     versions: (automationId: string) =>

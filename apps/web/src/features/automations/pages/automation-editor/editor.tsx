@@ -639,6 +639,14 @@ export function Editor({ detail }: { detail: AutomationDetail }) {
           automation={detail}
           open
           onOpenChange={(open) => !open && setDialog(null)}
+          onSave={async (input) => {
+            await sync.flush();
+            const updated = await api.update(automationId, input);
+            sync.acceptSettingsDraft({
+              revision: updated.draft_revision,
+              graph: updated.draft_graph,
+            });
+          }}
           disabled={readOnly}
         />
       ) : null}

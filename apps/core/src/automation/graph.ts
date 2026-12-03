@@ -8,6 +8,19 @@ import {
   type GraphNode,
   type SequenceNode,
 } from '@amable/api-types';
+import type { DecisionFilterCheck } from './crm-validation';
+
+export function decisionFilterChecks(graph: AutomationGraph, prefix = ''): DecisionFilterCheck[] {
+  return graph.nodes.flatMap((node, i) =>
+    node.type === 'decision'
+      ? node.branches.map(({ filter }, j) => ({
+          node_id: node.id,
+          path: `${prefix}nodes[${i}].branches[${j}].filter`,
+          filter,
+        }))
+      : [],
+  );
+}
 
 /** Event type(s) each goal trigger listens to. */
 export const TRIGGER_EVENTS: Record<GoalTrigger['type'], readonly string[]> = {

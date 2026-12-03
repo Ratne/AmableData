@@ -51,6 +51,191 @@ beforeAll(async () => {
 });
 
 describe('automation REST v2', () => {
+  it('rejects publication when versioned settings change after its candidate was read', async () => {
+    const draft = graph(
+      [
+        goal('entry', [{ type: 'api', call_name: 'settings-revision-fixture' }]),
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('entry', 's')],
+    );
+    const created = await owner.post(`${BASE}/automations`, {
+      name: 'Settings revision fixture',
+      graph: draft,
+    });
+    expect(created.status).toBe(201);
+    const path = `${BASE}/automations/${created.body['id']}`;
+    expect((await owner.patch(path, { name: 'Renamed fixture' })).body['draft_revision']).toBe(1);
+
+    const get = h.env.ENGINE.get.bind(h.env.ENGINE);
+    const intercept = vi.spyOn(h.env.ENGINE, 'get').mockImplementation((...args) => {
+      const stub = get(...args);
+      return {
+        ...stub,
+        automation: async (...args: Parameters<typeof stub.automation>) => {
+          if (args[1] === 'automations.publish') {
+            const changed = await owner.patch(path, { settings: { reentry: 'multiple' } });
+            expect(changed.status).toBe(200);
+          }
+          return stub.automation(...args);
+        },
+      } as typeof stub;
+    });
+    try {
+      expect((await owner.post(`${path}/publish`, { expected_revision: 1 })).status).toBe(409);
+    } finally {
+      intercept.mockRestore();
+    }
+    expect((await owner.get(`${path}/versions`)).body).toEqual({ data: [] });
+    const unchanged = await owner.patch(path, { settings: { reentry: 'multiple' } });
+    expect(unchanged.body).toMatchObject({ draft_revision: 2, settings: { reentry: 'multiple' } });
+    expect((await owner.post(`${path}/publish`, { expected_revision: 2 })).body).toMatchObject({
+      version: { number: 1, settings: { reentry: 'multiple' } },
+    });
+  });
+
+  it('rejects a stale publication revision without publishing the replacement draft', async () => {
+    const draft = graph(
+      [
+        goal('entry', [{ type: 'api', call_name: 'revision-fixture' }]),
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('entry', 's')],
+    );
+    const created = await owner.post(`${BASE}/automations`, {
+      name: 'Revision fixture',
+      graph: draft,
+    });
+    expect(created.status).toBe(201);
+    const path = `${BASE}/automations/${created.body['id']}`;
+    const checked = await owner.post(`${path}/validate`);
+    expect(checked.body).toMatchObject({ valid: true, draft_revision: 1 });
+    const replacement = {
+      ...draft,
+      nodes: [draft.nodes[0], { ...draft.nodes[1], label: 'New draft' }],
+    };
+    const saved = await owner.request('PUT', `${path}/draft`, { revision: 1, graph: replacement });
+    expect(saved.status).toBe(200);
+    expect(
+      (await owner.post(`${path}/publish`, { expected_revision: checked.body['draft_revision'] }))
+        .status,
+    ).toBe(409);
+    expect((await owner.get(path)).body).toMatchObject({
+      status: 'draft',
+      published_version: null,
+    });
+    expect((await owner.get(`${path}/versions`)).body).toEqual({ data: [] });
+    expect((await owner.post(`${path}/publish`, { expected_revision: 2 })).status).toBe(200);
+    expect((await owner.request('POST', `${path}/publish`)).status).toBe(200);
+  });
+
+  it('requires sensitive read for historical filters that become active on publication', async () => {
+    const field = 'pinned_private_fixture';
+    expect(
+      (
+        await owner.post(`${BASE}/customFields/contacts`, {
+          key: field,
+          label: 'Pinned private fixture',
+          type: 'TEXT',
+          sensitive: true,
+        })
+      ).status,
+    ).toBe(201);
+    const entry = goal('entry', [{ type: 'api', call_name: 'pinned-filter-fixture' }]);
+    const prepare = seq('prepare', [
+      { id: 'timer', type: 'delay', duration: { amount: 1, unit: 'hours' } },
+    ]);
+    const finish = seq('finish', [{ id: 'end', type: 'end' }]);
+    const draft = graph(
+      [
+        entry,
+        prepare,
+        {
+          id: 'decision',
+          type: 'decision',
+          position: { x: 0, y: 0 },
+          branches: [
+            {
+              id: 'matches',
+              filter: {
+                type: 'group',
+                op: 'and',
+                conditions: [
+                  {
+                    type: 'field',
+                    field: `custom.${field}`,
+                    operator: 'equals',
+                    value: 'synthetic-filter-value',
+                  },
+                ],
+              },
+            },
+          ],
+        },
+        finish,
+      ],
+      [
+        edge('entry', 'prepare'),
+        edge('prepare', 'decision'),
+        edge('decision', 'finish', 'matches'),
+        edge('decision', 'finish', 'default'),
+      ],
+    );
+    const made = await owner.post(`${BASE}/automations`, {
+      name: 'Historical filter fixture',
+      graph: draft,
+    });
+    expect(made.status).toBe(201);
+    const path = `${BASE}/automations/${made.body['id']}`;
+    expect((await owner.post(`${path}/publish`)).status).toBe(200);
+    const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Historical fixture' });
+    const enrolled = await owner.post(`${path}/enrollments`, {
+      contact_id: contact.body['id'],
+      node_id: 'prepare',
+    });
+    expect(enrolled.status).toBe(201);
+    expect((await owner.post(`${path}/unpublish`)).status).toBe(200);
+    expect(
+      (
+        await owner.request('PUT', `${path}/draft`, {
+          revision: 1,
+          graph: graph([entry, finish], [edge('entry', 'finish')]),
+        })
+      ).status,
+    ).toBe(200);
+
+    await stepUp(h, owner);
+    const publish = async (scopes: string[]) => {
+      const key = await owner.post('/api/t/acme/api-keys', {
+        name: 'Historical filter fixture',
+        scopes,
+      });
+      expect(key.status).toBe(201);
+      return h.client().post(
+        `${path}/publish`,
+        { expected_revision: 2 },
+        {
+          authorization: `Bearer ${String(key.body['key'])}`,
+        },
+      );
+    };
+    const denied = await publish(['automations:publish']);
+    expect(denied).toMatchObject({ status: 422, body: { error: 'validation_failed' } });
+    expect(JSON.stringify(denied.body)).toContain('Unknown or unavailable contact filter field.');
+    expect(JSON.stringify(denied.body)).not.toContain(field);
+    expect(JSON.stringify(denied.body)).not.toContain('synthetic-filter-value');
+    expect((await owner.get(path)).body).toMatchObject({ status: 'inactive' });
+    expect((await owner.get(`${path}/versions`)).body['data']).toHaveLength(1);
+    const enrollmentPath = `${path}/enrollments/${enrolled.body['id']}`;
+    expect((await owner.get(enrollmentPath)).body['positions']).toEqual([
+      expect.objectContaining({ status: 'suspended' }),
+    ]);
+    expect((await publish(['automations:publish', 'contacts:read_sensitive'])).status).toBe(200);
+    expect((await owner.get(enrollmentPath)).body['positions']).toEqual([
+      expect.objectContaining({ status: 'scheduled' }),
+    ]);
+  });
+
   it('creates, saves, publishes and reports through the API with per-role permissions', async () => {
     const tag = await owner.post(`${BASE}/tags`, { name: 'Lead' });
     const tagId = String(tag.body['id']);

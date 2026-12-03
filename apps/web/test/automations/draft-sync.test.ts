@@ -80,6 +80,32 @@ function setup() {
 }
 
 describe('draft autosave with revision conflicts', () => {
+  it('uses the settings response revision for the next save and keeps pending canvas edits', async () => {
+    const { api, sync } = setup();
+    const edited = graphWith('pending');
+    sync.update(edited);
+    api.otherTab(graphWith('v1'));
+
+    sync.acceptSettingsDraft(await api.load());
+    expect(sync.getSnapshot()).toMatchObject({ status: 'dirty', revision: 2 });
+    expect(sync.graph).toEqual(edited);
+    await sync.flush();
+    expect(api.state).toMatchObject({ graph: edited, revision: 3, saves: 1 });
+  });
+
+  it('keeps canvas edits in conflict when a settings response includes a different graph', async () => {
+    const { api, sync } = setup();
+    const edited = graphWith('pending');
+    sync.update(edited);
+    api.otherTab(graphWith('other editor'));
+
+    sync.acceptSettingsDraft(await api.load());
+    expect(sync.getSnapshot()).toMatchObject({ status: 'conflict', revision: 1 });
+    expect(sync.graph).toEqual(edited);
+    await sync.flush();
+    expect(api.state.saves).toBe(0);
+  });
+
   it('debounces edits and saves with the current revision', async () => {
     const { api, timers, sync } = setup();
     sync.update(graphWith('a'));

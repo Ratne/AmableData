@@ -1,6 +1,7 @@
 import type {
   Automation,
   AutomationDetail,
+  AutomationEffect,
   AutomationGraph,
   AutomationSettings,
   AutomationStats,
@@ -20,6 +21,7 @@ import type {
   ListEnrollmentsQuery,
   NodeStats,
   Page,
+  PublishAutomationInput,
   PublishResult,
   SaveDraftInput,
   SearchQuery,
@@ -40,7 +42,15 @@ import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { decodeCursor, encodeCursor, parseJson, toIso } from '../crm/util';
 import { createFolderStore, type FolderStore } from '../folders/store';
 import { countContactEnrollments, listContactEnrollments } from './contact-enrollments';
-import { compileGraph, edgesFrom, isDecision, isSequence, type CompiledGraph } from './graph';
+import { automationEffects, requirePublishEffects, type PublishPolicy } from './effects';
+import {
+  compileGraph,
+  decisionFilterChecks,
+  edgesFrom,
+  isDecision,
+  isSequence,
+  type CompiledGraph,
+} from './graph';
 import { eventContactId, triggerMatches, type EngineEvent } from './goals';
 import { CrmCallError, ScheduledOutboundHold, crmCall, type EnginePorts } from './ports';
 import {
@@ -126,6 +136,19 @@ export interface CatalogInput {
   esignTemplates?: EsignTemplateCatalog;
   additionalIssues?: ValidationIssue[];
   expected_revision?: number;
+}
+
+export type PublishCommand = {
+  id: string;
+  publishPolicy?: PublishPolicy;
+  expectedPublication?: PublicationState;
+} & CatalogInput &
+  PublishAutomationInput;
+
+interface PublicationState {
+  status: AutomationRow['status'];
+  publishedVersionId: string | null;
+  restartingVersionIds: string[];
 }
 
 export interface EngineActor {
@@ -285,11 +308,15 @@ export class AutomationEngine implements StepHost {
     if (data.settings?.time_zone !== undefined && !isValidTimeZone(data.settings.time_zone)) {
       throw invalidMany([{ path: 'settings.time_zone', message: 'unknown time zone' }]);
     }
+    const settings = data.settings === undefined ? row.settings : JSON.stringify(data.settings);
     this.db.run(
-      `UPDATE eng_automations SET name = ?, description = ?, settings = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE eng_automations
+       SET name = ?, description = ?, settings = ?, draft_revision = draft_revision + ?, updated_at = ?
+       WHERE id = ?`,
       data.name ?? row.name,
       data.description === undefined ? row.description : data.description,
-      data.settings === undefined ? row.settings : JSON.stringify(data.settings),
+      settings,
+      settings === row.settings ? 0 : 1,
       this.now(),
       row.id,
     );
@@ -366,16 +393,91 @@ export class AutomationEngine implements StepHost {
     });
   }
 
-  publish(actor: EngineActor, input: { id: string } & CatalogInput): PublishResult {
+  private restartingVersions(row: AutomationRow): string[] {
+    // On reactivation, waiting enrollments can also continue on their pinned version.
+    return this.db
+      .all<{ version_id: string }>(
+        `SELECT version_id FROM eng_tokens WHERE automation_id = ? AND status = 'suspended'
+       UNION
+       SELECT version_id FROM eng_enrollments WHERE ? <> 'active' AND automation_id = ? AND status = 'active'
+       ORDER BY version_id`,
+        row.id,
+        row.status,
+        row.id,
+      )
+      .map(({ version_id }) => version_id);
+  }
+
+  getPublicationCandidate({ id }: { id: string }) {
+    const row = this.automationOrThrow(id);
+    const restartingVersionIds = this.restartingVersions(row);
+    const state: PublicationState = {
+      status: row.status,
+      publishedVersionId: row.published_version_id,
+      restartingVersionIds,
+    };
+    return {
+      draftRevision: row.draft_revision,
+      graph: parseGraph(row.draft_graph),
+      state,
+      historicalFilters: restartingVersionIds.flatMap((versionId) =>
+        decisionFilterChecks(this.getVersion({ id, versionId }).graph, `versions.${versionId}.`),
+      ),
+    };
+  }
+
+  private *publicationEffects(
+    id: string,
+    versionIds: string[],
+    effects: readonly AutomationEffect[],
+  ) {
+    yield { path: 'draft', effects };
+    for (const versionId of versionIds) {
+      yield {
+        path: `versions.${versionId}`,
+        effects: automationEffects(this.getVersion({ id, versionId }).graph),
+      };
+    }
+  }
+
+  publish(actor: EngineActor, input: PublishCommand): PublishResult {
     const row = this.automationOrThrow(input.id);
     this.assertDraftRevision(row, input.expected_revision);
+    const expected = input.expectedPublication;
+    const restartingVersionIds =
+      expected === undefined && input.publishPolicy === undefined
+        ? []
+        : this.restartingVersions(row);
+    if (
+      expected !== undefined &&
+      (row.status !== expected.status ||
+        row.published_version_id !== expected.publishedVersionId ||
+        restartingVersionIds.length !== expected.restartingVersionIds.length ||
+        restartingVersionIds.some((id, i) => id !== expected.restartingVersionIds[i]))
+    ) {
+      throw new CrmError(
+        'conflict',
+        'Automation publication state changed. Review it and try again.',
+      );
+    }
     const graph = parseGraph(row.draft_graph);
-    const result = this.validateCandidate({ graph, settings: parseSettings(row.settings), ...input });
+    const result = this.validateCandidate({
+      graph,
+      settings: parseSettings(row.settings),
+      ...input,
+    });
     if (!result.valid) {
       throw invalidMany(
         result.issues
           .filter((issue) => issue.severity === 'error')
           .map((issue) => ({ path: issue.path, message: `${issue.code}: ${issue.message}` })),
+      );
+    }
+    if (input.publishPolicy !== undefined) {
+      // The check and the rescheduling below share the transaction in runAutomationOp.
+      requirePublishEffects(
+        input.publishPolicy,
+        this.publicationEffects(row.id, restartingVersionIds, result.effects),
       );
     }
     const now = this.now();

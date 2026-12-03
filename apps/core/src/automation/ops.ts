@@ -15,7 +15,7 @@ import type {
 import type { SqlDb } from '../crm/db/sql';
 import { CrmError } from '../crm/errors';
 import type { CrmResult } from '../crm/ops';
-import type { AutomationEngine, CatalogInput, EngineActor } from './engine';
+import type { AutomationEngine, CatalogInput, EngineActor, PublishCommand } from './engine';
 
 type Id = { id: string };
 
@@ -28,6 +28,8 @@ const automationOps = {
     e.listAutomations(input),
   'automations.get': (e: AutomationEngine, _a: EngineActor, input: Id) => e.getAutomation(input),
   'automations.metadata': (e: AutomationEngine, _a: EngineActor, input: Id) => e.automationMetadata(input),
+  'automations.publicationCandidate': (e: AutomationEngine, _a: EngineActor, input: Id) =>
+    e.getPublicationCandidate(input),
   'automations.templateUsage': (e: AutomationEngine, _a: EngineActor, input: { templateId: string }) =>
     e.templateUsage(input),
   'automations.create': (e: AutomationEngine, a: EngineActor, input: CreateAutomationInput) =>
@@ -53,7 +55,7 @@ const automationOps = {
     e.validateDraft(input),
   'automations.validateCandidate': (e: AutomationEngine, _a: EngineActor, input: ValidateAutomationGraphInput & CatalogInput) =>
     e.validateCandidate(input),
-  'automations.publish': (e: AutomationEngine, a: EngineActor, input: Id & CatalogInput) =>
+  'automations.publish': (e: AutomationEngine, a: EngineActor, input: PublishCommand) =>
     e.publish(a, input),
   'automations.unpublish': (e: AutomationEngine, _a: EngineActor, input: Id) => e.unpublish(input),
   'automations.versions': (e: AutomationEngine, _a: EngineActor, input: Id) =>
@@ -135,6 +137,7 @@ export type AutomationOpOutput<K extends AutomationOpName> = Awaited<ReturnType<
 
 const operationsWithoutArm = new Set<AutomationOpName>([
   'automations.metadata',
+  'automations.publicationCandidate',
   'automations.templateUsage',
   'automations.validate',
   'automations.validateCandidate',

@@ -1,4 +1,4 @@
-import type { AutomationGraph } from '@amable/api-types';
+import { automationGraphSchema, type AutomationGraph } from '@amable/api-types';
 
 /**
  * Autosave of the draft graph with the server's optimistic lock.
@@ -189,6 +189,20 @@ export class DraftSync {
     this.saved = server.graph;
     this.set(sameGraph(this.current, this.saved) ? 'saved' : 'dirty');
     await this.flush();
+  }
+
+  /** Advances the revision after PATCH settings, preserving pending canvas edits. */
+  acceptSettingsDraft(draft: SavedDraft): void {
+    if (draft.revision <= this.revision) return;
+    if (
+      !sameGraph(automationGraphSchema.parse(draft.graph), automationGraphSchema.parse(this.saved))
+    ) {
+      this.cancelTimer();
+      this.set('conflict');
+      return;
+    }
+    this.revision = draft.revision;
+    this.set(this.status, this.error);
   }
 
   /** Adopts a draft received from elsewhere (version restore, reload). */

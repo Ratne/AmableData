@@ -1,4 +1,9 @@
-import type { AutomationDetail, AutomationSettings, GraphNode } from '@amable/api-types';
+import type {
+  AutomationDetail,
+  AutomationSettings,
+  GraphNode,
+  UpdateAutomationInput,
+} from '@amable/api-types';
 import { DashboardConfirmDialog } from '@amable/ui';
 import { Badge } from '@amable/ui/ui/badge';
 import { Button } from '@amable/ui/ui/button';
@@ -30,21 +35,23 @@ export function SettingsDialog({
   automation,
   open,
   onOpenChange,
+  onSave,
   disabled,
 }: {
   automation: AutomationDetail;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onSave: (input: UpdateAutomationInput) => Promise<void>;
   disabled: boolean;
 }) {
   const { t } = useI18n();
-  const { slug, api } = useAutomationApi();
+  const { slug } = useAutomationApi();
   const [name, setName] = useState(automation.name);
   const [description, setDescription] = useState(automation.description ?? '');
   const [settings, setSettings] = useState<AutomationSettings>(automation.settings);
   const save = useAutomationMutation({
     mutationFn: () =>
-      api.update(automation.id, {
+      onSave({
         name: name.trim() || automation.name,
         description: description.trim() || null,
         settings: clean(settings),
