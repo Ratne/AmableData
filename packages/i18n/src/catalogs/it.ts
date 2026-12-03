@@ -331,6 +331,8 @@ export const it: Readonly<Record<MessageKey, string>> = {
   'editor.imageLink': 'Link immagine',
   'editor.image': 'Immagine',
   'editor.remove': 'Rimuovi',
+  'editor.unsupported':
+    'Questo contenuto usa blocchi che questa versione non sa modificare. È rimasto invariato: per modificarlo serve una versione più recente dell’app.',
   'editor.placeholder': 'Scrivi qualcosa, oppure digita {{ per inserire un campo…',
   'dev.editor.title': 'Editor e anteprima email',
   'dev.editor.subject': 'Oggetto',

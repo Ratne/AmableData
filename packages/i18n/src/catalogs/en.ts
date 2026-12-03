@@ -325,6 +325,8 @@ export const en = {
   'editor.imageLink': 'Image link',
   'editor.image': 'Image',
   'editor.remove': 'Remove',
+  'editor.unsupported':
+    'This content uses blocks this version cannot edit. It is unchanged: a newer version of the app is needed to edit it.',
   'editor.placeholder': 'Write something, or type {{ to insert a field…',
   'dev.editor.title': 'Editor and email preview',
   'dev.editor.subject': 'Subject',

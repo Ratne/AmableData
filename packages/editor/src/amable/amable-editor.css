@@ -23,6 +23,15 @@
   border-radius: 10px 10px 0 0;
 }
 
+.amable-editor-unsupported {
+  margin: auto;
+  padding: 1.5rem;
+  max-width: 32rem;
+  text-align: center;
+  font-size: 0.875rem;
+  color: var(--amable-editor-muted-foreground);
+}
+
 .amable-editor-body {
   flex: 1;
   display: flex;

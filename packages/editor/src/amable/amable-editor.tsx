@@ -62,6 +62,16 @@ export interface AmableEditorProps {
 
 const EMPTY_DOC: JSONContent = { type: 'doc', content: [{ type: 'paragraph' }] };
 
+/** False for documents with blocks or marks this version does not know: Tiptap would open them as empty. */
+function canOpen(editor: Editor, doc: JSONContent): boolean {
+  try {
+    editor.schema.nodeFromJSON(doc);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function ImageLinkField({ editor, labels }: { editor: Editor; labels: EditorLabels }) {
   const state = useEditorState({
     editor,
@@ -195,6 +205,7 @@ export function AmableEditor({
   const labels = useMemo(() => ({ ...DEFAULT_EDITOR_LABELS, ...labelOverrides }), [labelOverrides]);
   const fields = liquidFields === undefined ? (mode === 'email' ? [] : null) : liquidFields;
   const lastEmitted = useRef<JSONContent | null | undefined>(value);
+  const readable = useRef(true);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
@@ -222,11 +233,16 @@ export function AmableEditor({
       attributes: { class: 'amable-editor-content', autocomplete: 'off', spellcheck: 'true' },
     },
     onUpdate: ({ editor: current }) => {
+      if (!readable.current) return;
       const json = current.getJSON();
       lastEmitted.current = json;
       onChangeRef.current?.(json);
     },
   });
+
+  const supported = useMemo(() => !editor || !value || canOpen(editor, value), [editor, value]);
+  // Read by onUpdate: the stored document must survive the empty one Tiptap shows in its place.
+  readable.current = supported;
 
   useEffect(() => {
     if (editor) onReady?.(editor);
@@ -238,12 +254,12 @@ export function AmableEditor({
   }, [editor, editable]);
 
   useEffect(() => {
-    if (!editor || value === undefined || value === lastEmitted.current) return;
+    if (!editor || !supported || value === undefined || value === lastEmitted.current) return;
     const next = value ?? EMPTY_DOC;
     if (JSON.stringify(next) !== JSON.stringify(editor.getJSON())) {
       editor.commands.setContent(next, { emitUpdate: false });
     }
-  }, [editor, value]);
+  }, [editor, supported, value]);
 
   const slot = useLiquidHelperSlot();
   const [helperOpen, setHelperOpen] = useState(false);
@@ -262,6 +278,16 @@ export function AmableEditor({
   const withHelper = slot !== null && fields !== null && editable && host !== null;
 
   if (!editor) return null;
+
+  if (!supported) {
+    return (
+      <div className={['amable-editor', className].filter(Boolean).join(' ')} data-mode={mode}>
+        <p className="amable-editor-unsupported" role="status">
+          {labels.unsupported}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className={['amable-editor', className].filter(Boolean).join(' ')} data-mode={mode}>

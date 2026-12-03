@@ -80,5 +80,6 @@ export function editorLabels(t: Translate): EditorLabels {
     imageLink: t('editor.imageLink'),
     image: t('editor.image'),
     remove: t('editor.remove'),
+    unsupported: t('editor.unsupported'),
   };
 }

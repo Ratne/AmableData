@@ -53,6 +53,7 @@ export interface EditorLabels {
   readonly imageLink: string;
   readonly image: string;
   readonly remove: string;
+  readonly unsupported: string;
 }
 
 export const DEFAULT_EDITOR_LABELS: EditorLabels = {
@@ -106,4 +107,6 @@ export const DEFAULT_EDITOR_LABELS: EditorLabels = {
   imageLink: 'Image link',
   image: 'Image',
   remove: 'Remove',
+  unsupported:
+    'This content uses blocks this version cannot edit. It is unchanged: a newer version of the app is needed to edit it.',
 };
