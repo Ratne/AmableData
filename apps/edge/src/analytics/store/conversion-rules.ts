@@ -1,4 +1,5 @@
 import {
+  bareHost,
   CONVERSION_RULE_FIRST_EVENT,
   CONVERSION_RULE_LAST_EVENT,
   MAX_CONVERSION_RULES,
@@ -138,8 +139,6 @@ export function normalizeRulePath(
   if (value === '' || value.length > 1024) return null;
   return { path: value, hostname };
 }
-
-const bareHost = (h: string): string => (h.startsWith('www.') ? h.slice(4) : h);
 
 /** Whether a pageview (hostname, path) matches a pageview rule. */
 export function pageMatches(

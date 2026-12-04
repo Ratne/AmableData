@@ -26,7 +26,7 @@ export interface PagesGatewayOps {
   "pages.resolve": { input: { host: string | null; path: string }; output: PublishedPage };
   "pages.sitemap": {
     input: { host: string | null };
-    output: { data: Array<{ path: string; published_at: number }> };
+    output: { data: Array<{ host: string | null; path: string; published_at: number }> };
   };
   [op: string]: { input: unknown; output: unknown };
 }

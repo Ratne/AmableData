@@ -19,11 +19,12 @@ function analytics(sites: Record<string, string[]>, fail = false): Env['ANALYTIC
 }
 
 describe('landing tracker site', () => {
-  const env = { ANALYTICS: analytics({ st_one: ['one.test'], st_two: ['two.test'] }) } as Env;
+  const env = { ANALYTICS: analytics({ st_one: ['one.test'], st_two: ['two.test'], st_three: ['www.three.test'] }) } as Env;
 
   it('prefers the page setting, then the host match (subdomains included), then the first site', async () => {
     expect(await trackerSiteId(env, 't1', 'st_explicit', 'two.test')).toBe('st_explicit');
     expect(await trackerSiteId(env, 't1', null, 'www.two.test')).toBe('st_two');
+    expect(await trackerSiteId(env, 't1', null, 'three.test')).toBe('st_three');
     expect(await trackerSiteId(env, 't1', null, 'other.test')).toBe('st_one');
     expect(await trackerSiteId({ ANALYTICS: analytics({}) } as Env, 't1', null, 'x.test')).toBeNull();
     expect(await trackerSiteId({ ANALYTICS: analytics({}, true) } as Env, 't1', null, 'x.test')).toBeNull();

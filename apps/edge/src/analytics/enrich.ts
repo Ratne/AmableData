@@ -1,4 +1,4 @@
-import { isUnfilledMacro, type ServerEvent, type TrackerEvent } from '@amable/api-types';
+import { hostMatches, isUnfilledMacro, type ServerEvent, type TrackerEvent } from '@amable/api-types';
 import { classifyChannel } from './channels';
 import { cookielessVisitorId, ipUaHash } from './cookieless';
 import { deviceSighting } from './device-signals';
@@ -75,14 +75,14 @@ export function eventIdOf(
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]', '0.0.0.0']);
 
-/** A hostname matches an entry when equal to it or one of its subdomains. */
+/** A hostname matches an entry when equal to it (`www.` aside) or one of its subdomains. */
 export function hostAllowed(
   host: string,
   site: Pick<EdgeSiteConfig, 'hostnames' | 'allowLocalhost'>,
 ): boolean {
   const h = host.toLowerCase().replace(/\.$/, '');
   if (LOCAL_HOSTS.has(h) || h.endsWith('.localhost')) return site.allowLocalhost;
-  return site.hostnames.some((entry) => h === entry || h.endsWith(`.${entry}`));
+  return site.hostnames.some((entry) => hostMatches(entry, h));
 }
 
 /** Geo fields from `request.cf` (absent locally and in tests). */

@@ -1,13 +1,14 @@
-import type {
-  CreatePageInput,
-  GetPageQuery,
-  LandingPage,
-  ListPagesQuery,
-  PageVersion,
-  PublishPageInput,
-  UpdatePageInput,
-  UpdatePageDraftInput,
-  ValidatePageInput,
+import {
+  wwwTwin,
+  type CreatePageInput,
+  type GetPageQuery,
+  type LandingPage,
+  type ListPagesQuery,
+  type PageVersion,
+  type PublishPageInput,
+  type UpdatePageInput,
+  type UpdatePageDraftInput,
+  type ValidatePageInput,
 } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
 import {
@@ -331,10 +332,13 @@ function getPageRow(ctx: CrmContext, id: string, options: { deleted?: boolean } 
   return row;
 }
 
+/** Hosts sharing the pages of `host`: itself and its `www.` twin ('' = pages without a host). */
+const sharedHosts = (host: string | null): [string, string] => (host === null ? ['', ''] : [host, wwwTwin(host)]);
+
 function assertRouteFree(ctx: CrmContext, host: string | null, path: string, exceptId: string | null): void {
   const clash = ctx.db.all<{ id: string }>(
-    `SELECT id FROM page_pages WHERE COALESCE(host, '') = ? AND path = ? AND deleted_at IS NULL AND id != ?`,
-    host ?? '',
+    `SELECT id FROM page_pages WHERE COALESCE(host, '') IN (?, ?) AND path = ? AND deleted_at IS NULL AND id != ?`,
+    ...sharedHosts(host),
     path,
     exceptId ?? '',
   )[0];
@@ -607,8 +611,8 @@ function freePath(ctx: CrmContext, host: string | null, base: string): string {
   for (let n = 1; n < 1000; n++) {
     const candidate = n === 1 ? stem : `${stem}-${n}`;
     const used = ctx.db.all<{ id: string }>(
-      `SELECT id FROM page_pages WHERE COALESCE(host, '') = ? AND path = ? AND deleted_at IS NULL`,
-      host ?? '',
+      `SELECT id FROM page_pages WHERE COALESCE(host, '') IN (?, ?) AND path = ? AND deleted_at IS NULL`,
+      ...sharedHosts(host),
       candidate,
     );
     if (used.length === 0) return candidate;
@@ -893,6 +897,7 @@ export interface ResolvedPage {
 /**
  * Published version of the page at `<host><path>` (`host` null = the
  * `/p/<slug>/…` URLs, which also serve pages with a host as a fallback).
+ * With and without `www.` is the same site; the page of the exact host wins.
  */
 export function resolvePage(ctx: CrmContext, input: { host: string | null; path: string }): ResolvedPage | null {
   let path: string;
@@ -907,10 +912,10 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
             v.seo AS v_seo, v.settings AS v_settings, v.published_at AS v_published_at
      FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
      WHERE p.path = ? AND p.status = 'published' AND p.deleted_at IS NULL
-       AND (${host === null ? '1 = 1' : 'p.host = ?'})
-     ORDER BY CASE WHEN p.host IS NULL THEN 0 ELSE 1 END
+       AND (${host === null ? '1 = 1' : 'p.host IN (?, ?)'})
+     ORDER BY ${host === null ? 'CASE WHEN p.host IS NULL THEN 0 ELSE 1 END' : 'CASE WHEN p.host = ? THEN 0 ELSE 1 END'}
      LIMIT 1`,
-    ...(host === null ? [path] : [path, host]),
+    ...(host === null ? [path] : [path, ...sharedHosts(host), host]),
   );
   const row = rows[0];
   if (row === undefined) return null;
@@ -928,15 +933,15 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
 export function sitemapPages(
   ctx: CrmContext,
   input: { host: string | null },
-): { data: Array<{ path: string; published_at: number }> } {
+): { data: Array<{ host: string | null; path: string; published_at: number }> } {
   const host = normalizeHost(input.host);
-  const rows = ctx.db.all<{ path: string; published_at: number; seo: string }>(
-    `SELECT p.path, p.published_at, v.seo FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
-     WHERE p.status = 'published' AND p.deleted_at IS NULL AND COALESCE(p.host, '') = ?
+  const rows = ctx.db.all<{ host: string | null; path: string; published_at: number; seo: string }>(
+    `SELECT p.host, p.path, p.published_at, v.seo FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
+     WHERE p.status = 'published' AND p.deleted_at IS NULL AND COALESCE(p.host, '') IN (?, ?)
      ORDER BY p.path LIMIT 5000`,
-    host ?? '',
+    ...sharedHosts(host),
   );
   return {
-    data: rows.filter((r) => !readSeo(r.seo).noindex).map((r) => ({ path: r.path, published_at: r.published_at })),
+    data: rows.filter((r) => !readSeo(r.seo).noindex).map((r) => ({ host: r.host, path: r.path, published_at: r.published_at })),
   };
 }

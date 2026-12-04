@@ -159,6 +159,22 @@ describe('publish → edge SSR', () => {
     expect(await fallbackSitemap.text()).toContain('<loc>https://t.acme.example/p/acme/spring</loc>');
   });
 
+  it('serves the same pages with and without www, pointing search engines at the address of the page', async () => {
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at)
+       SELECT 'dom_www', tenant_id, 'www.shop.example', 'app', 'verified', 0 FROM domains WHERE id = 'dom_1'`,
+    ).run();
+    const res = await edge('https://www.shop.example/');
+    expect(res.status).toBe(200);
+    expect(res.headers.get('link')).toBe('<https://shop.example/>; rel="canonical"');
+    const html = await res.text();
+    expect(html).toContain('<title>Shop home</title>');
+    expect(html).toContain('<link rel="canonical" href="https://shop.example/"/>');
+    expect(html).toContain(`data-site="${SITE_SHOP}"`);
+    expect((await edge('https://shop.example/')).headers.get('link')).toBeNull();
+    expect(await (await edge('https://www.shop.example/sitemap.xml')).text()).toContain('<loc>https://shop.example/</loc>');
+  });
+
   it('serves a raw HTML page as written, with the tracker and the relaxed CSP', async () => {
     const source =
       '<!doctype html><html lang="it"><head><title>Hand made</title><style>body{background:#111}</style></head>' +

@@ -1,3 +1,4 @@
+import { hostMatches } from '@amable/api-types';
 import { randomToken, sha256Hex } from '@amable/auth';
 import {
   OFFER_RETURN_PARAM,
@@ -129,7 +130,7 @@ function domainAllowed(
     return false;
   }
   const host = hostOf(source);
-  return host !== null && allowed.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  return host !== null && allowed.some((domain) => hostMatches(domain, host));
 }
 
 async function publicConfig(

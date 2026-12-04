@@ -1,4 +1,4 @@
-import type { GatewayTenantInfo, GatewayTenantRef } from '@amable/api-types';
+import { hostMatches, type GatewayTenantInfo, type GatewayTenantRef } from '@amable/api-types';
 import {
   builderPageCsp,
   renderBuilderPage,
@@ -60,12 +60,6 @@ async function sha256Base64(text: string): Promise<string> {
   return btoa(binary);
 }
 
-/** Hostname match: a site hostname also covers its subdomains. */
-function hostMatches(siteHost: string, host: string): boolean {
-  const h = siteHost.toLowerCase();
-  return host === h || host.endsWith(`.${h}`);
-}
-
 /**
  * Tracker site of a page: the page setting, else the tenant site whose
  * hostnames include the host, else the tenant's first site, else none.
@@ -88,7 +82,7 @@ export async function trackerSiteId(
         result.status === 'fulfilled' &&
         result.value !== null &&
         !result.value.deleted &&
-        result.value.site.hostnames.some((h) => hostMatches(h, host)),
+        result.value.site.hostnames.some((h) => hostMatches(h.toLowerCase(), host)),
     );
     return ids[index] ?? ids[0] ?? null;
   } catch (error) {
@@ -152,6 +146,8 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
     return unavailable(error);
   }
   const { tenant, value: published } = resolved;
+  // Reached through the `www.` twin of its host: the address of the page stays the one it was given.
+  const twinOf = options.host !== null && published.page.host !== options.host ? published.page.host : null;
   const cache = defaultCache();
   // Folder code changes without a new version: its hash is part of the key.
   // `?? []`: during an update the core may still run the previous release.
@@ -161,7 +157,7 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
       ? ''
       : `/${encodeURIComponent(await sha256Base64(JSON.stringify(folderCode)))}`;
   const cacheKey = new Request(
-    `https://pages-cache.internal/${tenant.id}/${published.version.id}${codeKey}/${encodeURIComponent(options.url)}`,
+    `https://pages-cache.internal/${tenant.id}/${published.version.id}${codeKey}/${encodeURIComponent(options.url)}${twinOf === null ? '' : `/${twinOf}`}`,
   );
   if (cache !== null) {
     const hit = await cache.match(cacheKey);
@@ -181,6 +177,7 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
     published.page.host ?? requestHost,
   );
   const { seo, settings } = published;
+  const url = twinOf === null ? options.url : `https://${twinOf}${new URL(options.url).pathname}`;
   const rendered = renderBuilderPage(published.document, {
     mode: 'public',
     folderCode,
@@ -191,8 +188,8 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
     meta: {
       title: seo.title ?? published.page.title,
       ...(seo.description === null ? {} : { description: seo.description }),
-      canonical: seo.canonical ?? options.url,
-      url: options.url,
+      canonical: seo.canonical ?? url,
+      url,
       ...(seo.og_image === null ? {} : { ogImage: seo.og_image }),
       noindex: seo.noindex,
       ...(settings.favicon === null ? {} : { favicon: settings.favicon }),
@@ -212,6 +209,8 @@ async function servePage(c: Ctx, options: ServeOptions): Promise<Response> {
         ? { 'permissions-policy': CHECKOUT_PERMISSIONS }
         : {}),
       ...(seo.noindex ? { 'x-robots-tag': 'noindex' } : {}),
+      // HTML pages are served as written, without our canonical tag.
+      ...(twinOf === null || seo.canonical !== null ? {} : { link: `<${url}>; rel="canonical"` }),
     },
   });
   if (cache !== null) {
@@ -236,7 +235,7 @@ async function serveSitemap(
   host: string | null,
   base: string,
 ): Promise<Response> {
-  let urls: Array<{ path: string; published_at: number }>;
+  let urls: PagesGatewayOps['pages.sitemap']['output']['data'];
   try {
     urls = (
       await callCore<PagesGatewayOps, 'pages.sitemap'>(c.env, 'pages.sitemap', ref, clientInfo(c), {
@@ -249,7 +248,7 @@ async function serveSitemap(
   const body = urls
     .map(
       (u) =>
-        `<url><loc>${escapeHtml(base + (u.path === '/' ? '/' : u.path))}</loc><lastmod>${new Date(u.published_at).toISOString()}</lastmod></url>`,
+        `<url><loc>${escapeHtml((u.host && u.host !== host ? `https://${u.host}` : base) + u.path)}</loc><lastmod>${new Date(u.published_at).toISOString()}</lastmod></url>`,
     )
     .join('');
   return new Response(

@@ -1,3 +1,4 @@
+import { hostMatches } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
 import {
   submitPayloadSchema,
@@ -112,7 +113,7 @@ function domainAllowed(
   }
   const host = hostOf(source);
   if (host === null) return false;
-  return allowed.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  return allowed.some((domain) => hostMatches(domain, host));
 }
 
 async function loadPublic(ctx: GatewayContext, formId: string, includeSubmissionPolicy = false) {

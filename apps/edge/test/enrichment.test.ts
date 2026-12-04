@@ -270,6 +270,8 @@ describe('helpers', () => {
     expect(hostAllowed('example.com', site)).toBe(true);
     expect(hostAllowed('shop.example.com', site)).toBe(true);
     expect(hostAllowed('badexample.com', site)).toBe(false);
+    expect(hostAllowed('example.com', { ...site, hostnames: ['www.example.com'] })).toBe(true);
+    expect(hostAllowed('shop.example.com', { ...site, hostnames: ['www.example.com'] })).toBe(false);
     expect(hostAllowed('localhost', site)).toBe(false);
     expect(hostAllowed('localhost', { ...site, allowLocalhost: true })).toBe(true);
   });

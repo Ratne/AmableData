@@ -250,6 +250,29 @@ describe('pages ops', () => {
     expect(t.op('pages.sitemap', { host: 'www.acme.test' }).data.map((p) => p.path)).toEqual(['/']);
   });
 
+  it('treats www and the bare domain as one host', () => {
+    const bare = t.op('pages.create', { title: 'Bare', path: '/', host: 'acme.test' });
+    const www = t.op('pages.create', { title: 'Www', path: '/offer', host: 'www.acme.test' });
+    t.op('pages.publish', { id: bare.id });
+    t.op('pages.publish', { id: www.id });
+    for (const host of ['acme.test', 'www.acme.test']) {
+      expect(t.op('pages.resolve', { host, path: '/' })?.page).toMatchObject({ id: bare.id, host: 'acme.test' });
+      expect(t.op('pages.resolve', { host, path: '/offer' })?.page).toMatchObject({ id: www.id, host: 'www.acme.test' });
+      expect(t.op('pages.sitemap', { host }).data.map((p) => [p.host, p.path])).toEqual([
+        ['acme.test', '/'],
+        ['www.acme.test', '/offer'],
+      ]);
+    }
+    expect(t.op('pages.resolve', { host: 'shop.acme.test', path: '/' })).toBeNull();
+    expect(errorCode(() => t.op('pages.create', { title: 'Dup', path: '/', host: 'www.acme.test' }))).toBe('conflict');
+    // Two pages set up before the rule keep their own address.
+    const old = t.op('pages.create', { title: 'Old twin', path: '/old', host: 'www.acme.test' });
+    t.op('pages.publish', { id: old.id });
+    t.db.run(`UPDATE page_pages SET path = '/' WHERE id = ?`, old.id);
+    expect(t.op('pages.resolve', { host: 'www.acme.test', path: '/' })?.page.id).toBe(old.id);
+    expect(t.op('pages.resolve', { host: 'acme.test', path: '/' })?.page.id).toBe(bare.id);
+  });
+
   it('duplicates, soft-deletes and restores pages', () => {
     const page = t.op('pages.create', { title: 'Offer', path: '/offer', document: doc() });
     t.op('pages.publish', { id: page.id });

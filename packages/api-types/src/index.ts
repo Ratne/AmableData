@@ -27,6 +27,9 @@ export * from './email/index';
 /** Edge ↔ core gateway wire contract (hosted forms, booking pages, landing SSR). */
 export * from './edge-gateway';
 
+/** Hostname comparison shared by the core and the edge (`www.` is the same site). */
+export * from './hostnames';
+
 /** Forms REST v2: forms, submissions, connections. */
 export * from './forms/index';
 

@@ -237,7 +237,15 @@ describe('public submit', () => {
       { meta: { page_url: 'https://shop.example.org/buy' } },
     );
     expect(fromSubdomain.submission_id).toBeTruthy();
-
+    db.op('forms.update', {
+      id: formId,
+      data: { definition: { ...leadDefinition(), settings: { allowed_domains: ['www.example.org'] } } },
+    });
+    const withoutWww = await submit(
+      { first_name: 'Ada', email: 'ada@example.com' },
+      { meta: { page_url: 'https://example.org/buy' } },
+    );
+    expect(withoutWww.submission_id).toBeTruthy();
   });
 
   it('keeps a honeypot post as a failed suspect that reprocess turns into a lead', async () => {
