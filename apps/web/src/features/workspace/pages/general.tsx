@@ -6,7 +6,7 @@ import {
   type GeneralSettings,
   type UpdateGeneralSettingsInput,
 } from '@amable/api-types';
-import type { MessageKey } from '@amable/i18n';
+import { isLocale, LOCALE_NAMES, LOCALES, type MessageKey } from '@amable/i18n/client';
 import {
   DashboardButton,
   PageBody,
@@ -81,7 +81,7 @@ function changes(initial: Draft, draft: Draft): UpdateGeneralSettingsInput {
     body.primary_color = orNull(draft.primary_color);
   if (draft.timezone !== initial.timezone) body.timezone = draft.timezone;
   if (draft.language !== initial.language)
-    body.language = draft.language === 'it' || draft.language === 'en' ? draft.language : null;
+    body.language = isLocale(draft.language) ? draft.language : null;
   if (draft.country_code !== initial.country_code) body.country_code = orNull(draft.country_code);
   if (draft.currency !== initial.currency) body.currency = draft.currency;
   const company: Partial<Record<CompanyField, string | null>> = {};
@@ -335,8 +335,11 @@ function GeneralForm({ settings }: { settings: GeneralSettings }) {
                       <SelectItem value={INVITER}>
                         {t('general.regional.languageInviter')}
                       </SelectItem>
-                      <SelectItem value="it">Italiano</SelectItem>
-                      <SelectItem value="en">English</SelectItem>
+                      {LOCALES.map((l) => (
+                        <SelectItem key={l} value={l}>
+                          {LOCALE_NAMES[l]}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                 )}

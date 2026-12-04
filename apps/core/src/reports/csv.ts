@@ -1,3 +1,4 @@
+import { currencyExponent } from '@amable/api-types/currencies';
 import type { MeasureKind, ReportResult } from '@amable/api-types/reports';
 
 /**
@@ -20,27 +21,9 @@ export function csvLine(cells: ReadonlyArray<string | number | null>): string {
   return `${cells.map(csvCell).join(',')}\r\n`;
 }
 
-const digitsCache = new Map<string, number>();
-
-/** Minor-unit digits of an ISO currency (EUR 2, JPY 0, …). */
-function currencyDigits(currency: string): number {
-  let digits = digitsCache.get(currency);
-  if (digits === undefined) {
-    try {
-      digits =
-        new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-          .maximumFractionDigits ?? 2;
-    } catch {
-      digits = 2;
-    }
-    digitsCache.set(currency, digits);
-  }
-  return digits;
-}
-
 /** Integer minor units → decimal string in major units (exact, no float rounding). */
 export function formatMinor(minor: number, currency: string): string {
-  const digits = currencyDigits(currency);
+  const digits = currencyExponent(currency);
   if (digits === 0) return String(minor);
   const negative = minor < 0;
   const abs = String(Math.abs(minor)).padStart(digits + 1, '0');

@@ -22,13 +22,4 @@ export function consentText(locale: EsignLocale): string {
   return TEXT[locale];
 }
 
-/** `auto` follows the visitor's preferred languages (Italian when listed first among en/it). */
-export function resolveEsignLocale(setting: string, preferred: readonly string[]): EsignLocale {
-  if (setting === 'en' || setting === 'it') return setting;
-  for (const tag of preferred) {
-    const lang = tag.toLowerCase().split('-')[0];
-    if (lang === 'it') return 'it';
-    if (lang === 'en') return 'en';
-  }
-  return 'en';
-}
+export { resolvePublicLocale as resolveEsignLocale } from '@amable/i18n/locale';

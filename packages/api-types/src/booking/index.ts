@@ -1,3 +1,4 @@
+import { LOCALES, LOCALE_SETTINGS } from '@amable/i18n/locale';
 import { z } from 'zod';
 import { dateSchema, idSchema, timestampSchema } from '../crm/common';
 
@@ -135,7 +136,7 @@ export type BookingSyncResult = z.infer<typeof bookingSyncResultSchema>;
 export const BOOKING_ASSIGNMENTS = ['round_robin', 'collective'] as const;
 export const BOOKING_PHONE_MODES = ['hidden', 'optional', 'required'] as const;
 export const BOOKING_QUESTION_KINDS = ['text', 'textarea', 'phone', 'number', 'select', 'multicheck', 'checkbox'] as const;
-export const BOOKING_LOCALES = ['auto', 'en', 'it'] as const;
+export const BOOKING_LOCALES = LOCALE_SETTINGS;
 const RESERVED_KEYS = new Set(['given_name', 'family_name', 'email', 'phone']);
 export const BOOKING_QUESTION_MAP_TARGETS = [
   'company_name',
@@ -465,7 +466,7 @@ export const createBookingSchema = z.strictObject({
   answers: z.record(z.string(), bookingAnswerSchema).optional(),
   /** Assign this host calendar (round robin) instead of the automatic pick. */
   calendar_id: idSchema.optional(),
-  locale: z.enum(['en', 'it']).optional(),
+  locale: z.enum(LOCALES).optional(),
   /** Send the confirmation email and schedule reminders (default true). */
   notify: z.boolean().optional(),
 });

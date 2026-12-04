@@ -1,4 +1,5 @@
 import type { ResumeEmailResponse } from '@amable/core/platform';
+import { DEFAULT_LOCALE, matchLocale } from '@amable/i18n/locale';
 import type { Hono } from 'hono';
 import { z } from 'zod';
 import { revokeApp } from '../apps/lifecycle';
@@ -24,7 +25,8 @@ const revokeAppSchema = z.strictObject({
 const bootstrapOwnerSchema = z.strictObject({
   email: z.string().trim().max(320).pipe(z.email()),
   workspaceName: z.string().trim().min(1).max(120),
-  locale: z.enum(['en', 'it']),
+  // Any language: a newer control plane may know one this release does not (then English).
+  locale: z.string().max(35).transform((tag) => matchLocale(tag) ?? DEFAULT_LOCALE),
 });
 
 const resumeEmailSchema = z.strictObject({

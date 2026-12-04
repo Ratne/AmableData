@@ -1,4 +1,4 @@
-import { formDefinitionSchema, type FormDefinition, type FormField } from '@amable/forms';
+import { FORM_LOCALES, formDefinitionSchema, type FormDefinition, type FormField } from '@amable/forms';
 import { cn, DashboardButton, PageBody, PageToolbar, toast } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
@@ -307,9 +307,9 @@ function Builder({ form }: { form: TypedForm }) {
                       <Choice
                         id={id}
                         value={settings.locale}
-                        options={(['auto', 'en', 'it'] as const).map((value) => ({ value, label: t(`forms.settings.locale.${value}`) }))}
+                        options={FORM_LOCALES.map((value) => ({ value, label: t(`forms.settings.locale.${value}`) }))}
                         disabled={!writable}
-                        onChange={(value) => setSettings({ locale: value === 'en' || value === 'it' ? value : 'auto' })}
+                        onChange={(value) => setSettings({ locale: FORM_LOCALES.find((l) => l === value) ?? 'auto' })}
                       />
                     )}
                   </Field>

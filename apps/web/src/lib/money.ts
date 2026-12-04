@@ -1,34 +1,22 @@
+import { currencyExponent, moneyFormatOptions } from '@amable/api-types/currencies';
+
 /**
  * Money on the client: the API speaks integer minor units + ISO 4217 currency
  * and tax rates in basis points. Display goes through Intl for the user's
  * locale; input parsing is string-based so no float rounding creeps in.
  */
 
-const exponentCache = new Map<string, number>();
+export { currencyExponent };
+
 const currencyFormatCache = new Map<string, Intl.NumberFormat>();
 
-/** Minor-unit digits of a currency (EUR 2, JPY 0, KWD 3); 2 for unknown codes. */
-export function currencyExponent(currency: string): number {
-  const cached = exponentCache.get(currency);
-  if (cached !== undefined) return cached;
-  let digits = 2;
-  try {
-    digits =
-      new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-        .maximumFractionDigits ?? 2;
-  } catch {
-    digits = 2;
-  }
-  exponentCache.set(currency, digits);
-  return digits;
-}
-
-function currencyFormat(locale: string, currency: string): Intl.NumberFormat | null {
-  const key = `${locale}|${currency}`;
+function currencyFormat(minor: number, currency: string, locale: string): Intl.NumberFormat | null {
+  const options = moneyFormatOptions(minor, currency);
+  const key = `${locale}|${currency}|${String(options.minimumFractionDigits)}`;
   const cached = currencyFormatCache.get(key);
   if (cached !== undefined) return cached;
   try {
-    const format = new Intl.NumberFormat(locale, { style: 'currency', currency });
+    const format = new Intl.NumberFormat(locale, options);
     currencyFormatCache.set(key, format);
     return format;
   } catch {
@@ -53,7 +41,7 @@ export function minorToDecimal(minor: number, currency: string): string {
 
 /** `formatMoney(123456, 'EUR', 'it')` → `1.234,56 €`. */
 export function formatMoney(minor: number, currency: string, locale: string): string {
-  const format = currencyFormat(locale, currency);
+  const format = currencyFormat(minor, currency, locale);
   const decimal = minorToDecimal(minor, currency);
   if (format === null) return `${decimal} ${currency}`;
   // Intl accepts decimal strings (exact for large values); the cast keeps older lib typings happy.

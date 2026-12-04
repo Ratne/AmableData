@@ -1,31 +1,6 @@
-const ZERO_DECIMAL = new Set([
-  'BIF',
-  'CLP',
-  'DJF',
-  'GNF',
-  'ISK',
-  'JPY',
-  'KMF',
-  'KRW',
-  'PYG',
-  'RWF',
-  'UGX',
-  'UYI',
-  'VND',
-  'VUV',
-  'XAF',
-  'XOF',
-  'XPF',
-]);
-const THREE_DECIMAL = new Set(['BHD', 'IQD', 'JOD', 'KWD', 'LYD', 'OMR', 'TND']);
+import { currencyExponent } from '@amable/api-types/currencies';
 
-/** ISO 4217 minor unit exponent (2 unless listed). */
-export function currencyExponent(currency: string): number {
-  const code = currency.toUpperCase();
-  if (ZERO_DECIMAL.has(code)) return 0;
-  if (THREE_DECIMAL.has(code)) return 3;
-  return 2;
-}
+export { currencyExponent };
 
 /** Major-unit amount (`"12.345"` or `12.345`) → integer minor units, half-up. */
 export function decimalToMinor(

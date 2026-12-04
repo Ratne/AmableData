@@ -7,6 +7,7 @@ import type {
   Page,
 } from '@amable/api-types';
 import { randomToken } from '@amable/auth';
+import type { Locale } from '@amable/i18n/locale';
 import { createContact, getContact } from '../crm/contacts';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalid, notFound } from '../crm/errors';
@@ -147,7 +148,7 @@ export interface CreateRequestInput {
   signers: EsignSignerInput[];
   message?: string | undefined;
   expire_days?: number | null | undefined;
-  locale?: 'en' | 'it' | undefined;
+  locale?: Locale | undefined;
   origin: 'manual' | 'api' | 'automation';
   /** Idempotency of automation sends (one request per step execution). */
   origin_ref?: string | undefined;

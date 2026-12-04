@@ -25,6 +25,7 @@
     "@amable/checkout": "workspace:*",
     "@amable/db": "workspace:*",
     "@amable/forms": "workspace:*",
+    "@amable/i18n": "workspace:*",
     "@amable/tracker": "workspace:*",
     "hono": "^4.13.16",
     "zod": "^4.6.7"

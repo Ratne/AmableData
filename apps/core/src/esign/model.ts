@@ -8,6 +8,7 @@ import {
   type EsignSettings,
   type EsignSigner,
 } from '@amable/api-types';
+import { withKnownLocale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import { parseJson, toIso } from '../crm/util';
 
@@ -147,7 +148,7 @@ export function isActive(row: Pick<RequestRow, 'status'>): boolean {
 }
 
 export function settingsOf(text: string): EsignSettings {
-  const parsed = esignSettingsSchema.safeParse(parseJson<unknown>(text, {}));
+  const parsed = esignSettingsSchema.safeParse(withKnownLocale(parseJson<unknown>(text, {})));
   return parsed.success ? parsed.data : ESIGN_DEFAULT_SETTINGS;
 }
 

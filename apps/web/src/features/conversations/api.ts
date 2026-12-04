@@ -165,5 +165,5 @@ export function useInboxMutation<I, O>(fn: (api: ReturnType<typeof conversations
 export function channelName(channels: readonly ConversationChannel[] | undefined, id: string, locale: string): string {
   const channel = channels?.find((c) => c.id === id);
   if (channel === undefined) return id;
-  return (locale === 'it' ? channel.name.it : undefined) ?? channel.name.en;
+  return channel.name[locale] ?? channel.name.en;
 }

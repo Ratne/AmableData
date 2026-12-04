@@ -1,7 +1,8 @@
+import { negotiateLocale, type Locale } from '@amable/i18n/locale';
 import { escapeHtml } from '../public/http';
 /** Minimal hosted recipient pages (no scripts, no external assets), English and Italian. */
 
-export type PageLocale = 'en' | 'it';
+export type PageLocale = Locale;
 
 const STRINGS = {
   en: {
@@ -42,13 +43,12 @@ const STRINGS = {
     trackingEnable: 'Riattiva il tracciamento',
     saved: 'Preferenza salvata.',
   },
-} as const;
+} as const satisfies Record<Locale, Record<string, string>>;
 
 export type PageMessage = keyof (typeof STRINGS)['en'];
 
 export function pageLocale(acceptLanguage: string | undefined): PageLocale {
-  const first = (acceptLanguage ?? '').split(',')[0]?.trim().toLowerCase() ?? '';
-  return first.startsWith('it') ? 'it' : 'en';
+  return negotiateLocale(acceptLanguage);
 }
 
 export function pageText(locale: PageLocale, key: PageMessage, email = ''): string {

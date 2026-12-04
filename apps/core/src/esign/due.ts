@@ -1,5 +1,6 @@
 import type { EsignEvent } from '@amable/api-types';
 import type { EsignLocale } from '@amable/esign';
+import { isLocale, matchLocale, resolveLocale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import type { SqlDb } from '../crm/db/sql';
 import { emit } from '../crm/events';
@@ -127,7 +128,7 @@ function signedLocale(ctx: CrmContext, signerId: string): EsignLocale | null {
   )[0]?.meta;
   if (meta == null) return null;
   const locale = (JSON.parse(meta) as { locale?: unknown }).locale;
-  return locale === 'it' || locale === 'en' ? locale : null;
+  return typeof locale === 'string' && isLocale(locale) ? locale : null;
 }
 
 function mailFor<K extends EsignMail['kind']>(
@@ -140,10 +141,9 @@ function mailFor<K extends EsignMail['kind']>(
   const contactId = ensureSignerContact(ctx, signer);
   const prefs = contactPrefs(ctx, contactId);
   const locale: EsignLocale =
-    request.locale === 'en' || request.locale === 'it'
+    isLocale(request.locale)
       ? request.locale
-      : (signedLocale(ctx, signer.id) ??
-        (prefs.preferred_locale?.toLowerCase().startsWith('it') === true ? 'it' : 'en'));
+      : (signedLocale(ctx, signer.id) ?? resolveLocale(matchLocale(prefs.preferred_locale)));
   return {
     kind,
     signerId: signer.id,

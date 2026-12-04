@@ -1,3 +1,4 @@
+import { fromStripeAmount } from '@amable/api-types/currencies';
 import { sha256Hex } from '@amable/auth';
 import type { CrmOpInput, CrmOpName, CrmOpOutput } from '../crm/ops';
 import type { Env } from '../env';
@@ -142,7 +143,7 @@ export async function runRenewalCharges(env: Env, call: TenantCall): Promise<Ren
       continue;
     const outcome = intentOutcome(intent);
     const intentId = intent.id;
-    const received = outcome === 'succeeded' ? intent.amount_received : 0;
+    const received = outcome === 'succeeded' ? fromStripeAmount(intent.amount_received, charge.currency) : 0;
     const message =
       failureMessage ??
       intent.last_payment_error?.decline_code ??

@@ -1,4 +1,4 @@
-import { LOCALES, type Locale } from '@amable/i18n/client';
+import { LOCALE_NAMES, LOCALES, type Locale } from '@amable/i18n/client';
 import {
   DashboardButton,
   DashboardMenu,
@@ -31,8 +31,6 @@ import { useState, type FormEvent } from 'react';
 import { useI18n } from '../i18n';
 import { ApiError, apiFetch, signOut, switchTenant, type MeResponse } from '../lib/api';
 import { isStepUpRequired } from '../lib/step-up';
-
-const LANGUAGE_NAMES: Record<Locale, string> = { en: 'English', it: 'Italiano' };
 
 const SLUG_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 
@@ -247,7 +245,7 @@ export function UserMenu({ me }: { me: MeResponse | null | undefined }) {
         >
           {LOCALES.map((candidate) => (
             <DashboardMenuRadioItem key={candidate} value={candidate}>
-              {LANGUAGE_NAMES[candidate]}
+              {LOCALE_NAMES[candidate]}
             </DashboardMenuRadioItem>
           ))}
         </DashboardMenuRadioGroup>

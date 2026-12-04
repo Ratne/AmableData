@@ -475,7 +475,7 @@ export const connectorInfoSchema = z.object({
       app_id: z.string(),
       key: z.string(),
       app_name: z.string(),
-      name: z.object({ en: z.string(), it: z.string().optional() }),
+      name: z.object({ en: z.string(), it: z.string().optional() }).catchall(z.string()),
       icon_url: z.string().nullable(),
       description: z.object({ en: z.string(), it: z.string().optional() }).nullable(),
       /** App input schema (`properties`, `required`) for the settings form. */

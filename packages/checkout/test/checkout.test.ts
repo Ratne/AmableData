@@ -5,6 +5,7 @@ import {
   CHECKOUT_STRINGS,
   checkoutDefinitionSchema,
   defaultCheckoutDefinition,
+  formatMoney,
   resolveCheckoutLocale,
   sessionPayloadSchema,
   type CheckoutDefinitionInput,
@@ -172,6 +173,21 @@ describe('strings', () => {
     expect(resolveCheckoutLocale('auto', ['de-DE', 'it'])).toBe('it');
     expect(resolveCheckoutLocale('en', ['it'])).toBe('en');
     expect(resolveCheckoutLocale('auto', [])).toBe('en');
+  });
+});
+
+describe('amounts', () => {
+  const digits = (text: string) => text.replace(/[^\d.]/g, '');
+
+  it('follow the decimals of the currency', () => {
+    expect(digits(formatMoney(15_000, 'CLP', 'en'))).toBe('15000');
+    expect(digits(formatMoney(150_000, 'PYG', 'en'))).toBe('150000');
+    expect(digits(formatMoney(1_234_567, 'KWD', 'en'))).toBe('1234.567');
+    expect(digits(formatMoney(123_456, 'EUR', 'en'))).toBe('1234.56');
+    expect(digits(formatMoney(123_456, 'MXN', 'en'))).toBe('1234.56');
+    // Two decimals at the payment provider, none in Intl: cents show only when there are some.
+    expect(digits(formatMoney(5_000_000, 'COP', 'en'))).toBe('50000');
+    expect(digits(formatMoney(5_000_050, 'COP', 'en'))).toBe('50000.50');
   });
 });
 

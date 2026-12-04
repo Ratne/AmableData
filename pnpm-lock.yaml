@@ -147,6 +147,9 @@ importers:
       '@amable/forms':
         specifier: workspace:*
         version: link:../../packages/forms
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
       '@amable/tracker':
         specifier: workspace:*
         version: link:../../packages/tracker
@@ -398,6 +401,9 @@ importers:
 
   packages/api-types:
     dependencies:
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -460,6 +466,9 @@ importers:
       '@amable/forms':
         specifier: workspace:*
         version: link:../forms
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       preact:
         specifier: ^11.0.1
         version: 11.1.1
@@ -489,9 +498,15 @@ importers:
 
   packages/checkout:
     dependencies:
+      '@amable/api-types':
+        specifier: workspace:*
+        version: link:../api-types
       '@amable/forms':
         specifier: workspace:*
         version: link:../forms
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       preact:
         specifier: ^11.0.1
         version: 11.1.1
@@ -659,6 +674,9 @@ importers:
 
   packages/esign:
     dependencies:
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       preact:
         specifier: ^11.0.1
         version: 11.1.1
@@ -675,6 +693,9 @@ importers:
 
   packages/forms:
     dependencies:
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
       preact:
         specifier: ^11.0.1
         version: 11.1.1

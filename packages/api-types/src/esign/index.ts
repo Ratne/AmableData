@@ -1,3 +1,4 @@
+import { LOCALES, LOCALE_SETTINGS } from '@amable/i18n/locale';
 import { z } from 'zod';
 import { idSchema, timestampSchema } from '../crm/common';
 
@@ -130,7 +131,7 @@ export const esignSettingsSchema = z.strictObject({
   email_subject: z.string().trim().max(300).default(''),
   email_message: z.string().trim().max(5000).default(''),
   /** Language of emails and signing page; `auto` follows the signer's browser. */
-  locale: z.enum(['auto', 'en', 'it']).default('auto'),
+  locale: z.enum(LOCALE_SETTINGS).default('auto'),
 });
 export type EsignSettings = z.infer<typeof esignSettingsSchema>;
 export type EsignSettingsInput = z.input<typeof esignSettingsSchema>;
@@ -362,7 +363,7 @@ export const createEsignRequestSchema = z.strictObject({
   message: z.string().trim().max(5000).optional(),
   /** Overrides the template expiry (days; null: never). */
   expire_days: z.number().int().min(1).max(365).nullable().optional(),
-  locale: z.enum(['en', 'it']).optional(),
+  locale: z.enum(LOCALES).optional(),
 });
 export type CreateEsignRequestInput = z.infer<typeof createEsignRequestSchema>;
 

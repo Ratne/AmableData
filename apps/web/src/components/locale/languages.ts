@@ -1,3 +1,5 @@
+import { DEFAULT_LOCALE, matchLocale } from '@amable/i18n/locale';
+
 /** Every ISO 639-1 language code (the deprecated `sh` excluded). */
 export const ISO_639_1: readonly string[] = (
   'aa ab ae af ak am an ar as av ay az ba be bg bi bm bn bo br bs ca ce ch co cr cs cu cv cy ' +
@@ -28,7 +30,7 @@ const FALLBACK_TABLE =
 const FALLBACK_NAMES = new Map(
   FALLBACK_TABLE.split(/ (?=[a-z]{2}:)/).map((entry) => {
     const [code = '', en = '', it = ''] = entry.split(':');
-    return [code, { en, it }] as const;
+    return [code, { en, it } as Readonly<Record<string, string>>] as const;
   }),
 );
 
@@ -36,7 +38,7 @@ const FALLBACK_NAMES = new Map(
 export function fallbackLanguageName(code: string, uiLocale: string): string | undefined {
   const names = FALLBACK_NAMES.get(code);
   if (!names) return undefined;
-  return uiLocale.toLowerCase().startsWith('it') ? names.it : names.en;
+  return names[matchLocale(uiLocale) ?? DEFAULT_LOCALE] ?? names[DEFAULT_LOCALE];
 }
 
 export interface LanguageOption {

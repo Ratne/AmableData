@@ -1,4 +1,5 @@
 import { COMPANY_FIELDS, type CompanyProfile } from '@amable/api-types';
+import { isLocale, type Locale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 
 /**
@@ -10,7 +11,7 @@ export interface StoredWorkspace {
   /** R2 key of the uploaded logo. */
   readonly logo_key: string | null;
   readonly primary_color: string | null;
-  readonly language: 'it' | 'en' | null;
+  readonly language: Locale | null;
   readonly country_code: string | null;
   readonly company: CompanyProfile;
 }
@@ -37,7 +38,7 @@ export function getWorkspace(ctx: CrmContext, _input: Record<string, never> = {}
   return {
     logo_key: stored.get('logo_key') ?? null,
     primary_color: stored.get('primary_color') ?? null,
-    language: language === 'it' || language === 'en' ? language : null,
+    language: language !== undefined && isLocale(language) ? language : null,
     country_code: stored.get('country_code') ?? null,
     company: Object.fromEntries(
       COMPANY_FIELDS.map((field) => [field, stored.get(`${COMPANY_PREFIX}${field}`) ?? null]),

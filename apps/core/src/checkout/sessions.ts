@@ -23,6 +23,7 @@ import {
   type FormDefinition,
   type SubmissionValues,
 } from '@amable/forms';
+import { resolveLocale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalidMany } from '../crm/errors';
 import { parseJson } from '../crm/util';
@@ -1105,7 +1106,7 @@ export function checkoutCompletion(
 ): CompleteResult & { intentId: string | null; intentKind: SessionRow['intent_kind'] } {
   const session = sessionByToken(ctx, input.tokenHash);
   const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
-  const locale = (session.locale === 'it' ? 'it' : 'en') as CheckoutLocale;
+  const locale = resolveLocale(session.locale);
   const success =
     d.settings.success_message !== ''
       ? d.settings.success_message

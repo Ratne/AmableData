@@ -151,7 +151,7 @@ export const conversationChannelSchema = z.object({
   app_id: z.string(),
   key: z.string(),
   app_name: z.string(),
-  name: z.object({ en: z.string(), it: z.string().optional() }),
+  name: z.object({ en: z.string(), it: z.string().optional() }).catchall(z.string()),
   kind: z.string(),
   address_field: z.enum(['phone', 'email', 'external_id']),
   icon_url: z.string().nullable(),

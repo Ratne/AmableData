@@ -1,3 +1,4 @@
+import { toStripeAmount } from '@amable/api-types/currencies';
 import { collectMeta, collectTracking, initialValues } from '@amable/forms/widget/capture';
 import { FieldRow } from '@amable/forms/widget/fields';
 import { WIDGET_STRINGS } from '@amable/forms/strings';
@@ -358,7 +359,7 @@ export function Checkout({
       currency: config.currency.toLowerCase(),
       ...(elementMode === 'payment'
         ? {
-            amount: quote.total_minor,
+            amount: toStripeAmount(quote.total_minor, config.currency),
             setupFutureUsage: saveCard ? ('off_session' as const) : null,
           }
         : {}),

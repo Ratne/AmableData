@@ -47,7 +47,9 @@ let h: Harness;
 let owner: TestClient;
 let orderId = '';
 
-beforeAll(async () => {
+async function setup(currency: string) {
+  Object.assign(stripe, { refunded: 0, requests: [], failNext: null });
+  seenKeys.clear();
   h = await createHarness();
   h.env.TENANT_DB = fakeTenantDbNamespace();
   overrideCommerceRuntime((base) => ({ ...base, fetch: fakeFetch }));
@@ -67,7 +69,7 @@ beforeAll(async () => {
     name: 'Course',
     sku: 'C-1',
     price_minor: 10_000,
-    currency: 'EUR',
+    currency,
     tax_rate_bps: 2200,
   });
   const order = await owner.post(`${BASE}/orders`, {
@@ -83,18 +85,24 @@ beforeAll(async () => {
     transaction_id: 'pi_1',
   });
   expect(paid.status).toBe(201);
-});
+}
 
 afterAll(() => overrideCommerceRuntime(null));
 
-describe('POST /orders/{id}/refunds with stripe: true', () => {
+describe.each([
+  ['EUR', 1],
+  // Stripe counts whole krónur in hundredths.
+  ['ISK', 100],
+])('POST /orders/{id}/refunds with stripe: true (%s)', (currency, factor) => {
+  beforeAll(() => setup(currency));
+
   it('refunds part of the payment on Stripe and records it on the order', async () => {
     const res = await owner.post(`${BASE}/orders/${orderId}/refunds`, { amount_minor: 2_000, reason: 'Damaged', stripe: true });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ amount_minor: 2_000, reason: 'Damaged' });
     const call = stripe.requests.find((r) => r.path === '/v1/refunds');
     expect(call?.body.get('payment_intent')).toBe('pi_1');
-    expect(call?.body.get('amount')).toBe('2000');
+    expect(call?.body.get('amount')).toBe(String(2_000 * factor));
     expect(call?.idempotencyKey).toMatch(/^refund:/);
     const order = await owner.get(`${BASE}/orders/${orderId}`);
     expect(order.body).toMatchObject({ status: 'paid', refunded_minor: 2_000 });
@@ -113,7 +121,7 @@ describe('POST /orders/{id}/refunds with stripe: true', () => {
     const res = await owner.post(`${BASE}/orders/${orderId}/refunds`, { stripe: true });
     expect(res.status).toBe(201);
     expect(res.body['amount_minor']).toBe(CHARGE_AMOUNT - 2_000);
-    expect(stripe.refunded).toBe(CHARGE_AMOUNT);
+    expect(stripe.refunded).toBe(CHARGE_AMOUNT * factor);
     const order = await owner.get(`${BASE}/orders/${orderId}`);
     expect(order.body).toMatchObject({ status: 'refunded', refunded_minor: CHARGE_AMOUNT });
     const again = await owner.post(`${BASE}/orders/${orderId}/refunds`, { stripe: true });

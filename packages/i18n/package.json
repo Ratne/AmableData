@@ -6,7 +6,8 @@
   "license": "AGPL-3.0-only",
   "exports": {
     ".": "./src/index.ts",
-    "./client": "./src/client.ts"
+    "./client": "./src/client.ts",
+    "./locale": "./src/locale.ts"
   },
   "scripts": {
     "typecheck": "tsc -p ."

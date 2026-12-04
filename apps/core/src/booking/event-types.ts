@@ -10,6 +10,7 @@ import {
   type UpdateBookingEventTypeInput,
 } from '@amable/api-types';
 import type { Assignment, BookingLocaleSetting, BookingQuestion, EventTypeRules, PhoneMode } from '@amable/booking';
+import { LOCALE_SETTINGS } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalid, notFound } from '../crm/errors';
@@ -171,7 +172,7 @@ export function eventTypeToApi(row: EventTypeRow): BookingEventType {
     messages: messagesOf(row),
     success_message: row.success_message,
     redirect_url: row.redirect_url,
-    locale: row.locale,
+    locale: LOCALE_SETTINGS.find((l) => l === row.locale) ?? 'auto',
     turnstile_enabled: row.turnstile_enabled === 1,
     active: row.active === 1,
     color: row.color,

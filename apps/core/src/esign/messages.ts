@@ -64,7 +64,7 @@ function fillEsignVars(template: string, values: Readonly<Record<string, string>
 }
 
 function formatDeadline(locale: EsignLocale, expiresAt: number, timeZone: string): string {
-  return new Intl.DateTimeFormat(locale === 'it' ? 'it-IT' : 'en-US', {
+  return new Intl.DateTimeFormat(locale, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',

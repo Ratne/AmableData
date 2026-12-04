@@ -1,4 +1,5 @@
 import { hostMatches, isUnfilledMacro, type ServerEvent, type TrackerEvent } from '@amable/api-types';
+import { currencyExponent } from '@amable/api-types/currencies';
 import { classifyChannel } from './channels';
 import { cookielessVisitorId, ipUaHash } from './cookieless';
 import { deviceSighting } from './device-signals';
@@ -121,26 +122,9 @@ function pathOf(u: URL): string {
   return `${u.pathname || '/'}${hash}`.slice(0, 1024);
 }
 
-const digitsByCurrency = new Map<string, number>();
-
-function fractionDigits(currency: string): number {
-  let digits = digitsByCurrency.get(currency);
-  if (digits === undefined) {
-    try {
-      digits =
-        new Intl.NumberFormat('en-US', { style: 'currency', currency }).resolvedOptions()
-          .maximumFractionDigits ?? 2;
-    } catch {
-      digits = 2;
-    }
-    if (digitsByCurrency.size < 500) digitsByCurrency.set(currency, digits);
-  }
-  return digits;
-}
-
 /** Major units (e.g. 19.99 EUR) to minor units (1999). */
 export function toMinor(amount: number, currency: string): number {
-  return Math.round(amount * 10 ** fractionDigits(currency));
+  return Math.round(amount * 10 ** currencyExponent(currency));
 }
 
 const truthy = (v: ExtraValue | undefined): boolean =>

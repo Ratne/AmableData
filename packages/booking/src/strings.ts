@@ -176,28 +176,7 @@ const it: BookingWidgetStrings = {
 
 export const BOOKING_WIDGET_STRINGS: Readonly<Record<BookingLocale, BookingWidgetStrings>> = { en, it };
 
-/** `auto` follows the visitor's preferred languages (Italian when listed first among en/it). */
-export function resolveBookingLocale(setting: string, preferred: readonly string[]): BookingLocale {
-  if (setting === 'en' || setting === 'it') return setting;
-  for (const tag of preferred) {
-    const lang = tag.toLowerCase().split('-')[0];
-    if (lang === 'it') return 'it';
-    if (lang === 'en') return 'en';
-  }
-  return 'en';
-}
-
-/** Language tags of an Accept-Language header, by preference. */
-export function acceptLanguageList(header: string | null): string[] {
-  if (header === null || header === '') return [];
-  return header
-    .split(',')
-    .map((part) => {
-      const [tag = '', ...params] = part.trim().split(';');
-      const q = params.find((p) => p.trim().startsWith('q='));
-      return { tag: tag.trim(), q: q === undefined ? 1 : Number(q.trim().slice(2)) || 0 };
-    })
-    .filter((entry) => entry.tag !== '' && entry.tag !== '*')
-    .sort((a, b) => b.q - a.q)
-    .map((entry) => entry.tag);
-}
+export {
+  acceptLanguageTags as acceptLanguageList,
+  resolvePublicLocale as resolveBookingLocale,
+} from '@amable/i18n/locale';

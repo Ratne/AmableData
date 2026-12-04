@@ -6,7 +6,7 @@ import {
   randomToken,
   sha256Hex,
 } from '@amable/auth';
-import { formatDateTime, resolveLocale } from '@amable/i18n';
+import { formatDateTime, resolveLocale, type Locale } from '@amable/i18n';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { ulid } from 'ulid';
@@ -22,6 +22,7 @@ import {
   type UserRow,
 } from './store';
 
+const UNKNOWN_LOCATION: Record<Locale, string> = { en: 'unknown location', it: 'posizione sconosciuta' };
 const SESSION_COOKIE_MAX_AGE = Math.floor(AUTH_POLICY.sessionAbsoluteMs / 1000);
 const CHALLENGE_COOKIE_MAX_AGE = Math.floor(AUTH_POLICY.challengeTtlMs / 1000);
 
@@ -111,7 +112,7 @@ export async function issueSession(
       c,
       sendSystemEmail(services, user.email, locale, 'new_device', {
         device: deviceLabel,
-        location: country ?? (locale === 'it' ? 'posizione sconosciuta' : 'unknown location'),
+        location: country ?? UNKNOWN_LOCATION[locale],
         time: `${formatDateTime(locale, now, 'UTC')} UTC`,
       }),
     );

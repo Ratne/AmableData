@@ -1,3 +1,4 @@
+import { fromStripeAmount } from '@amable/api-types/currencies';
 import { hostMatches } from '@amable/api-types';
 import { randomToken, sha256Hex } from '@amable/auth';
 import {
@@ -280,10 +281,11 @@ async function paymentIntentFor(
     const confirmable =
       current.status === 'requires_payment_method' || current.status === 'requires_confirmation';
     if (confirmable && sameMethods(current, prepared.methodTypes)) {
-      return current.amount === prepared.amountMinor
+      return fromStripeAmount(current.amount, prepared.currency) === prepared.amountMinor
         ? current
         : await stripe.client.updatePaymentIntent(current.id, {
             amount: prepared.amountMinor,
+            currency: prepared.currency,
             save: prepared.save,
             receiptEmail: prepared.email,
             description: prepared.description,
@@ -503,7 +505,7 @@ function paymentFacts(intent: StripePaymentIntent): IntentFacts {
     intentId: intent.id,
     kind: 'payment',
     status: intent.status,
-    amountReceived: intent.amount_received,
+    amountReceived: fromStripeAmount(intent.amount_received, intent.currency),
     customerId: intent.customer,
     paymentMethodId: intent.payment_method,
     failureMessage: intent.last_payment_error?.message ?? null,
@@ -536,7 +538,7 @@ function checkoutFacts(session: StripeCheckoutSession, failed = false): IntentFa
         : session.status === 'complete'
           ? 'processing'
           : 'requires_payment_method',
-    amountReceived: paid ? (session.amount_total ?? 0) : 0,
+    amountReceived: paid ? fromStripeAmount(session.amount_total ?? 0, session.currency ?? '') : 0,
     customerId: null,
     paymentMethodId: null,
     failureMessage: failed
@@ -658,7 +660,7 @@ async function settleIntent(
     orderId: charge.orderId ?? intent.metadata['amable_order'] ?? null,
     intentId: intent.id,
     status,
-    amountReceived: intent.amount_received,
+    amountReceived: fromStripeAmount(intent.amount_received, intent.currency),
     message: intent.last_payment_error?.message ?? null,
   });
   if (result.state === 'accepted') return offerOutcome(ctx, charge.sessionId, 'paid');
@@ -945,7 +947,7 @@ async function stripeWebhook(
       type: 'charge.refunded',
       chargeId: charge.id,
       paymentIntentId: charge.payment_intent,
-      amountRefunded: charge.amount_refunded,
+      amountRefunded: fromStripeAmount(charge.amount_refunded, charge.currency),
     });
   }
   return { received: true };

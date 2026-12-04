@@ -3,7 +3,7 @@ import { Badge } from '@amable/ui/ui/badge';
 import { ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useI18n } from '../../i18n';
 import { Pill, type Tone } from '../developers/components';
-import type { AppManifestView, InstallStatus } from './api';
+import { text, type AppManifestView, type InstallStatus } from './api';
 
 const KNOWN_REASONS = new Set(['paused_by_admin', 'webhook_endpoint_disabled']);
 
@@ -94,12 +94,12 @@ export function ExtensionList({ manifest, locale }: { manifest: AppManifestView;
   const items: string[] = [];
   const ext = manifest.extensions;
   if (ext.contact_validate !== undefined) items.push(t('apps.ext.validate', { fields: ext.contact_validate.fields.join(', ') }));
-  for (const a of ext.automation_actions ?? []) items.push(t('apps.ext.action', { name: locale.startsWith('it') ? (a.name.it ?? a.name.en) : a.name.en }));
-  for (const a of ext.automation_triggers ?? []) items.push(t('apps.ext.trigger', { name: locale.startsWith('it') ? (a.name.it ?? a.name.en) : a.name.en }));
-  for (const u of ext.ui ?? []) items.push(t('apps.ext.ui', { title: locale.startsWith('it') ? (u.title.it ?? u.title.en) : u.title.en }));
-  for (const f of ext.form_connectors ?? []) items.push(t('apps.ext.connector', { name: locale.startsWith('it') ? (f.name.it ?? f.name.en) : f.name.en }));
-  for (const c of ext.channels ?? []) items.push(t('apps.ext.channel', { name: locale.startsWith('it') ? (c.name.it ?? c.name.en) : c.name.en }));
-  for (const f of manifest.custom_fields) items.push(t('apps.ext.field', { name: locale.startsWith('it') ? (f.label.it ?? f.label.en) : f.label.en }));
+  for (const a of ext.automation_actions ?? []) items.push(t('apps.ext.action', { name: text(a.name, locale) }));
+  for (const a of ext.automation_triggers ?? []) items.push(t('apps.ext.trigger', { name: text(a.name, locale) }));
+  for (const u of ext.ui ?? []) items.push(t('apps.ext.ui', { title: text(u.title, locale) }));
+  for (const f of ext.form_connectors ?? []) items.push(t('apps.ext.connector', { name: text(f.name, locale) }));
+  for (const c of ext.channels ?? []) items.push(t('apps.ext.channel', { name: text(c.name, locale) }));
+  for (const f of manifest.custom_fields) items.push(t('apps.ext.field', { name: text(f.label, locale) }));
   if (items.length === 0) return null;
   return (
     <ul className="grid list-disc gap-1 pl-5 text-sm">

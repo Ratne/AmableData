@@ -3,11 +3,13 @@ import {
   resolveCheckoutLocale,
   SESSION_PARAM,
   type CheckoutGatewayOps,
+  type CheckoutLocale,
   type SelectionInput,
   type LeadPayloadInput,
   type SessionPayloadInput,
 } from '@amable/checkout';
 import { CHECKOUT_WIDGET_BUNDLE, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
+import { acceptLanguageTags } from '@amable/i18n/locale';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { callCore, clientInfo, GatewayCallError, tenantRef } from '../gateway';
@@ -62,13 +64,8 @@ const { errorJson, okJson, fromGatewayError } = jsonResponders(
   OPEN_CORS,
 );
 
-function locale(c: Ctx, configured = 'auto'): 'en' | 'it' {
-  const header = c.req.header('accept-language') ?? '';
-  const list = header
-    .split(',')
-    .map((part) => part.split(';')[0]?.trim() ?? '')
-    .filter((part) => part !== '');
-  return resolveCheckoutLocale(configured, list);
+function locale(c: Ctx, configured = 'auto'): CheckoutLocale {
+  return resolveCheckoutLocale(configured, acceptLanguageTags(c.req.header('accept-language')));
 }
 
 function page(lang: string, title: string, body: string): string {

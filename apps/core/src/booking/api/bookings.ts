@@ -8,6 +8,7 @@ import {
   pageOf,
   rescheduleBookingSchema,
 } from '@amable/api-types';
+import { DEFAULT_LOCALE, resolveLocale } from '@amable/i18n/locale';
 import type { Context } from 'hono';
 import { callAuditedCrm, callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalid } from '../../crm/errors';
@@ -90,7 +91,7 @@ export function registerBookingsRoutes(router: OpenAPIHono<AppEnv>): void {
           timeZone: body.time_zone,
           locale:
             body.locale ??
-            (c.get('mcpDispatch') === true && eventType.locale === 'it' ? 'it' : 'en'),
+            (c.get('mcpDispatch') === true ? resolveLocale(eventType.locale) : DEFAULT_LOCALE),
           invitee: {
             given_name: body.given_name,
             family_name: body.family_name ?? '',

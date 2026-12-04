@@ -14,6 +14,7 @@ import {
   validateFormSchema,
 } from '@amable/api-types';
 import { defaultFormDefinition } from '@amable/forms';
+import { resolveLocale } from '@amable/i18n/locale';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { audit, getAuth, getTenant, type AppEnv } from '../../middleware';
@@ -71,7 +72,7 @@ export function registerFormRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       responses: { 201: json(formWriteResponseSchema, 'The form') },
     }),
     async (c) => {
-      const locale = getAuth(c).user.locale === 'it' ? 'it' : 'en';
+      const locale = resolveLocale(getAuth(c).user.locale);
       const body = c.req.valid('json');
       const warnings = await writeWarnings(c, body.definition);
       const form = await callCrm(c, 'forms.create', { ...body, locale });

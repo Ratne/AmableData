@@ -1,5 +1,7 @@
 /** Shared, zod-free types of calendars, event types and the public booking flow (also used by the widget). */
 
+import { LOCALE_SETTINGS, type Locale, type LocaleSetting } from '@amable/i18n/locale';
+
 export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6] as const;
 /** 0 = Sunday … 6 = Saturday (`Date#getUTCDay`). */
 export type Weekday = (typeof WEEKDAYS)[number];
@@ -36,9 +38,9 @@ export type QuestionKind = (typeof QUESTION_KINDS)[number];
 export const PHONE_MODES = ['hidden', 'optional', 'required'] as const;
 export type PhoneMode = (typeof PHONE_MODES)[number];
 
-export const BOOKING_LOCALES = ['auto', 'en', 'it'] as const;
-export type BookingLocaleSetting = (typeof BOOKING_LOCALES)[number];
-export type BookingLocale = 'en' | 'it';
+export const BOOKING_LOCALES = LOCALE_SETTINGS;
+export type BookingLocaleSetting = LocaleSetting;
+export type BookingLocale = Locale;
 
 /** Keys of the invitee fields every booking collects (questions cannot reuse them). */
 export const RESERVED_ANSWER_KEYS = ['given_name', 'family_name', 'email', 'phone'] as const;

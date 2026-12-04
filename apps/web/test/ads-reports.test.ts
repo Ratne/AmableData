@@ -209,6 +209,16 @@ describe('performance query params', () => {
 describe('metric formatting', () => {
   const f = createFormatters('en');
 
+  it('never rounds an amount to the decimals Intl assumes', () => {
+    const plain = (text: string) => text.replace(/\u00a0/g, ' ');
+    expect([f.money(150_050, 'COP'), f.money(150_000, 'COP'), f.money(1_235, 'IQD')].map(plain)).toEqual([
+      'COP 1,500.50',
+      'COP 1,500',
+      'IQD 1.235',
+    ]);
+    expect([f.money(1_500, 'EUR'), f.money(15_000, 'CLP')].map(plain)).toEqual(['€15.00', 'CLP 15,000']);
+  });
+
   it('formats money, ratios, percents and nulls', () => {
     expect(formatMetric(f, 'cost_minor', 10_000, 'EUR')).toBe('€100.00');
     expect(formatMetric(f, 'revenue_minor', 1234.6, 'EUR')).toBe('€12.35');

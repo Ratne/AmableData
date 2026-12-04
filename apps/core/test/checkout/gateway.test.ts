@@ -57,6 +57,7 @@ function fakeStripe(): { stripe: FakeStripe; fetch: (url: string, init?: Request
       const status = confirmed ? stripe.chargeStatus : 'requires_payment_method';
       const created = intent(id, {
         amount,
+        currency: body.get('currency') ?? 'eur',
         status,
         amount_received: status === 'succeeded' ? amount : 0,
         payment_method: body.get('payment_method'),
@@ -264,6 +265,60 @@ describe('checkout gateway', () => {
     expect(twice.status).toBe('failed');
     expect(stripe.requests.filter((r) => r.method === 'POST' && r.path === '/v1/payment_intents')).toHaveLength(2);
     expect(w.t.op('orders.list', { limit: 10 }).data.filter((o) => o.status === 'paid')).toHaveLength(2);
+  });
+
+  it.each([
+    ['ISK', 100],
+    ['UGX', 100],
+    ['CLP', 1],
+  ])('charges, updates, settles and refunds %s in the units Stripe counts (x%i)', async (currency, factor) => {
+    const w = commerceWorld();
+    w.t.clock.now = Date.now();
+    const { stripe, call } = gateway(w);
+    const product = (name: string, price_minor: number) => w.t.op('products.create', { name, price_minor, currency }).id;
+    const c = w.t.op('checkouts.create', {
+      name: 'Whole units',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: product('Course', 5_000) }],
+        offers: [{ key: 'up', ref_id: product('Mug', 700), title: 'Mug' }],
+        settings: { first_offer: 'up', allow_quantity: true },
+      },
+    });
+    const submit = (quantity: number, token?: string) =>
+      call('checkout.session', {
+        checkoutId: c.id,
+        payload: {
+          buyer: { email: 'buyer@example.com', given_name: 'Mary', family_name: 'Shelley' },
+          selection: { items: ['i1'], quantities: { i1: quantity } },
+          ...(token === undefined ? {} : { session_token: token }),
+        },
+      }) as Promise<{ session_token: string }>;
+    const { session_token: token } = await submit(1);
+    expect(stripe.intents.get('pi_1')?.amount).toBe(5_000 * factor);
+    // Same total: the intent is left alone. New total: it is updated.
+    const updates = () => stripe.requests.filter((r) => r.method === 'POST' && r.path === '/v1/payment_intents/pi_1').length;
+    await submit(1, token);
+    expect(updates()).toBe(0);
+    await submit(2, token);
+    expect(updates()).toBe(1);
+    const pi = stripe.intents.get('pi_1');
+    if (pi === undefined) throw new Error('intent missing');
+    expect(pi.amount).toBe(10_000 * factor);
+
+    const paid = { ...pi, status: 'succeeded', amount_received: pi.amount, payment_method: 'pm_1' } as StripePaymentIntent;
+    stripe.intents.set('pi_1', paid);
+    await webhook(call, { id: 'evt_1', type: 'payment_intent.succeeded', data: { object: paid } });
+    const [order] = w.t.op('orders.list', { limit: 10 }).data;
+    expect(order).toMatchObject({ status: 'paid', currency, total_minor: 10_000, paid_minor: 10_000 });
+
+    expect(await call('checkout.offerAccept', { token, offerKey: 'up' })).toMatchObject({ status: 'paid' });
+    expect(stripe.intents.get('pi_2')?.amount).toBe(700 * factor);
+    expect(w.t.op('orders.list', { limit: 10 }).data.map((o) => o.paid_minor).sort()).toEqual([10_000, 700]);
+
+    const charge = { id: 'ch_1', object: 'charge', payment_intent: 'pi_1', amount_refunded: 3_000 * factor, currency: currency.toLowerCase() };
+    await webhook(call, { id: 'evt_2', type: 'charge.refunded', data: { object: charge } });
+    expect(w.t.op('orders.get', { id: order?.id ?? '' })).toMatchObject({ refunded_minor: 3_000 });
   });
 
   it('asks the buyer back for 3-D Secure on an upsell, then confirms it', async () => {

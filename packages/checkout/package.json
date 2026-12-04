@@ -18,7 +18,9 @@
     "typescript": "~7.0.2"
   },
   "dependencies": {
+    "@amable/api-types": "workspace:*",
     "@amable/forms": "workspace:*",
+    "@amable/i18n": "workspace:*",
     "preact": "^11.0.1",
     "zod": "^4.6.7"
   }

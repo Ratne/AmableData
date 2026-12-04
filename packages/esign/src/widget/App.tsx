@@ -22,7 +22,7 @@ function fieldError(field: SigningOwnField, value: Value | undefined, s: Signing
 }
 
 function today(locale: string): string {
-  return new Intl.DateTimeFormat(locale === 'it' ? 'it-IT' : 'en-US', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
+  return new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date());
 }
 
 function failureText(failure: ApiFailure, s: SigningStrings): string {
@@ -463,7 +463,7 @@ export function App(props: { initial: SigningView; api: SigningApi }) {
     view.expires_at === null
       ? null
       : fill(s.expiresOn, {
-          date: new Intl.DateTimeFormat(view.locale === 'it' ? 'it-IT' : 'en-US', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(view.expires_at)),
+          date: new Intl.DateTimeFormat(view.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(view.expires_at)),
         });
 
   return (

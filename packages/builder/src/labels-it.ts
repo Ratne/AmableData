@@ -388,7 +388,9 @@ export const BUILDER_LABELS_IT: Readonly<Record<string, string>> = {
   "You can upload a different one for tablet and mobile: switch device in the top bar and pick the image. Left empty, the one of the larger device applies.": "Puoi caricarne una diversa per tablet e mobile: cambia dispositivo nella barra in alto e scegli l'immagine. Se la lasci vuota vale quella del dispositivo più grande.",
 };
 
-/** Localize a catalog label: Italian when available, otherwise the English label itself. */
+const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = { it: BUILDER_LABELS_IT };
+
+/** Localize a catalog label: the English label itself when the language has none. */
 export function builderLabel(label: string, locale: string): string {
-  return locale.startsWith("it") ? (BUILDER_LABELS_IT[label] ?? label) : label;
+  return LABELS[locale]?.[label] ?? label;
 }

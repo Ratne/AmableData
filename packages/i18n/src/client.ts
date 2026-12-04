@@ -11,6 +11,11 @@ export type { MessageKey };
 
 export type Catalog = Readonly<Record<MessageKey, string>>;
 
+const loaders: Readonly<Record<Locale, () => Promise<Catalog>>> = {
+  en: () => import('./catalogs/en').then((m) => m.en),
+  it: () => import('./catalogs/it').then((m) => m.it),
+};
+
 const loaded = new Map<Locale, Catalog>();
 const pending = new Map<Locale, Promise<Catalog>>();
 
@@ -24,11 +29,7 @@ export function loadCatalog(locale: Locale): Promise<Catalog> {
   if (ready !== undefined) return Promise.resolve(ready);
   let promise = pending.get(locale);
   if (promise === undefined) {
-    const load: Promise<Catalog> =
-      locale === 'it'
-        ? import('./catalogs/it').then((m) => m.it)
-        : import('./catalogs/en').then((m) => m.en);
-    promise = load.then(
+    promise = loaders[locale]().then(
       (catalog) => {
         loaded.set(locale, catalog);
         pending.delete(locale);

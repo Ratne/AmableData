@@ -1,5 +1,6 @@
 import type { FormSummary } from '@amable/api-types';
 import { defaultFormDefinition } from '@amable/forms';
+import type { Locale } from '@amable/i18n/client';
 import {
   DashboardButton,
   DashboardFilterMenu,
@@ -184,7 +185,7 @@ export function FormsListPage() {
       )}
       {creating ? (
         <CreateFormDialog
-          locale={locale === 'it' ? 'it' : 'en'}
+          locale={locale}
           onClose={() => setCreating(false)}
           onCreated={(id) => {
             setCreating(false);
@@ -201,7 +202,7 @@ function CreateFormDialog({
   onClose,
   onCreated,
 }: {
-  locale: 'en' | 'it';
+  locale: Locale;
   onClose: () => void;
   onCreated: (id: string) => void;
 }) {

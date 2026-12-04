@@ -4,6 +4,7 @@ import {
   formDefinitionSchema,
   validateSubmission,
   visibleFieldKeys,
+  readableDefinition,
   type FormDefinition,
 } from '@amable/forms';
 import type { z } from 'zod';
@@ -127,7 +128,7 @@ function definitionWarnings(
 export function validateFormDefinition(ctx: CrmContext, input: ValidationInput): ValidationResult {
   const raw =
     'form_id' in input
-      ? parseJson<unknown>(getFormRow(ctx, input.form_id).definition, null)
+      ? readableDefinition(parseJson<unknown>(getFormRow(ctx, input.form_id).definition, null))
       : input.definition;
   const parsed = formDefinitionSchema.safeParse(raw);
   if (!parsed.success) {

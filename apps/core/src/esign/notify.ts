@@ -1,9 +1,11 @@
+import { resolveLocale, type Locale } from '@amable/i18n/locale';
 import { sendSystemEmail } from '../auth/emails';
 import { getAuthServices } from '../auth/services';
 import type { Env } from '../env';
 import type { DeclineNotice } from './signing';
 
 const ADMIN_ROLES = ['owner', 'admin'];
+const NO_REASON: Record<Locale, string> = { en: 'none', it: 'nessuno' };
 
 interface Recipient {
   email: string;
@@ -52,7 +54,7 @@ export async function notifyDecline(
       await sendSystemEmail(services, recipient.email, recipient.locale, 'esign_declined', {
         document: notice.requestName,
         signer: notice.signer,
-        reason: notice.reason ?? (recipient.locale.startsWith('it') ? 'nessuno' : 'none'),
+        reason: notice.reason ?? NO_REASON[resolveLocale(recipient.locale)],
         url,
       });
     }

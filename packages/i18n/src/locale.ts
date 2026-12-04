@@ -1,7 +1,18 @@
-/** Locale helpers shared by the server entry and the SPA entry; no catalog imports here. */
+/**
+ * The one list of supported languages, with no catalog imports: the server and SPA
+ * entries, the public widgets and the API schemas all read it (`@amable/i18n/locale`).
+ * A new language starts here; the compiler then asks for its texts.
+ */
 
 export const LOCALES = ['en', 'it'] as const;
 export type Locale = (typeof LOCALES)[number];
+
+/** Each language in its own name, for the pickers. */
+export const LOCALE_NAMES: Readonly<Record<Locale, string>> = { en: 'English', it: 'Italiano' };
+
+/** Language setting of forms, checkouts, calendars and signatures: `auto` follows the visitor. */
+export const LOCALE_SETTINGS = ['auto', ...LOCALES] as const;
+export type LocaleSetting = (typeof LOCALE_SETTINGS)[number];
 
 /** English is the product default. */
 export const DEFAULT_LOCALE: Locale = 'en';
@@ -22,6 +33,33 @@ export function resolveLocale(value: string | null | undefined): Locale {
   return value !== null && value !== undefined && isLocale(value) ? value : DEFAULT_LOCALE;
 }
 
+/** Supported language of a tag (`it-IT`, `it_IT` → `it`), or null. */
+export function matchLocale(tag: string | null | undefined): Locale | null {
+  const base = (tag ?? '').trim().toLowerCase().split(/[-_]/)[0] ?? '';
+  return isLocale(base) ? base : null;
+}
+
+/** An explicit setting, else the first supported language the visitor prefers, else English. */
+export function resolvePublicLocale(setting: string, preferred: readonly string[]): Locale {
+  if (isLocale(setting)) return setting;
+  for (const tag of preferred) {
+    const locale = matchLocale(tag);
+    if (locale !== null) return locale;
+  }
+  return DEFAULT_LOCALE;
+}
+
+/**
+ * Stored settings whose `locale` this release does not know, because a newer one
+ * saved them, read as `auto`: one unknown language must not void the whole document.
+ * For reads only; writes keep rejecting unknown languages.
+ */
+export function withKnownLocale(settings: unknown): unknown {
+  if (typeof settings !== 'object' || settings === null || !('locale' in settings)) return settings;
+  const known = (LOCALE_SETTINGS as readonly unknown[]).includes(settings.locale);
+  return known ? settings : { ...settings, locale: 'auto' };
+}
+
 /** Replaces `{name}` placeholders from `vars`; unknown names stay as written. */
 export function interpolate(message: string, vars?: Readonly<Record<string, string | number>>): string {
   if (vars === undefined) return message;
@@ -31,25 +69,26 @@ export function interpolate(message: string, vars?: Readonly<Record<string, stri
   });
 }
 
+/** Languages of an Accept-Language header, by preference. */
+export function acceptLanguageTags(header: string | null | undefined): string[] {
+  return (header ?? '')
+    .split(',')
+    .map((part) => {
+      const [tag = '', ...params] = part.trim().split(';');
+      const q = params.find((p) => p.trim().startsWith('q='));
+      return { tag: tag.trim(), q: q === undefined ? 1 : Number(q.trim().slice(2)) || 0 };
+    })
+    .filter(({ tag }) => tag !== '' && tag !== '*')
+    .sort((a, b) => b.q - a.q)
+    .map(({ tag }) => tag);
+}
+
 /**
  * Best supported locale from an Accept-Language header (pre-login rule: the
  * UI follows the browser until the user has a saved preference).
  */
 export function negotiateLocale(acceptLanguage: string | null | undefined): Locale {
-  if (acceptLanguage === null || acceptLanguage === undefined) return DEFAULT_LOCALE;
-  const ranked = acceptLanguage
-    .split(',')
-    .map((part) => {
-      const [tag = '', ...params] = part.trim().split(';');
-      const q = params.find((p) => p.trim().startsWith('q='));
-      return { tag: tag.toLowerCase(), q: q === undefined ? 1 : Number(q.trim().slice(2)) || 0 };
-    })
-    .sort((a, b) => b.q - a.q);
-  for (const { tag } of ranked) {
-    const base = tag.split('-')[0] ?? '';
-    if (isLocale(base)) return base;
-  }
-  return DEFAULT_LOCALE;
+  return resolvePublicLocale('auto', acceptLanguageTags(acceptLanguage));
 }
 
 // Intl constructors are costly and these helpers run per table row; formats are few, so cache them.

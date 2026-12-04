@@ -12,6 +12,7 @@ import {
   type CheckoutDefinition,
   type CheckoutStatus,
 } from '@amable/checkout';
+import { readableDefinition } from '@amable/forms';
 import { bankAccountById } from '../commerce/bank-accounts';
 import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
@@ -51,7 +52,7 @@ function parseCheckoutDefinition(input: unknown): CheckoutDefinition {
 }
 
 export function storedCheckoutDefinition(row: Pick<CheckoutRow, 'definition'>): CheckoutDefinition {
-  const result = checkoutDefinitionSchema.safeParse(parseJson<unknown>(row.definition, {}));
+  const result = checkoutDefinitionSchema.safeParse(readableDefinition(parseJson<unknown>(row.definition, {})));
   return result.success ? result.data : defaultCheckoutDefinition();
 }
 

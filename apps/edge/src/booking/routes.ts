@@ -4,6 +4,7 @@ import {
   BOOKING_WIDGET_STRINGS,
   resolveBookingLocale,
   type BookingGatewayOps,
+  type BookingLocale,
   type BookingWidgetStrings,
   type BookPayload,
   type ManageView,
@@ -79,7 +80,7 @@ function htmlHeaders(cache: string): Record<string, string> {
   };
 }
 
-function visitorStrings(c: Ctx): { locale: 'en' | 'it'; strings: BookingWidgetStrings } {
+function visitorStrings(c: Ctx): { locale: BookingLocale; strings: BookingWidgetStrings } {
   const locale = resolveBookingLocale('auto', acceptLanguageList(c.req.header('accept-language') ?? null));
   return { locale, strings: BOOKING_WIDGET_STRINGS[locale] };
 }

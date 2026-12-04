@@ -1,4 +1,5 @@
 import { CHECKOUT_STRINGS, type CheckoutDefinition, type CheckoutLocale, type Offer, type OfferState } from '@amable/checkout';
+import { resolveLocale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import { CrmError } from '../crm/errors';
 import { createOrderRow, deleteOrder, finalizeDraftRow, restoreDraft } from '../commerce/orders';
@@ -26,7 +27,7 @@ import {
 const MAX_OFFER_ATTEMPTS = 3;
 
 function localeOf(session: SessionRow): CheckoutLocale {
-  return session.locale === 'it' ? 'it' : 'en';
+  return resolveLocale(session.locale);
 }
 
 function successMessage(d: CheckoutDefinition, session: SessionRow): string {

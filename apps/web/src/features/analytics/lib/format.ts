@@ -1,3 +1,4 @@
+import { moneyFormatOptions } from '@amable/api-types/currencies';
 import type { Locale } from '@amable/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
@@ -61,9 +62,8 @@ export function createFormatters(locale: Locale): Formatters {
       ),
     money: (minor, currency) => {
       const code = safeCurrency(currency);
-      return nf(`m${code}`, { style: 'currency', currency: code }).format(
-        minorToMajor(minor, code),
-      );
+      const options = moneyFormatOptions(minor, code);
+      return nf(`m${code}${String(options.minimumFractionDigits)}`, options).format(minorToMajor(minor, code));
     },
     moneyCompact: (minor, currency) => {
       const code = safeCurrency(currency);

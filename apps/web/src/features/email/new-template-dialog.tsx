@@ -98,7 +98,7 @@ export function NewTemplateDialog({
       STARTER_IDS.map((id) => ({
         id,
         body: starterDocument(id, {
-          locale: locale === 'it' ? 'it' : 'en',
+          locale,
           unsubscribeLabel,
           logo: hasLogo,
           primaryColor,

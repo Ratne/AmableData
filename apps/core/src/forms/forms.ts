@@ -10,9 +10,11 @@ import {
   collectsValue,
   defaultFormDefinition,
   formDefinitionSchema,
+  readableDefinition,
   type FormDefinition,
   type FormField,
 } from '@amable/forms';
+import type { Locale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
 import type { SqlValue } from '../crm/db/sql';
@@ -51,7 +53,7 @@ function parseDefinition(input: unknown): FormDefinition {
 
 /** Stored definitions were validated on write; a corrupt row falls back to an empty form. */
 export function storedDefinition(row: Pick<FormRow, 'definition'>): FormDefinition {
-  const result = formDefinitionSchema.safeParse(parseJson<unknown>(row.definition, {}));
+  const result = formDefinitionSchema.safeParse(readableDefinition(parseJson<unknown>(row.definition, {})));
   return result.success ? result.data : formDefinitionSchema.parse({});
 }
 
@@ -187,7 +189,7 @@ export function getForm(ctx: CrmContext, input: { id: string }): Form {
 
 export function createForm(
   ctx: CrmContext,
-  input: CreateFormInput & { locale?: 'en' | 'it' },
+  input: CreateFormInput & { locale?: Locale },
 ): Form {
   const definition =
     input.definition === undefined ? defaultFormDefinition(input.locale ?? 'en') : parseDefinition(input.definition);

@@ -2,7 +2,10 @@
  * Minimal Stripe REST client over `fetch` (form-encoded requests, pinned API
  * version, idempotency keys). Only what checkouts and automatic renewals use:
  * customers, PaymentIntents, SetupIntents, payment methods, refunds.
+ * Amounts go in as our minor units; the ones in Stripe's answers and events
+ * are Stripe's, read them with `fromStripeAmount`.
  */
+import { toStripeAmount } from '@amable/api-types/currencies';
 
 const STRIPE_API = 'https://api.stripe.com';
 const STRIPE_API_VERSION = '2024-06-20';
@@ -335,7 +338,7 @@ export class StripeClient {
       'POST',
       '/v1/payment_intents',
       {
-        amount: params.amount,
+        amount: toStripeAmount(params.amount, params.currency),
         currency: params.currency.toLowerCase(),
         customer: params.customer,
         description: params.description,
@@ -352,6 +355,7 @@ export class StripeClient {
     id: string,
     params: {
       amount: number;
+      currency: string;
       save: boolean;
       receiptEmail: string | null;
       description: string;
@@ -359,7 +363,7 @@ export class StripeClient {
     },
   ): Promise<StripePaymentIntent> {
     return this.request('POST', `/v1/payment_intents/${encodeURIComponent(id)}`, {
-      amount: params.amount,
+      amount: toStripeAmount(params.amount, params.currency),
       description: params.description,
       metadata: params.metadata,
       // Empty string unsets it.
@@ -390,7 +394,7 @@ export class StripeClient {
       'POST',
       '/v1/payment_intents',
       {
-        amount: params.amount,
+        amount: toStripeAmount(params.amount, params.currency),
         currency: params.currency.toLowerCase(),
         customer: params.customer,
         payment_method: params.paymentMethod,
@@ -442,13 +446,17 @@ export class StripeClient {
 
   /** Full or partial refund of a PaymentIntent's charge, back to the buyer's card. */
   createRefund(
-    params: { paymentIntent: string; amount: number; metadata: Record<string, string> },
+    params: { paymentIntent: string; amount: number; currency: string; metadata: Record<string, string> },
     idempotencyKey: string,
   ): Promise<StripeRefund> {
     return this.request(
       'POST',
       '/v1/refunds',
-      { payment_intent: params.paymentIntent, amount: params.amount, metadata: params.metadata },
+      {
+        payment_intent: params.paymentIntent,
+        amount: toStripeAmount(params.amount, params.currency),
+        metadata: params.metadata,
+      },
       idempotencyKey,
     );
   }
@@ -490,7 +498,7 @@ export class StripeClient {
           quantity: 1,
           price_data: {
             currency: params.currency.toLowerCase(),
-            unit_amount: line.amount,
+            unit_amount: toStripeAmount(line.amount, params.currency),
             product_data: {
               name: line.name,
               ...(line.taxCode === '' ? {} : { tax_code: line.taxCode }),

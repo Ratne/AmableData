@@ -1,4 +1,5 @@
 import type { CreateRefundInput, Refund } from '@amable/api-types';
+import { fromStripeAmount } from '@amable/api-types/currencies';
 import type { Context } from 'hono';
 import { callCrm } from '../../crm/api/core';
 import { CrmError } from '../../crm/errors';
@@ -29,6 +30,7 @@ export async function refundOnStripe(c: Context<AppEnv>, orderId: string, data: 
         {
           paymentIntent: part.paymentIntentId,
           amount: part.amountMinor,
+          currency: plan.currency,
           metadata: { amable_order: orderId, amable_payment: part.paymentId, ...(reason === null ? {} : { amable_reason: reason.slice(0, 500) }) },
         },
         // Same click or retry → same Stripe refund; a later refund starts from a new refunded amount.
@@ -41,7 +43,7 @@ export async function refundOnStripe(c: Context<AppEnv>, orderId: string, data: 
       const { refund: synced } = await callCrm(c, 'stripe.refundSync', {
         chargeId: charge.id,
         paymentIntentId: part.paymentIntentId,
-        amountRefunded: charge.amount_refunded,
+        amountRefunded: fromStripeAmount(charge.amount_refunded, plan.currency),
         reason,
       });
       if (synced !== null) recorded.push(synced);

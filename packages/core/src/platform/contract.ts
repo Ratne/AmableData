@@ -487,7 +487,8 @@ export interface PointInTimeRestoreResponse {
 export interface BootstrapOwnerRequest {
   readonly email: string;
   readonly workspaceName: string;
-  readonly locale: 'en' | 'it';
+  /** Language of the invitation; the installation falls back to English when it does not know it. */
+  readonly locale: string;
 }
 
 export type BootstrapOwnerResponse =

@@ -1,4 +1,4 @@
-import { renderEmailLayout } from '@amable/i18n';
+import { renderEmailLayout, resolveLocale, type Locale } from '@amable/i18n';
 import { getAuthServices } from '../auth/services';
 import type { Env } from '../env';
 import { appOriginOf } from '../providers/select';
@@ -11,7 +11,9 @@ import { appOriginOf } from '../providers/select';
 
 export type AppNotice = 'paused' | 'revoked' | 'scopes_pending' | 'update_failed';
 
-const COPY: Record<AppNotice, Record<'en' | 'it', { subject: string; body: string }>> = {
+const OPEN_APPS: Record<Locale, string> = { en: 'Open installed apps', it: 'Apri le app installate' };
+
+const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>> = {
   paused: {
     en: {
       subject: 'App "{app}" paused',
@@ -78,7 +80,7 @@ export async function notifyAppAdmins(
     const services = await getAuthServices(env);
     const link = `${appOriginOf(env)}/t/${tenant.slug}/settings/apps/installed`;
     for (const admin of admins.results) {
-      const locale = admin.locale.startsWith('it') ? 'it' : 'en';
+      const locale = resolveLocale(admin.locale);
       const copy = COPY[notice][locale];
       const values = {
         app: vars.app,
@@ -93,7 +95,7 @@ export async function notifyAppAdmins(
         title: subject,
         blocks: [
           { type: 'paragraph', text: body },
-          { type: 'action', label: locale === 'it' ? 'Apri le app installate' : 'Open installed apps', url: link },
+          { type: 'action', label: OPEN_APPS[locale], url: link },
         ],
         logoUrl: `${appOriginOf(env)}/brand/logo.png`,
       });

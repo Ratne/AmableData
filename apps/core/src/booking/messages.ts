@@ -1,5 +1,6 @@
 import type { BookingMessages } from '@amable/api-types';
 import type { EmailSendRequest } from '@amable/core';
+import type { Locale } from '@amable/i18n/locale';
 
 /**
  * Invitee emails of bookings (confirmation, reminder, rescheduled, cancelled)
@@ -16,14 +17,13 @@ export interface MessageText {
   subject: string;
   body: string;
 }
-type MessageLocale = 'en' | 'it';
 
 export interface BookingMessageVars {
   eventTitle: string;
   startsAt: number;
   endsAt: number;
   timeZone: string;
-  locale: MessageLocale;
+  locale: Locale;
   hostName: string;
   location: string;
   manageUrl: string;
@@ -34,7 +34,7 @@ export interface BookingMessageVars {
 }
 
 /** `{{ booking.manage_line }}`: the manage link sentence matching what the invitee may do. */
-const MANAGE_LINES: Record<MessageLocale, { both: string; reschedule: string; cancel: string }> = {
+const MANAGE_LINES: Record<Locale, { both: string; reschedule: string; cancel: string }> = {
   en: {
     both: 'Need to change it? Cancel or reschedule here: {url}',
     reschedule: 'Need to change it? Reschedule here: {url}',
@@ -56,7 +56,7 @@ function manageLine(vars: BookingMessageVars): string {
   return line.replace('{url}', vars.manageUrl);
 }
 
-const DEFAULTS: Record<MessageLocale, Record<MessageKind, { subject: string; body: string }>> = {
+const DEFAULTS: Record<Locale, Record<MessageKind, { subject: string; body: string }>> = {
   en: {
     confirmation: {
       subject: 'Confirmed: {{ booking.event_title }} on {{ booking.start_date }}',
@@ -109,7 +109,7 @@ const DEFAULTS: Record<MessageLocale, Record<MessageKind, { subject: string; bod
  */
 function templateFor(
   kind: MessageKind,
-  locale: MessageLocale,
+  locale: Locale,
   messages: BookingMessages,
   text?: MessageText,
 ): { subject: string; body: string } {
@@ -126,9 +126,9 @@ function templateFor(
   return { subject: subject === '' ? fallback.subject : subject, body: body === '' ? fallback.body : body };
 }
 
-function format(ms: number, timeZone: string, locale: MessageLocale, options: Intl.DateTimeFormatOptions): string {
+function format(ms: number, timeZone: string, locale: Locale, options: Intl.DateTimeFormatOptions): string {
   try {
-    return new Intl.DateTimeFormat(locale === 'it' ? 'it-IT' : 'en-US', { ...options, timeZone }).format(ms);
+    return new Intl.DateTimeFormat(locale, { ...options, timeZone }).format(ms);
   } catch {
     return new Date(ms).toISOString();
   }

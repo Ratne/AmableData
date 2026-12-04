@@ -18,6 +18,7 @@ import {
   type SlotRejection,
 } from '@amable/booking';
 import { formDefinitionSchema, type FormFieldInput, type SubmissionValues } from '@amable/forms';
+import type { Locale } from '@amable/i18n/locale';
 import { createAppointment, deleteAppointment, getAppointment, updateAppointment } from '../crm/calendar';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
@@ -323,7 +324,7 @@ export interface BookInput {
   /** Epoch ms. */
   start: number;
   timeZone: string;
-  locale: 'en' | 'it';
+  locale: Locale;
   invitee: InviteeInput;
   answers: Record<string, unknown>;
   source: BookingSource;

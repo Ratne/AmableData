@@ -8,6 +8,7 @@ import {
   type PDFImage,
   type PDFPage,
 } from 'pdf-lib';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@amable/i18n/locale';
 import { displayedSize, pageBox, type PageBox } from './pdf-inspect';
 import {
   fieldsOf,
@@ -26,8 +27,6 @@ import {
  * signature certificate appended: document hashes, signers with their
  * consent, IP, browser and confirmation, and the full event log.
  */
-
-type Locale = 'en' | 'it';
 
 const EN_LABELS = {
   title: 'Signature certificate',
@@ -181,7 +180,7 @@ function formatDate(value: string, locale: Locale): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (match === null) return value;
   const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return new Intl.DateTimeFormat(locale === 'it' ? 'it-IT' : 'en-US', {
+  return new Intl.DateTimeFormat(locale, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
@@ -465,15 +464,14 @@ export interface SealInput {
  * signers saw when they gave consent (ties: the first to sign).
  */
 export function certificateLocale(request: RequestRow, events: readonly EsignEvent[]): Locale {
-  if (request.locale === 'it' || request.locale === 'en') return request.locale;
+  if (isLocale(request.locale)) return request.locale;
   const seen = events
     .filter((e) => e.type === 'consent_given')
     .map((e) => e.meta['locale'])
-    .filter((l): l is Locale => l === 'it' || l === 'en');
-  if (seen.length === 0) return 'en';
-  const it = seen.filter((l) => l === 'it').length;
-  const en = seen.length - it;
-  return it === en ? seen[0]! : it > en ? 'it' : 'en';
+    .filter((l): l is Locale => typeof l === 'string' && isLocale(l));
+  const count = (locale: Locale) => seen.filter((l) => l === locale).length;
+  // Sorting is stable: on a tie the first to sign stays first.
+  return [...seen].sort((a, b) => count(b) - count(a))[0] ?? DEFAULT_LOCALE;
 }
 
 export async function sealDocument(input: SealInput): Promise<Uint8Array> {

@@ -280,6 +280,7 @@ describe('helpers', () => {
     expect(toMinor(19.99, 'EUR')).toBe(1999);
     expect(toMinor(1500, 'JPY')).toBe(1500);
     expect(toMinor(1.234, 'KWD')).toBe(1234);
+    expect([toMinor(1500.5, 'COP'), toMinor(1500, 'HUF'), toMinor(1500, 'CLP')]).toEqual([150_050, 150_000, 1500]);
     expect(
       paymentFromData({
         amount: '49',

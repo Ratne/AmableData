@@ -3,6 +3,7 @@
  * (digits after the decimal point: EUR 2, JPY 0, KWD 3). Fund codes (BOV,
  * CHE, CLF, …), precious metals, SDR and test codes (X**) other than the
  * regional currencies are left out: nothing is priced in them.
+ * MGA is 0, not ISO's 2: its subunit is a fifth and payments take whole ariary.
  * Withdrawn codes (HRK, SLL, ZWL, ANG, BGN, CUC, …) are not accepted for new data.
  */
 export const ISO_4217_CURRENCIES = {
@@ -19,7 +20,7 @@ export const ISO_4217_CURRENCIES = {
   JMD: 2, JOD: 3, JPY: 0,
   KES: 2, KGS: 2, KHR: 2, KMF: 0, KPW: 2, KRW: 0, KWD: 3, KYD: 2, KZT: 2,
   LAK: 2, LBP: 2, LKR: 2, LRD: 2, LSL: 2, LYD: 3,
-  MAD: 2, MDL: 2, MGA: 2, MKD: 2, MMK: 2, MNT: 2, MOP: 2, MRU: 2, MUR: 2,
+  MAD: 2, MDL: 2, MGA: 0, MKD: 2, MMK: 2, MNT: 2, MOP: 2, MRU: 2, MUR: 2,
   MVR: 2, MWK: 2, MXN: 2, MYR: 2, MZN: 2,
   NAD: 2, NGN: 2, NIO: 2, NOK: 2, NPR: 2, NZD: 2,
   OMR: 3,
@@ -49,4 +50,36 @@ export function isCurrencyCode(code: string): code is CurrencyCode {
 /** ISO 4217 minor-unit digits; `null` for codes outside the list. */
 export function currencyMinorUnits(code: string): number | null {
   return isCurrencyCode(code) ? ISO_4217_CURRENCIES[code] : null;
+}
+
+/**
+ * Decimals of the stored minor units, for every amount in the product. Never Intl's own
+ * count: it drops the decimals of COP, HUF and others, while payments keep two.
+ */
+export function currencyExponent(code: string): number {
+  return currencyMinorUnits(code.toUpperCase()) ?? 2;
+}
+
+/** Intl options that never round a price: whole amounts keep the usual look, the others show every decimal. */
+export function moneyFormatOptions(minor: number, currency: string): Intl.NumberFormatOptions {
+  const digits = currencyExponent(currency);
+  return {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: digits,
+    ...(minor % 10 ** digits === 0 ? {} : { minimumFractionDigits: digits }),
+  };
+}
+
+/** Whole units here and in ISO 4217, but Stripe still counts them in hundredths (https://docs.stripe.com/currencies#special-cases). */
+const stripeFactor = (currency: string): number => (/^(?:ISK|UGX)$/i.test(currency) ? 100 : 1);
+
+/** Minor units → the `amount` Stripe expects. */
+export function toStripeAmount(minor: number, currency: string): number {
+  return minor * stripeFactor(currency);
+}
+
+/** `amount` from Stripe → minor units, always whole: they go into integer columns. */
+export function fromStripeAmount(amount: number, currency: string): number {
+  return Math.round(amount / stripeFactor(currency));
 }

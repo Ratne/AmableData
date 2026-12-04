@@ -1,4 +1,5 @@
 import type { TiptapDocument, TiptapMark, TiptapNode } from '@amable/email-render';
+import type { Locale } from '@amable/i18n/client';
 import { isDark } from './import-values';
 
 /**
@@ -17,7 +18,7 @@ export const STARTER_IDS = [
 export type StarterId = (typeof STARTER_IDS)[number];
 
 interface StarterOptions {
-  readonly locale: 'it' | 'en';
+  readonly locale: Locale;
   readonly unsubscribeLabel: string;
   /** The brand has a logo: without one the image would leave a hole. */
   readonly logo: boolean;

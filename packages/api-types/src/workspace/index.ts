@@ -1,3 +1,4 @@
+import { LOCALES } from '@amable/i18n/locale';
 import { z } from 'zod';
 import { currencySchema } from '../commerce/index';
 import { optText } from '../crm/common';
@@ -8,7 +9,7 @@ import { optText } from '../crm/common';
  * currency is the e-commerce default: one value each, edited from here too.
  */
 
-export const WORKSPACE_LANGUAGES = ['it', 'en'] as const;
+export const WORKSPACE_LANGUAGES = LOCALES;
 
 export const WORKSPACE_SLUG_RE = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
 

@@ -16,7 +16,7 @@ export interface SystemEmail {
   readonly subject: string;
   readonly html: string;
   readonly text: string;
-  /** 'en' | 'it' — the catalog used to render the message. */
+  /** Language of the catalog used to render the message. */
   readonly locale: string;
 }
 

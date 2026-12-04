@@ -281,11 +281,11 @@ describe('signed control plane routes', () => {
     const { h, keys } = await setup();
     license(h.env);
     const path = '/api/platform/v1/bootstrap-owner';
-    const call = async () => {
+    const call = async (locale = 'it') => {
       const body = JSON.stringify({
         email: 'Owner@Example.com',
         workspaceName: 'ZZZ Srl',
-        locale: 'it',
+        locale,
       });
       return post(h, path, body, await signed(keys.privateKey, body, h.clock.now, path));
     };
@@ -308,6 +308,17 @@ describe('signed control plane routes', () => {
       )
       .all();
     expect(pending).toEqual([{ email: 'owner@example.com', role: 'owner', locale: 'it' }]);
+
+    expect((await call('it-IT')).body).toMatchObject({ ok: true });
+    expect(
+      h.shim.sqlite.prepare(`SELECT locale FROM invites WHERE accepted_at IS NULL AND revoked_at IS NULL`).all(),
+    ).toEqual([{ locale: 'it' }]);
+
+    // A newer control plane may send a language this release does not know.
+    expect((await call('zz')).body).toMatchObject({ ok: true, status: 'invited' });
+    expect(
+      h.shim.sqlite.prepare(`SELECT locale FROM invites WHERE accepted_at IS NULL AND revoked_at IS NULL`).all(),
+    ).toEqual([{ locale: 'en' }]);
 
     h.shim.sqlite
       .prepare(

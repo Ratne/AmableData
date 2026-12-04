@@ -18,6 +18,9 @@ describe('money formatting', () => {
     expect(currencyExponent('EUR')).toBe(2);
     expect(currencyExponent('JPY')).toBe(0);
     expect(currencyExponent('KWD')).toBe(3);
+    // Intl drops the decimals of these, payments do not.
+    expect([currencyExponent('COP'), currencyExponent('HUF'), currencyExponent('CLP')]).toEqual([2, 2, 0]);
+    expect(parseMoneyInput('50000', 'COP', 'en')).toBe(5_000_000);
   });
 
   it('converts minor units to exact decimals', () => {

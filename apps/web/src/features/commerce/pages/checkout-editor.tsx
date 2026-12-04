@@ -11,7 +11,9 @@ import {
   type ContactFieldMode,
 } from '@amable/checkout';
 import {
+  FORM_LOCALES,
   formDefinitionSchema,
+  readableDefinition,
   type FormDefinition,
   type FormField as FormFieldDef,
 } from '@amable/forms';
@@ -118,7 +120,7 @@ function EditorNav({ tab, onTab }: { tab: EditorTab; onTab: (tab: EditorTab) => 
 const FIELD_HOST: FormDefinition = formDefinitionSchema.parse({});
 
 function parseDefinition(raw: unknown): CheckoutDefinition {
-  const parsed = checkoutDefinitionSchema.safeParse(raw);
+  const parsed = checkoutDefinitionSchema.safeParse(readableDefinition(raw));
   return parsed.success ? parsed.data : defaultCheckoutDefinition();
 }
 
@@ -676,9 +678,9 @@ function Editor({ checkout }: { checkout: Checkout }) {
                         value={settings.locale}
                         disabled={!writable}
                         onChange={(value) =>
-                          setSettings({ locale: value === 'en' || value === 'it' ? value : 'auto' })
+                          setSettings({ locale: FORM_LOCALES.find((l) => l === value) ?? 'auto' })
                         }
-                        choices={(['auto', 'en', 'it'] as const).map((value) => ({
+                        choices={FORM_LOCALES.map((value) => ({
                           value,
                           label: t(`forms.settings.locale.${value}`),
                         }))}

@@ -4,7 +4,7 @@ import { request } from '../../lib/tenant-api';
 
 export interface LocalizedText {
   readonly en: string;
-  readonly it?: string;
+  readonly [locale: string]: string | undefined;
 }
 
 export type AppUiSlot = 'contact.sidebar' | 'contact.actions' | 'app.page' | 'app.settings' | 'dashboard.widget';
@@ -262,7 +262,7 @@ export function useAppScreens(slot: AppUiSlot): Array<{ app: InstalledExtensions
 
 export function text(value: LocalizedText | undefined, locale: string): string {
   if (value === undefined) return '';
-  return locale.startsWith('it') && value.it !== undefined ? value.it : value.en;
+  return value[locale] ?? value.en;
 }
 
 /** Query string of an app-initiated authorization request, kept across the consent screen. */

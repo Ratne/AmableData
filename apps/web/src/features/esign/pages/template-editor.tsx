@@ -8,6 +8,7 @@ import {
   type EsignSettings,
   type EsignTemplate,
 } from '@amable/api-types';
+import { LOCALE_SETTINGS } from '@amable/i18n/client';
 import { DashboardButton, PageToolbar, toast } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
@@ -1095,7 +1096,7 @@ function SettingsPanel({
                 value={settings.locale}
                 disabled={readOnly}
                 onChange={(value) => setSettings({ locale: value as EsignSettings['locale'] })}
-                choices={(['auto', 'en', 'it'] as const).map((value) => ({
+                choices={LOCALE_SETTINGS.map((value) => ({
                   value,
                   label: t(`esign.locale.${value}`),
                 }))}

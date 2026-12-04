@@ -12,6 +12,7 @@ import {
   type ManageView,
   type PublicBookingConfig,
 } from '@amable/booking';
+import { isLocale } from '@amable/i18n/locale';
 import { z } from 'zod';
 import { GatewayError, type GatewayContext, type GatewayHandlers, type GatewayRawHandlers } from '../public/context';
 import type { BookingOutcome, BookingSource } from './bookings';
@@ -191,7 +192,7 @@ async function bookSlot(ctx: GatewayContext, input: unknown): Promise<Output<'bo
     page_id: nullable(meta.page_id),
   };
   const locale =
-    payload.locale === 'it' || payload.locale === 'en'
+    payload.locale !== undefined && isLocale(payload.locale)
       ? payload.locale
       : resolveBookingLocale(found.eventType.locale, acceptLanguageList(ctx.client.acceptLanguage));
   const outcome = await ctx.crm('booking.book', {

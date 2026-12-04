@@ -106,12 +106,16 @@ const relativePath = z
   .regex(/^\/[A-Za-z0-9._~!$&'()*+,;=:@%/-]*$/, 'must be a path starting with /')
   .refine((value) => !value.startsWith('//') && !value.includes('..'), 'must stay on base_url');
 
-export const localizedTextSchema = z
-  .strictObject({ en: z.string().min(1).max(500), it: z.string().min(1).max(500).optional() })
-  .describe('Text per locale; `en` is required');
+/** Other languages are kept, not refused: a catalog may carry one this release does not know. */
+const localizedText = (max: number) => {
+  const value = z.string().min(1).max(max);
+  return z.object({ en: value, it: value.optional() }).catchall(value);
+};
+
+export const localizedTextSchema = localizedText(500).describe('Text per locale; `en` is required');
 export type LocalizedText = z.infer<typeof localizedTextSchema>;
 
-const shortText = z.strictObject({ en: z.string().min(1).max(80), it: z.string().min(1).max(80).optional() });
+const shortText = localizedText(80);
 
 const scopeSchema = z.enum(APP_SCOPES as unknown as [string, ...string[]]);
 
@@ -494,8 +498,8 @@ export function appTriggerEventType(appId: string, key: string): string {
   return `app.${appId}.${key}`;
 }
 
-export function localized(text: LocalizedText | { en: string; it?: string | undefined }, locale: string): string {
-  return locale === 'it' && text.it !== undefined ? text.it : text.en;
+export function localized(text: { en: string; [locale: string]: string | undefined }, locale: string): string {
+  return text[locale] ?? text.en;
 }
 
 /** Scopes requested by `next` that `granted` does not include. */

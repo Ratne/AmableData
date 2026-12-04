@@ -1,3 +1,4 @@
+import type { Locale } from '@amable/i18n/locale';
 import type { FieldErrorCode } from './validate';
 
 /** Visitor-facing strings of the widget and the hosted page (the SPA catalogs don't ship to customer sites). */
@@ -92,31 +93,8 @@ const it: WidgetStrings = {
   },
 };
 
-export type WidgetLocale = 'en' | 'it';
+export type WidgetLocale = Locale;
 
 export const WIDGET_STRINGS: Readonly<Record<WidgetLocale, WidgetStrings>> = { en, it };
 
-/** Locale of the form: explicit setting, else the first supported browser / Accept-Language tag. */
-export function resolveWidgetLocale(setting: string, preferred: readonly string[]): WidgetLocale {
-  if (setting === 'en' || setting === 'it') return setting;
-  for (const tag of preferred) {
-    const base = tag.trim().slice(0, 2).toLowerCase();
-    if (base === 'it' || base === 'en') return base;
-  }
-  return 'en';
-}
-
-/** Languages of an Accept-Language header, by preference. */
-export function acceptLanguageTags(header: string | null): string[] {
-  if (header === null) return [];
-  return header
-    .split(',')
-    .map((part) => {
-      const [tag = '', ...params] = part.trim().split(';');
-      const q = params.find((p) => p.trim().startsWith('q='));
-      return { tag: tag.trim(), q: q === undefined ? 1 : Number(q.trim().slice(2)) || 0 };
-    })
-    .filter((entry) => entry.tag !== '')
-    .sort((a, b) => b.q - a.q)
-    .map((entry) => entry.tag);
-}
+export { acceptLanguageTags, resolvePublicLocale as resolveWidgetLocale } from '@amable/i18n/locale';

@@ -480,10 +480,14 @@ describe('subscriptions bought through a checkout', () => {
 });
 
 describe('automatic charges and the subscription lifecycle', () => {
-  function renewalDue(bill = true) {
+  function renewalDue(bill = true, currency = 'EUR') {
     const w = commerceWorld();
+    const plan =
+      currency === 'EUR'
+        ? w.monthly
+        : w.t.op('products.create', { name: 'CRM Pro', price_minor: 4_900, currency, plans: [{ name: 'Monthly', interval: 'month', price_minor: 4_900 }] }).plans[0]!.id;
     connectStripe(w, 'acct_fixture');
-    const c = checkout(w, { items: [{ id: 'i1', kind: 'plan', ref_id: w.monthly }] });
+    const c = checkout(w, { items: [{ id: 'i1', kind: 'plan', ref_id: plan }] });
     const prepared = prepare(w, c.id, 'h1');
     attach(w, prepared, 'pi_1');
     succeed(w, 'pi_1', prepared.amountMinor);
@@ -512,6 +516,24 @@ describe('automatic charges and the subscription lifecycle', () => {
       overrideAuthServices(null);
     }
   }
+
+  it('renews in krónur: Stripe counts hundredths, the order whole units', async () => {
+    const { w } = renewalDue(true, 'ISK');
+    const asked: Array<string | null> = [];
+    await fakeRenewals(
+      w,
+      async (_url, init) => {
+        const amount = new URLSearchParams(String(init?.body)).get('amount');
+        asked.push(amount);
+        return Response.json({ id: 'pi_isk', status: 'succeeded', amount_received: Number(amount), currency: 'isk' });
+      },
+      async () => {
+        expect(await runRenewalCharges({} as Env, w.t.op)).toEqual({ charged: 1, failed: 0 });
+      },
+    );
+    expect(asked).toEqual(['490000']);
+    expect(w.t.op('payments.list', { limit: 10 }).data.map((p) => p.amount_minor)).toEqual([4_900, 4_900]);
+  });
 
   it('does not charge the saved card after a pause or an immediate cancellation', () => {
     const paused = renewalDue();

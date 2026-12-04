@@ -1,3 +1,6 @@
+import { currencyExponent, moneyFormatOptions } from '@amable/api-types/currencies';
+import type { Locale } from '@amable/i18n/locale';
+
 /** Visitor-facing strings of the checkout widget, the offer block and the hosted pages. */
 export interface CheckoutStrings {
   contactTitle: string;
@@ -262,27 +265,18 @@ const it: CheckoutStrings = {
   stepBack: '‹ Torna ai tuoi dati',
 };
 
-export type CheckoutLocale = 'en' | 'it';
+export type CheckoutLocale = Locale;
 
 export const CHECKOUT_STRINGS: Readonly<Record<CheckoutLocale, CheckoutStrings>> = { en, it };
 
-export function resolveCheckoutLocale(
-  setting: string,
-  preferred: readonly string[],
-): CheckoutLocale {
-  if (setting === 'en' || setting === 'it') return setting;
-  for (const tag of preferred) {
-    const base = tag.toLowerCase().split('-')[0];
-    if (base === 'it' || base === 'en') return base;
-  }
-  return 'en';
-}
+export { resolvePublicLocale as resolveCheckoutLocale } from '@amable/i18n/locale';
 
 export function formatMoney(minor: number, currency: string, locale: string): string {
+  const major = minor / 10 ** currencyExponent(currency);
   try {
-    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(minor / 100);
+    return new Intl.NumberFormat(locale, moneyFormatOptions(minor, currency)).format(major);
   } catch {
-    return `${(minor / 100).toFixed(2)} ${currency}`;
+    return `${major.toFixed(currencyExponent(currency))} ${currency}`;
   }
 }
 

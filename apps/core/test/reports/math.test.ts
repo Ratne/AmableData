@@ -168,6 +168,7 @@ describe('CSV export', () => {
     expect(formatMinor(123_456, 'EUR')).toBe('1234.56');
     expect(formatMinor(-5, 'EUR')).toBe('-0.05');
     expect(formatMinor(1_500, 'JPY')).toBe('1500');
+    expect(formatMinor(150_050, 'COP')).toBe('1500.50');
   });
 
   it('streams the header then each page lazily, and stops pulling when cancelled', async () => {

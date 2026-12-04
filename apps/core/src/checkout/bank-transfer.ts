@@ -1,5 +1,6 @@
 import { CHECKOUT_STRINGS, fill, formatMoney, type BankTransferDetails, type CheckoutLocale } from '@amable/checkout';
 import type { EmailSendRequest } from '@amable/core';
+import { resolveLocale } from '@amable/i18n/locale';
 import { textToDoc } from '../booking/messages';
 import type { CrmContext } from '../crm/context';
 import { readOutboundHold } from '../crm/outbound-hold';
@@ -36,7 +37,7 @@ function snapshotOf(session: Pick<SessionRow, 'bank_details'>): BankSnapshot | n
 }
 
 function localeOf(session: Pick<SessionRow, 'locale'>): CheckoutLocale {
-  return session.locale === 'it' ? 'it' : 'en';
+  return resolveLocale(session.locale);
 }
 
 /** IBAN in groups of four, as printed by banks. */

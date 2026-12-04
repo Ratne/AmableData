@@ -5,6 +5,7 @@ import {
   appDatabaseName,
   appWorkerName,
   isDeployableManifest,
+  localized,
   parseAppManifest,
   resolveDeployedManifest,
   signCatalogIndex,
@@ -38,6 +39,9 @@ function manifest(overrides: Partial<AppManifestInput> = {}): AppManifestInput {
     ...overrides,
   };
 }
+
+/** A catalog entry translated into a language this release does not know. */
+const translated = { en: 'Verify emails', it: 'Verifica le email', zz: 'Zz' };
 
 function issuesOf(input: AppManifestInput): string[] {
   const result = parseAppManifest(input);
@@ -250,5 +254,24 @@ describe('signed catalog', () => {
       reason: 'bad_signature',
     });
     expect(await verifySignedCatalog(signed, { other: publicKey })).toEqual({ ok: false, reason: 'unknown_key' });
+  });
+});
+
+describe('texts in languages added later', () => {
+  it('accepts them, shows the ones it has and falls back to English', () => {
+    const result = parseAppManifest(manifest({ tagline: translated, description: translated }));
+    if (!result.ok) throw new Error(JSON.stringify(result.issues));
+    expect(result.manifest.tagline).toEqual(translated);
+    expect(['it', 'zz', 'en', 'fr'].map((l) => localized(result.manifest.tagline, l))).toEqual([
+      'Verifica le email',
+      'Zz',
+      'Verify emails',
+      'Verify emails',
+    ]);
+  });
+
+  it('still needs English and a bounded text', () => {
+    expect(issuesOf(manifest({ tagline: { it: 'Solo italiano' } as never }))).toHaveLength(1);
+    expect(issuesOf(manifest({ tagline: { en: 'ok', zz: 'x'.repeat(81) } }))).toHaveLength(1);
   });
 });

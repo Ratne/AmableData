@@ -1,6 +1,8 @@
 /** Shared, zod-free types of the public signing flow (core gateway, edge routes and the signing app). */
 
-export type EsignLocale = 'en' | 'it';
+import type { Locale } from '@amable/i18n/locale';
+
+export type EsignLocale = Locale;
 
 export type SigningFieldType =
   | 'signature'

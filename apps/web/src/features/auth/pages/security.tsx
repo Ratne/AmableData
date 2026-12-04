@@ -1,4 +1,4 @@
-import { LOCALES, THEMES, type Locale, type Theme } from '@amable/i18n/client';
+import { LOCALE_NAMES, LOCALES, THEMES, type Locale, type Theme } from '@amable/i18n/client';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { isStepUpRequired, noteStepUp, requestStepUp } from '../../../lib/step-up';
 import { authApi, currentLocale, errorMessage, useT, type ChallengeState } from '../api';
@@ -291,7 +291,7 @@ export function SecurityPage() {
           >
             {LOCALES.map((l) => (
               <option key={l} value={l}>
-                {l === 'en' ? 'English' : 'Italiano'}
+                {LOCALE_NAMES[l]}
               </option>
             ))}
           </select>

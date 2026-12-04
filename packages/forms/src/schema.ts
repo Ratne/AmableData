@@ -1,3 +1,4 @@
+import { LOCALE_SETTINGS, withKnownLocale, type Locale } from '@amable/i18n/locale';
 import { z } from 'zod';
 import { CONTACT_MAP_TARGETS, FIELD_KINDS, OPTION_KINDS, collectsValue } from './constants';
 
@@ -108,7 +109,7 @@ export const formStyleSchema = z.object({
 });
 export type FormStyle = z.infer<typeof formStyleSchema>;
 
-export const FORM_LOCALES = ['auto', 'en', 'it'] as const;
+export const FORM_LOCALES = LOCALE_SETTINGS;
 
 export const formSettingsSchema = z.object({
   /** Empty: localized default. */
@@ -206,19 +207,30 @@ export const formDefinitionSchema = z
 export type FormDefinition = z.infer<typeof formDefinitionSchema>;
 export type FormDefinitionInput = z.input<typeof formDefinitionSchema>;
 
+/** A stored form or checkout definition, ready to parse: see `withKnownLocale`. */
+export function readableDefinition(stored: unknown): unknown {
+  if (typeof stored !== 'object' || stored === null || !('settings' in stored)) return stored;
+  return { ...stored, settings: withKnownLocale(stored.settings) };
+}
+
+const STARTER_LABELS: Readonly<Record<Locale, { first: string; last: string; privacy: string }>> = {
+  en: { first: 'First name', last: 'Last name', privacy: 'I have read and accept the privacy policy' },
+  it: { first: 'Nome', last: 'Cognome', privacy: 'Ho letto e accetto la privacy policy' },
+};
+
 /** Starting point of a new form: name, email and a privacy consent. */
-export function defaultFormDefinition(locale: 'en' | 'it' = 'en'): FormDefinition {
-  const it = locale === 'it';
+export function defaultFormDefinition(locale: Locale = 'en'): FormDefinition {
+  const labels = STARTER_LABELS[locale];
   return formDefinitionSchema.parse({
     fields: [
-      { id: 'f_name', kind: 'text', key: 'first_name', label: it ? 'Nome' : 'First name', required: true, width: 'half', map_to: 'given_name' },
-      { id: 'f_last', kind: 'text', key: 'last_name', label: it ? 'Cognome' : 'Last name', width: 'half', map_to: 'family_name' },
+      { id: 'f_name', kind: 'text', key: 'first_name', label: labels.first, required: true, width: 'half', map_to: 'given_name' },
+      { id: 'f_last', kind: 'text', key: 'last_name', label: labels.last, width: 'half', map_to: 'family_name' },
       { id: 'f_email', kind: 'email', key: 'email', label: 'Email', required: true, map_to: 'email' },
       {
         id: 'f_privacy',
         kind: 'consent',
         key: 'privacy',
-        label: it ? 'Ho letto e accetto la privacy policy' : 'I have read and accept the privacy policy',
+        label: labels.privacy,
         required: true,
       },
     ],

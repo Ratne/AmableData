@@ -1,5 +1,6 @@
 import { randomToken } from '@amable/auth';
 import type { Interval } from '@amable/booking';
+import { resolveLocale } from '@amable/i18n/locale';
 import type { BookingOutcome, ExternalBusy } from './bookings';
 import type { CalendarDoRef, CalendarEventData, ReminderJob } from './calendar-core';
 import type { CalendarRef } from './calendars';
@@ -139,7 +140,7 @@ export function messagesFor(input: {
     startsAt,
     endsAt: Date.parse(booking.ends_at),
     timeZone: booking.time_zone,
-    locale: booking.locale === 'it' ? 'it' : 'en',
+    locale: resolveLocale(booking.locale),
     hostName: input.hostName,
     location: eventType.location,
     manageUrl: input.manageUrl,
