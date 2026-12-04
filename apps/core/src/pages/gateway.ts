@@ -1,5 +1,5 @@
 import type { GatewayClientInfo, GatewayResponse, GatewayTenantInfo } from '@amable/api-types';
-import type { PublishedPage } from '@amable/builder';
+import { IMAGE_WIDTHS, type PublishedPage } from '@amable/builder';
 import { z } from 'zod';
 import {
   createGatewayContext,
@@ -9,6 +9,7 @@ import {
 } from '../public/context';
 import { edgeOrigin, type Env } from '../env';
 import { fileCacheControl, fileHeaders } from './media';
+import { IMAGE_FORMATS, pageImages, storedVariant } from './variants';
 
 /** Public ops reachable from the edge worker: published pages, sitemap, media files. */
 
@@ -20,6 +21,10 @@ const mediaInput = z.strictObject({
   file: z.string().regex(/^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/),
   /** Client `Range` header forwarded by the edge (video seeking; Safari/iOS need 206). */
   range: z.string().max(200).optional(),
+  /** A lighter version of an image (see ./variants). */
+  variant: z
+    .strictObject({ width: z.union([z.literal(IMAGE_WIDTHS), z.literal('full')]), format: z.enum(IMAGE_FORMATS) })
+    .optional(),
 });
 
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
@@ -33,7 +38,9 @@ export const pagesGatewayHandlers: GatewayHandlers = {
     const { host, path } = parse(resolveInput, input);
     const found = await ctx.crm('pages.resolve', { host, path: decodePath(path) });
     if (found === null) throw new GatewayError(404, 'not_found', 'page not found');
+    const media = await pageImages(ctx, found.document, found.settings.optimize_images);
     return {
+      ...(media === undefined ? {} : { media }),
       page: { id: found.page.id, title: found.page.title, path: found.page.path, host: found.page.host },
       version: found.version,
       document: found.document,
@@ -64,7 +71,7 @@ export const pagesGatewayRawHandlers: GatewayRawHandlers = {
    * headers always match the bytes; malformed or multi ranges get the whole file.
    */
   async 'pages.media'(ctx, input) {
-    const { file, range } = parse(mediaInput, input);
+    const { file, range, variant } = parse(mediaInput, input);
     const row = await ctx.crm('pages.mediaByFile', { file });
     if (row === null) return new Response('Not found', { status: 404 });
     const total = row.size;
@@ -74,6 +81,21 @@ export const pagesGatewayRawHandlers: GatewayRawHandlers = {
       'cache-control': fileCacheControl(row.content_type),
       etag: `"${row.sha256 ?? row.id}"`,
     };
+    if (variant !== undefined) {
+      const stored = await storedVariant(ctx, row, variant);
+      if (typeof stored === 'object') {
+        return new Response(stored.body, {
+          headers: {
+            ...fileHeaders(stored.type, row.filename),
+            'cache-control': fileCacheControl(stored.type),
+            'content-length': String(stored.size),
+            etag: `"${row.sha256 ?? row.id}-${String(variant.width)}-${variant.format}"`,
+          },
+        });
+      }
+      // Being made: the next request may find it.
+      if (stored === 'later') headers['cache-control'] = 'public, max-age=30';
+    }
     const m = /^bytes=(\d*)-(\d*)$/.exec(range?.trim() ?? '');
     if (m && (m[1] || m[2])) {
       const start = m[1] ? Number(m[1]) : Math.max(0, total - Number(m[2]));

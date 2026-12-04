@@ -13,6 +13,7 @@ import { agentPolicy } from '../../mcp/risk';
 import type { MediaRow } from '../library';
 import type { PageDetailRecord, PageRecord } from '../pages';
 import { edgeOrigin } from '../../env';
+import { pagePublicUrl } from '../../public/public-cache';
 
 export type Ctx = Context<AppEnv>;
 
@@ -28,16 +29,10 @@ export const pageIdParam = z.object({ id: idSchema });
 
 export const versionParam = z.object({ id: idSchema, versionId: idSchema });
 
-/** `https://<host><path>` once a domain is connected, else the edge fallback `/p/<slug><path>`. */
-function publicUrl(edge: string, slug: string, page: Pick<PageRecord, 'host' | 'path'>): string {
-  if (page.host !== null) return `https://${page.host}${page.path}`;
-  return `${edge}/p/${slug}${page.path === '/' ? '' : page.path}`;
-}
-
 export function withUrl<T extends PageRecord>(c: Ctx, page: T): T & { public_url: string } {
   return {
     ...page,
-    public_url: publicUrl(edgeOrigin(c.env), getTenant(c).tenant.slug, page),
+    public_url: pagePublicUrl(edgeOrigin(c.env), getTenant(c).tenant.slug, page),
     ...('restrict_preview_assets' in page && page.restrict_preview_assets === true
       ? { preview_media_base: workspaceMediaBase(c) }
       : {}),
@@ -57,7 +52,7 @@ export async function listPageHosts(c: Ctx) {
   const { tenant } = getTenant(c);
   const domains = await domainService(c.env).list(tenant.id);
   return {
-    default_base_url: publicUrl(edgeOrigin(c.env), tenant.slug, { host: null, path: '/' }),
+    default_base_url: pagePublicUrl(edgeOrigin(c.env), tenant.slug, { host: null, path: '/' }),
     data: domains
       .filter(({ kind }) => kind === 'app')
       .map(({ hostname, status, paths }) => ({ hostname, status, paths })),
@@ -143,7 +138,7 @@ export function renderDraft(
   folderCode: readonly FolderCode[],
   restrict = false,
 ): string {
-  const url = publicUrl(edge, slug, page);
+  const url = pagePublicUrl(edge, slug, page);
   const mediaBaseUrl = `${edge}/m/${slug}/`;
   return renderBuilderDocumentHtml(page.draft, {
     mode: 'public',

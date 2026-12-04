@@ -81,7 +81,10 @@ export async function readBoundedText(c: Ctx, max: number): Promise<string | nul
   return new TextEncoder().encode(raw).length > max ? null : raw;
 }
 
-/** A script bundle served from memory with its content hash as ETag (304 on match). */
+/**
+ * A script bundle served from memory with its content hash as ETag (304 on match).
+ * Our pages ask for it with `?v=<hash>`, so the browser can keep it until it changes.
+ */
 export function serveBundle(
   c: Ctx,
   bundle: string,
@@ -91,7 +94,10 @@ export function serveBundle(
   const etag = `"${hash}"`;
   const headers: Record<string, string> = {
     'content-type': 'application/javascript; charset=utf-8',
-    'cache-control': 'public, max-age=3600, stale-while-revalidate=86400',
+    'cache-control':
+      c.req.query('v') === hash
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=3600, stale-while-revalidate=86400',
     etag,
     ...extraHeaders,
     'x-content-type-options': 'nosniff',

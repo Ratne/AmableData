@@ -306,6 +306,8 @@ describe('media trash', () => {
         name, `media/${name}`, `${name}.zip`, name, deletedAt,
       );
       await r2.asBucket().put(`media/${name}`, 'x');
+      // A lighter version, see src/pages/variants.ts.
+      await r2.asBucket().put(`media/${name}/640.avif`, 'x');
     };
     await add('live', null);
     await add('recent', NOW - 29 * DAY);
@@ -322,5 +324,7 @@ describe('media trash', () => {
 
     expect((await archiveTenant(deps, TENANT, NOW + 60_000)).complete).toBe(true);
     expect(await left()).toEqual({ rows: ['live', 'recent'], objects: ['live', 'recent'] });
+    expect(await r2.get('media/old/640.avif')).toBeNull();
+    expect(await r2.get('media/recent/640.avif')).not.toBeNull();
   });
 });

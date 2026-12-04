@@ -3,12 +3,14 @@ import {
   resolveWidgetLocale,
   WIDGET_STRINGS,
   type FormsGatewayOps,
+  type PublicFormConfig,
   type SubmitPayloadInput,
 } from '@amable/forms';
 import { FORMS_WIDGET_BUNDLE, FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
 import { callCore, clientInfo, GatewayCallError, tenantRef } from '../gateway';
+import { fromPublicCache } from '../public/cached';
 import {
   CROSS_ORIGIN_BUNDLE,
   escapeHtml,
@@ -93,14 +95,15 @@ formsEdgeRoutes.get('/f/:slug/:formId/config', async (c) => {
   const ref = validRef(c);
   if (ref === null) return errorJson(404, 'not_found', 'form not found');
   try {
-    const { value } = await callCore<FormsGatewayOps, 'forms.config'>(
-      c.env,
-      'forms.config',
-      tenantRef(c, ref.slug),
-      clientInfo(c),
-      { formId: ref.formId },
+    const config = await fromPublicCache(c, 'form');
+    if (!config.ok) throw new GatewayCallError(await config.json());
+    const value = await config.json<PublicFormConfig>();
+    // The cached copy is the same for everyone: the visitor's country is added here.
+    const country = clientInfo(c).country?.toUpperCase() ?? '';
+    return okJson(
+      { ...value, visitor_country: /^[A-Z]{2}$/.test(country) ? country : null },
+      'public, max-age=30',
     );
-    return okJson(value, 'public, max-age=30');
   } catch (error) {
     return fromGatewayError(error);
   }

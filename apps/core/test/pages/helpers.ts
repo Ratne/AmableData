@@ -6,6 +6,7 @@ type RangeCall = { offset: number; length: number } | null;
 export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; gets: RangeCall[] } {
   const objects = new Map<string, Uint8Array>();
   const gets: RangeCall[] = [];
+  const metadata = new Map<string, Pick<R2PutOptions, 'httpMetadata' | 'customMetadata'>>();
   const uploads = new Map<
     string,
     { key: string; parts: Map<number, { etag: string; bytes: Uint8Array }> }
@@ -17,7 +18,9 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
     async put(
       key: string,
       value: ArrayBuffer | ArrayBufferView | string | ReadableStream<Uint8Array>,
+      options: R2PutOptions = {},
     ) {
+      metadata.set(key, options);
       const bytes =
         typeof value === 'string'
           ? new TextEncoder().encode(value)
@@ -37,6 +40,7 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
       const r = options?.range;
       const slice = r ? bytes.slice(r.offset, r.offset + r.length) : bytes;
       return {
+        ...metadata.get(key),
         body: new Response(slice).body,
         size: bytes.byteLength,
         arrayBuffer: () => new Response(slice).arrayBuffer(),
@@ -45,6 +49,9 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
     async head(key: string) {
       const bytes = objects.get(key);
       return bytes === undefined ? null : { key, size: bytes.byteLength };
+    },
+    async list({ prefix = '' }: { prefix?: string } = {}) {
+      return { objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })) };
     },
     async delete(keys: string | string[]) {
       for (const key of [keys].flat()) objects.delete(key);

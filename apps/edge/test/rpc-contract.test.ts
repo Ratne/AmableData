@@ -27,8 +27,10 @@ describe('core ↔ edge AnalyticsDO RPC contract', () => {
   });
 
   it('backs every DO method with the store method of the same name', () => {
+    // refreshPublicCache only passes a notice on to the public cache: nothing is stored here.
+    const own = ['getSchemaVersion', 'refreshPublicCache'];
     const missing = [...ANALYTICS_DO_RPC_METHODS].filter(
-      (name) => name !== 'getSchemaVersion' && typeof Reflect.get(AnalyticsStore.prototype, name) !== 'function',
+      (name) => !own.includes(name) && typeof Reflect.get(AnalyticsStore.prototype, name) !== 'function',
     );
     expect(missing).toEqual([]);
   });

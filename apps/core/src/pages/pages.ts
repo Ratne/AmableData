@@ -107,6 +107,7 @@ interface StoredSettings {
   analytics_site_id: string | null;
   favicon: string | null;
   lang: string | null;
+  optimize_images: boolean;
 }
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
@@ -124,7 +125,12 @@ function readSeo(json: string): StoredSeo {
 
 function readSettings(json: string): StoredSettings {
   const raw = parseJson<Record<string, unknown>>(json, {});
-  return { analytics_site_id: str(raw.analytics_site_id), favicon: str(raw.favicon), lang: str(raw.lang) };
+  return {
+    analytics_site_id: str(raw.analytics_site_id),
+    favicon: str(raw.favicon),
+    lang: str(raw.lang),
+    optimize_images: raw.optimize_images !== false,
+  };
 }
 
 /** `/`-prefixed, lowercase, no duplicate or trailing slashes, no dot segments. */
@@ -691,6 +697,7 @@ export function importPage(
     analytics_site_id: null,
     favicon: str(input.settings.favicon),
     lang: str(input.settings.lang),
+    optimize_images: input.settings.optimize_images !== false,
   };
   const now = ctx.now();
   ctx.db.run(

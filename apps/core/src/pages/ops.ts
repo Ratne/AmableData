@@ -49,6 +49,7 @@ export const pagesOps = {
   'pages.getMedia': library.getMedia,
   'pages.mediaByFile': library.mediaByFile,
   'pages.mediaByFiles': library.mediaByFiles,
+  'pages.setMediaSize': library.setMediaSize,
   'pages.mediaBySha': library.mediaBySha,
   'pages.deleteMedia': library.deleteMedia,
   'pages.renameMedia': library.renameMedia,

@@ -1,3 +1,5 @@
+import { BOOKING_WIDGET_BUNDLE_HASH } from '@amable/booking/bundle';
+import { FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
 import { app as edgeApp, type Env as EdgeEnv } from '@amable/app-edge';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { handleEdgeGateway } from '../../src/public/gateway';
@@ -7,7 +9,7 @@ import { createHarness, seedTenant, type Harness } from '../helpers/harness';
 import { fakeR2 } from './helpers';
 
 // The edge entry exports its Durable Object class, which needs the Workers runtime.
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const SECRET = 'e2e-edge-gateway-secret';
 const SITE_MAIN = 'st_aaaaaaaaaaaaaaaaaaaa';
@@ -127,8 +129,8 @@ describe('publish → edge SSR', () => {
     expect(html).toContain('src="/m/acme/01HXMEDIA00000000000000000.png"');
     expect(html).toContain(`<div data-amable-form="01FORMID" data-amable-tenant="acme" data-amable-page="${pageId}"></div>`);
     expect(html).toContain(`<div data-amable-booking="demo-call" data-amable-tenant="acme" data-amable-page="${pageId}"></div>`);
-    expect(html).toContain('<script async src="/forms.js"></script>');
-    expect(html).toContain('<script async src="/booking.js"></script>');
+    expect(html).toContain(`<script async src="/forms.js?v=${FORMS_WIDGET_BUNDLE_HASH}"></script>`);
+    expect(html).toContain(`<script async src="/booking.js?v=${BOOKING_WIDGET_BUNDLE_HASH}"></script>`);
     // No site matches the edge host: the tenant's first site gets the pageviews.
     expect(html).toContain(`<script defer data-site="${SITE_MAIN}" src="/s.js"></script>`);
     expect(html).not.toContain('noindex');
@@ -192,66 +194,36 @@ describe('publish → edge SSR', () => {
     expect(html).not.toContain('b-container');
   });
 
-  it('applies folder code to live pages without publishing, also through the HTML cache', async () => {
-    const stored = new Map<string, Response>();
-    vi.stubGlobal('caches', {
-      default: {
-        match: (req: Request) => Promise.resolve(stored.get(req.url)?.clone()),
-        put: (req: Request, res: Response) => {
-          res.headers.set('age', '120');
-          return Promise.resolve(void stored.set(req.url, res));
-        },
-      },
-    });
-    let now = Date.now();
-    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
-    // The edge memoizes resolutions per isolate for 10 s.
+  it('applies folder code to live pages without publishing', async () => {
     const get = async () => {
-      now += 11_000;
       const res = await edge('https://t.acme.example/p/acme/coded');
-      // Cached or not, the browser asks again after a minute.
-      expect([res.headers.get('cache-control'), res.headers.get('age')]).toEqual(['public, max-age=60', null]);
+      expect(res.headers.get('cache-control')).toBe('public, max-age=60');
       return { html: await res.text(), csp: res.headers.get('content-security-policy') ?? '' };
     };
-    try {
-      const root = db.op('pages.folders.create', { name: 'Brand' });
-      const sub = db.op('pages.folders.create', { name: 'Promo', parent_id: root.id });
-      const page = db.op('pages.create', { title: 'Coded', path: '/coded', folder_id: sub.id });
-      db.op('pages.publish', { id: page.id });
-      const before = await get();
-      expect(before.csp).not.toContain("'unsafe-inline' https:;");
+    const root = db.op('pages.folders.create', { name: 'Brand' });
+    const sub = db.op('pages.folders.create', { name: 'Promo', parent_id: root.id });
+    const page = db.op('pages.create', { title: 'Coded', path: '/coded', folder_id: sub.id });
+    db.op('pages.publish', { id: page.id });
+    const before = await get();
+    expect(before.csp).not.toContain("'unsafe-inline' https:;");
 
-      db.op('pages.folders.setCode', { id: root.id, data: { css: '.brand{color:red}', head: '<script>px()</script>' } });
-      const after = await get();
-      expect(after.html).toContain('<style data-b-style>.brand{color:red}</style>');
-      expect(after.html).toContain('<script>px()</script>');
-      expect(after.csp).toContain("script-src 'self' 'unsafe-inline' https:");
-      expect((await get()).html).toBe(after.html);
-      expect(stored.size).toBe(2);
+    db.op('pages.folders.setCode', { id: root.id, data: { css: '.brand{color:red}', head: '<script>px()</script>' } });
+    const after = await get();
+    expect(after.html).toContain('<style data-b-style>.brand{color:red}</style>');
+    expect(after.html).toContain('<script>px()</script>');
+    expect(after.csp).toContain("script-src 'self' 'unsafe-inline' https:");
 
-      db.op('pages.folders.moveItems', { ids: [page.id], folder_id: null });
-      const moved = await get();
-      expect(moved).toEqual(before);
-    } finally {
-      clock.mockRestore();
-      vi.unstubAllGlobals();
-    }
+    db.op('pages.folders.moveItems', { ids: [page.id], folder_id: null });
+    expect(await get()).toEqual(before);
   });
 
   it('answers 404 for unknown pages, unpublished pages and unknown hosts', async () => {
     expect((await edge('https://t.acme.example/p/acme/nope')).status).toBe(404);
     expect((await edge('https://unknown.example/')).status).toBe(404);
     db.op('pages.unpublish', { id: hostPageId });
-    // The edge memoizes resolutions per isolate for 10 s.
-    const later = Date.now() + 11_000;
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
-    try {
-      const gone = await edge('https://shop.example/');
-      expect(gone.status).toBe(404);
-      expect(await gone.text()).toContain('404');
-    } finally {
-      clock.mockRestore();
-    }
+    const gone = await edge('https://shop.example/');
+    expect(gone.status).toBe(404);
+    expect(await gone.text()).toContain('404');
   });
 
   it('streams media files from R2 through the core raw op', async () => {

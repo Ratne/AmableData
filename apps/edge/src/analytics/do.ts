@@ -41,6 +41,7 @@ import type {
   InstallCheck,
   OutboundConversionJob,
   PredictionModelInfo,
+  PublicCacheChange,
   SearchConsoleReport,
   Segment,
   SiteKey,
@@ -56,6 +57,7 @@ import type {
 } from '@amable/api-types';
 import { createDoSqliteMigrationStore, runMigrations } from '@amable/db';
 import type { Env } from '../env';
+import { publicCacheStub } from '../public/cached';
 import { createDoSqlDb } from './db/do-sql';
 import type { EdgeSiteConfig } from './enrich';
 import { analyticsMigrations } from './migrations';
@@ -877,6 +879,14 @@ export class AnalyticsDO extends DurableObject<Env> {
 
   indexList(): string[] {
     return this.store.indexList();
+  }
+
+  /**
+   * The core worker's way to the public cache: this class is the one thing of
+   * the edge it is bound to. Not analytics data, nothing is read or written here.
+   */
+  async refreshPublicCache(change: PublicCacheChange): Promise<void> {
+    await publicCacheStub(this.ctx)?.refresh(change);
   }
 
   syncCursor(): SyncCursor | null {

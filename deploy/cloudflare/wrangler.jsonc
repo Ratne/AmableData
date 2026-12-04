@@ -68,6 +68,10 @@
 
   "r2_buckets": [{ "binding": "FILES", "bucket_name": "amable-files" }],
 
+  // Lighter versions (AVIF, WebP) of the images on landing pages, each made once and
+  // kept in R2. 5,000 a month are free; past them the original images are served.
+  "images": { "binding": "IMAGES" },
+
   "triggers": { "crons": ["*/5 * * * *"] },
 
   "ratelimits": [

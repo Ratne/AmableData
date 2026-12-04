@@ -10,7 +10,7 @@ import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, login, seedTenant, seedUser, stepUp } from '../helpers/harness';
 import { mcpClient } from './helpers';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 async function pageFlow(
   run: (fixture: Awaited<ReturnType<typeof pageFlowFixture>>) => Promise<void>,

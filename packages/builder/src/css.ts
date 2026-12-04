@@ -236,10 +236,20 @@ function hiddenRule(wrapSel: string, editable: boolean, label: string): string {
 /** Generate all scoped CSS rules for a node (style variants + advanced specials). */
 export function buildNodeCss(
   node: ElementNode,
-  opts: { editable?: boolean; media?: (value: unknown) => string } = {},
+  opts: {
+    editable?: boolean;
+    media?: (value: unknown) => string;
+    /** Last word on a background image URL; `fitted` = background-size cover or contain at every width. */
+    background?: (url: string, fitted: boolean) => string;
+  } = {},
 ): string {
   const editable = opts.editable ?? false;
   const media = opts.media ?? mediaUrl;
+  const lastWord = opts.background ?? ((url: string) => url);
+  const isFitted = (size: unknown) => size === 'cover' || size === 'contain';
+  const fitted =
+    node.styles.some((v) => v.breakpoint === 'desktop' && v.state === 'normal' && isFitted(v.props._bgSize)) &&
+    node.styles.every((v) => !v.props._bgSize || isFitted(v.props._bgSize));
   const wrapSel = `.${wrapperClass(node.id)}`;
   const defs = styleDefsForType(node.type);
   const out: string[] = [];
@@ -269,7 +279,10 @@ export function buildNodeCss(
     for (const [key, value] of entries) {
       const def = defs.get(key);
       if (!def) continue;
-      let decls = declarationsFor(def, value, media);
+      let decls = declarationsFor(def, value, (v) => {
+        const url = media(v);
+        return url && lastWord(url, fitted && key === '_bgImage');
+      });
       if (key === '_zIndex' && hasSticky) {
         decls = decls.replace('position: relative;', '');
       }

@@ -50,6 +50,8 @@ export const landingEn = {
   'landing.settings.langHint': 'Language code of the page, e.g. en or it.',
   'landing.settings.favicon': 'Favicon',
   'landing.settings.faviconHint': 'Small square image shown in the browser tab.',
+  'landing.settings.optimizeImages': 'Lighter images',
+  'landing.settings.optimizeImagesHint': 'Serves the images of your library in AVIF or WebP, with the original for browsers that cannot show them. Takes effect at the next publish.',
   'landing.settings.seo': 'Search and sharing',
   'landing.settings.analytics': 'Analytics',
   'landing.settings.analyticsSite': 'Analytics site',

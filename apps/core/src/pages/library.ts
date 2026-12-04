@@ -119,6 +119,9 @@ export interface MediaRow {
   content_type: string;
   size: number;
   sha256: string | null;
+  /** Pixels; null = not measured yet, or not an image. */
+  width: number | null;
+  height: number | null;
   created_at: number;
   deleted_at: number | null;
 }
@@ -200,6 +203,10 @@ export function mediaByFiles(ctx: CrmContext, input: { files: string[] }): Media
     );
   }
   return out;
+}
+
+export function setMediaSize(ctx: CrmContext, input: { id: string; width: number; height: number }): void {
+  ctx.db.run(`UPDATE media_files SET width = ?, height = ? WHERE id = ?`, input.width, input.height, input.id);
 }
 
 /** A live file with this content, if the library already has one (dedup on page import). */

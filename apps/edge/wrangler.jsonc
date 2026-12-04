@@ -15,6 +15,13 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AnalyticsDO"] }],
 
+  // Ready copies of the public pages, images and form configurations are kept by
+  // Cloudflare in front of the `PublicCache` entrypoint only (src/public/cached.ts).
+  // Never enable it for the whole worker: its key ignores the hostname, and the
+  // sites of different workspaces would be mixed up.
+  "cache": { "enabled": false, "cross_version_cache": true },
+  "exports": { "PublicCache": { "type": "worker", "cache": { "enabled": true } } },
+
   // Enriched events are batched into the AnalyticsDO by this same worker, in WAL
   // order (R2 archive → DO → ack, see src/analytics/wal.ts). More shards
   // (ANALYTICS_QUEUE_1..3 → analytics-1..3) spread sites by hash when one queue

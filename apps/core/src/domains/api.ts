@@ -1,7 +1,10 @@
 import { z, type OpenAPIHono } from '@hono/zod-openapi';
+import { wwwTwin } from '@amable/api-types';
+import type { Context } from 'hono';
 import { callCrm, createCrmRouter, crmRoute, json, jsonBody } from '../crm/api/core';
 import { sendingState } from '../email/runtime';
 import { audit, getTenant, handleError, type AppEnv } from '../middleware';
+import { notifyPublicCache } from '../public/public-cache';
 import { domainService, edgeHostname } from './runtime';
 import { DomainError } from './service';
 
@@ -51,6 +54,13 @@ const sendingStatusSchema = z.object({
   verified_domains: z.array(z.string()),
   dns_update_needed: z.array(z.string()).describe('Sending domains whose DNS records changed at the provider and must be published again'),
 });
+
+/** What the edge remembers of a hostname: whether it is a short link domain, and its pages. */
+const forgetHost = (c: Context<AppEnv>, hostname: string) =>
+  notifyPublicCache(c, {
+    purge: [`host:${hostname}`, `host:${wwwTwin(hostname)}`],
+    warm: [],
+  });
 
 const idParam = z.object({ id: z.string().min(1).max(64) });
 
@@ -125,6 +135,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
         hostname: body.hostname,
         ...(body.paths === undefined ? {} : { paths: body.paths }),
       });
+      forgetHost(c, domain.hostname);
       await audit(c, 'domain.added', { target: domain.hostname, details: { kind: domain.kind } });
       return c.json(domain, 201);
     },
@@ -158,6 +169,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const domain = await domainService(c.env).verify(getTenant(c).tenant.id, c.req.valid('param').id);
+      forgetHost(c, domain.hostname);
       await audit(c, 'domain.verified', { target: domain.hostname, details: { status: domain.status } });
       return c.json(domain, 200);
     },
@@ -177,6 +189,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       const { id } = c.req.valid('param');
       const removed = await domainService(c.env).remove(getTenant(c).tenant.id, id);
       if (removed.kind === 'shortlink') await callCrm(c, 'shortlinks.domain_deleted', { domainId: removed.id });
+      forgetHost(c, removed.hostname);
       await audit(c, 'domain.removed', { target: id });
       return c.json({ ok: true as const }, 200);
     },

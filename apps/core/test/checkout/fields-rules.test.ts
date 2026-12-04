@@ -17,7 +17,7 @@ import {
   type TestClient,
 } from '../helpers/harness';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const BASE = '/api/v2/t/shop/checkouts';
 const first = { id: 'field_one', kind: 'text', key: 'first_extra' } as const;

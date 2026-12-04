@@ -19,6 +19,11 @@ export interface Env {
   /** Files, images, nightly backups — stub binding for later phases. */
   FILES: R2Bucket;
   /**
+   * Cloudflare Images: lighter versions of the library images on landing pages
+   * (src/pages/variants.ts). Optional: without it the original files are served.
+   */
+  IMAGES?: ImagesBinding;
+  /**
    * Web analytics DOs, hosted by the edge worker (`script_name: "amable-edge"`).
    * Optional: without it the analytics routes answer 503 `analytics_unavailable`.
    */

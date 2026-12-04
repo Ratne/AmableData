@@ -33,7 +33,7 @@ import {
   systemCall,
 } from './helpers';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const SECRET = 'e2e-esign-gateway-secret';
 const BASE = '/api/v2/t/acme';

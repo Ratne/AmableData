@@ -42,6 +42,7 @@ interface FormState {
   analyticsSiteId: string | null;
   favicon: string;
   lang: string;
+  optimizeImages: boolean;
 }
 
 function initialState(page: LandingPageWithDraft): FormState {
@@ -53,6 +54,7 @@ function initialState(page: LandingPageWithDraft): FormState {
     analyticsSiteId: page.settings.analytics_site_id ?? null,
     favicon: page.settings.favicon ?? '',
     lang: page.settings.lang ?? '',
+    optimizeImages: page.settings.optimize_images,
   };
 }
 
@@ -97,7 +99,12 @@ function SettingsForm({ page }: { page: LandingPageWithDraft }) {
           canonical: nullable(form.seo.canonical),
           noindex: form.seo.noindex,
         },
-        settings: { analytics_site_id: form.analyticsSiteId, favicon: nullable(form.favicon), lang: nullable(form.lang) },
+        settings: {
+          analytics_site_id: form.analyticsSiteId,
+          favicon: nullable(form.favicon),
+          lang: nullable(form.lang),
+          optimize_images: form.optimizeImages,
+        },
       }),
     success: t('landing.settings.saved'),
     onSuccess: (saved) => {
@@ -175,6 +182,18 @@ function SettingsForm({ page }: { page: LandingPageWithDraft }) {
               <FormField label={t('landing.settings.favicon')} hint={t('landing.settings.faviconHint')}>
                 {(id) => <MediaInput id={id} value={form.favicon} disabled={!writable} onChange={(favicon) => patch({ favicon })} />}
               </FormField>
+              {page.editor_kind === 'html' ? (
+                <FormField label={t('landing.settings.optimizeImages')} hint={t('landing.settings.optimizeImagesHint')}>
+                  {(id) => (
+                    <Switch
+                      id={id}
+                      checked={form.optimizeImages}
+                      disabled={!writable}
+                      onCheckedChange={(optimizeImages) => patch({ optimizeImages })}
+                    />
+                  )}
+                </FormField>
+              ) : null}
             </div>
           </SectionCard>
           <SectionCard title={t('landing.settings.seo')}>

@@ -21,6 +21,7 @@ import {
   type AppEnv,
 } from '../../middleware';
 import { auditEntry } from '../../middleware/audit';
+import { afterCrmOp } from '../../public/public-cache';
 import type { CrmActor } from '../context';
 import { CrmError, type CrmErrorShape } from '../errors';
 import type { CrmOpInput, CrmOpName, CrmOpOutput, CrmResult } from '../ops';
@@ -150,6 +151,7 @@ export async function callCrm<K extends CrmOpName>(
 ): Promise<CrmOpOutput<K>> {
   const result = (await tenantDb(c).crm(op, actorOf(c), input)) as CrmResult<CrmOpOutput<K>>;
   if (!result.ok) throw new CrmHttpError(result.error);
+  afterCrmOp(c, op, input, result.value);
   return result.value;
 }
 

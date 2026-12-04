@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';
-import { pagesCatchAll, pagesEdgeRoutes, trackerSiteId } from '../src/pages/routes';
+import { trackerSite } from '../src/pages/render';
+import { pagesCatchAll, pagesEdgeRoutes } from '../src/pages/routes';
 
 vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
 
@@ -22,12 +23,14 @@ describe('landing tracker site', () => {
   const env = { ANALYTICS: analytics({ st_one: ['one.test'], st_two: ['two.test'], st_three: ['www.three.test'] }) } as Env;
 
   it('prefers the page setting, then the host match (subdomains included), then the first site', async () => {
-    expect(await trackerSiteId(env, 't1', 'st_explicit', 'two.test')).toBe('st_explicit');
-    expect(await trackerSiteId(env, 't1', null, 'www.two.test')).toBe('st_two');
-    expect(await trackerSiteId(env, 't1', null, 'three.test')).toBe('st_three');
-    expect(await trackerSiteId(env, 't1', null, 'other.test')).toBe('st_one');
-    expect(await trackerSiteId({ ANALYTICS: analytics({}) } as Env, 't1', null, 'x.test')).toBeNull();
-    expect(await trackerSiteId({ ANALYTICS: analytics({}, true) } as Env, 't1', null, 'x.test')).toBeNull();
+    const id = async (e: Env, explicit: string | null, host: string) => (await trackerSite(e, 't1', explicit, host)).id;
+    expect(await id(env, 'st_explicit', 'two.test')).toBe('st_explicit');
+    expect(await id(env, null, 'www.two.test')).toBe('st_two');
+    expect(await id(env, null, 'three.test')).toBe('st_three');
+    expect(await id(env, null, 'other.test')).toBe('st_one');
+    expect(await trackerSite({ ANALYTICS: analytics({}) } as Env, 't1', null, 'x.test')).toEqual({ id: null, degraded: false });
+    // A failed lookup still serves the page, but the copy without tracker is not kept.
+    expect(await trackerSite({ ANALYTICS: analytics({}, true) } as Env, 't1', null, 'x.test')).toEqual({ id: null, degraded: true });
   });
 });
 

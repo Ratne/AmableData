@@ -8,7 +8,7 @@ import { fakeEditSessions } from '../helpers/edit-lock';
 import { addMember, createHarness, seedTenant, seedUser } from '../helpers/harness';
 import { mcpClient } from './helpers';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 it('authors, publishes and embeds a form, submits through the edge and detects a stale change', async () => {
   const h = await createHarness();

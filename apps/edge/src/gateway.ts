@@ -75,6 +75,16 @@ export function clientInfo(c: EdgeContext): GatewayClientInfo {
   };
 }
 
+/** Calls whose answer is shared between visitors carry no visitor facts. */
+export const NO_CLIENT: GatewayClientInfo = {
+  ip: null,
+  userAgent: null,
+  country: null,
+  visitorId: null,
+  referer: null,
+  acceptLanguage: null,
+};
+
 function nonce(): string {
   return base64UrlBytes(crypto.getRandomValues(new Uint8Array(16)));
 }

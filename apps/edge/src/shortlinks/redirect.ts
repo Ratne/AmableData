@@ -1,8 +1,6 @@
 import {
   SHORTLINK_CLICK_GATEWAY_OP,
-  SHORTLINK_HOST_GATEWAY_OP,
   SHORTLINK_RESOLVE_GATEWAY_OP,
-  type GatewayClientInfo,
   type ShortlinkClickInput,
   type ShortlinkGatewayOps,
   type ShortlinkTarget,
@@ -12,8 +10,10 @@ import { detectBot } from '../analytics/crawlers';
 import { geoFromCf } from '../analytics/enrich';
 import { parseUserAgent } from '../analytics/ua';
 import type { Env } from '../env';
-import { callCore, GatewayCallError } from '../gateway';
+import { callCore, GatewayCallError, NO_CLIENT } from '../gateway';
+import { cacheKey, fromPublicCache } from '../public/cached';
 import { escapeHtml } from '../public/http';
+import { makeAnswer } from '../public/origin';
 
 /**
  * Public side of short links. Hostnames connected as `shortlink` domains are
@@ -44,15 +44,6 @@ const BOT_RE =
 /** Social crawlers served the custom og preview instead of the redirect. */
 const SOCIAL_CRAWLER_RE =
   /facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot|discordbot|pinterest|skypeuripreview|redditbot|snapchat|vkshare/i;
-
-const NO_CLIENT: GatewayClientInfo = {
-  ip: null,
-  userAgent: null,
-  country: null,
-  visitorId: null,
-  referer: null,
-  acceptLanguage: null,
-};
 
 export interface ShortlinkHost {
   readonly tenantSlug: string;
@@ -107,28 +98,18 @@ export async function resolveShortlinkHost(
   env: Env,
   hostname: string,
   now: number = Date.now(),
+  ask: (url: string) => Promise<Response> = (url) => makeAnswer(cacheKey('host', url), env),
 ): Promise<ShortlinkHost | null> {
   const host = normalizeHost(hostname);
   if (env.CORE === undefined || host === '' || host.length > 253 || host.endsWith('.workers.dev')) return null;
   const cached = hosts.get(host, now);
   if (cached !== undefined) return cached;
-  let value: ShortlinkHost | null;
-  try {
-    const result = await callCore<ShortlinkGatewayOps, typeof SHORTLINK_HOST_GATEWAY_OP>(
-      env,
-      SHORTLINK_HOST_GATEWAY_OP,
-      { host },
-      NO_CLIENT,
-      {},
-    );
-    value = { tenantSlug: result.tenant.slug, domainId: result.value.domainId };
-  } catch (error) {
-    if (!(error instanceof GatewayCallError) || error.body.status !== 404) {
-      console.error('[shortlinks] host lookup failed', error);
-      return null;
-    }
-    value = null;
+  const answer = await ask(`https://${host}/`);
+  if (!answer.ok) {
+    console.error('[shortlinks] host lookup failed', answer.status);
+    return null;
   }
+  const value = await answer.json<ShortlinkHost | null>();
   hosts.set(host, value, now);
   return value;
 }
@@ -294,7 +275,9 @@ export const shortlinkHostMiddleware: MiddlewareHandler<{ Bindings: Env }> = asy
   if (method !== 'GET' && method !== 'HEAD') return next();
   const url = new URL(c.req.url);
   if (PASS_THROUGH.has(url.pathname) || (url.pathname !== '/' && !KEY_PATH_RE.test(url.pathname))) return next();
-  const host = await resolveShortlinkHost(c.env, url.hostname);
+  const host = await resolveShortlinkHost(c.env, url.hostname, Date.now(), (address) =>
+    fromPublicCache(c, 'host', address),
+  );
   if (host === null) return next();
   return handleShortlinkRequest(c.req.raw, c.env, host, (p) => {
     try {

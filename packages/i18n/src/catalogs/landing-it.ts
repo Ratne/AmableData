@@ -54,6 +54,8 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.settings.langHint': 'Codice lingua della pagina, es. it o en.',
   'landing.settings.favicon': 'Favicon',
   'landing.settings.faviconHint': 'Piccola immagine quadrata mostrata nella scheda del browser.',
+  'landing.settings.optimizeImages': 'Immagini leggere',
+  'landing.settings.optimizeImagesHint': 'Invia le immagini della tua libreria in AVIF o WebP, con l’originale per i browser che non li supportano. Vale dalla prossima pubblicazione.',
   'landing.settings.seo': 'Ricerca e condivisione',
   'landing.settings.analytics': 'Analitica',
   'landing.settings.analyticsSite': 'Sito di analitica',

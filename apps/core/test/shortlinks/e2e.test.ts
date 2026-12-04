@@ -6,7 +6,7 @@ import { collectWaits, inspectableTenantDb } from '../forms/helpers';
 import { createHarness, seedTenant, type Harness } from '../helpers/harness';
 
 // The edge entry exports its Durable Object class, which needs the Workers runtime.
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const SECRET = 'e2e-edge-gateway-secret';
 const CHROME =

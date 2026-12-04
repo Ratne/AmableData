@@ -16,6 +16,8 @@ import {
   collectPageMenu,
 } from "./schema";
 import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, mediaUrl, safeUrl } from "./css";
+import { lighterBackground, lighterImages, type ImageSizes, type PageImages } from "./images";
+import { googleFontUrl, type PageFonts } from "./web-fonts";
 import { renderWidgetInner, type EmbedKind, type WidgetContext } from "./widgets";
 
 /** "Hamburger" rules of the nav menu below the chosen collapse breakpoint. */
@@ -44,6 +46,8 @@ body{margin:0;font-family:var(--b-font-body,Inter),system-ui,sans-serif;backgrou
 html{font-size:100% !important}
 body{overflow-x:clip !important;height:auto !important;margin:0 !important;padding:0 !important;font-size:16px !important;font-weight:400 !important}
 img{max-width:100%;display:block}
+/* dimensions written by ./images: they only tell the browser the proportions */
+:where(img[data-b-size]){height:auto}
 a{color:inherit}
 h1,h2,h3,h4,h5,h6{font-family:var(--b-font-heading,Poppins),system-ui,sans-serif;color:var(--b-color-heading,#0f172a);line-height:1.2;margin:0}
 .b-el{min-width:0}
@@ -996,7 +1000,97 @@ interface RenderPass {
   cssOut: string[];
   widgets: WidgetContext;
   hasRawHtml: boolean;
+  /** Set on the live page only: see ./images. */
+  images: PageImages | null;
+  /** Author CSS sets the height of some image: dimensions would fight with it. */
+  customImageHeight: boolean;
+  /** The next big image is the one the visitor is waiting for. */
+  heroPending: boolean;
+  heroFound: boolean;
+  /** Inside an element that some devices hide, or a popup. */
+  hiddenDepth: number;
 }
+
+/** `sizes` of the images a widget writes itself; undefined = the image is part of author content. */
+function imageSizes(node: ElementNode): ImageSizes | undefined {
+  const natural = (width: number) => `(max-width:${width}px) 100vw, ${width}px`;
+  switch (node.type) {
+    case "nav-menu":
+    case "icon":
+    case "icon-list":
+      return () => "200px";
+    case "icon-box":
+    case "testimonial":
+      return (width, tag) => (/class="b-(?:icon|testimonial)__img"/.test(tag) ? "200px" : natural(width));
+    case "image-gallery":
+    case "image-carousel": {
+      const { columns, slidesToShow } = node.settings;
+      const share = `${Math.ceil(100 / (Number(node.type === "image-gallery" ? columns : slidesToShow) || 3))}vw`;
+      return () => share;
+    }
+    case "image":
+    case "image-box":
+      return natural;
+    default:
+      return undefined;
+  }
+}
+
+const HERO_TYPES = ["image", "image-box"];
+/** Top-level elements that can be on the first screen. */
+const HERO_NODES = 3;
+
+/** The images of one widget, lighter; the first big one of the page is loaded first. */
+function widgetImages(node: ElementNode, inner: string, pass: RenderPass): string {
+  if (pass.images === null) return inner;
+  const fixedHeight =
+    pass.customImageHeight ||
+    (node.type === "image" && node.styles.some((v) => v.props.height !== undefined && v.props.height !== ""));
+  const html = lighterImages(inner, pass.images, fixedHeight ? undefined : imageSizes(node));
+  if (!pass.heroPending || !HERO_TYPES.includes(node.type) || !html.includes("<img")) return html;
+  pass.heroPending = false;
+  if (pass.hiddenDepth > 0) return html;
+  pass.heroFound = true;
+  return html.replace(' loading="lazy"', ' fetchpriority="high"');
+}
+
+const hiddenSomewhere = (node: ElementNode): boolean =>
+  node.type === "popup" ||
+  [node.settings._hideDesktop, node.settings._hideTablet, node.settings._hideMobile].includes("yes");
+
+/**
+ * Preload of the background of the first section: the browser would otherwise ask
+ * for it only after the layout. Not when a device hides it or uses another one.
+ */
+function backgroundPreload(body: readonly ElementNode[], pass: RenderPass): string {
+  if (pass.images === null) return "";
+  const section = body.slice(0, HERO_NODES).find((n) => n.type === "container");
+  if (section === undefined || hiddenSomewhere(section)) return "";
+  const [first, ...others] = buildNodeCss(section, cssOptions(pass)).matchAll(/background-image:[^;}]*?url\("([^"]+)"\)/g);
+  if (first === undefined || others.length > 0 || !first[1]!.includes("?w=")) return "";
+  return `<link rel="preload" as="image" href="${esc(first[1]!)}"${pass.heroFound ? "" : ' fetchpriority="high"'}/>\n`;
+}
+
+/** The script asks for each form when it starts: this way the answer is already on its way. */
+const formPreloads = ({ formIds, tenantSlug }: WidgetContext, origin: string): string =>
+  [...formIds]
+    .map((id) => {
+      const url = `${origin}/f/${encodeURIComponent(tenantSlug)}/${encodeURIComponent(id)}/config`;
+      return `<link rel="preload" as="fetch" href="${esc(url)}" crossorigin/>\n`;
+    })
+    .join("");
+
+/** CSS options shared by every node of the pass. */
+const cssOptions = (pass: RenderPass) => {
+  const { images } = pass;
+  return {
+    editable: pass.editable,
+    media: pass.widgets.media,
+    ...(images === null
+      ? {}
+      : { background: (url: string, fitted: boolean) => lighterBackground(url, images, fitted) }),
+  };
+};
 
 /**
  * Render a `popup` node. In edit mode it renders inline as a normal editable
@@ -1006,7 +1100,7 @@ interface RenderPass {
  */
 function renderPopup(node: ElementNode, pass: RenderPass): string {
   const { editable } = pass;
-  const css = buildNodeCss(node, { editable, media: pass.widgets.media });
+  const css = buildNodeCss(node, cssOptions(pass));
   if (css) pass.cssOut.push(css);
 
   const s = node.settings;
@@ -1109,10 +1203,17 @@ function withPageMenu(body: ElementNode[]): ElementNode[] {
 }
 
 function renderNode(node: ElementNode, pass: RenderPass): string {
-  if (node.type === "popup") return renderPopup(node, pass);
+  const hidden = hiddenSomewhere(node) ? 1 : 0;
+  pass.hiddenDepth += hidden;
+  const html = node.type === "popup" ? renderPopup(node, pass) : renderElement(node, pass);
+  pass.hiddenDepth -= hidden;
+  return html;
+}
+
+function renderElement(node: ElementNode, pass: RenderPass): string {
   const { editable } = pass;
 
-  const css = buildNodeCss(node, { editable, media: pass.widgets.media });
+  const css = buildNodeCss(node, cssOptions(pass));
   if (css) pass.cssOut.push(css);
 
   const cssId = typeof node.settings._cssId === "string" ? node.settings._cssId.trim() : "";
@@ -1136,7 +1237,7 @@ function renderNode(node: ElementNode, pass: RenderPass): string {
     inner =
       node.type === "html" && pass.sanitizeMarkup
         ? pass.sanitizeMarkup(String(node.settings.html ?? ""))
-        : renderWidgetInner(node.type, node.settings, pass.widgets);
+        : widgetImages(node, renderWidgetInner(node.type, node.settings, pass.widgets), pass);
   }
   const emptyAttr = editable && node.type === "container" && node.children.length === 0
     ? " data-b-container-empty"
@@ -1191,6 +1292,12 @@ export interface RenderOptions {
     mediaBaseUrl: string;
     sanitizeMarkup: (html: string) => string;
   };
+  /** Library images of the page: serves them in lighter versions (live page only). */
+  images?: PageImages;
+  /** Content hash of the widget scripts: lets the browser keep them until they change. */
+  scriptVersions?: Partial<Record<EmbedKind, string>>;
+  /** Fonts served from the site itself (live page): see ./web-fonts. */
+  fonts?: PageFonts;
   /** Code of the page's folders, root first. The CSS always applies; head/footer HTML only on the live page. */
   folderCode?: readonly FolderCode[];
 }
@@ -1273,7 +1380,7 @@ function renderHtmlPage(doc: HtmlDocument, opts: RenderOptions): RenderedPage {
   const footerCode = live ? codeHtml(folders.map((f) => f.footer)) : "";
   const head = [codeStyles(folders.map((f) => f.css)), headCode].filter(Boolean).join("\n");
   const tail = [footerCode, tracker].filter(Boolean).join("\n");
-  let html = doc.html;
+  let html = live && opts.images ? lighterImages(doc.html, opts.images) : doc.html;
   // Tail first: the head insertion would shift its position.
   if (tail) {
     const close = html.toLowerCase().lastIndexOf("</body");
@@ -1293,6 +1400,17 @@ function renderHtmlPage(doc: HtmlDocument, opts: RenderOptions): RenderedPage {
   };
 }
 
+/** An author rule that sets the height of an image. */
+const IMAGE_HEIGHT_RULE = /\bimg\b[^{}]{0,300}\{[^}]{0,2000}\bheight\s*:/i;
+
+/** CSS and HTML the author wrote inside the elements. */
+const authorCss = (nodes: readonly ElementNode[]): string[] =>
+  nodes.flatMap((n) => [
+    String(n.settings._customCss ?? ""),
+    n.type === "html" ? String(n.settings.html ?? "") : "",
+    ...authorCss(n.children),
+  ]);
+
 /** Render a page document to a full HTML page, with the data needed for its CSP. */
 export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): RenderedPage {
   const restricted = opts.restrictedPreview;
@@ -1310,11 +1428,23 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
   if (restricted) doc = sanitizeBuilderDocument(doc, restricted.sanitizeMarkup);
   const pageId = opts.pageId ?? null;
   const media = restricted ? workspacePreviewMedia(restricted.mediaBaseUrl) : mediaResolver(opts.mediaBaseUrl);
+  const folders = opts.folderCode ?? [];
+  const customCss = codeStyles([...folders.map((f) => f.css), doc.customCss]);
+  // Author scripts never run in the editor canvas (same-origin frame) nor in previews (no fake pageviews).
+  const live = !editable && !restricted && opts.preview !== true;
+  const headCode = live ? codeHtml([...folders.map((f) => f.head), doc.headHtml]) : "";
   const pass: RenderPass = {
     editable,
     cssOut: [],
     ...(restricted ? { sanitizeMarkup: restricted.sanitizeMarkup } : {}),
     hasRawHtml: false,
+    images: live && opts.images ? opts.images : null,
+    customImageHeight: IMAGE_HEIGHT_RULE.test(
+      [customCss, headCode, doc.customCss, ...authorCss(doc.body)].join("\n"),
+    ),
+    heroPending: true,
+    heroFound: false,
+    hiddenDepth: 0,
     widgets: {
       editable,
       tenantSlug: opts.tenantSlug ?? "",
@@ -1322,11 +1452,16 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
       media,
       restrictedPreview: restricted !== undefined,
       embeds: new Set(),
+      formIds: new Set(),
       preview: opts.preview ?? false,
     },
   };
   const body = withPageMenu(doc.body)
-    .map((n) => renderNode(n, pass))
+    .map((n, index) => {
+      // Further down the first image is not what the visitor is waiting for.
+      if (index === HERO_NODES) pass.heroPending = false;
+      return renderNode(n, pass);
+    })
     .join("\n");
   const fonts = restricted ? [] : collectFonts(doc);
   const meta = { ...opts.meta };
@@ -1342,7 +1477,9 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
   const inlineScripts = runBuilder ? [RUNTIME_JS] : [];
   const tail: string[] = runBuilder ? [`<script>${RUNTIME_JS}</script>`] : [];
   for (const kind of pass.widgets.embeds) {
-    tail.push(`<script async src="${esc(origin + EMBED_SCRIPTS[kind])}"></script>`);
+    const version = opts.scriptVersions?.[kind];
+    const src = origin + EMBED_SCRIPTS[kind] + (version === undefined ? "" : `?v=${version}`);
+    tail.push(`<script async src="${esc(src)}"></script>`);
   }
   const siteId = editable || restricted ? null : (opts.trackerSiteId ?? null);
   let tracker = "";
@@ -1350,11 +1487,6 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
     inlineScripts.push(trackerStub());
     tracker = `<script>${trackerStub()}</script><script defer data-site="${esc(siteId)}" src="${esc(origin)}/s.js"></script>`;
   }
-  const folders = opts.folderCode ?? [];
-  const customCss = codeStyles([...folders.map((f) => f.css), doc.customCss]);
-  // Author scripts never run in the editor canvas (same-origin frame) nor in previews (no fake pageviews).
-  const live = !editable && !restricted && opts.preview !== true;
-  const headCode = live ? codeHtml([...folders.map((f) => f.head), doc.headHtml]) : "";
   const footerCode = live ? codeHtml([...folders.map((f) => f.footer), doc.footerHtml]) : "";
   const hasPageCode = headCode + footerCode !== "";
 
@@ -1365,7 +1497,7 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
 ${csp ? csp + "\n" : ""}<meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>${esc(meta.title || "Landing")}</title>
 ${headMeta(meta, pageId)}
-${googleFontsLink(fonts)}
+${backgroundPreload(doc.body, pass)}${live ? formPreloads(pass.widgets, origin) : ""}${googleFontsLink(fonts, opts.fonts ?? {})}
 <style data-b-style>${cssForStyleTag(tokensToCss(doc.tokens))}${BASE_CSS}${editable ? EDIT_OVERLAY_CSS : ""}
 ${cssForStyleTag(pass.cssOut.join("\n"))}</style>
 ${customCss}
@@ -1449,20 +1581,26 @@ function collectFonts(doc: BuilderDocument): string[] {
   return [...fams].filter(Boolean);
 }
 
-function googleFontsLink(fams: string[]): string {
+/** Google families of a page, with the exact names Google expects. Author HTML loads its own. */
+export const googleFamilies = (doc: PageDocument): string[] =>
+  isHtmlDocument(doc) ? [] : [...new Set(collectFonts(doc).map(canonicalFontFamily))];
+
+function googleFontsLink(fams: string[], own: PageFonts): string {
   if (fams.length === 0) return "";
   // The css2 API is case-sensitive on family names: one wrong name fails the
   // WHOLE stylesheet with a 400. Canonicalize and dedupe.
   const canon = [...new Set(fams.map((f) => canonicalFontFamily(f)))];
+  const css = canon.map((f) => own[f] ?? "").join("");
+  const style = css && `<style data-b-fonts>${cssForStyleTag(css)}</style>`;
   // One <link> PER FAMILY, never a combined request: when a family no longer
   // exists on Google (it happened with "Impact", dropped from the catalog
   // overnight) only its own stylesheet fails and the browser falls back for
   // that font, instead of losing EVERY font on the page.
   const links = canon
-    .map((f) => {
-      const spec = `family=${encodeURIComponent(f).replace(/%20/g, "+")}:wght@400;500;600;700`;
-      return `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?${esc(spec)}&amp;display=swap"/>`;
-    })
+    .filter((f) => own[f] === undefined)
+    .map((f) => `<link rel="stylesheet" href="${esc(googleFontUrl(f))}"/>`)
     .join("");
-  return `<link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>${links}`;
+  return links === ""
+    ? style
+    : `${style}<link rel="preconnect" href="https://fonts.googleapis.com"/><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>${links}`;
 }

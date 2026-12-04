@@ -1,0 +1,579 @@
+import { app as edgeApp, PublicCache, type Env as EdgeEnv } from '@amable/app-edge';
+import type { PublicCacheChange } from '@amable/api-types';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { clearShortlinkCaches } from '../../../edge/src/shortlinks/redirect';
+import { handleEdgeGateway } from '../../src/public/gateway';
+import { collectWaits, inspectableTenantDb, leadDefinition } from '../forms/helpers';
+import { fakeEditSessions } from '../helpers/edit-lock';
+import {
+  addMember,
+  createHarness,
+  login,
+  seedTenant,
+  seedUser,
+  stepUp,
+  type Harness,
+  type TestClient,
+} from '../helpers/harness';
+import { fakeR2 } from './helpers';
+
+vi.mock('cloudflare:workers', () => {
+  class Entry {
+    constructor(
+      readonly ctx: unknown,
+      readonly env: unknown,
+    ) {}
+  }
+  return { DurableObject: Entry, WorkerEntrypoint: Entry };
+});
+
+/**
+ * Stand-in of Cloudflare's cache in front of an entrypoint, as measured on a real
+ * worker: the key is path + query WITHOUT the hostname, only `public` answers are
+ * kept, an old copy is served while a new one is made, and a 5xx leaves it alone.
+ */
+function cacheInFront(env: EdgeEnv) {
+  const copies = new Map<string, { response: Response; until: number; tags: string[] }>();
+  const asked: string[] = [];
+  const clock = { now: 0 };
+  let background: Promise<unknown> = Promise.resolve();
+  const matching = (tags: readonly string[]) =>
+    [...copies].filter(([, copy]) => copy.tags.some((tag) => tags.includes(tag)));
+  const cache = {
+    purge: async ({ tags }: { tags: string[] }) => {
+      for (const [key] of matching(tags)) copies.delete(key);
+      return { success: true, errors: [] };
+    },
+  };
+  const ctx = {
+    cache,
+    exports: {} as Record<string, unknown>,
+    waitUntil: (task: Promise<unknown>) => void (background = Promise.all([background, task])),
+  };
+  const entry = new (
+    PublicCache as unknown as new (ctx: unknown, env: EdgeEnv) => InstanceType<typeof PublicCache>
+  )(ctx, env);
+  const make = async (key: string, request: Request) => {
+    asked.push(decodeURIComponent(key));
+    const response = await entry.fetch(request);
+    const control = response.headers.get('cache-control') ?? '';
+    if (response.status >= 500) return response;
+    if (!control.includes('public')) {
+      copies.delete(key);
+      return response;
+    }
+    copies.set(key, {
+      response: response.clone(),
+      until: clock.now + Number(/max-age=(\d+)/.exec(control)?.[1] ?? 0),
+      tags: (response.headers.get('cache-tag') ?? '').split(','),
+    });
+    return response;
+  };
+  ctx.exports['PublicCache'] = {
+    refresh: (change: PublicCacheChange) => entry.refresh(change),
+    fetch: async (request: Request) => {
+      const url = new URL(request.url);
+      const key = url.pathname + url.search;
+      const copy = copies.get(key);
+      if (copy === undefined) return make(key, request);
+      if (copy.until <= clock.now) ctx.waitUntil(make(key, request));
+      return copy.response.clone();
+    },
+  };
+  return {
+    ctx,
+    asked,
+    clock,
+    settled: async () => {
+      for (let seen; seen !== background;) await (seen = background);
+    },
+    /** A visitor of another data center: this cache knows nothing yet. */
+    elsewhere: () => copies.clear(),
+  };
+}
+
+/** The R2 bucket of the edge: strong consistency, conditional writes, tags in the metadata. */
+function copiesBucket() {
+  const objects = new Map<
+    string,
+    { body: string; etag: string; customMetadata: Record<string, string> }
+  >();
+  let writes = 0;
+  const bucket = {
+    get: async (key: string) => {
+      const object = objects.get(key);
+      return object === undefined
+        ? null
+        : { ...object, json: async () => JSON.parse(object.body) as unknown };
+    },
+    put: async (key: string, body: string, options: R2PutOptions) => {
+      const only = options.onlyIf;
+      const refused =
+        only instanceof Headers
+          ? only.get('if-none-match') === '*' && objects.has(key)
+          : only !== undefined && objects.get(key)?.etag !== only.etagMatches;
+      if (refused) return null;
+      objects.set(key, {
+        body,
+        etag: `e${String((writes += 1))}`,
+        customMetadata: options.customMetadata ?? {},
+      });
+      return {};
+    },
+    delete: async (key: string) => void objects.delete(key),
+    /** Two at a time, so that every listing has to follow the cursor. */
+    list: async ({ prefix = '', cursor = '0' }: R2ListOptions) => {
+      const found = [...objects].filter(([key]) => key.startsWith(prefix));
+      const next = Number(cursor) + 2;
+      return {
+        objects: found
+          .slice(Number(cursor), next)
+          .map(([key, o]) => ({ key, customMetadata: o.customMetadata })),
+        truncated: next < found.length,
+        cursor: String(next),
+      };
+    },
+  } as unknown as R2Bucket;
+  return {
+    bucket,
+    objects,
+    age: (ms: number) => {
+      for (const o of objects.values())
+        o.customMetadata['made'] = String(Number(o.customMetadata['made']) - ms);
+    },
+  };
+}
+
+const BASE = '/api/v2/t';
+let h: Harness;
+let tenants: ReturnType<typeof inspectableTenantDb>;
+let media: ReturnType<typeof fakeR2>;
+let owner: TestClient;
+let edgeEnv: EdgeEnv;
+let front: ReturnType<typeof cacheInFront>;
+let coreDown: boolean;
+let coreCalls: number;
+/** While set, the core answers with what it knew when asked, but late. */
+let hold: Promise<void> | null;
+let notices: Promise<unknown>[];
+let waits: ReturnType<typeof collectWaits>;
+let files: ReturnType<typeof copiesBucket>;
+
+const visit = async (url: string, headers: Record<string, string> = {}, country?: string) => {
+  const request = Object.assign(new Request(url, { headers }), { cf: { country } });
+  const res = await edgeApp.request(
+    request,
+    undefined,
+    edgeEnv,
+    Object.assign(waits.ctx, { exports: front.ctx.exports }),
+  );
+  return { status: res.status, headers: res.headers, text: await res.text() };
+};
+const told = async () => {
+  await Promise.all(notices.splice(0));
+  await front.settled();
+};
+const pagesAsked = () => front.asked.filter((key) => key.startsWith('/page')).length;
+
+const heading = (title: string) => ({
+  editorKind: 'canvas',
+  body: [
+    {
+      id: 'root',
+      type: 'container',
+      children: [{ id: 'h', type: 'heading', settings: { title, htmlTag: 'h1' } }],
+    },
+  ],
+});
+
+async function publishPage(slug: string, input: Record<string, unknown>): Promise<string> {
+  const created = await owner.post(`${BASE}/${slug}/pages`, input);
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const id = String(created.body['id']);
+  expect((await owner.post(`${BASE}/${slug}/pages/${id}/publish`)).status).toBe(200);
+  await told();
+  return id;
+}
+
+beforeEach(async () => {
+  clearShortlinkCaches();
+  h = await createHarness();
+  h.env.EDGE_GATEWAY_SECRET = 'public-cache-secret';
+  h.env.EDGE_ORIGIN = 'https://edge.example';
+  tenants = inspectableTenantDb();
+  media = fakeR2();
+  h.env.TENANT_DB = tenants.namespace;
+  h.env.FILES = media;
+  h.env.EDIT_SESSION = fakeEditSessions().namespace;
+  files = copiesBucket();
+  const user = await seedUser(h, { email: 'owner@acme.test' });
+  for (const [slug, host] of [
+    ['acme', 'acme.example'],
+    ['rival', 'rival.example'],
+  ] as const) {
+    const tenant = await seedTenant(h, slug);
+    await addMember(h, user.id, tenant.id, 'owner');
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at) VALUES (?, ?, ?, 'app', 'verified', 0)`,
+    )
+      .bind(`dom_${slug}`, tenant.id, host)
+      .run();
+  }
+  owner = await login(h, user.email);
+  waits = collectWaits();
+  coreDown = false;
+  coreCalls = 0;
+  hold = null;
+  notices = [];
+  edgeEnv = {
+    EDGE_GATEWAY_SECRET: h.env.EDGE_GATEWAY_SECRET,
+    FILES: files.bucket,
+    CORE: {
+      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
+        coreCalls += 1;
+        if (coreDown) return Promise.resolve(new Response('down', { status: 503 }));
+        const answer = handleEdgeGateway(new Request(input, init), h.env, waits.ctx);
+        const held = hold;
+        return held === null ? answer : answer.then((response) => held.then(() => response));
+      },
+    } as unknown as Fetcher,
+  } as EdgeEnv;
+  front = cacheInFront(edgeEnv);
+  const analytics = {
+    idFromName: (name: string) => name,
+    get: () => ({
+      indexList: () => Promise.resolve([]),
+      refreshPublicCache: (change: PublicCacheChange) => {
+        const done = (
+          front.ctx.exports['PublicCache'] as { refresh(c: PublicCacheChange): Promise<void> }
+        ).refresh(change);
+        notices.push(done);
+        return done;
+      },
+    }),
+  };
+  h.env.ANALYTICS = analytics as unknown as typeof h.env.ANALYTICS;
+  edgeEnv.ANALYTICS = analytics as unknown as EdgeEnv['ANALYTICS'];
+});
+
+describe('public cache of the edge', () => {
+  it('never gives the copy of one site to another with the same path', async () => {
+    await publishPage('acme', {
+      title: 'Acme',
+      path: '/offer',
+      host: 'acme.example',
+      document: heading('Acme offer'),
+    });
+    await publishPage('rival', {
+      title: 'Rival',
+      path: '/offer',
+      host: 'rival.example',
+      document: heading('Rival offer'),
+    });
+    for (let round = 0; round < 2; round += 1) {
+      expect((await visit('https://acme.example/offer')).text).toContain('Acme offer');
+      expect((await visit('https://rival.example/offer')).text).toContain('Rival offer');
+      expect((await visit('https://unknown.example/offer')).status).toBe(404);
+    }
+    // Same path under the edge origin, one address per workspace.
+    await publishPage('acme', { title: 'A', path: '/home', document: heading('Acme home') });
+    await publishPage('rival', { title: 'R', path: '/home', document: heading('Rival home') });
+    expect((await visit('https://edge.example/p/acme/home')).text).toContain('Acme home');
+    expect((await visit('https://edge.example/p/rival/home')).text).toContain('Rival home');
+  });
+
+  it('shares one copy between ad parameters, and has it ready before the first visit', async () => {
+    await publishPage('acme', {
+      title: 'Ads',
+      path: '/ads',
+      host: 'acme.example',
+      document: heading('Ads'),
+    });
+    coreCalls = 0;
+    const plain = await visit('https://acme.example/ads');
+    // One call, to know that this is not a short link domain: the page was ready.
+    expect(coreCalls).toBe(1);
+    const made = pagesAsked();
+    const ad = await visit('https://acme.example/ads?gclid=abc&utm_source=google', {
+      cookie: 'x=1',
+      authorization: 'Bearer y',
+    });
+    expect(ad.text).toBe(plain.text);
+    expect(plain.text).not.toContain('gclid');
+    expect(pagesAsked()).toBe(made);
+    expect(plain.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(plain.headers.get('cache-tag')).toBeNull();
+  });
+
+  it('shows a publish at once and removes a withdrawn, deleted or moved page at once', async () => {
+    const id = await publishPage('acme', {
+      title: 'One',
+      path: '/one',
+      host: 'acme.example',
+      document: heading('First version'),
+    });
+    const url = `${BASE}/acme/pages/${id}`;
+    expect((await visit('https://acme.example/one')).text).toContain('First version');
+
+    const draft = await owner.get(url);
+    const saved = await owner.request('PUT', `${url}/draft`, {
+      document: heading('Second version'),
+      base_revision: draft.body['draft_revision'],
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/one')).text).toContain('First version');
+    expect((await owner.post(`${url}/publish`)).status).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/one')).text).toContain('Second version');
+
+    expect((await owner.patch(url, { path: '/moved' })).status).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/one')).status).toBe(404);
+    expect((await visit('https://acme.example/moved')).text).toContain('Second version');
+
+    expect((await owner.post(`${url}/unpublish`)).status).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/moved')).status).toBe(404);
+
+    // A 404 is never kept: publishing again shows the page at once.
+    expect((await owner.post(`${url}/publish`)).status).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/moved')).status).toBe(200);
+    expect((await owner.delete(url)).status).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/moved')).status).toBe(404);
+  });
+
+  it('puts a folder code change online at once on every page of the workspace', async () => {
+    const folder = await owner.post(`${BASE}/acme/pageFolders`, { name: 'Brand' });
+    const folderId = String(folder.body['id']);
+    await publishPage('acme', {
+      title: 'Coded',
+      path: '/coded',
+      host: 'acme.example',
+      folder_id: folderId,
+      document: heading('Coded'),
+    });
+    expect((await visit('https://acme.example/coded')).text).not.toContain('.brand{');
+    const changed = await owner.request('PATCH', `${BASE}/acme/pageFolders/${folderId}/code`, {
+      css: '.brand{color:red}',
+    });
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/coded')).text).toContain('.brand{color:red}');
+  });
+
+  it('does not make the first visitor of another data center wait for the core', async () => {
+    const id = await publishPage('acme', {
+      title: 'Far',
+      path: '/far',
+      host: 'acme.example',
+      document: heading('Near'),
+    });
+    await visit('https://acme.example/far');
+    await told();
+    front.elsewhere();
+    clearShortlinkCaches();
+    coreCalls = 0;
+    expect((await visit('https://acme.example/far')).text).toContain('Near');
+    expect(coreCalls).toBe(0);
+
+    // An old copy is still served, and renewed behind the visit. Here the change went unnoticed.
+    await owner.request('PUT', `${BASE}/acme/pages/${id}/draft`, {
+      document: heading('Newer'),
+      base_revision: 1,
+    });
+    const { refresh } = front.ctx.exports['PublicCache'] as Record<string, unknown>;
+    Object.assign(front.ctx.exports['PublicCache'] as object, {
+      refresh: () => Promise.reject(new Error('lost')),
+    });
+    expect((await owner.post(`${BASE}/acme/pages/${id}/publish`)).status).toBe(200);
+    await Promise.allSettled(notices.splice(0));
+    Object.assign(front.ctx.exports['PublicCache'] as object, { refresh });
+    files.age(10 * 60_000);
+    front.elsewhere();
+    expect((await visit('https://acme.example/far')).text).toContain('Near');
+    await told();
+    front.elsewhere();
+    expect((await visit('https://acme.example/far')).text).toContain('Newer');
+  });
+
+  it('never brings a withdrawn page back from its copy, nor lets an older answer replace a newer one', async () => {
+    const id = await publishPage('acme', {
+      title: 'Race',
+      path: '/race',
+      host: 'acme.example',
+      document: heading('Old'),
+    });
+    files.age(10 * 60_000);
+    front.elsewhere();
+    // A visit starts renewing the old copy; the publish writes the new one before it ends.
+    let release = () => {};
+    await visit('https://acme.example/');
+    hold = new Promise((resolve) => (release = resolve));
+    coreCalls = 0;
+    expect((await visit('https://acme.example/race')).text).toContain('Old');
+    await vi.waitFor(() => expect(coreCalls).toBe(1));
+    hold = null;
+    await owner.request('PUT', `${BASE}/acme/pages/${id}/draft`, {
+      document: heading('New'),
+      base_revision: 1,
+    });
+    await owner.post(`${BASE}/acme/pages/${id}/publish`);
+    await Promise.all(notices.splice(0));
+    release();
+    await told();
+    front.elsewhere();
+    expect((await visit('https://acme.example/race')).text).toContain('New');
+
+    await owner.post(`${BASE}/acme/pages/${id}/unpublish`);
+    await told();
+    expect([...files.objects.keys()].some((k) => k.includes('race'))).toBe(false);
+    front.elsewhere();
+    expect((await visit('https://acme.example/race')).status).toBe(404);
+  });
+
+  it('does not let a slow first answer replace a publish', async () => {
+    const id = await publishPage('acme', {
+      title: 'First',
+      path: '/first',
+      host: 'acme.example',
+      document: heading('Old'),
+    });
+    files.objects.clear();
+    front.elsewhere();
+    await visit('https://acme.example/other');
+    let release = () => {};
+    hold = new Promise((resolve) => (release = resolve));
+    coreCalls = 0;
+    const slow = visit('https://acme.example/first');
+    await vi.waitFor(() => expect(coreCalls).toBe(1));
+    hold = null;
+    await owner.request('PUT', `${BASE}/acme/pages/${id}/draft`, {
+      document: heading('New'),
+      base_revision: 1,
+    });
+    await owner.post(`${BASE}/acme/pages/${id}/publish`);
+    await Promise.all(notices.splice(0));
+    release();
+    expect((await slow).text).toContain('Old');
+    await told();
+    front.elsewhere();
+    expect((await visit('https://acme.example/first')).text).toContain('New');
+  });
+
+  it('keeps the pages online when the core fails in the middle of a folder change', async () => {
+    const folder = await owner.post(`${BASE}/acme/pageFolders`, { name: 'Brand' });
+    const folderId = String(folder.body['id']);
+    for (const path of ['/uno', '/due', '/tre']) {
+      await publishPage('acme', {
+        title: path,
+        path,
+        host: 'acme.example',
+        folder_id: folderId,
+        document: heading(`Page ${path}`),
+      });
+    }
+    coreDown = true;
+    await owner.request('PATCH', `${BASE}/acme/pageFolders/${folderId}/code`, {
+      css: '.brand{color:red}',
+    });
+    await told();
+    expect((await visit('https://acme.example/uno')).text).toContain('Page /uno');
+    // A single page is another matter: what was withdrawn must not stay.
+    coreDown = false;
+    await owner.request('PATCH', `${BASE}/acme/pageFolders/${folderId}/code`, {
+      css: '.brand{color:blue}',
+    });
+    await told();
+    for (const path of ['/uno', '/due', '/tre']) {
+      expect((await visit(`https://acme.example${path}`)).text).toContain('.brand{color:blue}');
+    }
+  });
+
+  it('keeps images ready, a year in the browser, and drops them when the file is deleted', async () => {
+    const file = '01HXMEDIA00000000000000000.png';
+    tenants.tenant('t_acme').op('pages.createMedia', {
+      id: file.slice(0, 26),
+      r2_key: `tenants/t_acme/media/${file}`,
+      file,
+      filename: 'logo.png',
+      content_type: 'image/png',
+      size: 4,
+      sha256: 'deadbeef',
+    });
+    await media.put(`tenants/t_acme/media/${file}`, new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+    const url = `https://acme.example/m/acme/${file}`;
+    const first = await visit(url);
+    expect(first.headers.get('cache-control')).toBe('public, max-age=31536000, immutable');
+    expect([...first.headers.keys()].filter((name) => name.startsWith('x-browser'))).toEqual([]);
+    coreCalls = 0;
+    expect((await visit(url)).status).toBe(200);
+    expect(coreCalls).toBe(0);
+    expect((await owner.delete(`${BASE}/acme/media/${file.slice(0, 26)}`)).status).toBe(200);
+    await told();
+    expect((await visit(url)).status).toBe(404);
+  });
+
+  it('takes the pages of a removed domain offline', async () => {
+    await publishPage('acme', {
+      title: 'Gone',
+      path: '/gone',
+      host: 'acme.example',
+      document: heading('Gone'),
+    });
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at) VALUES ('dom_www', 't_acme', 'www.acme.example', 'app', 'verified', 0)`,
+    ).run();
+    expect((await visit('https://acme.example/gone')).status).toBe(200);
+    expect((await visit('https://www.acme.example/gone')).status).toBe(200);
+    await h.env.DB.prepare(`DELETE FROM domains WHERE id = 'dom_www'`).run();
+    await stepUp(h, owner);
+    const removed = await owner.delete(`${BASE}/acme/domains/dom_acme`);
+    expect(removed.status, JSON.stringify(removed.body)).toBeLessThan(300);
+    await told();
+    expect((await visit('https://acme.example/gone')).status).toBe(404);
+    expect((await visit('https://www.acme.example/gone')).status).toBe(404);
+  });
+
+  it('keeps the page online while the core is down and never stores the failure', async () => {
+    await publishPage('acme', {
+      title: 'Up',
+      path: '/up',
+      host: 'acme.example',
+      document: heading('Still here'),
+    });
+    front.clock.now += 3600;
+    coreDown = true;
+    expect((await visit('https://acme.example/up')).text).toContain('Still here');
+    await told();
+    expect((await visit('https://acme.example/up')).text).toContain('Still here');
+    expect((await visit('https://acme.example/other')).status).toBe(503);
+    coreDown = false;
+    expect((await visit('https://acme.example/other')).status).toBe(404);
+  });
+
+  it('shares the form configuration, adding the country of each visitor', async () => {
+    const form = await owner.post(`${BASE}/acme/forms`, {
+      name: 'Lead',
+      definition: leadDefinition(),
+    });
+    const id = String(form.body['id']);
+    const url = `https://edge.example/f/acme/${id}/config`;
+    const config = async (country: string) => {
+      const res = await visit(url, {}, country);
+      expect(res.status).toBe(200);
+      return JSON.parse(res.text) as { name: string; visitor_country: string | null };
+    };
+    expect((await config('IT')).visitor_country).toBe('IT');
+    expect((await config('ES')).visitor_country).toBe('ES');
+    expect((await config('')).visitor_country).toBeNull();
+    expect(front.asked.filter((key) => key.startsWith('/form'))).toHaveLength(1);
+
+    expect((await owner.patch(`${BASE}/acme/forms/${id}`, { name: 'Renamed' })).status).toBe(200);
+    await told();
+    expect((await config('IT')).name).toBe('Renamed');
+    expect((await visit('https://edge.example/f/rival/' + id + '/config')).status).toBe(404);
+  });
+});

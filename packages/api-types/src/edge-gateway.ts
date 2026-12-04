@@ -94,3 +94,15 @@ export type GatewayResponse<T> =
 
 /** Op name → input/output types. */
 export type GatewayOpMap = Record<string, { input: unknown; output: unknown }>;
+
+/**
+ * A change the public cache of the edge worker must learn about (core → edge,
+ * through the AnalyticsDO binding). Tags: `page:<id>`, `pages:<tenant id>`,
+ * `sitemap:<tenant id>`, `form:<id>`, `media:<file>`, `host:<hostname>`.
+ */
+export interface PublicCacheChange {
+  /** Tags of the copies to make again: the next visitor gets the new version. */
+  readonly purge: readonly string[];
+  /** Public page URLs to have ready before their first visit. */
+  readonly warm: readonly string[];
+}

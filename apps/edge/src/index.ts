@@ -17,6 +17,7 @@ import { shortlinkHostMiddleware } from './shortlinks/redirect';
 
 export type { Env } from './env';
 export { AnalyticsDO } from './analytics/do';
+export { PublicCache } from './public/cache-entry';
 
 export const app = new Hono<{ Bindings: Env }>();
 

@@ -20,13 +20,15 @@ export interface WidgetContext {
   media: (value: unknown) => string;
   /** Collected while rendering: which embed scripts the page must load. */
   embeds: Set<EmbedKind>;
+  /** Forms of the page: their configuration is asked for together with the script. */
+  formIds: Set<string>;
   /** Draft preview: visitor-bound embeds (post-purchase offer) show sample data. */
   preview: boolean;
   restrictedPreview?: boolean;
 }
 
 export function defaultWidgetContext(): WidgetContext {
-  return { editable: false, tenantSlug: "", pageId: null, media: mediaUrl, embeds: new Set(), preview: false };
+  return { editable: false, tenantSlug: "", pageId: null, media: mediaUrl, embeds: new Set(), formIds: new Set(), preview: false };
 }
 
 /** Uploaded PNG/SVG wins over the library icon, sized to 1em like the SVGs. */
@@ -474,6 +476,7 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     if (!id) return `<div class="b-form-ph">Select a form</div>`;
     if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="form">Form: ${esc(id)}</div>`;
     ctx.embeds.add("forms");
+    ctx.formIds.add(id);
     return `<div data-amable-form="${esc(id)}" data-amable-tenant="${esc(ctx.tenantSlug)}"${pageAttr(ctx)}></div>`;
   },
 

@@ -3,7 +3,7 @@ import { verifyWebhook } from '@amable/auth/security';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const { app, default: handler } = await import('../src/index');
 const { MAX_FORWARDS_PER_MINUTE, reportEdgeError, resetEdgeErrorBudget, withEdgeErrorReporting } = await import('../src/errors');

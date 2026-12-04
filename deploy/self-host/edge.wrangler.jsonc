@@ -14,6 +14,13 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["AnalyticsDO"] }],
 
+  // Ready copies of the public pages, images and form configurations are kept by
+  // Cloudflare in front of the `PublicCache` entrypoint only (src/public/cached.ts).
+  // Never enable it for the whole worker: its key ignores the hostname, and the
+  // sites of different workspaces would be mixed up.
+  "cache": { "enabled": false, "cross_version_cache": true },
+  "exports": { "PublicCache": { "type": "worker", "cache": { "enabled": true } } },
+
   // Events go R2 archive → AnalyticsDO → ack; exhausted ones land in analytics-dlq.
   // REGISTRY_QUEUE carries the contact data (clear emails, phones, names) to amable-core.
   "queues": {

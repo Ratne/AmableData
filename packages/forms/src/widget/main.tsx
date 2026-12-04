@@ -41,7 +41,8 @@ async function load(el: HTMLElement): Promise<void> {
   try {
     const response = await fetch(
       `${API_BASE}/f/${encodeURIComponent(tenant)}/${encodeURIComponent(formId)}/config`,
-      { credentials: 'omit', headers: { accept: 'application/json' } },
+      // `same-origin`, not `omit`: our pages preload this address, and a preload is used only if the two match.
+      { credentials: 'same-origin', headers: { accept: 'application/json' } },
     );
     if (!response.ok) {
       showMessage(el, response.status === 404 ? strings.notFound : strings.loadError);

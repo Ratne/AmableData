@@ -89,6 +89,11 @@ export const pageSettingsSchema = z.strictObject({
     .nullable()
     .optional()
     .describe('Document language tag, e.g. en or it-IT.'),
+  /** HTML pages only: canvas pages always serve lighter images. */
+  optimize_images: z
+    .boolean()
+    .optional()
+    .describe('HTML pages: serve the library images in AVIF or WebP when the browser supports it. Default true.'),
 });
 export type PageSettings = z.infer<typeof pageSettingsSchema>;
 
@@ -118,6 +123,7 @@ export const landingPageSchema = z.object({
     analytics_site_id: z.string().nullable(),
     favicon: z.string().nullable(),
     lang: z.string().nullable(),
+    optimize_images: z.boolean(),
   }),
   /** Public URL of the page: `https://<host><path>` when a host is set, else `<EDGE_ORIGIN>/p/<slug><path>`. */
   public_url: z.string(),

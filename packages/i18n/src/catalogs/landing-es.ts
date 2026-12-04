@@ -56,6 +56,9 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.settings.favicon': 'Favicon',
   'landing.settings.faviconHint':
     'Imagen cuadrada pequeña que aparece en la pestaña del navegador.',
+  'landing.settings.optimizeImages': 'Imágenes ligeras',
+  'landing.settings.optimizeImagesHint':
+    'Envía las imágenes de tu biblioteca en AVIF o WebP, con el original para los navegadores que no los admiten. Se aplica en la próxima publicación.',
   'landing.settings.seo': 'Buscadores y redes sociales',
   'landing.settings.analytics': 'Analítica',
   'landing.settings.analyticsSite': 'Sitio de analítica',

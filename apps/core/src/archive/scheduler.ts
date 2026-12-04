@@ -18,6 +18,7 @@ import {
   type RetentionSettings,
 } from './model';
 import { trashCutoff } from '../pages/media';
+import { variantKeys } from '../pages/variants';
 import type { ArchiveOpResult } from './store';
 
 /**
@@ -241,7 +242,7 @@ async function purgeMedia(deps: ArchiveDeps, tenantId: string, now: number, expi
       limit: MEDIA_PURGE_BATCH,
     });
     if (files.length === 0) return true;
-    await deps.bucket.delete(files.map((file) => file.r2_key));
+    for (const { r2_key } of files) await deps.bucket.delete([r2_key, ...variantKeys(r2_key)]);
     await archiveCall(deps, tenantId, 'tenant_db', 'forgetMedia', { ids: files.map((file) => file.id) });
     if (files.length < MEDIA_PURGE_BATCH) return true;
   }

@@ -20,7 +20,7 @@ import {
 } from '../helpers/harness';
 import { fakeR2 } from './helpers';
 
-vi.mock('cloudflare:workers', () => ({ DurableObject: class {} }));
+vi.mock('cloudflare:workers', () => ({ DurableObject: class {}, WorkerEntrypoint: class {} }));
 
 const DAY = 86_400_000;
 const SECRET = 'files-edge-gateway-secret';
