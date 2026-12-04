@@ -14,3 +14,4 @@ overrides:
   re2js: '>=2.8.7'
   seroval: '>=1.6.11'
   '@react-email/render': '^2.3.1'
+  'ws@>=8.0.0 <8.23.0': 8.23.0
