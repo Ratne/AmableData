@@ -130,6 +130,13 @@ const analyticsInsightsRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/insights'), 'AnalyticsInsightsPage'),
 });
 
+const analyticsSpeedRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'analytics/speed',
+  validateSearch: validateAnalyticsSearch,
+  component: lazyRouteComponent(() => import('./pages/speed'), 'AnalyticsSpeedPage'),
+});
+
 const analyticsVisitorsRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: 'analytics/visitors',
@@ -222,6 +229,7 @@ export const analyticsRoutes = [
   analyticsDashboardRoute,
   analyticsRealtimeRoute,
   analyticsInsightsRoute,
+  analyticsSpeedRoute,
   analyticsVisitorsRoute,
   analyticsVisitorRoute,
   analyticsFunnelsRoute,

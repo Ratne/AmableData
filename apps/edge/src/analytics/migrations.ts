@@ -717,4 +717,20 @@ export const analyticsMigrations: readonly Migration[] = [
       `CREATE INDEX fp_seen_visitor ON fp_seen (visitor_id)`,
     ],
   },
+  {
+    id: 14,
+    name: 'analytics_vitals',
+    statements: [
+      // Speed of the page loads: how many fell in each band of values (see store/vitals.ts).
+      `CREATE TABLE vitals_daily (
+        day TEXT NOT NULL,
+        path TEXT NOT NULL,
+        device TEXT NOT NULL,
+        metric TEXT NOT NULL,
+        band INTEGER NOT NULL,
+        hits INTEGER NOT NULL,
+        PRIMARY KEY (day, path, device, metric, band)
+      ) WITHOUT ROWID`,
+    ],
+  },
 ];

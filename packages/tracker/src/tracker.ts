@@ -44,6 +44,7 @@ import {
   type ExtraValue,
 } from './protocol';
 import { goalOf, sanitizeName, sanitizeParams, sanitizeValue } from './sanitize';
+import { watchVitals } from './vitals';
 
 export interface BuildOptions {
   /** No cookies at all: the server derives a daily visitor hash. */
@@ -631,6 +632,33 @@ export function createTracker(
     },
     listen,
   );
+
+  // --- Speed of this page load: anonymous, no ids nor attribution.
+  if (!isInIframe(win)) {
+    try {
+      const url = pageUrl();
+      const watcher = watchVitals(win, listen, (vitals) => {
+        const { innerWidth: vw, innerHeight: vh, screen } = win;
+        const payload: EventPayload = {
+          type: 'vitals',
+          id: uuid(win.crypto),
+          at: now(),
+          site,
+          url,
+          vw,
+          vh,
+          sw: screen.width,
+          sh: screen.height,
+          cl: 1,
+          data: { ...vitals },
+        };
+        transport(endpoint, JSON.stringify(payload));
+      });
+      if (watcher !== undefined) observers.push(watcher);
+    } catch {
+      // a browser with its own idea of these APIs: the visit still counts
+    }
+  }
 
   // --- SPA navigation
   const history = win.history;

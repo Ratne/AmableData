@@ -4,6 +4,7 @@ import { classifyChannel } from './channels';
 import { cookielessVisitorId, ipUaHash } from './cookieless';
 import { deviceSighting } from './device-signals';
 import { landingEmailHash } from './store/identity';
+import { vitalsFromData } from './store/vitals';
 import { parseUserAgent } from './ua';
 import type { AdIds, EnrichedEvent, ExtraValue, Geo, IdentityData, PaymentData } from './types';
 
@@ -246,6 +247,26 @@ function baseEvent(
   };
 }
 
+/** Nothing that says who the visitor is or where they come from. */
+const ANONYMOUS = {
+  vid: '',
+  sid: null,
+  firstSeen: null,
+  sessionNumber: null,
+  url: null,
+  referrer: null,
+  referrerHost: null,
+  channel: 'Direct',
+  paid: false,
+  source: null,
+  utm: { source: null, medium: null, campaign: null, term: null, content: null },
+  clickIds: null,
+  ad: null,
+  language: null,
+  screenWidth: null,
+  geo: { country: null, region: null, city: null, latitude: null, longitude: null },
+} satisfies Partial<EnrichedEvent>;
+
 /** Enriches a browser tracker event. Returns null when the payload is unusable. */
 export async function enrichTrackerEvent(
   payload: TrackerEvent,
@@ -310,6 +331,13 @@ export async function enrichTrackerEvent(
       });
       if (event.deviceSighting === null) return null;
       break;
+    case 'vitals': {
+      event.data = vitalsFromData(payload.data);
+      if (event.data === null) return null;
+      // Only the page, the day and the kind of device are kept.
+      Object.assign(event, ANONYMOUS);
+      break;
+    }
     case 'external_link': {
       const target = parseUrl(
         typeof payload.data?.['url'] === 'string' ? payload.data['url'] : null,

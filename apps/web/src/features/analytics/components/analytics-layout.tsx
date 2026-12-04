@@ -14,7 +14,7 @@ import { ShareDialog } from './share-dialog';
 import { ErrorState, panelClass } from './ui';
 
 export type AnalyticsTab =
-  'dashboard' | 'realtime' | 'insights' | 'visitors' | 'funnels' | 'conversions';
+  'dashboard' | 'realtime' | 'insights' | 'visitors' | 'funnels' | 'conversions' | 'speed';
 
 const TAB_PATHS = {
   dashboard: '/t/$tenant/analytics',
@@ -23,13 +23,14 @@ const TAB_PATHS = {
   visitors: '/t/$tenant/analytics/visitors',
   funnels: '/t/$tenant/analytics/funnels',
   conversions: '/t/$tenant/analytics/conversions',
+  speed: '/t/$tenant/analytics/speed',
 } as const;
 
 function isTab(value: string): value is AnalyticsTab {
   return value in TAB_PATHS;
 }
 
-/** Header of the analytics pages: title and the Dashboard/Realtime/Insights/Visitors/Funnels/Conversions tabs. */
+/** Header of the analytics pages: title and the Dashboard/Realtime/Insights/Visitors/Funnels/Conversions/Speed tabs. */
 export function useAnalyticsChrome(
   state: AnalyticsState,
   tab: AnalyticsTab | null,
@@ -46,6 +47,7 @@ export function useAnalyticsChrome(
       { value: 'visitors', label: t('analytics.tabs.visitors') },
       { value: 'funnels', label: t('analytics.tabs.funnels') },
       { value: 'conversions', label: t('analytics.tabs.conversions') },
+      { value: 'speed', label: t('analytics.tabs.speed') },
     ],
     tab: tab ?? undefined,
     onTabChange: (value) => {

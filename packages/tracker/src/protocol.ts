@@ -1,5 +1,6 @@
 /** Event types of the tracker protocol (v1). */
-export type EventType = 'pageview' | 'goal' | 'identify' | 'payment' | 'external_link' | 'device';
+export type EventType =
+  'pageview' | 'goal' | 'identify' | 'payment' | 'external_link' | 'device' | 'vitals';
 
 /** Ad-platform click ids captured from the landing URL. */
 export const CLICK_ID_PARAMS = [

@@ -15,6 +15,7 @@ import {
   signalsFromEvent,
   visitorForKeys,
 } from './identity';
+import { recordVitals } from './vitals';
 
 /** Inactivity after which a cookieless/server visitor starts a new session. */
 const SESSION_TIMEOUT_MS = 30 * 60_000;
@@ -35,6 +36,8 @@ export interface SessionRow {
 export interface IngestOptions {
   /** Site currency: only payments in this currency count as revenue. */
   currency: string;
+  /** Time zone of the site: the days of the speed counters (default UTC). */
+  timeZone?: string;
   /** Apply time (dedupe keys expire by it, not by the event time). */
   now?: number;
   /** Device signals module on for the site: `device` events are skipped otherwise. */
@@ -578,6 +581,7 @@ function ingestOne(
     );
     return 'ok';
   }
+  if (e.type === 'vitals') return recordVitals(db, e, opts.timeZone ?? 'UTC') ? 'ok' : 'skipped';
   const signals = signalsFromEvent(e);
   const keys = signals === null ? [] : identityKeyRefs(signals);
   // GDPR: events carrying a blacklisted email/phone are dropped.

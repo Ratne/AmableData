@@ -25,6 +25,8 @@ export const ANALYTICS_EVENT_TYPES = [
   'external_link',
   /** Device signals (screen, hardware, GPU, fonts, canvas…) of the optional module. */
   'device',
+  /** Speed of a page load (LCP, INP, CLS, TTFB): counted per page, never tied to a visitor. */
+  'vitals',
 ] as const;
 export type AnalyticsEventType = (typeof ANALYTICS_EVENT_TYPES)[number];
 

@@ -56,6 +56,7 @@ import {
   Waypoints,
   Webhook,
   Workflow,
+  Zap,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -306,6 +307,13 @@ export const NAV_GROUPS: readonly NavGroupDef[] = [
         path: 'analytics/conversions',
         labelKey: 'analytics.conversions.title',
         icon: Target,
+        permission: 'analytics:read',
+      },
+      {
+        id: 'speed',
+        path: 'analytics/speed',
+        labelKey: 'analytics.tabs.speed',
+        icon: Zap,
         permission: 'analytics:read',
       },
       {

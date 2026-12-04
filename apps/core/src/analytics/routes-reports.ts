@@ -19,6 +19,7 @@ import {
   crawlerSnippetsSchema,
   installCheckSchema,
   searchConsoleReportSchema,
+  speedReportSchema,
   trackingCoverageReportSchema,
   visitorProfileSchema,
   visitorsListParamsSchema,
@@ -297,6 +298,23 @@ export function registerReportRoutes(api: OpenAPIHono<AppEnv>): void {
       if (!facts.value.exists) throw new CrmError('not_found', 'contact not found');
       const visible = { ...facts.value, activities: restrictEmailActivitySubjects(c, facts.value.activities) };
       return c.json(await contactJourney(ns, tenantId, contactId, visible, limit), 200);
+    },
+  );
+
+  api.openapi(
+    crmRoute('analytics:read', {
+      method: 'get',
+      path: '/speed',
+      tags,
+      summary: 'Loading speed measured by the visitors (75th percentile) per page and device',
+      description: 'Anonymous counters per day: filters do not apply. Default range: the last 7 days.',
+      request: { query: analyticsQueryParamsSchema },
+      responses: { 200: json(speedReportSchema, 'Speed report') },
+    }),
+    async (c) => {
+      const params = c.req.valid('query');
+      const stub = await siteForQuery(c, params.site_id);
+      return c.json(unwrap(await stub.speed(rangeOf(c, params))), 200);
     },
   );
 

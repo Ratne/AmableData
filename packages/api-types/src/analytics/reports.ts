@@ -848,6 +848,30 @@ export const botsReportSchema = z.object({
 });
 export type BotsReport = z.infer<typeof botsReportSchema>;
 
+// ----------------------------------------------------------------------- speed
+
+export const VITALS_METRICS = ['lcp', 'inp', 'cls', 'ttfb'] as const;
+export type VitalsMetric = (typeof VITALS_METRICS)[number];
+
+/** 75th percentile of each measure; null without data. */
+export const speedSummarySchema = z.object({
+  loads: z.number().int().describe('Measured page loads'),
+  lcp: z.number().nullable().describe('Largest Contentful Paint, ms'),
+  inp: z.number().nullable().describe('Interaction to Next Paint, ms'),
+  cls: z.number().nullable().describe('Cumulative Layout Shift, score'),
+  ttfb: z.number().nullable().describe('Time to First Byte, ms'),
+});
+export type SpeedSummary = z.infer<typeof speedSummarySchema>;
+
+export const speedReportSchema = z.object({
+  mobile: speedSummarySchema,
+  desktop: speedSummarySchema.describe('Computers and tablets'),
+  pages: z
+    .array(z.object({ path: z.string(), mobile: speedSummarySchema, desktop: speedSummarySchema }))
+    .describe('Most visited first, 200 at most'),
+});
+export type SpeedReport = z.infer<typeof speedReportSchema>;
+
 export const crawlerSnippetsSchema = z.object({
   endpoint: z.string(),
   /** Placeholder to replace with the site secret (never embedded here). */

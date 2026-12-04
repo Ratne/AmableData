@@ -40,6 +40,7 @@ import type {
   AttributionModel,
   AttributionReport,
   BotsReport,
+  SpeedReport,
   TrackingCoverageReport,
   ConditionSuggestAttr,
   CreateAlertInput,
@@ -134,6 +135,7 @@ import {
 } from './crm';
 import { funnelResult } from './funnels';
 import { insights } from './insights';
+import { speedReport } from './vitals';
 import { loadModel, modelInfo, trainSiteModel } from './prediction';
 import { realtimeSnapshot } from './realtime';
 import * as registry from './registry';
@@ -369,6 +371,7 @@ export class AnalyticsStore {
     const opts = {
       currency: site.site.currency,
       now: this.now(),
+      timeZone: site.site.timezone,
       deviceSignals: !site.deleted && site.site.device_signals && !site.site.cookieless,
     };
     let result: IngestResult;
@@ -619,6 +622,15 @@ export class AnalyticsStore {
     const r = this.range(input);
     if (!r.ok) return r;
     return { ok: true, value: botsReport(this.db, r.value.range) };
+  }
+
+  speed(input: AnalyticsRange): AnalyticsResult<SpeedReport> {
+    const r = this.range(input);
+    if (!r.ok) return r;
+    return {
+      ok: true,
+      value: speedReport(this.db, r.value.range, r.value.site.site.timezone),
+    };
   }
 
   trackingCoverage(input: AnalyticsRange): AnalyticsResult<TrackingCoverageReport> {

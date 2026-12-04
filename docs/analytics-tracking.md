@@ -194,6 +194,17 @@ visitor of each domain, other devices. The store keeps them apart and links them
   same, where the site merges by that key: they are suppressed together. The identity reprocess
   never rebuilds a guess.
 
+### Page speed
+
+- When the visitor first hides or leaves a page, the tracker sends one `vitals` event with what the
+  browser measured: LCP, INP, CLS and TTFB. Browsers without these APIs, pages opened in the
+  background, iframes, bots and visitors who opted out send nothing.
+- It carries no visitor or session id, and the edge drops referrer, campaign, click ids, location and
+  the query of the address. It is not a visit: it opens no session and starts no automation.
+- The site DO only adds to counters (`vitals_daily`: day, path, phone or computer, metric, band of
+  values), deleted with the retention of the site. Bands grow by 5%, so a percentile read from them is
+  at most 2.5% off. `GET /analytics/speed` and the Speed tab show the 75th percentile, as Google does.
+
 ### Device signals, `device_ip` and `fp`
 
 - Site setting `device_signals` (off by default, never on a cookieless site). When on, the

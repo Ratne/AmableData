@@ -14,6 +14,7 @@ import type {
   AttributionModel,
   AttributionReport,
   BotsReport,
+  SpeedReport,
   DeviceSignalsReport,
   DeviceUnmergeInput,
   IdentityMergeSettingsBody,
@@ -313,6 +314,15 @@ export function useInsights(
     'insights',
     (s) => reportUrl(s, 'insights', { interval }, query),
     [query, interval],
+  );
+}
+
+export function useSpeed(source: AnalyticsSource | null, query: AnalyticsQuery) {
+  return useReport<SpeedReport>(
+    source?.kind === 'tenant' ? source : null,
+    'speed',
+    (s) => reportUrl(s, 'speed', {}, query),
+    [query],
   );
 }
 

@@ -23,6 +23,7 @@ import type {
   AttributionModel,
   AttributionReport,
   BotsReport,
+  SpeedReport,
   TrackingCoverageReport,
   ConditionSuggestAttr,
   CreateAlertInput,
@@ -334,6 +335,9 @@ export class AnalyticsDO extends DurableObject<Env> {
     return this.store.installCheck();
   }
 
+  speed(range: AnalyticsRange): AnalyticsResult<SpeedReport> {
+    return this.store.speed(range);
+  }
   bots(range: AnalyticsRange): AnalyticsResult<BotsReport> {
     return this.store.bots(range);
   }

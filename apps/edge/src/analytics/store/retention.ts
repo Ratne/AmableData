@@ -69,6 +69,11 @@ export async function runRetention(
   const archived: Record<string, number> = {};
   if (retentionDays <= 0) return { archived, cutoff: null, more };
   const cutoff = now - retentionDays * DAY_MS;
+  // Counters without visitors: nothing to archive. A day of margin for the site's time zone.
+  db.run(
+    `DELETE FROM vitals_daily WHERE day < ?`,
+    new Date(cutoff - DAY_MS).toISOString().slice(0, 10),
+  );
   let spent = 0;
   for (const [table, column] of RAW_TABLES) {
     archived[table] = 0;

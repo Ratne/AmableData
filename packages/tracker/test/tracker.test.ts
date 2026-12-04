@@ -449,13 +449,17 @@ describe('bundles', () => {
       // 6 KB, plus the acked transport with its offline buffer, plus the extended form
       // capture (twelve kinds in six languages, form_submit, payload, hidden fields) 2 KB,
       // the layered identity (server cookie, storage mirror, platform cookies, URL aliases) 1 KB,
-      // embeds (shadow DOM, iframes, parent handshake, provider messages) 1 KB.
-      expect(gzipSync(code).length).toBeLessThan(10 * 1024 + 256);
+      // embeds (shadow DOM, iframes, parent handshake, provider messages) 1 KB,
+      // the speed of the page load 512 bytes.
+      expect(gzipSync(code).length).toBeLessThan(10 * 1024 + 768);
       // v1 was 8588 bytes minified; v2 (forms, link params, action links) may add at most 4 KB,
       // the site mode lookup of the cookie builds 1 KB more, the acked transport with its
       // offline buffer 1 KB more, the immediate opt-out teardown 512 bytes more, the
-      // extended form capture 5 KB more, the layered identity 2 KB more, embeds 3.5 KB more.
-      expect(code.length).toBeLessThanOrEqual(8588 + 4096 + 1024 + 1024 + 512 + 5120 + 2048 + 3584);
+      // extended form capture 5 KB more, the layered identity 2 KB more, embeds 3.5 KB more,
+      // the speed of the page load 1.5 KB more.
+      expect(code.length).toBeLessThanOrEqual(
+        8588 + 4096 + 1024 + 1024 + 512 + 5120 + 2048 + 3584 + 1536,
+      );
     }
   });
 });
