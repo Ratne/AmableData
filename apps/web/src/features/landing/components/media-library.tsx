@@ -227,13 +227,13 @@ export function MediaInput({
   const { upload, uploading } = useMediaUpload(video ? 'video' : 'image', forEmail);
   return (
     <div className="grid gap-1.5">
-      <div className="flex items-center gap-1.5">
+      <div className={cn('flex items-center gap-1.5', video && 'flex-wrap')}>
         <Input
           id={id}
           value={value}
           disabled={disabled}
-          placeholder={t('landing.media.urlPlaceholder')}
-          className="h-8 min-w-0 flex-1 text-xs"
+          placeholder={video ? 'https://.../video.mp4' : t('landing.media.urlPlaceholder')}
+          className={cn('h-8 min-w-0 text-xs', video ? 'basis-full' : 'flex-1')}
           onChange={(e) => onChange(e.target.value)}
         />
         <Button

@@ -245,7 +245,7 @@ export const BUILDER_LABELS_IT: Readonly<Record<string, string>> = {
   "Min height": "Altezza minima",
   "Mobile panel background": "Sfondo pannello mobile",
   "Mountains": "Montagne",
-  "MP4 file (upload)": "File MP4 (carica)",
+  "MP4 video (external URL or upload)": "Video MP4 (URL esterno o caricamento)",
   "Name": "Nome",
   "Name (internal)": "Nome (interno)",
   "Name color": "Colore nome",

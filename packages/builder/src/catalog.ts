@@ -949,7 +949,7 @@ const video: WidgetDef = {
         { value: "hosted", label: "File (MP4)" },
       ]),
       text("url", "URL", { condition: { videoType: ["youtube", "vimeo"] } }),
-      media("videoFile", "MP4 file (upload)", { condition: { videoType: "hosted" }, mediaKind: "video" }),
+      media("videoFile", "MP4 video (external URL or upload)", { condition: { videoType: "hosted" }, mediaKind: "video" }),
       select("aspectRatio", "Aspect ratio", [
         { value: "169", label: "16:9" },
         { value: "43", label: "4:3" },
