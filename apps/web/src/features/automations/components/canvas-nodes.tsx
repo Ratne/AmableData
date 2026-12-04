@@ -2,7 +2,7 @@ import type { NodeStats } from '@amable/api-types';
 import { AUTOMATION_NOTE_MIN_HEIGHT, AUTOMATION_NOTE_MIN_WIDTH } from '@amable/core';
 import { cn } from '@amable/ui';
 import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
-import { CircleAlert, Diamond, Flag, ListOrdered } from 'lucide-react';
+import { ArrowUpRight, CircleAlert, Diamond, Flag, ListOrdered } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { filterSize } from '../lib/branch-filter';
@@ -175,7 +175,7 @@ const SequenceNodeView = memo(function SequenceNodeView({
   selected,
 }: NodeProps<AutomationFlowNode>) {
   const { t } = useI18n();
-  const { stats, issues } = useCanvas();
+  const { stats, issues, openSequence } = useCanvas();
   const summary = useStepSummary();
   const node = data.node;
   if (node.type !== 'sequence') return null;
@@ -191,13 +191,13 @@ const SequenceNodeView = memo(function SequenceNodeView({
         kind={t('auto.node.sequence')}
         title={node.label ?? t('auto.node.sequence')}
       >
-        <ol className="grid gap-px py-1">
+        <ol className="grid grid-cols-1 gap-px py-1">
           {node.steps.length === 0 ? (
             <li className="px-3 py-1 text-xs text-muted-foreground italic">
               {t('auto.node.noSteps')}
             </li>
           ) : null}
-          {node.steps.slice(0, 8).map((step) => (
+          {node.steps.slice(0, 3).map((step) => (
             <li
               key={step.id}
               className={cn(
@@ -215,10 +215,22 @@ const SequenceNodeView = memo(function SequenceNodeView({
               ) : null}
             </li>
           ))}
-          {node.steps.length > 8 ? (
-            <li className="px-3 text-[11px] text-muted-foreground">+{node.steps.length - 8}</li>
+          {node.steps.length > 3 ? (
+            <li className="px-3 text-[11px] text-muted-foreground">+{node.steps.length - 3}</li>
           ) : null}
         </ol>
+        <button
+          type="button"
+          className="nodrag flex w-full cursor-pointer items-center justify-between border-t px-3 py-2 text-xs font-medium text-primary hover:bg-muted/50"
+          data-testid={`open-sequence-${id}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            openSequence(id);
+          }}
+        >
+          {t('auto.seq.open')}
+          <ArrowUpRight className="size-3.5" aria-hidden />
+        </button>
       </Shell>
       <Handle type="source" position={Position.Right} className={handleClass} />
     </>

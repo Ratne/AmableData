@@ -3,7 +3,7 @@ import { expect, it, vi } from 'vitest';
 import { automationValidationData } from '../../src/automation/crm-validation';
 import { simulateAutomation } from '../../src/automation/simulate';
 import { automationRecipes } from '../../src/mcp/reference/automations';
-import { createEngineHarness, edge, goal, graph, seq } from './helpers';
+import { createEngineHarness, edge, goal, graph, seq, tagStep } from './helpers';
 
 it.each(automationRecipes)(
   'predicts the executed step path for $name',
@@ -89,6 +89,62 @@ it.each(automationRecipes)(
     );
   },
 );
+
+it.each([
+  ['minimum meets the time', '2026-10-15T16:00:00.000Z', '18:00', '2026-10-16T16:00:00.000Z'],
+  ['minimum passes the time', '2026-10-15T16:00:00.001Z', '18:00', '2026-10-17T16:00:00.000Z'],
+  ['spring clock gap', '2026-03-28T00:00:00.000Z', '02:30', '2026-03-30T00:30:00.000Z'],
+  ['first autumn occurrence', '2026-10-24T00:00:00.000Z', '02:30', '2026-10-25T00:30:00.000Z'],
+  ['second autumn occurrence', '2026-10-24T00:45:00.000Z', '02:30', '2026-10-25T01:30:00.000Z'],
+])('predicts and executes an exact-time delay when %s', async (_label, entered, time, expected) => {
+  const h = createEngineHarness();
+  h.clock.now = Date.parse(entered);
+  const contactId = h.contact('Exact-time fixture');
+  const done = h.tag('Delay elapsed');
+  const contact = h.tenant.op('contacts.get', { id: contactId });
+  h.clock.now = Date.parse(entered);
+  const draft = graph(
+    [
+      goal('g', [{ type: 'api', call_name: 'exact-delay' }]),
+      seq('s', [
+        { id: 'delay', type: 'delay', duration: { amount: 1, unit: 'days' }, resume_at: { time } },
+        tagStep('effect', done),
+      ]),
+    ],
+    [edge('g', 's')],
+  );
+  const settings = { time_zone: 'Europe/Rome' };
+  const simulated = await simulateAutomation({
+    graph: draft,
+    settings,
+    contact,
+    now: h.clock.now,
+    tenantTimeZone: 'UTC',
+    protectedDates: new Set(),
+    match: () => Promise.resolve(false),
+  });
+  expect(simulated.path.find(({ step_id }) => step_id === 'delay')?.at).toBe(expected);
+  expect(h.tagsOf(contactId)).toEqual([]);
+
+  const id = await h.publish(draft, settings);
+  h.clock.now = Date.parse(entered);
+  const enrolled = await h.op('automations.enroll', { id, data: { contact_id: contactId } });
+  await h.flush();
+  const readEnrollment = () => h.op('automations.enrollment', { id, enrollmentId: enrolled.id });
+  expect((await readEnrollment()).log).toContainEqual(
+    expect.objectContaining({ step_id: 'delay', kind: 'step_waiting', data: { until: expected } }),
+  );
+  await h.advance(Date.parse(expected) - h.clock.now - 1);
+  expect(h.tagsOf(contactId)).toEqual([]);
+  await h.advance(60_001);
+  await h.flush();
+  expect(h.tagsOf(contactId)).toEqual([done]);
+  const completed = await readEnrollment();
+  expect(completed.status).toBe('completed');
+  expect(
+    completed.log.filter(({ step_id, kind }) => step_id === 'effect' && kind === 'step_done'),
+  ).toHaveLength(1);
+});
 
 it.each([
   [false, '2026-10-16T07:00:00.000Z'],

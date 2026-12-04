@@ -199,6 +199,23 @@ after changing the registry.
 
 <!-- mcp:tools:end -->
 
+## Schedule a sequence step
+
+The `delay` step can resume at a specific local time after its minimum duration.
+
+```json
+{
+  "id": "prelaunch-wait",
+  "type": "delay",
+  "duration": { "amount": 1, "unit": "days" },
+  "resume_at": { "time": "18:00", "time_zone": "Europe/Rome" }
+}
+```
+
+In this example the timer waits at least 24 hours, then resumes at the first
+eligible 18:00 in Rome. Omit `time_zone` to use the contact's time zone with the
+automation or workspace fallback. Use either `resume_at` or `window` on a step.
+
 ## Security
 
 The MCP endpoint exposes workspace operations subject to the connected key's

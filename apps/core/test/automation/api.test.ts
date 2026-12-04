@@ -1,3 +1,4 @@
+import type { StepOf } from '@amable/api-types';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { app } from '../../src/app';
 import * as analyticsRuntime from '../../src/analytics/runtime';
@@ -51,6 +52,54 @@ beforeAll(async () => {
 });
 
 describe('automation REST v2', () => {
+  it('saves and publishes an exact-time delay after validating its scheduling settings', async () => {
+    const entry = goal('g', [{ type: 'api', call_name: 'exact-delay-api' }]);
+    const step: StepOf<'delay'> = {
+      id: 'timer',
+      type: 'delay',
+      duration: { amount: 1, unit: 'days' },
+    };
+    const draftWith = (timing: Pick<StepOf<'delay'>, 'window' | 'resume_at'>) =>
+      graph([entry, seq('s', [{ ...step, ...timing }])], [edge('g', 's')]);
+    const window = { start: '08:00', end: '09:00' };
+    const created = await owner.post(`${BASE}/automations`, {
+      name: 'Exact delay fixture',
+      graph: draftWith({ window }),
+    });
+    expect(created.status).toBe(201);
+    const path = `${BASE}/automations/${created.body['id']}`;
+    const save = (draft: ReturnType<typeof graph>, revision = 1) =>
+      owner.request('PUT', `${path}/draft`, { revision, graph: draft });
+
+    expect((await save(draftWith({ resume_at: { time: '25:00' } }))).status).toBe(422);
+    expect((await save(draftWith({ resume_at: { time: '18:00' }, window }))).status).toBe(422);
+    expect(
+      (await save(draftWith({ resume_at: { time: '18:00', time_zone: 'Mars/Olympus' } }))).status,
+    ).toBe(200);
+    expect((await owner.post(`${path}/validate`)).body).toMatchObject({
+      valid: false,
+      issues: [
+        expect.objectContaining({
+          code: 'invalid_time_zone',
+          path: 'nodes[1].steps[0].resume_at.time_zone',
+        }),
+      ],
+    });
+
+    const canonical = draftWith({ resume_at: { time: '18:00', time_zone: 'tenant' } });
+    expect((await save(canonical, 2)).body).toMatchObject({
+      draft_revision: 3,
+      draft_graph: canonical,
+    });
+    const published = await owner.post(`${path}/publish`, { expected_revision: 3 });
+    expect(published.status).toBe(200);
+    const version = published.body['version'] as { id: string; number: number };
+    expect((await owner.get(`${path}/versions/${version.id}`)).body).toMatchObject({
+      graph: canonical,
+      number: 1,
+    });
+  });
+
   it('rejects publication when versioned settings change after its candidate was read', async () => {
     const draft = graph(
       [

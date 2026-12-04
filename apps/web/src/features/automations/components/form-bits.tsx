@@ -168,6 +168,7 @@ export function TimeZoneSelect({
   emptyLabel,
   disabled,
   allowTenant = true,
+  ariaLabel,
 }: {
   value: string | undefined;
   onChange: (value: string | undefined) => void;
@@ -175,6 +176,7 @@ export function TimeZoneSelect({
   disabled?: boolean;
   /** Offer `tenant` (the workspace zone) as a choice. */
   allowTenant?: boolean;
+  ariaLabel?: string;
 }) {
   const listId = useId();
   const zones = useMemo(() => (allowTenant ? ['tenant', ...timeZones()] : timeZones()), [allowTenant]);
@@ -182,6 +184,7 @@ export function TimeZoneSelect({
     <>
       <Input
         list={listId}
+        aria-label={ariaLabel}
         value={value ?? ''}
         placeholder={emptyLabel}
         disabled={disabled}

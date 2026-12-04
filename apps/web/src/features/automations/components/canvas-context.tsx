@@ -10,6 +10,7 @@ export interface CanvasContextValue {
   readonly issues: ReadonlyMap<string, NodeIssues>;
   readonly updateNode: (node: GraphNode) => void;
   readonly openCounters: (nodeId: string) => void;
+  readonly openSequence: (nodeId: string) => void;
 }
 
 export const CanvasContext = createContext<CanvasContextValue | null>(null);

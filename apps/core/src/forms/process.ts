@@ -143,6 +143,17 @@ export async function processSubmission(
       });
       return { status: 'failed', contactId: null, retry: false };
     }
+    if (contactId !== null && env.ENGINE !== undefined) {
+      try {
+        await env.ENGINE.get(env.ENGINE.idFromName(tenantId)).kick(tenantId);
+      } catch (error) {
+        // The committed CRM events remain available to the engine's periodic poll.
+        console.warn(
+          '[forms] automation wake failed',
+          error instanceof Error ? error.message : String(error),
+        );
+      }
+    }
   }
 
   const done = new Set(

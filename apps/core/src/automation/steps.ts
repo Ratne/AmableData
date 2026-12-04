@@ -22,6 +22,7 @@ import type { AppActionContact } from '../apps/actions';
 import type { CrmOpInput, CrmOpName, CrmOpOutput } from '../crm/ops';
 import { CrmCallError, ScheduledOutboundHold, crmCall, type EnginePorts } from './ports';
 import {
+  delayWakeAt,
   durationMs,
   nextWindowOpening,
   nextYearly,
@@ -168,11 +169,7 @@ function waitOrDone(ctx: StepContext, until: number, message: string): StepOutco
 
 async function runDelay(ctx: StepContext, step: StepOf<'delay'>): Promise<StepOutcome> {
   if (ctx.state.until !== undefined) return waitOrDone(ctx, ctx.state.until, 'delay elapsed');
-  let until = ctx.now + durationMs(step.duration);
-  if (step.window !== undefined) {
-    until = nextWindowOpening(until, step.window, await ctx.timeZone());
-  }
-  return waitOrDone(ctx, until, 'delay elapsed');
+  return waitOrDone(ctx, await delayWakeAt(ctx.now, step, ctx.timeZone), 'delay elapsed');
 }
 
 async function runWaitUntil(ctx: StepContext, step: StepOf<'wait_until'>): Promise<StepOutcome> {

@@ -345,8 +345,14 @@ export function useStepSummary(): (step: Step) => string {
     switch (step.type) {
       case 'app_action':
         return step.app_id === '' ? '' : appLabel(step.app_id, step.action_key, 'action');
-      case 'delay':
-        return `${step.duration.amount} ${t(`auto.unit.${step.duration.unit}`)}`;
+      case 'delay': {
+        const { amount, unit } = step.duration;
+        const name = amount === 1 ? t(`auto.unit.single.${unit}`) : t(`auto.unit.${unit}`);
+        const duration = `${amount} ${name}`;
+        return step.resume_at
+          ? t('auto.step.delayAtSummary', { duration, time: step.resume_at.time })
+          : duration;
+      }
       case 'wait_until':
         return `${step.date} ${step.time}`;
       case 'field_timer':
@@ -356,7 +362,8 @@ export function useStepSummary(): (step: Step) => string {
           emailStepSubject(step) ??
           (step.template_id === undefined
             ? ''
-            : (templates.data?.find((ref) => ref.id === step.template_id)?.name ?? t('auto.step.template')))
+            : (templates.data?.find((ref) => ref.id === step.template_id)?.name ??
+              t('auto.step.template')))
         );
       case 'apply_tag':
       case 'remove_tag':

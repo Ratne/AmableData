@@ -251,13 +251,25 @@ export const STEP_TYPES = [
 ] as const;
 
 export const stepSchema = z.discriminatedUnion('type', [
-  /** Waits for a duration; with `window` the contact resumes at the next allowed slot. */
-  z.strictObject({
-    ...stepBase,
-    type: z.literal('delay'),
-    duration: durationSchema,
-    window: sendWindowSchema.optional(),
-  }),
+  /** Waits for a minimum duration, optionally following a window or an exact local time. */
+  z
+    .strictObject({
+      ...stepBase,
+      type: z.literal('delay'),
+      duration: durationSchema,
+      window: sendWindowSchema.optional(),
+      resume_at: z
+        .strictObject({ time: timeOfDaySchema, time_zone: timeZoneRefSchema.optional() })
+        .optional()
+        .describe(
+          'Resume at the first occurrence of this local time at or after the minimum duration. Incompatible with window.',
+        ),
+    })
+    .refine(({ resume_at, window }) => resume_at === undefined || window === undefined, {
+      path: ['resume_at'],
+      message: 'resume_at and window cannot be combined',
+    })
+    .meta({ not: { required: ['resume_at', 'window'] } }),
   /** Waits until a calendar date and time (immediately when already past). */
   z.strictObject({
     ...stepBase,

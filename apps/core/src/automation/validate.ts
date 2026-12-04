@@ -301,6 +301,9 @@ function validateStep(
   context: ValidationContext,
 ): void {
   switch (step.type) {
+    case 'delay':
+      checkZone(step.resume_at?.time_zone, `${path}.resume_at.time_zone`, add, nodeId);
+      return;
     case 'wait_until':
       if (parseDate(step.date) === null)
         add('error', 'invalid_date', 'invalid date', `${path}.date`, nodeId);

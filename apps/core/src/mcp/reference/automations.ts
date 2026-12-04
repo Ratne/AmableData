@@ -195,8 +195,11 @@ interface StepEntry<T extends Step> extends Entry<T> {
 
 export const automationSteps = {
   delay: {
-    purpose: 'Wait for a duration, optionally moving the wake-up into a send window.',
-    gotchas: ['The window uses the contact time zone, with tenant fallback.'],
+    purpose: 'Wait, then optionally resume within a window or at an exact local time.',
+    gotchas: [
+      'Use window or resume_at, never both. Timers default to the contact time zone with the automation or tenant fallback.',
+      'For example, resume_at: { time: "18:00" } finds the first 18:00 at or after the minimum delay. It skips nonexistent times and can use the second occurrence of a repeated time.',
+    ],
     ids_from: [],
     example: { type: 'delay', id: 'step-delay', duration: { amount: 1, unit: 'days' } },
     retry: 'Stores the wake-up time on the position.',

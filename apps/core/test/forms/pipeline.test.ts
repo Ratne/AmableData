@@ -1,6 +1,7 @@
 import { createStaticTurnstile, verifyWebhook, WEBHOOK_SIGNATURE_HEADER } from '@amable/auth';
 import type { PublicFormConfig, SubmitPayloadInput } from '@amable/forms';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AutomationEngine } from '../../src/automation/engine';
 import { clearServiceAccountTokens, GOOGLE_TOKEN_URL } from '../../src/forms/connectors/google-service-account';
 import { decryptSubmission, encryptSecret } from '../../src/forms/crypto';
 import { formsGatewayHandlers } from '../../src/forms/gateway';
@@ -8,6 +9,7 @@ import { processSubmission } from '../../src/forms/process';
 import { consumeFormSubmissions } from '../../src/forms/queue';
 import { overrideFormsRuntime } from '../../src/forms/runtime';
 import { GatewayError } from '../../src/public/context';
+import { doc, edge, fakeEngineNamespace, goal, graph, seq } from '../automation/helpers';
 import type { TestTenant } from '../crm/helpers';
 import { createHarness, seedTenant, type Harness } from '../helpers/harness';
 import {
@@ -96,6 +98,76 @@ beforeEach(async () => {
 afterEach(() => overrideFormsRuntime(null));
 
 describe('public submit', () => {
+  it.each([true, false])(
+    'queues the first email after a tagged form (engine reachable: %s)',
+    async (reachable) => {
+      const tag = db.op('tags.create', { name: 'PDF opt-in' });
+      db.op('forms.update', {
+        id: formId,
+        data: { definition: leadDefinition({ crm: { tag_ids: [tag.id] } }) },
+      });
+      const capture = vi.fn<(engine: AutomationEngine) => void>();
+      h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock, capture);
+      h.env.ENGINE.get(h.env.ENGINE.idFromName(TENANT.id));
+      const engine = capture.mock.calls[0]?.[0];
+      if (engine === undefined) throw new Error('test engine missing');
+      const owner = { userId: 'owner' };
+      const { id } = engine.createAutomation(owner, {
+        name: 'PDF delivery',
+        graph: graph(
+          [
+            goal('optin', [{ type: 'tag_applied', tag_ids: [tag.id] }]),
+            seq('delivery', [
+              { id: 'pdf-email', type: 'send_email', subject: 'Your PDF', body: doc },
+            ]),
+          ],
+          [edge('optin', 'delivery')],
+        ),
+      });
+      engine.publish(owner, { id });
+      // Let the publish-time poll set its next run five minutes away.
+      await engine.runDue();
+      const failedKick = reachable
+        ? null
+        : vi.spyOn(engine, 'kick').mockRejectedValueOnce(new Error('Engine RPC unavailable'));
+
+      const send = vi.fn<(body: unknown) => Promise<void>>().mockResolvedValue();
+      h.env.FORM_SUBMISSIONS = { send } as unknown as Queue<unknown>;
+      const form = await submit({ first_name: 'Ada', email: 'ada@example.com' });
+      const message = { body: send.mock.calls[0]?.[0], attempts: 1, ack: vi.fn(), retry: vi.fn() };
+      const batch = { messages: [message] } as unknown as MessageBatch<unknown>;
+      await consumeFormSubmissions(batch, h.env);
+      expect(message.ack).toHaveBeenCalledOnce();
+      expect(message.retry).not.toHaveBeenCalled();
+      expect(submissionRow(form.submission_id)?.status).toBe('processed');
+
+      await engine.runDue();
+      const enrollments = () => engine.listEnrollments({ id, query: { limit: 10 } }).data;
+      if (failedKick !== null) {
+        expect(failedKick).toHaveBeenCalledOnce();
+        expect(enrollments()).toEqual([]);
+        h.clock.advance(5 * 60_000);
+        await engine.runDue();
+      }
+
+      const [enrollment] = enrollments();
+      expect(enrollments()).toHaveLength(1);
+      if (enrollment === undefined) throw new Error('form did not enter the automation');
+      expect(enrollment.contact_id).toBe(submissionRow(form.submission_id)?.contact_id);
+      expect(engine.getEnrollment({ id, enrollmentId: enrollment.id }).log).toContainEqual(
+        expect.objectContaining({
+          kind: 'step_done',
+          step_id: 'pdf-email',
+          message: 'email queued',
+        }),
+      );
+
+      await consumeFormSubmissions(batch, h.env);
+      await engine.runDue();
+      expect(enrollments()).toHaveLength(1);
+    },
+  );
+
   it('stores only ciphertext bound to tenant and submission, then processes it inline', async () => {
     const { submission_id: id } = await submit({
       first_name: 'Ada',

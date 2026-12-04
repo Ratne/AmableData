@@ -86,7 +86,7 @@ import {
   type TokenRow,
   type TokenStatus,
 } from './store';
-import { automationTimeZone, isValidTimeZone } from './time';
+import { automationTimeZone, isValidTimeZone, usesContactTimeZone } from './time';
 import { validateGraph, type AppActionCatalog, type EsignTemplateCatalog } from './validate';
 import {
   ANNIVERSARY_LOOKUP_CONCURRENCY,
@@ -120,13 +120,13 @@ function needsOutboundGeneration(step: Step, state: StepState): boolean {
   if (step.type === 'end' || step.type === 'remove_from_sequence') return false;
   if (!TIMER_STEPS.has(step.type)) return true;
   if (state.until !== undefined) return false;
-  if (step.type === 'delay') return step.window !== undefined;
-  if (step.type === 'wait_until') {
+  if (step.type === 'delay') {
     return (
-      step.time_zone !== 'tenant' &&
-      (step.time_zone === undefined || !isValidTimeZone(step.time_zone))
+      step.window !== undefined ||
+      (step.resume_at !== undefined && usesContactTimeZone(step.resume_at.time_zone))
     );
   }
+  if (step.type === 'wait_until') return usesContactTimeZone(step.time_zone);
   return true;
 }
 

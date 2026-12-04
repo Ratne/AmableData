@@ -14,6 +14,8 @@ import { DEFAULT_WINDOW, type FormProps } from './shared';
 
 export function DelayForm({ step, onChange, disabled }: FormProps<'delay'>) {
   const { t } = useI18n();
+  const mode =
+    step.resume_at !== undefined ? 'time' : step.window !== undefined ? 'window' : 'duration';
   return (
     <div className="grid gap-3">
       <DurationInput
@@ -21,15 +23,54 @@ export function DelayForm({ step, onChange, disabled }: FormProps<'delay'>) {
         disabled={disabled}
         onChange={(duration) => onChange({ ...step, duration })}
       />
-      <SwitchRow
-        label={t('auto.step.window')}
-        checked={step.window !== undefined}
-        disabled={disabled}
-        onChange={(on) =>
-          onChange(clean({ ...step, window: on ? { ...DEFAULT_WINDOW } : undefined }))
-        }
-      />
-      {step.window ? (
+      <Field label={t('auto.step.resumeMode')}>
+        <ChoiceSelect
+          value={mode}
+          allowEmpty={false}
+          disabled={disabled}
+          ariaLabel={t('auto.step.resumeMode')}
+          choices={[
+            { value: 'duration', label: t('auto.step.afterDelay') },
+            { value: 'window', label: t('auto.step.window') },
+            { value: 'time', label: t('auto.step.resumeAt') },
+          ]}
+          onChange={(value) =>
+            onChange(
+              clean({
+                ...step,
+                window: value === 'window' ? { ...DEFAULT_WINDOW } : undefined,
+                resume_at: value === 'time' ? { time: '09:00' } : undefined,
+              }),
+            )
+          }
+        />
+      </Field>
+      {step.resume_at ? (
+        <div className="grid gap-3">
+          <Field label={t('auto.step.time')}>
+            <TimeInput
+              value={step.resume_at.time}
+              ariaLabel={t('auto.step.time')}
+              disabled={disabled}
+              onChange={(time) =>
+                step.resume_at && onChange({ ...step, resume_at: { ...step.resume_at, time } })
+              }
+            />
+          </Field>
+          <Field label={t('auto.step.timeZone')}>
+            <TimeZoneSelect
+              value={step.resume_at.time_zone}
+              emptyLabel={t('auto.step.contactZone')}
+              ariaLabel={t('auto.step.timeZone')}
+              disabled={disabled}
+              onChange={(time_zone) =>
+                step.resume_at &&
+                onChange({ ...step, resume_at: clean({ ...step.resume_at, time_zone }) })
+              }
+            />
+          </Field>
+        </div>
+      ) : step.window ? (
         <SendWindowEditor
           value={step.window}
           disabled={disabled}

@@ -1,4 +1,4 @@
-import type { Duration, SendWindow } from '@amable/api-types';
+import type { Duration, SendWindow, StepOf } from '@amable/api-types';
 
 /**
  * Time-zone arithmetic on top of Intl (no tz database shipped): wall-clock
@@ -46,6 +46,10 @@ export function isValidTimeZone(timeZone: string): boolean {
   } catch {
     return false;
   }
+}
+
+export function usesContactTimeZone(explicit?: string): boolean {
+  return explicit !== 'tenant' && (explicit === undefined || !isValidTimeZone(explicit));
 }
 
 export async function automationTimeZone(
@@ -139,6 +143,40 @@ export function formatDate(date: { year: number; month: number; day: number }): 
 function minutesOfDay(value: string): number {
   const [h, m] = parseTimeOfDay(value);
   return h * 60 + m;
+}
+
+export async function delayWakeAt(
+  now: number,
+  step: StepOf<'delay'>,
+  timeZone: (explicit?: string) => Promise<string>,
+): Promise<number> {
+  const earliest = now + durationMs(step.duration);
+  if (step.resume_at !== undefined) {
+    return nextDailyTime(earliest, step.resume_at.time, await timeZone(step.resume_at.time_zone));
+  }
+  if (step.window !== undefined) return nextWindowOpening(earliest, step.window, await timeZone());
+  return earliest;
+}
+
+/** Find the first real occurrence of a local time across skipped and repeated clock hours. */
+function nextDailyTime(earliest: number, time: string, timeZone: string): number {
+  const [hour, minute] = parseTimeOfDay(time);
+  const { year, month, day } = wallClock(earliest, timeZone);
+  const today = Date.UTC(year, month - 1, day, hour, minute);
+  let next = Infinity;
+  // A backward offset change can repeat part of yesterday. A forward jump can skip a whole date.
+  for (let days = -1; days <= 2; days += 1) {
+    const local = today + days * DAY;
+    for (const sample of [local - DAY, local + DAY]) {
+      const offset = offsetMs(sample, timeZone);
+      const instant = local - offset;
+      if (instant >= earliest && instant < next && offsetMs(instant, timeZone) === offset) {
+        next = instant;
+      }
+    }
+  }
+  if (!Number.isFinite(next)) throw new Error('No occurrence of the requested local time');
+  return next;
 }
 
 /**

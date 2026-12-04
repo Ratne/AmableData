@@ -36,7 +36,8 @@ automatically when the workers boot, so upgrading is just a deploy.
   searches as segments.
 - **Automations:** a visual canvas builder with goals (tag applied, form submitted,
   product purchased, email opened or clicked, lead score, …), sequences, timers,
-  decisions, HTTP requests and per-node reports.
+  decisions, HTTP requests and per-node reports. Open a sequence to arrange its
+  steps visually or set a minimum delay followed by a specific local time.
 - **Email marketing:** templates with a block editor and Liquid personalization,
   broadcasts with time-zone delivery and throttling, open and click tracking, one-click
   unsubscribe, suppressions, warm-up, bounce and complaint handling.

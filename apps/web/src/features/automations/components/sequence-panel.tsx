@@ -1,63 +1,125 @@
-import type { SequenceNode, Step, StepType } from '@amable/api-types';
-import { cn } from '@amable/ui';
+import type { NodeStats, SequenceNode, Step, StepType } from '@amable/api-types';
 import { Button } from '@amable/ui/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@amable/ui/ui/dropdown-menu';
+import { Dialog, DialogContent, DialogTitle } from '@amable/ui/ui/dialog';
 import { Input } from '@amable/ui/ui/input';
-import { ArrowDown, ArrowUp, Copy, Plus, Trash2 } from 'lucide-react';
-import { Fragment, useState } from 'react';
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  pointerWithin,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from '@dnd-kit/core';
+import { ArrowDown, ArrowUp, Copy, Trash2, X } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { clean } from '../lib/clean';
-import { defaultStep, STEP_GROUPS } from '../lib/defaults';
+import { defaultStep } from '../lib/defaults';
 import { uniqueId } from '../lib/ids';
 import type { CanvasIssue } from '../lib/issues';
+import { moveStepToSlot } from '../lib/sequence-order';
 import { Field, SwitchRow } from './form-bits';
 import { IssueList } from './issue-list';
 import { StepIcon } from './node-icons';
+import { SequenceCanvas, SequenceDragPreview, stepName } from './sequence-canvas';
+import { SequenceStepPicker, type SequenceDrag } from './sequence-step-picker';
 import { StepForm, useStepSummary, type StepFormContext } from './step-forms';
 
-function AddStepMenu({ onAdd, label }: { onAdd: (type: StepType) => void; label: string }) {
+const MAX_STEPS = 100;
+const DESKTOP = '(min-width: 64rem)';
+const EMPTY_ISSUES: readonly CanvasIssue[] = [];
+
+function subscribeDesktop(notify: () => void): () => void {
+  const media = window.matchMedia(DESKTOP);
+  media.addEventListener('change', notify);
+  return () => media.removeEventListener('change', notify);
+}
+
+function isDesktop(): boolean {
+  return window.matchMedia(DESKTOP).matches;
+}
+
+function StepInspector({
+  step,
+  desktop,
+  onClose,
+  restoreFocus,
+  children,
+}: {
+  step: Step;
+  desktop: boolean;
+  onClose: () => void;
+  restoreFocus: () => void;
+  children: ReactNode;
+}) {
   const { t } = useI18n();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const heading = (
+    <>
+      <StepIcon type={step.type} className="size-4 shrink-0 text-muted-foreground" />
+      <span className="min-w-0 flex-1 truncate">{stepName(step, t)}</span>
+    </>
+  );
+  const close = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-11"
+      aria-label={t('auto.close')}
+      ref={closeRef}
+      onClick={onClose}
+    >
+      <X aria-hidden className="size-4" />
+    </Button>
+  );
+  if (desktop) {
+    return (
+      <aside
+        className="flex w-72 min-w-0 shrink-0 flex-col border-l bg-background xl:w-80"
+        aria-label={stepName(step, t)}
+        data-testid="sequence-inspector"
+      >
+        <div className="flex items-center gap-2 border-b px-3 py-1">
+          <h2 className="flex min-w-0 flex-1 items-center gap-2 text-sm font-semibold">
+            {heading}
+          </h2>
+          {close}
+        </div>
+        <div className="min-h-0 overflow-auto p-3">{children}</div>
+      </aside>
+    );
+  }
   return (
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="outline" size="sm" className="h-7">
-          <Plus className="size-3.5" aria-hidden /> {label}
-        </Button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-[70vh] w-60 overflow-auto">
-        {STEP_GROUPS.map((group, index) => (
-          <Fragment key={group.id}>
-            {index > 0 ? <DropdownMenuSeparator /> : null}
-            <DropdownMenuLabel className="text-xs text-muted-foreground">
-              {t(`auto.stepGroup.${group.id}`)}
-            </DropdownMenuLabel>
-            <DropdownMenuGroup>
-              {group.types.map((type) => (
-                <DropdownMenuItem key={type} onSelect={() => onAdd(type)}>
-                  <StepIcon type={type} className="size-3.5" />
-                  {t(`auto.step.${type}`)}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuGroup>
-          </Fragment>
-        ))}
-      </DropdownMenuContent>
-    </DropdownMenu>
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        showCloseButton={false}
+        aria-describedby={undefined}
+        className="top-auto bottom-0 max-h-[85dvh] max-w-full translate-y-0 grid-rows-[auto_minmax(0,1fr)] gap-0 overflow-hidden rounded-b-none p-0 sm:max-w-lg"
+        data-testid="sequence-inspector"
+        onOpenAutoFocus={(event) => {
+          event.preventDefault();
+          closeRef.current?.focus();
+        }}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          restoreFocus();
+        }}
+      >
+        <div className="flex items-center gap-2 border-b px-4 py-1">
+          <DialogTitle className="flex min-w-0 flex-1 items-center gap-2 text-sm">
+            {heading}
+          </DialogTitle>
+          {close}
+        </div>
+        <div className="min-h-0 overflow-auto p-4">{children}</div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
-/**
- * Step list editor of a sequence: add (grouped menu), reorder, duplicate,
- * delete, and the configuration form of the selected step.
- */
+/** Full-width editor for the ordered steps of a single sequence. */
 export function SequencePanel({
   node,
   onChange,
@@ -68,9 +130,10 @@ export function SequencePanel({
   stepIssues,
   selectedStepId,
   onSelectStep,
+  stats,
 }: {
   node: SequenceNode;
-  onChange: (node: SequenceNode) => void;
+  onChange: (node: SequenceNode, structural?: boolean) => void;
   disabled: boolean;
   ctx: StepFormContext;
   takenIds: ReadonlySet<string>;
@@ -78,197 +141,284 @@ export function SequencePanel({
   stepIssues: ReadonlyMap<string, readonly CanvasIssue[]>;
   selectedStepId: string | null;
   onSelectStep: (stepId: string | null) => void;
+  stats?: ReadonlyMap<string, NodeStats>;
 }) {
   const { t } = useI18n();
   const summary = useStepSummary();
-  const [localTaken] = useState(() => new Set<string>());
+  const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, () => false);
+  const localTaken = useRef(new Set<string>());
+  const surface = useRef<HTMLDivElement>(null);
+  const insertOpener = useRef<HTMLButtonElement>(null);
+  const pickedStep = useRef(false);
+  const [insertSlot, setInsertSlot] = useState<number | null>(null);
+  const [dragging, setDragging] = useState<SequenceDrag | null>(null);
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }));
+  const canAdd = !disabled && node.steps.length < MAX_STEPS;
+  const selectedIndex = node.steps.findIndex((step) => step.id === selectedStepId);
+  const selected = node.steps[selectedIndex];
+  const draggedStep =
+    dragging?.kind === 'step' ? node.steps.find(({ id }) => id === dragging.stepId) : undefined;
+
+  useEffect(() => {
+    if (disabled) {
+      setInsertSlot(null);
+      setDragging(null);
+    }
+  }, [disabled]);
+
+  useEffect(() => {
+    if (dragging === null) return;
+    const cancelShortcut = (event: KeyboardEvent) => {
+      // dnd-kit still handles Escape. The editor shortcut ignores the same key.
+      if (event.key === 'Escape') event.preventDefault();
+    };
+    window.addEventListener('keydown', cancelShortcut, true);
+    return () => window.removeEventListener('keydown', cancelShortcut, true);
+  }, [dragging]);
+
   const freshId = () => {
-    const id = uniqueId('st', new Set([...takenIds, ...localTaken]));
-    localTaken.add(id);
+    const id = uniqueId('st', new Set([...takenIds, ...localTaken.current]));
+    localTaken.current.add(id);
     return id;
   };
-  const setSteps = (steps: Step[]) => onChange({ ...node, steps });
-  const selected = node.steps.find((s) => s.id === selectedStepId) ?? null;
-  const nodeLevel = issues.filter((issue) => issue.stepId === null);
 
-  const add = (type: StepType, at = node.steps.length) => {
-    const step = defaultStep(type, freshId());
+  const setSteps = (steps: Step[], structural = false) => {
+    if (!disabled) onChange({ ...node, steps }, structural);
+  };
+
+  const insert = (step: Step, slot: number) => {
     const steps = [...node.steps];
-    steps.splice(at, 0, step);
-    setSteps(steps);
+    steps.splice(slot, 0, step);
+    setSteps(steps, true);
     onSelectStep(step.id);
   };
-  const move = (index: number, delta: -1 | 1) => {
-    const target = index + delta;
-    if (target < 0 || target >= node.steps.length) return;
-    const steps = [...node.steps];
-    const [moved] = steps.splice(index, 1);
-    if (moved) steps.splice(target, 0, moved);
-    setSteps(steps);
+
+  const add = (type: StepType, slot: number) => {
+    if (!canAdd || slot < 0 || slot > node.steps.length) return;
+    insert(defaultStep(type, freshId()), slot);
   };
 
+  const move = (stepId: string, slot: number) => {
+    const steps = moveStepToSlot(node.steps, stepId, slot);
+    if (steps !== node.steps) setSteps(steps, true);
+  };
+
+  const updateStep = (next: Step) =>
+    setSteps(node.steps.map((step) => (step.id === next.id ? next : step)));
+
+  const endDrag = ({ active, over }: DragEndEvent) => {
+    setDragging(null);
+    if (disabled || over === null || typeof over.id !== 'number') return;
+    const source = active.data.current as SequenceDrag | undefined;
+    if (source?.kind === 'new') add(source.type, over.id);
+    if (source?.kind === 'step') move(source.stepId, over.id);
+  };
+
+  const openPicker = (slot: number, opener: HTMLButtonElement) => {
+    insertOpener.current = opener;
+    pickedStep.current = false;
+    setInsertSlot(slot);
+  };
+
+  const nameInput = !disabled ? (
+    <Field label={t('auto.seq.label')}>
+      <Input
+        aria-label={t('auto.seq.label')}
+        value={node.label ?? ''}
+        maxLength={200}
+        onChange={(event) => onChange(clean({ ...node, label: event.target.value || undefined }))}
+      />
+    </Field>
+  ) : null;
+
   return (
-    <div className="grid gap-4">
-      <IssueList issues={nodeLevel} />
-      <Field label={t('auto.seq.label')}>
-        <Input
-          value={node.label ?? ''}
-          disabled={disabled}
-          className="h-8"
-          onChange={(e) => onChange(clean({ ...node, label: e.target.value || undefined }))}
-        />
-      </Field>
-      <div className="grid gap-1.5">
-        <p className="text-xs font-medium text-muted-foreground">{t('auto.seq.steps')}</p>
-        {node.steps.length === 0 ? (
-          <p className="rounded-md border border-dashed p-3 text-xs text-muted-foreground">
-            {t('auto.seq.empty')}
-          </p>
+    <DndContext
+      sensors={sensors}
+      collisionDetection={pointerWithin}
+      onDragStart={({ active }) => setDragging((active.data.current as SequenceDrag) ?? null)}
+      onDragEnd={endDrag}
+      onDragCancel={() => setDragging(null)}
+    >
+      <div
+        ref={surface}
+        className="flex min-h-0 min-w-0 flex-1 flex-col lg:flex-row"
+        data-testid="sequence-editor"
+      >
+        {!disabled && desktop ? (
+          <aside
+            className="flex w-48 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-background p-3 xl:w-52"
+            aria-label={t('auto.seq.steps')}
+            data-testid="sequence-palette"
+          >
+            {nameInput}
+            <SequenceStepPicker
+              draggable
+              disabled={!canAdd}
+              onAdd={(type) => add(type, node.steps.length)}
+            />
+          </aside>
         ) : null}
-        <ol className="grid gap-1" data-testid="step-list">
-          {node.steps.map((step, index) => {
-            const problems = stepIssues.get(step.id) ?? [];
-            return (
-              <li key={step.id}>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onSelectStep(step.id === selectedStepId ? null : step.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') onSelectStep(step.id);
-                  }}
-                  className={cn(
-                    'group flex items-center gap-2 rounded-md border px-2 py-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    step.id === selectedStepId
-                      ? 'border-primary bg-primary/5'
-                      : 'bg-card hover:bg-muted/50',
-                    problems.some((p) => p.severity === 'error') && 'border-destructive/60',
-                  )}
-                  data-testid="step-row"
-                >
-                  <span className="w-4 text-right text-[11px] text-muted-foreground tabular-nums">
-                    {index + 1}
-                  </span>
-                  <StepIcon type={step.type} className="size-3.5 shrink-0 text-muted-foreground" />
-                  <span className="min-w-0 flex-1 truncate">
-                    {step.label ?? t(`auto.step.${step.type}`)}
-                    <span className="ml-1.5 text-xs text-muted-foreground">{summary(step)}</span>
-                  </span>
-                  {!disabled ? (
-                    <span className="flex opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        aria-label={t('auto.seq.moveUp')}
-                        disabled={index === 0}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          move(index, -1);
-                        }}
-                      >
-                        <ArrowUp className="size-3" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        aria-label={t('auto.seq.moveDown')}
-                        disabled={index === node.steps.length - 1}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          move(index, 1);
-                        }}
-                      >
-                        <ArrowDown className="size-3" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6"
-                        aria-label={t('auto.duplicate')}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          const copy = { ...step, id: freshId() };
-                          const steps = [...node.steps];
-                          steps.splice(index + 1, 0, copy);
-                          setSteps(steps);
-                        }}
-                      >
-                        <Copy className="size-3" aria-hidden />
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="size-6 text-destructive"
-                        aria-label={t('auto.delete')}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSteps(node.steps.filter((s) => s.id !== step.id));
-                          if (selectedStepId === step.id) onSelectStep(null);
-                        }}
-                      >
-                        <Trash2 className="size-3" aria-hidden />
-                      </Button>
-                    </span>
-                  ) : null}
-                </div>
-                {step.id === selectedStepId && selected ? (
-                  <div
-                    className="mt-1 mb-2 grid gap-3 rounded-md border bg-muted/20 p-2.5"
-                    data-testid="step-form"
+        {!desktop && nameInput ? <div className="border-b p-3">{nameInput}</div> : null}
+        <SequenceCanvas
+          steps={node.steps}
+          disabled={disabled}
+          canAdd={canAdd}
+          desktop={desktop}
+          dragging={dragging}
+          issues={issues.filter((issue) => issue.stepId === null)}
+          stepIssues={stepIssues}
+          selectedStepId={selectedStepId}
+          onSelectStep={onSelectStep}
+          onPick={openPicker}
+          summary={summary}
+          stats={stats}
+        />
+        {selected ? (
+          <StepInspector
+            key={selected.id}
+            step={selected}
+            desktop={desktop}
+            onClose={() => onSelectStep(null)}
+            restoreFocus={() => {
+              const editor = surface.current;
+              if (!editor) return;
+              const same = editor.querySelector<HTMLButtonElement>(
+                `[data-step-id="${CSS.escape(selected.id)}"]`,
+              );
+              const steps = editor.querySelectorAll<HTMLButtonElement>('[data-step-id]');
+              const nearest = steps[Math.min(selectedIndex, steps.length - 1)];
+              const addFirst = editor.querySelector<HTMLButtonElement>(
+                '[data-slot-index="0"] button',
+              );
+              (same ?? nearest ?? addFirst)?.focus();
+            }}
+          >
+            <div
+              className="grid gap-3 [&_.grid:not([class*=grid-cols])]:grid-cols-[minmax(0,1fr)]"
+              data-testid="step-form"
+            >
+              <IssueList issues={stepIssues.get(selected.id) ?? EMPTY_ISSUES} />
+              <StepForm step={selected} disabled={disabled} ctx={ctx} onChange={updateStep} />
+              <Field label={t('auto.seq.stepLabel')}>
+                <Input
+                  aria-label={t('auto.seq.stepLabel')}
+                  value={selected.label ?? ''}
+                  disabled={disabled}
+                  maxLength={200}
+                  onChange={(event) =>
+                    updateStep(clean({ ...selected, label: event.target.value || undefined }))
+                  }
+                />
+              </Field>
+              {selected.type !== 'end' ? (
+                <SwitchRow
+                  label={t('auto.seq.continueOnError')}
+                  checked={selected.continue_on_error === true}
+                  disabled={disabled}
+                  onChange={(on) =>
+                    updateStep(clean({ ...selected, continue_on_error: on || undefined }))
+                  }
+                />
+              ) : null}
+              {!disabled ? (
+                <div className="flex flex-wrap gap-1 border-t pt-2">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={selectedIndex === 0}
+                    onClick={() => move(selected.id, selectedIndex - 1)}
                   >
-                    <IssueList issues={problems} />
-                    <StepForm
-                      step={selected}
-                      disabled={disabled}
-                      ctx={ctx}
-                      onChange={(next) =>
-                        setSteps(node.steps.map((s) => (s.id === next.id ? next : s)))
-                      }
-                    />
-                    <Field label={t('auto.seq.stepLabel')}>
-                      <Input
-                        value={selected.label ?? ''}
-                        disabled={disabled}
-                        className="h-8"
-                        onChange={(e) =>
-                          setSteps(
-                            node.steps.map((s) =>
-                              s.id === selected.id
-                                ? clean({ ...s, label: e.target.value || undefined })
-                                : s,
-                            ),
-                          )
-                        }
-                      />
-                    </Field>
-                    {selected.type !== 'end' ? (
-                      <SwitchRow
-                        label={t('auto.seq.continueOnError')}
-                        checked={selected.continue_on_error === true}
-                        disabled={disabled}
-                        onChange={(on) =>
-                          setSteps(
-                            node.steps.map((s) =>
-                              s.id === selected.id
-                                ? clean({ ...s, continue_on_error: on || undefined })
-                                : s,
-                            ),
-                          )
-                        }
-                      />
-                    ) : null}
-                  </div>
-                ) : null}
-              </li>
-            );
-          })}
-        </ol>
-        {!disabled ? (
-          <AddStepMenu label={t('auto.seq.addStep')} onAdd={(type) => add(type)} />
+                    <ArrowUp aria-hidden /> {t('auto.seq.moveBefore')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={selectedIndex === node.steps.length - 1}
+                    onClick={() => move(selected.id, selectedIndex + 2)}
+                  >
+                    <ArrowDown aria-hidden /> {t('auto.seq.moveAfter')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11"
+                    disabled={!canAdd}
+                    onClick={() => insert({ ...selected, id: freshId() }, selectedIndex + 1)}
+                  >
+                    <Copy aria-hidden /> {t('auto.duplicate')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="min-h-11 text-destructive"
+                    onClick={() => {
+                      setSteps(
+                        node.steps.filter((step) => step.id !== selected.id),
+                        true,
+                      );
+                      onSelectStep(null);
+                    }}
+                  >
+                    <Trash2 aria-hidden /> {t('auto.delete')}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </StepInspector>
         ) : null}
       </div>
-    </div>
+      <DragOverlay dropAnimation={null}>
+        {dragging?.kind === 'new' ? (
+          <SequenceDragPreview type={dragging.type} label={t(`auto.step.${dragging.type}`)} />
+        ) : draggedStep ? (
+          <SequenceDragPreview type={draggedStep.type} label={stepName(draggedStep, t)} />
+        ) : null}
+      </DragOverlay>
+      <Dialog
+        open={insertSlot !== null && canAdd}
+        onOpenChange={(open) => {
+          if (!open) setInsertSlot(null);
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="max-h-[85dvh] gap-3 overflow-auto"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            if (desktop || !pickedStep.current) insertOpener.current?.focus();
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <DialogTitle>{t('auto.seq.addStep')}</DialogTitle>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-11"
+              aria-label={t('auto.close')}
+              onClick={() => setInsertSlot(null)}
+            >
+              <X className="size-4" aria-hidden />
+            </Button>
+          </div>
+          <SequenceStepPicker
+            disabled={!canAdd}
+            onAdd={(type) => {
+              if (insertSlot === null) return;
+              pickedStep.current = true;
+              add(type, insertSlot);
+              setInsertSlot(null);
+            }}
+          />
+        </DialogContent>
+      </Dialog>
+    </DndContext>
   );
 }

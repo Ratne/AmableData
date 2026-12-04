@@ -14,13 +14,14 @@ import { invalid } from '../crm/errors';
 import { automationEffects } from './effects';
 import { compileGraph, edgesFrom } from './graph';
 import {
-  durationMs,
   automationTimeZone,
-  isValidTimeZone,
+  delayWakeAt,
+  durationMs,
   nextWindowOpening,
   nextYearly,
   parseDate,
   parseTimeOfDay,
+  usesContactTimeZone,
   zonedToUtc,
 } from './time';
 
@@ -69,10 +70,8 @@ async function simulationStepTime(
   const zone = (ref?: string) =>
     automationTimeZone(ref, settings.time_zone ?? tenantTimeZone, () => contact.time_zone);
   switch (step.type) {
-    case 'delay': {
-      const due = at + durationMs(step.duration);
-      return step.window === undefined ? due : nextWindowOpening(due, step.window, await zone());
-    }
+    case 'delay':
+      return delayWakeAt(at, step, zone);
     case 'wait_until': {
       const date = parseDate(step.date);
       if (date === null) return 'missing_date';
@@ -145,13 +144,15 @@ function projectContact(
 }
 
 function usesContactZone(step: Step, settings: AutomationSettings): boolean {
-  if (step.type === 'delay') return step.window !== undefined;
+  if (step.type === 'delay') {
+    return (
+      step.window !== undefined ||
+      (step.resume_at !== undefined && usesContactTimeZone(step.resume_at.time_zone))
+    );
+  }
   if (step.type === 'send_email') return (step.window ?? settings.send_window) !== undefined;
   if (step.type === 'wait_until' || step.type === 'field_timer') {
-    return (
-      step.time_zone === undefined ||
-      (step.time_zone !== 'tenant' && !isValidTimeZone(step.time_zone))
-    );
+    return usesContactTimeZone(step.time_zone);
   }
   return false;
 }

@@ -1444,6 +1444,54 @@ describe('reporting drill-down', () => {
 });
 
 describe('workspace scheduled outbound hold', () => {
+  it.each([undefined, 'UTC'])(
+    'pauses exact-time delay scheduling only when it needs a contact zone (%s)',
+    async (time_zone) => {
+      const h = createEngineHarness();
+      const contactId = h.contact();
+      const id = await h.publish(
+        graph(
+          [
+            goal('g', [{ type: 'api', call_name: 'exact-delay-hold' }]),
+            seq('s', [
+              {
+                id: 'timer',
+                type: 'delay',
+                duration: { amount: 1, unit: 'hours' },
+                resume_at: { time: '18:00', ...(time_zone === undefined ? {} : { time_zone }) },
+              },
+            ]),
+          ],
+          [edge('g', 's')],
+        ),
+      );
+      const enrolled = await h.op('automations.enroll', { id, data: { contact_id: contactId } });
+      h.holdOutbound();
+      const reads: string[] = [];
+      h.onCrmCall((op) => {
+        if (op === 'contacts.get') reads.push(op);
+      });
+      await h.flush();
+      const position = async () =>
+        (await h.op('automations.enrollment', { id, enrollmentId: enrolled.id })).positions[0];
+      const due = '2026-10-15T18:00:00.000Z';
+      expect(reads).toEqual([]);
+      if (time_zone === undefined) {
+        const deferred = (await position())?.due_at;
+        expect(Date.parse(deferred ?? '')).toBeGreaterThan(h.clock.now);
+        expect(Date.parse(deferred ?? '')).toBeLessThan(Date.parse(due));
+        h.approveOutbound();
+        await h.advance(Date.parse(deferred ?? '') - h.clock.now);
+        expect(reads).toEqual(['contacts.get']);
+      }
+      expect(await position()).toMatchObject({
+        step_id: 'timer',
+        status: 'scheduled',
+        due_at: due,
+      });
+    },
+  );
+
   it('lets an independent delay run, parks the next step and resumes it once', async () => {
     const h = createEngineHarness();
     const go = h.tag('Go');
