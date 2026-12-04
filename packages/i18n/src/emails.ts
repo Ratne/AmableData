@@ -4,7 +4,7 @@ import type { Locale } from './locale';
 export { escapeHtml } from './email-layout';
 
 /**
- * System (transactional) email templates in English and Italian.
+ * System (transactional) email templates in every supported language.
  *
  * Every template yields subject + HTML + plain text. Variables are HTML-escaped
  * in the HTML part; the layout is the shared one of `email-layout.ts`.
@@ -16,7 +16,7 @@ export interface SystemEmailVars {
   password_reset: { url: string };
   password_changed: Record<string, never>;
   new_device: { device: string; location: string; time: string };
-  mfa_changed: { method: string };
+  mfa_changed: { method: 'recovery_codes' | 'email' | 'totp' };
   mfa_reset_scheduled: { until: string; cancelUrl: string };
   mfa_reset_cancelled: Record<string, never>;
   mfa_reset_done: Record<string, never>;
@@ -53,6 +53,14 @@ type Templates = { [K in SystemEmailKind]: TemplateCopy };
 
 const securityFooterEn = 'If this was not you, reset your password and contact your administrator.';
 const securityFooterIt = "Se non sei stato tu, reimposta la password e contatta l'amministratore.";
+const securityFooterEs = 'Si no fuiste tú, restablece tu contraseña y ponte en contacto con tu administrador.';
+
+/** `{method}` of `mfa_changed`. */
+const mfaMethods: Record<Locale, Record<SystemEmailVars['mfa_changed']['method'], string>> = {
+  en: { recovery_codes: 'recovery codes', email: 'email', totp: 'TOTP' },
+  it: { recovery_codes: 'codici di recupero', email: 'email', totp: 'app di autenticazione' },
+  es: { recovery_codes: 'códigos de recuperación', email: 'correo electrónico', totp: 'app de autenticación' },
+};
 
 const templates: Record<Locale, Templates> = {
   en: {
@@ -267,6 +275,112 @@ const templates: Record<Locale, Templates> = {
       action: { label: 'Apri la richiesta', urlVar: 'url' },
     },
   },
+  es: {
+    magic_link: {
+      subject: 'Tu enlace de acceso',
+      body: ['Usa el botón de abajo para iniciar sesión. El enlace sirve una sola vez y caduca en {minutes} minutos.'],
+      action: { label: 'Iniciar sesión', urlVar: 'url' },
+      footer: 'Si no solicitaste este enlace, puedes ignorar este correo.',
+    },
+    email_code: {
+      subject: 'Tu código de verificación: {code}',
+      body: ['Este es tu código de verificación. Caduca en {minutes} minutos.'],
+      highlightVar: 'code',
+      footer: 'No compartas nunca este código. Nosotros nunca te lo pediremos.',
+    },
+    password_reset: {
+      subject: 'Restablece tu contraseña',
+      body: ['Alguien pidió restablecer la contraseña de tu cuenta. El enlace caduca en 1 hora y sirve una sola vez.'],
+      action: { label: 'Elegir una contraseña nueva', urlVar: 'url' },
+      footer: 'Si no fuiste tú, ignora este correo: tu contraseña sigue siendo la misma.',
+    },
+    password_changed: {
+      subject: 'Tu contraseña ha cambiado',
+      body: ['La contraseña de tu cuenta se acaba de cambiar y se cerraron todas las demás sesiones.'],
+      footer: securityFooterEs,
+    },
+    new_device: {
+      subject: 'Nuevo inicio de sesión en tu cuenta',
+      body: ['Detectamos un nuevo inicio de sesión: {device}, {location}, {time}.'],
+      footer: securityFooterEs,
+    },
+    mfa_changed: {
+      subject: 'Verificación en dos pasos actualizada',
+      body: ['La configuración de tu verificación en dos pasos ha cambiado (método: {method}).'],
+      footer: securityFooterEs,
+    },
+    mfa_reset_scheduled: {
+      subject: 'Tu segundo factor se eliminará el {until}',
+      body: [
+        'Alguien confirmó, con un código enviado a esta dirección, que se perdió el segundo factor de tu cuenta.',
+        'El {until} se eliminarán la app de autenticación y los códigos de recuperación, se cerrarán todas las sesiones y en el siguiente inicio de sesión se configurará un nuevo segundo factor.',
+        'Si no fuiste tú, cancela ahora. La solicitud también se cancela si inicias sesión con tu app de autenticación o con un código de recuperación.',
+      ],
+      action: { label: 'Cancelar la solicitud', urlVar: 'cancelUrl' },
+      footer: 'Si no fuiste tú, cambia también tu contraseña: quien hizo la solicitud puede leer este buzón.',
+    },
+    mfa_reset_cancelled: {
+      subject: 'Recuperación del segundo factor cancelada',
+      body: ['Se canceló la solicitud para eliminar el segundo factor de tu cuenta. No cambia nada.'],
+      footer: securityFooterEs,
+    },
+    mfa_reset_done: {
+      subject: 'Tu segundo factor se ha eliminado',
+      body: [
+        'Como se solicitó hace 24 horas, se eliminaron el segundo factor y los códigos de recuperación de tu cuenta y se cerraron todas las sesiones.',
+        'En el siguiente inicio de sesión configurarás un nuevo segundo factor y recibirás nuevos códigos de recuperación.',
+      ],
+      footer: securityFooterEs,
+    },
+    otp_failed: {
+      subject: 'Intento de inicio de sesión fallido',
+      body: [
+        'Se canceló un inicio de sesión en tu cuenta después de 3 códigos de verificación incorrectos ({device}, {time}).',
+        'La contraseña era correcta: te recomendamos cambiarla.',
+      ],
+      footer: securityFooterEs,
+    },
+    account_locked: {
+      subject: 'Tu cuenta está bloqueada temporalmente',
+      body: ['Después de varias verificaciones fallidas, tu cuenta está bloqueada hasta el {until}.'],
+      footer: securityFooterEs,
+    },
+    invite: {
+      subject: '{inviter} te invitó a {tenant}',
+      body: ['{inviter} te invitó a unirte a {tenant} con el rol {role}. La invitación es válida durante {days} días.'],
+      action: { label: 'Aceptar invitación', urlVar: 'url' },
+    },
+    role_changed: {
+      subject: 'Tu rol en {tenant} ha cambiado',
+      body: ['Tu rol en {tenant} ahora es {role}.'],
+    },
+    email_change_verify: {
+      subject: 'Confirma tu nuevo correo electrónico',
+      body: ['Confirma esta dirección para usarla como correo de inicio de sesión de tu cuenta. El enlace caduca en 1 hora.'],
+      action: { label: 'Confirmar correo', urlVar: 'url' },
+    },
+    email_changed: {
+      subject: 'Tu correo de inicio de sesión ha cambiado',
+      body: ['El correo de inicio de sesión de tu cuenta ahora es {newEmail}.'],
+      footer: securityFooterEs,
+    },
+    support_access_started: {
+      subject: 'El soporte está accediendo a {tenant}',
+      body: [
+        '{staff}, del soporte de amabledata, acaba de entrar en {tenant} con el acceso asistido que concediste.',
+        'El acceso termina a más tardar el {until}. Puedes revocarlo en cualquier momento desde la página Soporte.',
+      ],
+      footer: 'Si nadie de tu equipo pidió soporte, revoca el acceso ahora.',
+    },
+    esign_declined: {
+      subject: '{signer} rechazó firmar "{document}"',
+      body: [
+        '{signer} rechazó firmar "{document}". La solicitud está cerrada: las demás partes ya no pueden firmarla.',
+        'Motivo indicado: {reason}',
+      ],
+      action: { label: 'Abrir la solicitud', urlVar: 'url' },
+    },
+  },
 };
 
 function fill(template: string, vars: Record<string, string | number>): string {
@@ -283,7 +397,10 @@ export function renderSystemEmail<K extends SystemEmailKind>(
   options: { logoUrl?: string } = {},
 ): RenderedEmail {
   const copy = templates[locale][kind];
-  const values = vars as Record<string, string | number>;
+  const values: Record<string, string | number> =
+    kind === 'mfa_changed'
+      ? { method: mfaMethods[locale][(vars as SystemEmailVars['mfa_changed']).method] }
+      : (vars as Record<string, string | number>);
   const subject = fill(copy.subject, values);
   const blocks: EmailBlock[] = copy.body.map((p) => ({ type: 'paragraph', text: fill(p, values) }));
   if (copy.highlightVar !== undefined) blocks.push({ type: 'code', value: String(values[copy.highlightVar] ?? '') });

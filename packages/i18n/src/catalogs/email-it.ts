@@ -22,6 +22,7 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
   'email.common.status': 'Stato',
   'email.common.loadMore': 'Carica altri',
   'email.common.error': 'Qualcosa è andato storto: {message}',
+  'email.common.tooLarge': 'Questa email è troppo grande: accorciala.',
   'email.common.back': 'Indietro',
 
   'email.templates.title': 'Template',

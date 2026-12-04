@@ -1,5 +1,14 @@
 import { createAppBridge } from '@amable/app-bridge';
 
+/** Languages of the screens. */
+type Lang = 'en' | 'it' | 'es';
+
+/** Language of a locale tag (`es`, `es-MX`); English for the others. */
+const langOf = (locale: string): Lang => {
+  const lang = locale.toLowerCase().split(/[-_]/)[0];
+  return lang === 'it' || lang === 'es' ? lang : 'en';
+};
+
 const TEXT = {
   en: {
     intro:
@@ -45,7 +54,29 @@ const TEXT = {
     unavailable: 'Emailable non ha risposto, riprova',
     failed: 'Salvataggio non riuscito',
   },
-};
+  es: {
+    intro:
+      'Emailable comprueba si una dirección de correo recibe mensajes de verdad, sin enviarle nada. Cada contacto nuevo (creado en el CRM, desde un formulario o una importación) se verifica con tu cuenta, un crédito por dirección.',
+    deliverable: 'Deliverable: el buzón existe y acepta correo.',
+    undeliverable:
+      'Undeliverable: no existe (etiqueta "Invalid email"); los formularios con validación bloqueante la rechazan y sugieren cómo corregir un dominio mal escrito.',
+    risky:
+      'Risky: puede rebotar, por ejemplo las direcciones de rol o catch-all (etiqueta "Risky email"). Las direcciones desechables reciben también "Disposable email".',
+    automation:
+      'En las automatizaciones, el bloque "Verificar correo" devuelve el estado y la puntuación para los pasos siguientes.',
+    credits: (credits: number) => ` Créditos restantes: ${credits.toLocaleString('es')}.`,
+    key: 'Clave API de Emailable',
+    save: 'Guardar',
+    remove: 'Quitar clave',
+    configured: (last4: string) => `Clave guardada (…${last4}).`,
+    missing: 'Aún no hay ninguna clave: los contactos no se verifican.',
+    saved: 'Clave guardada',
+    removed: 'Clave quitada',
+    invalid: 'Emailable rechazó esta clave',
+    unavailable: 'Emailable no respondió, inténtalo de nuevo',
+    failed: 'No se pudo guardar',
+  },
+} satisfies Record<Lang, object>;
 
 const bridge = createAppBridge();
 bridge.autoResize();
@@ -53,7 +84,7 @@ let t = TEXT.en;
 
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   for (const node of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
     const value = t[node.dataset['i18n'] as keyof typeof t];
     if (typeof value === 'string') node.textContent = value;

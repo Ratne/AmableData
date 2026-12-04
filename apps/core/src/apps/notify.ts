@@ -11,7 +11,11 @@ import { appOriginOf } from '../providers/select';
 
 export type AppNotice = 'paused' | 'revoked' | 'scopes_pending' | 'update_failed';
 
-const OPEN_APPS: Record<Locale, string> = { en: 'Open installed apps', it: 'Apri le app installate' };
+const OPEN_APPS: Record<Locale, string> = {
+  en: 'Open installed apps',
+  it: 'Apri le app installate',
+  es: 'Abrir las apps instaladas',
+};
 
 const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>> = {
   paused: {
@@ -23,6 +27,10 @@ const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>>
       subject: 'App "{app}" in pausa',
       body: '"{app}" ha smesso di rispondere ed è stata messa in pausa in {tenant}. Non riceverà eventi e non verrà eseguita finché un admin non la riattiva.',
     },
+    es: {
+      subject: 'App "{app}" en pausa',
+      body: '"{app}" dejó de responder y se puso en pausa en {tenant}. No recibirá eventos ni se ejecutará hasta que un administrador la reanude.',
+    },
   },
   revoked: {
     en: {
@@ -32,6 +40,10 @@ const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>>
     it: {
       subject: 'App "{app}" rimossa dal marketplace',
       body: '"{app}" è stata revocata dal marketplace e disattivata in {tenant}. Motivo: {reason}',
+    },
+    es: {
+      subject: 'App "{app}" eliminada del marketplace',
+      body: 'El marketplace revocó "{app}" y la app se desactivó en {tenant}. Motivo: {reason}',
     },
   },
   scopes_pending: {
@@ -43,6 +55,10 @@ const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>>
       subject: 'L\'app "{app}" chiede nuovi permessi',
       body: 'Un aggiornamento di "{app}" in {tenant} richiede nuovi permessi: {scopes}. Continua a funzionare con quelli attuali finché un admin non approva.',
     },
+    es: {
+      subject: 'La app "{app}" pide permisos nuevos',
+      body: 'Una actualización de "{app}" en {tenant} necesita permisos nuevos: {scopes}. La app sigue funcionando con los actuales hasta que un administrador los apruebe.',
+    },
   },
   update_failed: {
     en: {
@@ -52,6 +68,10 @@ const COPY: Record<AppNotice, Record<Locale, { subject: string; body: string }>>
     it: {
       subject: 'Aggiornamento di "{app}" non installato',
       body: 'La nuova versione di "{app}" non è stata deployata nel tuo account Cloudflare: {reason}. {tenant} continua a usare la versione attuale; l\'aggiornamento viene ritentato in automatico.',
+    },
+    es: {
+      subject: 'Actualización de "{app}" no instalada',
+      body: 'No se pudo instalar la nueva versión de "{app}" en tu cuenta de Cloudflare: {reason}. {tenant} sigue usando la versión actual; la actualización se reintenta automáticamente.',
     },
   },
 };

@@ -25,7 +25,7 @@ export const generalEn = {
   'general.regional.timezone': 'Time zone',
   'general.regional.timezoneHint': 'Used for scheduled sends, dates in emails and automations.',
   'general.regional.language': 'Workspace language',
-  'general.regional.languageHint': 'Language of the invitations sent to new users.',
+  'general.regional.languageHint': 'Language of invitations to new users, emails to the team and stages of new pipelines.',
   'general.regional.languageInviter': 'Language of the person inviting',
   'general.regional.country': 'Default country',
   'general.regional.countryHint':

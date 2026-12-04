@@ -150,10 +150,12 @@ describe('custom field validation per type', () => {
       ok: true,
       value: { api: 12.5 },
     });
-    expect(normalizeCustomFieldValue(def('YES_NO'), 'sì', lenient)).toMatchObject({
-      ok: true,
-      value: { api: true },
-    });
+    for (const yes of ['sì', 'Sí']) {
+      expect(normalizeCustomFieldValue(def('YES_NO'), yes, lenient)).toMatchObject({
+        ok: true,
+        value: { api: true },
+      });
+    }
     expect(normalizeCustomFieldValue(def('LIST_BOX'), 'Free; pro', lenient)).toMatchObject({
       ok: true,
       value: { api: ['free', 'pro'] },

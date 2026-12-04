@@ -133,7 +133,7 @@ export function errorKey(error: unknown): MessageKey {
 }
 
 export function useDate() {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useCallback(
     (value: string | number) => formatDateTime(locale, typeof value === 'number' ? value : Date.parse(value)),
     [locale],

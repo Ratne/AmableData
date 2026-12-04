@@ -55,7 +55,7 @@ function LoadMore({
 
 /** The contact's tags: server-side search and pages, add with the tag picker, remove. */
 export function ContactTagsPanel({ contactId }: { contactId: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const { nameOf } = useDirectory();
@@ -176,7 +176,7 @@ const EMAIL_PROBLEM: ReadonlySet<EmailMessage['status']> = new Set([
 
 /** Emails sent to the contact (MailDb), newest first. */
 export function ContactEmailsPanel({ contactId }: { contactId: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const emails = useContactEmails(contactId);
   if (emails.error) return <ErrorNotice error={emails.error} />;
   if (emails.isPending) return <Skeleton className="h-20 w-full" />;
@@ -249,7 +249,7 @@ function SubmissionDrawer({
   submission: ContactSubmission | null;
   onClose: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug } = useCrm();
   const detail = useContactSubmission(contactId, submission?.id ?? null);
   return (
@@ -346,7 +346,7 @@ function SubmissionDrawer({
 
 /** Form submissions of the contact across every form; values open in a drawer (`forms:submissions_read`). */
 export function ContactSubmissionsPanel({ contactId }: { contactId: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { can } = usePermissions();
   const canReadValues = can('forms:submissions_read');
   const list = useContactSubmissions(contactId);
@@ -454,7 +454,7 @@ function EnrollmentRow({
   canWrite: boolean;
   onRemove: (enrollment: ContactEnrollment) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug } = useCrm();
   const active = enrollment.status === 'active';
   return (

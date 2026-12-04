@@ -93,8 +93,41 @@ const it: WidgetStrings = {
   },
 };
 
+const es: WidgetStrings = {
+  submit: 'Enviar',
+  submitting: 'Enviando…',
+  next: 'Siguiente',
+  back: 'Atrás',
+  step: 'Paso {n} de {total}',
+  success: '¡Gracias! Hemos recibido tu respuesta.',
+  select: 'Selecciona…',
+  phoneCountry: 'Código de país',
+  phoneNoPrefix: 'Sin código de país',
+  addressSuggestions: 'Sugerencias de direcciones',
+  fixErrors: 'Revisa los campos marcados.',
+  genericError: 'Algo salió mal. Inténtalo de nuevo.',
+  networkError: 'Error de red. Revisa tu conexión e inténtalo de nuevo.',
+  turnstileFailed: 'No se pudo completar la verificación antispam. Inténtalo de nuevo.',
+  domainNotAllowed: 'Este formulario no se puede usar en este sitio web.',
+  notFound: 'Este formulario no está disponible.',
+  loadError: 'No se pudo cargar el formulario.',
+  previewNotice: 'Vista previa — los envíos están desactivados.',
+  fieldErrors: {
+    required: 'Este campo es obligatorio.',
+    invalid_email: 'Escribe un correo electrónico válido.',
+    invalid_phone: 'Escribe un número de teléfono válido.',
+    invalid_number: 'Escribe un número.',
+    too_small: 'El valor es demasiado bajo.',
+    too_large: 'El valor es demasiado alto.',
+    too_long: 'El texto es demasiado largo.',
+    invalid_date: 'Escribe una fecha válida.',
+    invalid_option: 'Elige una de las opciones.',
+    invalid_value: 'El valor no es válido.',
+  },
+};
+
 export type WidgetLocale = Locale;
 
-export const WIDGET_STRINGS: Readonly<Record<WidgetLocale, WidgetStrings>> = { en, it };
+export const WIDGET_STRINGS: Readonly<Record<WidgetLocale, WidgetStrings>> = { en, it, es };
 
 export { acceptLanguageTags, resolvePublicLocale as resolveWidgetLocale } from '@amable/i18n/locale';

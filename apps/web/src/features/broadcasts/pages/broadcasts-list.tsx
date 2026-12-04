@@ -19,7 +19,7 @@ const BLANK_DOC = {
 };
 
 export function BroadcastsListPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const navigate = useNavigate();

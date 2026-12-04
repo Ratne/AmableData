@@ -17,6 +17,7 @@ import { useI18n } from '../../../i18n';
 import { CurrencySelect } from '../../commerce/components/currency-select';
 import {
   crmKeys,
+  errorMessage,
   useCrm,
   useCrmMutation,
   useCustomFieldLayout,
@@ -112,7 +113,7 @@ function ContactPicker({
 
 /** Stage moves read from the opportunity timeline (`opportunity.stage_changed`). */
 function StageHistory({ deal, pipeline }: { deal: Opportunity; pipeline: Pipeline | undefined }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { nameOf } = useDirectory();
   const timeline = useQuery({
@@ -149,7 +150,7 @@ function StageHistory({ deal, pipeline }: { deal: Opportunity; pipeline: Pipelin
 }
 
 function DealView({ deal }: { deal: Opportunity }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const navigate = useNavigate();
@@ -197,9 +198,7 @@ function DealView({ deal }: { deal: Opportunity }) {
                   params: { tenant: slug, dealId: deal.id },
                 });
               })
-              .catch((error: unknown) =>
-                toast.error(error instanceof Error ? error.message : t('common.error')),
-              );
+              .catch((error: unknown) => toast.error(errorMessage(t, error)));
           },
         },
       });

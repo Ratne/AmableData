@@ -138,6 +138,7 @@ export const bookingEn = {
   'booking.locale.auto': 'Visitor language',
   'booking.locale.en': 'English',
   'booking.locale.it': 'Italian',
+  'booking.locale.es': 'Spanish',
   'booking.assignment.round_robin': 'Round robin',
   'booking.assignment.collective': 'Collective',
   'booking.assignment.round_robinHint':

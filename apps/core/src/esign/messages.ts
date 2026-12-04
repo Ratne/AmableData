@@ -49,11 +49,30 @@ const DEFAULTS: Record<EsignLocale, Record<Kind, { subject: string; body: string
       body: 'Il tuo codice di conferma è {{ esign.code }}.\n\nScade tra 10 minuti. Se non l’hai richiesto, ignora questa email.',
     },
   },
+  es: {
+    invite: {
+      subject: '{{ esign.sender }} te envió "{{ esign.document }}" para firmar',
+      body: 'Hola{{ esign.greeting_name }},\n\n{{ esign.sender }} te pide que firmes "{{ esign.document }}" como {{ esign.party }}.\n\n{{ esign.message }}\n\nRevisa y firma: {{ esign.url }}\n\n{{ esign.deadline }}',
+    },
+    reminder: {
+      subject: 'Recordatorio: "{{ esign.document }}" está pendiente de tu firma',
+      body: 'Hola{{ esign.greeting_name }},\n\n"{{ esign.document }}" de {{ esign.sender }} sigue pendiente de tu firma.\n\nRevisa y firma: {{ esign.url }}\n\n{{ esign.deadline }}',
+    },
+    completed: {
+      subject: 'Firmado: "{{ esign.document }}"',
+      body: 'Hola{{ esign.greeting_name }},\n\nTodas las partes firmaron "{{ esign.document }}". Descarga aquí tu copia del documento firmado, con su registro de auditoría: {{ esign.url }}',
+    },
+    otp: {
+      subject: '{{ esign.code }} es tu código para firmar "{{ esign.document }}"',
+      body: 'Tu código de confirmación es {{ esign.code }}.\n\nCaduca en 10 minutos. Si no lo solicitaste, ignora este correo.',
+    },
+  },
 };
 
 const DEADLINE: Record<EsignLocale, string> = {
   en: 'Please sign before {date}.',
   it: 'Firma entro il {date}.',
+  es: 'Firma antes del {date}.',
 };
 
 function fillEsignVars(template: string, values: Readonly<Record<string, string>>): string {
@@ -152,6 +171,7 @@ export function esignEmail(
       subject: fillEsignVars(subject, values).slice(0, 300),
       preheader: null,
       body: textToDoc(tidy(fillEsignVars(template.body, values))),
+      lang: input.mail.locale,
       fromName: null,
       replyTo: null,
     },

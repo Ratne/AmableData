@@ -50,6 +50,8 @@ export interface EmailSendContent {
   readonly preheader: string | null;
   /** Tiptap JSON document; Liquid is resolved per recipient by the pipeline. */
   readonly body: Readonly<Record<string, unknown>> | null;
+  /** Language of an inline `body`, declared in its HTML; English when missing. */
+  readonly lang?: string;
   readonly fromName: string | null;
   readonly replyTo: string | null;
 }

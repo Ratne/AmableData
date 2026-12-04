@@ -1,5 +1,14 @@
 import { createAppBridge } from '@amable/app-bridge';
 
+/** Languages of the screens. */
+type Lang = 'en' | 'it' | 'es';
+
+/** Language of a locale tag (`es`, `es-MX`); English for the others. */
+const langOf = (locale: string): Lang => {
+  const lang = locale.toLowerCase().split(/[-_]/)[0];
+  return lang === 'it' || lang === 'es' ? lang : 'en';
+};
+
 const TEXT = {
   en: {
     intro:
@@ -39,7 +48,26 @@ const TEXT = {
     unavailable: 'Mapbox non ha risposto, riprova',
     failed: 'Salvataggio non riuscito',
   },
-};
+  es: {
+    intro:
+      'Mapbox sugiere direcciones mientras escribes en la ficha del contacto, con datos más completos que la búsqueda integrada de OpenStreetMap, también en las calles y los números de localidades pequeñas. Las búsquedas usan tu propia cuenta de Mapbox: tiene una cuota gratuita al mes y después cobra según sus tarifas. Si Mapbox no responde, se usa OpenStreetMap.',
+    tokenHint:
+      'Crea un token en Tokens, en account.mapbox.com, sin restricciones de URL: las solicitudes salen del servidor de la app, no del navegador. Se comprueba con Mapbox y se guarda cifrado.',
+    token: 'Token de acceso de Mapbox',
+    permanent: 'Geocodificación permanente',
+    permanentHint:
+      'Las condiciones de Mapbox solo permiten conservar los resultados con la geocodificación permanente, que tiene tarifas aparte de la cuota gratuita. El CRM guarda la dirección elegida: consulta los precios y las condiciones en el sitio de Mapbox antes de decidir.',
+    save: 'Guardar',
+    remove: 'Quitar token',
+    configured: (hint: string) => `Token guardado (${hint}): las sugerencias vienen de Mapbox.`,
+    missing: 'Aún no hay ningún token: las sugerencias vienen de OpenStreetMap.',
+    saved: 'Configuración guardada',
+    removed: 'Token quitado',
+    invalid: 'Mapbox rechazó este token (empieza por pk. o sk.)',
+    unavailable: 'Mapbox no respondió, inténtalo de nuevo',
+    failed: 'No se pudo guardar',
+  },
+} satisfies Record<Lang, object>;
 
 const bridge = createAppBridge();
 bridge.autoResize();
@@ -81,7 +109,7 @@ const show = (settings: Settings) => {
 
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   for (const node of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
     const value = t[node.dataset['i18n'] as keyof typeof t];
     if (typeof value === 'string') node.textContent = value;

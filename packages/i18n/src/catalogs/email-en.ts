@@ -20,6 +20,7 @@ export const emailEn = {
   'email.common.status': 'Status',
   'email.common.loadMore': 'Load more',
   'email.common.error': 'Something went wrong: {message}',
+  'email.common.tooLarge': 'This email is too large: shorten it.',
   'email.common.back': 'Back',
 
   'email.templates.title': 'Templates',

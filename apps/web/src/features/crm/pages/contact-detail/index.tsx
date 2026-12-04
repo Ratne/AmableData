@@ -65,7 +65,7 @@ function initials(name: string): string {
 }
 
 function ContactView({ contact }: { contact: Contact }) {
-  const { t, locale } = useI18n();
+  const { t, locale, formatLocale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const navigate = useNavigate();
@@ -228,7 +228,7 @@ function ContactView({ contact }: { contact: Contact }) {
             <InlineDate
               label={t('crm.field.birthday')}
               value={contact.birthday}
-              display={contact.birthday ? formatDate(locale, `${contact.birthday}T12:00:00Z`) : ''}
+              display={contact.birthday ? formatDate(formatLocale, `${contact.birthday}T12:00:00Z`) : ''}
               canEdit={canEdit}
               className={FIELD}
               onSave={(birthday) => save({ birthday })}
@@ -237,7 +237,7 @@ function ContactView({ contact }: { contact: Contact }) {
               label={t('crm.field.anniversary')}
               value={contact.anniversary}
               display={
-                contact.anniversary ? formatDate(locale, `${contact.anniversary}T12:00:00Z`) : ''
+                contact.anniversary ? formatDate(formatLocale, `${contact.anniversary}T12:00:00Z`) : ''
               }
               canEdit={canEdit}
               className={FIELD}
@@ -299,8 +299,8 @@ function ContactView({ contact }: { contact: Contact }) {
       <ContactConversations contactId={contact.id} />
 
       <p className="-mt-2 px-1 text-xs text-muted-foreground">
-        {t('crm.contact.createdAt', { date: formatDate(locale, contact.created_at, true) })} ·{' '}
-        {t('crm.contact.updatedAt', { date: formatDate(locale, contact.updated_at, true) })}
+        {t('crm.contact.createdAt', { date: formatDate(formatLocale, contact.created_at, true) })} ·{' '}
+        {t('crm.contact.updatedAt', { date: formatDate(formatLocale, contact.updated_at, true) })}
       </p>
 
       <ContactTabs

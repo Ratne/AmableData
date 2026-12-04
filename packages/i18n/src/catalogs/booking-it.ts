@@ -146,6 +146,7 @@ export const bookingIt: Readonly<Record<BookingMessageKey, string>> = {
   'booking.locale.auto': 'Lingua del visitatore',
   'booking.locale.en': 'Inglese',
   'booking.locale.it': 'Italiano',
+  'booking.locale.es': 'Spagnolo',
   'booking.assignment.round_robin': 'A rotazione',
   'booking.assignment.collective': 'Collettivo',
   'booking.assignment.round_robinHint':

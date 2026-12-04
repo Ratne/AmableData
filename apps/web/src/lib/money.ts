@@ -89,6 +89,19 @@ function normalizeNumber(text: string, locale: string): string | null {
   return parts.length === 2 ? `${parts[0] ?? ''}.${parts[1] ?? ''}` : null;
 }
 
+/** A typed number, sign included, as `-1234.5`; `null` when it is not a number. */
+export function normalizeSignedNumber(text: string, locale: string): string | null {
+  const [, sign = '', digits = ''] = /^([-+]?)(.*)$/.exec(text.trim()) ?? [];
+  const normalized = normalizeNumber(digits, locale);
+  if (normalized === null || !/^(\d+(\.\d+)?|\.\d+)$/.test(normalized)) return null;
+  return `${sign === '-' ? '-' : ''}${normalized}`;
+}
+
+/** Number → editable text in the locale's notation, without grouping (`1234,5`). */
+export function numberToInput(value: number, locale: string): string {
+  return String(value).replace('.', decimalSeparator(locale));
+}
+
 /** Parses user input into minor units; `null` when empty, malformed or too precise. */
 export function parseMoneyInput(text: string, currency: string, locale: string): number | null {
   const normalized = normalizeNumber(text, locale);

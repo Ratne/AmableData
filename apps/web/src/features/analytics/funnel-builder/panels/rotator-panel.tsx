@@ -18,7 +18,7 @@ function WeightList({
   nodeId: string;
   dispatch: (action: BuilderAction) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const pct = new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 1 });
   const exits = liveEdges(graph).filter((e) => e.from === nodeId && e.via.type === 'weight');
   const labelOf = (id: string) => {

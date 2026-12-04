@@ -72,7 +72,7 @@ const STATE_TONE = {
 } as const;
 
 export function PromotionsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCommerce();
   const { can } = usePermissions();
   const queryClient = useQueryClient();

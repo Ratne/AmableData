@@ -70,7 +70,7 @@ export function useCrmReferences() {
 }
 
 export function useDates(): { dateTime: (iso: string | null | undefined) => string } {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => {
     const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
     return {

@@ -24,14 +24,14 @@ import { useI18n } from '../../i18n';
 import { useMe } from '../../lib/api';
 import { emailKeys, useEmailApi, useEmailMutation } from './api';
 import { useBrandTheme } from './editor-props';
-import { blockText, contactLabel } from './format';
+import { contactLabel } from './format';
 
 /**
  * Gentle notice while the sending limit is reached: emails wait in the queue
  * and go out by themselves. Never shows the plan or the numbers.
  */
 export function CapacityNotice({ className }: { className?: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const settings = useQuery({
     queryKey: emailKeys.settings(slug),
@@ -303,7 +303,6 @@ export function TestSendDialog({
     mutationFn: () => send({ user_ids: selected, ...(contact === null ? {} : { contact_id: contact.id }) }),
     success: (out) => t('email.test.sent', { emails: out.sent.map((s) => s.email).join(', ') }),
     onSuccess: () => onOpenChange(false),
-    errorText: (message) => t('email.common.error', { message: blockText(t, message) }),
   });
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

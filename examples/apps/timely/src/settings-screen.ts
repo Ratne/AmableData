@@ -1,4 +1,5 @@
 import { createAppBridge } from '@amable/app-bridge';
+import { langOf, type LabelLocale } from './style';
 
 const TEXT = {
   en: {
@@ -19,7 +20,16 @@ const TEXT = {
     saved: 'Salvato',
     failed: 'Qualcosa è andato storto',
   },
-};
+  es: {
+    intro: 'Valores predeterminados para las campañas nuevas. Cada campaña puede cambiarlos.',
+    locale: 'Idioma de las etiquetas del temporizador',
+    preset: 'Apariencia',
+    duration: 'Duración evergreen (horas)',
+    save: 'Guardar',
+    saved: 'Guardado',
+    failed: 'Algo salió mal',
+  },
+} satisfies Record<LabelLocale, object>;
 
 const bridge = createAppBridge();
 bridge.autoResize();
@@ -38,7 +48,7 @@ function translate(): void {
 
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   translate();
 });
 

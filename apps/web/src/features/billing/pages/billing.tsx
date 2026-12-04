@@ -4,7 +4,7 @@ import type {
   BillingWallet,
   ServiceState,
 } from '@amable/api-types';
-import { formatDateTime, formatNumber, type Locale, type MessageKey } from '@amable/i18n/client';
+import { formatDateTime, formatNumber, type MessageKey } from '@amable/i18n/client';
 import { PageBody, usePageChrome } from '@amable/ui';
 import { Alert, AlertDescription, AlertTitle } from '@amable/ui/ui/alert';
 import { Button } from '@amable/ui/ui/button';
@@ -37,7 +37,7 @@ const STATE_KEY: Record<ServiceState, MessageKey> = {
   self_hosted: 'billing.state.self_hosted',
 };
 
-function money(locale: Locale, amount: number, currency: string): string {
+function money(locale: string, amount: number, currency: string): string {
   return formatNumber(locale, amount, {
     style: 'currency',
     currency,
@@ -46,7 +46,7 @@ function money(locale: Locale, amount: number, currency: string): string {
 }
 
 /** List prices: "99 $", "1 $" — cents only when the price has them. */
-function price(locale: Locale, amount: number, currency: string): string {
+function price(locale: string, amount: number, currency: string): string {
   return formatNumber(locale, amount, {
     style: 'currency',
     currency,
@@ -55,7 +55,7 @@ function price(locale: Locale, amount: number, currency: string): string {
   });
 }
 
-function day(locale: Locale, iso: string): string {
+function day(locale: string, iso: string): string {
   const ms = Date.parse(iso);
   return Number.isNaN(ms) ? iso : formatDateTime(locale, ms, undefined, { dateStyle: 'medium' });
 }
@@ -123,7 +123,7 @@ function BillingView({ data }: { data: BillingOverview }) {
 }
 
 function SnapshotNotice({ data }: { data: BillingOverview }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   if (data.snapshot.status === 'stale' && data.snapshot.issued_at !== null) {
     const issued = Date.parse(data.snapshot.issued_at);
     return (
@@ -150,7 +150,7 @@ function SnapshotNotice({ data }: { data: BillingOverview }) {
 }
 
 function PlanCard({ data }: { data: BillingOverview }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const state = data.service_state;
   return (
     <SectionCard title={t('billing.plan.title')}>
@@ -196,7 +196,7 @@ function PlanCard({ data }: { data: BillingOverview }) {
 }
 
 function EmailCard({ email, capacityUrl }: { email: BillingEmailQuota | null; capacityUrl: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   if (email === null) {
     return (
       <SectionCard title={t('billing.email.title')}>
@@ -262,7 +262,7 @@ function WalletCard({
   email: BillingEmailQuota | null;
   portal: BillingOverview['portal'];
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const lowCost = email === null ? null : (email.overage_per_1000 * LOW_BALANCE_EMAILS) / 1000;
   const low = wallet !== null && lowCost !== null && lowCost > 0 && wallet.balance < lowCost;
   return (

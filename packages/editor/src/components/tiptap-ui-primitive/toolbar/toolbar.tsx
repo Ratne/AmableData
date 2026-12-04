@@ -2,6 +2,7 @@ import { forwardRef, useCallback, useEffect, useRef, useState } from 'react';
 import { Separator } from '../separator';
 import './toolbar.scss';
 import { cn } from '../../../lib/tiptap-utils';
+import { editorText } from '../../../lib/editor-text';
 import { useMenuNavigation } from '../../../hooks/use-menu-navigation';
 import { useComposedRef } from '../../../hooks/use-composed-ref';
 
@@ -157,7 +158,7 @@ export const Toolbar = forwardRef<HTMLDivElement, ToolbarProps>(
       <div
         ref={composedRef}
         role="toolbar"
-        aria-label="toolbar"
+        aria-label={editorText('toolbar')}
         data-variant={variant}
         className={cn('tiptap-toolbar', className)}
         {...props}

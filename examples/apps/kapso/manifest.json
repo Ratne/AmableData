@@ -2,14 +2,16 @@
   "schema_version": 1,
   "id": "kapso",
   "name": "Kapso WhatsApp",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "tagline": {
     "en": "WhatsApp in the shared inbox, templates and automations",
-    "it": "WhatsApp nella inbox condivisa, template e automazioni"
+    "it": "WhatsApp nella inbox condivisa, template e automazioni",
+    "es": "WhatsApp en la bandeja de entrada compartida, plantillas y automatizaciones"
   },
   "description": {
     "en": "Connects your team's WhatsApp number through Kapso. Conversations land in the shared inbox; after 24 hours of silence the inbox reopens the chat with an approved template. The WhatsApp templates page submits templates to Meta for review, in any language and category. Automations get the \"Send WhatsApp template\" block and the message received and marketing opt-out events. Works with a new number or with the WhatsApp Business app on your phone.",
-    "it": "Collega il numero WhatsApp del tuo team tramite Kapso. Le conversazioni arrivano nella inbox condivisa; dopo 24 ore di silenzio la inbox riapre la chat con un template approvato. La pagina Template WhatsApp invia i template a Meta per la revisione, in ogni lingua e categoria. Le automazioni hanno il blocco \"Invia template WhatsApp\" e gli eventi messaggio ricevuto e opt-out marketing. Funziona con un numero nuovo o con l'app WhatsApp Business sul telefono."
+    "it": "Collega il numero WhatsApp del tuo team tramite Kapso. Le conversazioni arrivano nella inbox condivisa; dopo 24 ore di silenzio la inbox riapre la chat con un template approvato. La pagina Template WhatsApp invia i template a Meta per la revisione, in ogni lingua e categoria. Le automazioni hanno il blocco \"Invia template WhatsApp\" e gli eventi messaggio ricevuto e opt-out marketing. Funziona con un numero nuovo o con l'app WhatsApp Business sul telefono.",
+    "es": "Conecta el número de WhatsApp de tu equipo a través de Kapso. Las conversaciones llegan a la bandeja de entrada compartida; tras 24 horas de silencio, se reabren con una plantilla aprobada. La página Plantillas de WhatsApp envía plantillas a Meta para su revisión, en cualquier idioma y categoría. Las automatizaciones tienen el bloque \"Enviar plantilla de WhatsApp\" y los eventos de mensaje recibido y baja de marketing. Funciona con un número nuevo o con la app WhatsApp Business de tu teléfono."
   },
   "developer": {
     "name": "AmableData",
@@ -39,7 +41,8 @@
     "model": "free",
     "note": {
       "en": "Needs a Kapso account; WhatsApp conversations are billed by Meta through Kapso.",
-      "it": "Serve un account Kapso; le conversazioni WhatsApp sono fatturate da Meta tramite Kapso."
+      "it": "Serve un account Kapso; le conversazioni WhatsApp sono fatturate da Meta tramite Kapso.",
+      "es": "Necesitas una cuenta de Kapso; Meta cobra las conversaciones de WhatsApp a través de Kapso."
     }
   },
   "extensions": {
@@ -48,7 +51,8 @@
         "key": "whatsapp",
         "name": {
           "en": "WhatsApp",
-          "it": "WhatsApp"
+          "it": "WhatsApp",
+          "es": "WhatsApp"
         },
         "kind": "whatsapp",
         "send_endpoint": "/channels/send",
@@ -62,11 +66,13 @@
         "key": "send_template",
         "name": {
           "en": "Send WhatsApp template",
-          "it": "Invia template WhatsApp"
+          "it": "Invia template WhatsApp",
+          "es": "Enviar plantilla de WhatsApp"
         },
         "description": {
           "en": "Sends an approved template to the contact's phone; the message also appears in the inbox thread.",
-          "it": "Invia un template approvato al telefono del contatto; il messaggio compare anche nella conversazione della inbox."
+          "it": "Invia un template approvato al telefono del contatto; il messaggio compare anche nella conversazione della inbox.",
+          "es": "Envía una plantilla aprobada al teléfono del contacto; el mensaje también aparece en la conversación de la bandeja de entrada."
         },
         "endpoint": "/actions/send-template",
         "input_schema": {
@@ -76,11 +82,13 @@
               "type": "string",
               "title": {
                 "en": "Template",
-                "it": "Template"
+                "it": "Template",
+                "es": "Plantilla"
               },
               "description": {
                 "en": "Approved templates of the connected number.",
-                "it": "Template approvati del numero collegato."
+                "it": "Template approvati del numero collegato.",
+                "es": "Plantillas aprobadas del número conectado."
               },
               "options_endpoint": "/options/templates"
             },
@@ -91,11 +99,13 @@
               "max_length": 4000,
               "title": {
                 "en": "Parameters",
-                "it": "Parametri"
+                "it": "Parametri",
+                "es": "Parámetros"
               },
               "description": {
                 "en": "One per line, name=value: first_name={{ contact.first_name }}",
-                "it": "Uno per riga, nome=valore: first_name={{ contact.first_name }}"
+                "it": "Uno per riga, nome=valore: first_name={{ contact.first_name }}",
+                "es": "Uno por línea, nombre=valor: first_name={{ contact.first_name }}"
               }
             }
           },
@@ -109,33 +119,39 @@
         "key": "message_received",
         "name": {
           "en": "WhatsApp message received",
-          "it": "Messaggio WhatsApp ricevuto"
+          "it": "Messaggio WhatsApp ricevuto",
+          "es": "Mensaje de WhatsApp recibido"
         },
         "description": {
           "en": "The contact wrote on WhatsApp (data: text, type).",
-          "it": "Il contatto ha scritto su WhatsApp (dati: text, type)."
+          "it": "Il contatto ha scritto su WhatsApp (dati: text, type).",
+          "es": "El contacto escribió por WhatsApp (datos: text, type)."
         }
       },
       {
         "key": "marketing_opted_out",
         "name": {
           "en": "WhatsApp marketing stopped",
-          "it": "Marketing WhatsApp disattivato"
+          "it": "Marketing WhatsApp disattivato",
+          "es": "Marketing por WhatsApp desactivado"
         },
         "description": {
           "en": "The contact asked to stop marketing messages on WhatsApp.",
-          "it": "Il contatto ha chiesto di non ricevere più messaggi marketing su WhatsApp."
+          "it": "Il contatto ha chiesto di non ricevere più messaggi marketing su WhatsApp.",
+          "es": "El contacto pidió no recibir más mensajes de marketing por WhatsApp."
         }
       },
       {
         "key": "marketing_opted_in",
         "name": {
           "en": "WhatsApp marketing resumed",
-          "it": "Marketing WhatsApp riattivato"
+          "it": "Marketing WhatsApp riattivato",
+          "es": "Marketing por WhatsApp reactivado"
         },
         "description": {
           "en": "The contact accepts marketing messages on WhatsApp again.",
-          "it": "Il contatto accetta di nuovo i messaggi marketing su WhatsApp."
+          "it": "Il contatto accetta di nuovo i messaggi marketing su WhatsApp.",
+          "es": "El contacto vuelve a aceptar mensajes de marketing por WhatsApp."
         }
       }
     ],
@@ -146,7 +162,8 @@
         "path": "/ui/settings",
         "title": {
           "en": "Settings",
-          "it": "Impostazioni"
+          "it": "Impostazioni",
+          "es": "Configuración"
         },
         "height": 460
       },
@@ -156,7 +173,8 @@
         "path": "/ui/templates",
         "title": {
           "en": "WhatsApp templates",
-          "it": "Template WhatsApp"
+          "it": "Template WhatsApp",
+          "es": "Plantillas de WhatsApp"
         },
         "height": 900
       }

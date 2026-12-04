@@ -93,7 +93,7 @@ export function useEventTypeOptions() {
 }
 
 export function useDates(): { dateTime: (iso: string | null | undefined) => string } {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => {
     const format = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
     return {
@@ -119,6 +119,7 @@ const LANDING_ERRORS: ApiErrorMessages = {
 export function errorMessage(t: Translate, error: unknown): string {
   return apiErrorMessage(t, error, LANDING_ERRORS, (e) => {
     if (e.status === 409 && e.code === 'stale_draft') return t('landing.error.staleDraft');
+    if (e.status === 409 && e.details[0]?.path === 'path') return t('landing.error.conflict');
     if (e.status === 423) return t('landing.error.locked');
     if (e.code === 'invalid_archive') return t('landing.transfer.invalidArchive');
     return null;

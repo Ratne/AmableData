@@ -1,6 +1,9 @@
 import { DEFAULT_LOCALE, loadCatalog, LOCALE_NAMES, LOCALES, type Catalog } from '@amable/i18n/client';
 import {
   acceptLanguageTags,
+  formatDateTime,
+  formatLocale,
+  formatNumber,
   matchLocale,
   negotiateLocale,
   resolvePublicLocale,
@@ -52,6 +55,31 @@ describe('language registry', () => {
     expect(resolvePublicLocale('auto', ['de'])).toBe('en');
     expect(acceptLanguageTags('en;q=0.5, *;q=0.1, it-IT')).toEqual(['it-IT', 'en']);
     expect([negotiateLocale('de, it;q=0.8, en;q=0.5'), negotiateLocale(undefined)]).toEqual(['it', 'en']);
+  });
+
+  it('formats Spanish for the country of the visitor', () => {
+    expect(formatLocale('es', ['es-MX', 'es-ES'])).toBe('es-MX');
+    expect(formatLocale('es', ['es_mx'])).toBe('es-MX');
+    expect(formatLocale('es', ['en-US', 'es', 'es-AR'])).toBe('es-AR');
+    expect(formatLocale('es', ['es-419', 'es', 'es-ES'])).toBe('es-419');
+    for (const none of [[], ['es'], ['en-MX', 'it-IT'], ['est-EE', 'es-valencia', '']]) {
+      expect(formatLocale('es', none)).toBe('es');
+    }
+    // "Español (Latinoamérica)" names no country.
+    expect(formatLocale('es', ['es-419', 'es', 'en'])).toBe('es-419');
+    expect(formatNumber(formatLocale('es', ['es-419']), 1_234_567.5)).toBe('1,234,567.5');
+    expect(formatNumber(formatLocale('es', ['es-ES']), 1_234_567.5)).toBe('1.234.567,5');
+    expect(formatNumber(formatLocale('es', ['es-MX']), 1_234_567.5)).toBe('1,234,567.5');
+  });
+
+  it('leaves the formats of the other languages alone', () => {
+    const preferred = ['es-MX', 'en-GB', 'it-CH', 'de-DE'];
+    for (const locale of LOCALES.filter((l) => l !== 'es')) expect(formatLocale(locale, preferred)).toBe(locale);
+    const day = Date.UTC(2026, 11, 4);
+    const date = (locale: 'en' | 'it') => formatDateTime(formatLocale(locale, preferred), day, 'UTC', { dateStyle: 'short' });
+    expect([date('en'), date('it')]).toEqual(['12/4/26', '04/12/26']);
+    const number = (locale: 'en' | 'it') => formatNumber(formatLocale(locale, preferred), 1_234_567.5);
+    expect([number('en'), number('it')]).toEqual(['1,234,567.5', '1.234.567,5']);
   });
 
   it('reads an unknown stored language as automatic and nothing else', () => {

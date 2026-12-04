@@ -3,7 +3,9 @@ import { cn } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
 import { Brackets, Plus, Tag, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useI18n } from '../../i18n';
+import { normalizeSignedNumber, numberToInput } from '../../lib/money';
 import {
   ChoiceSelect,
   DatePicker,
@@ -35,6 +37,37 @@ export interface QueryBuilderProps {
   readonly fields: readonly FieldMeta[];
   /** Tag conditions only exist for contacts. */
   readonly allowTags: boolean;
+}
+
+/** The condition keeps `1234.5`; the input shows and reads the reader's notation. */
+export function NumberValueInput({
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}) {
+  const { formatLocale: locale } = useI18n();
+  const shown = value === '' ? '' : numberToInput(Number(value), locale);
+  const [text, setText] = useState(shown);
+  useEffect(() => {
+    setText((current) => ((normalizeSignedNumber(current, locale) ?? '') === value ? current : shown));
+  }, [value, locale, shown]);
+  return (
+    <Input
+      value={text}
+      inputMode="decimal"
+      onChange={(event) => {
+        setText(event.target.value);
+        onChange(normalizeSignedNumber(event.target.value, locale) ?? '');
+      }}
+      aria-label={ariaLabel}
+      aria-invalid={text.trim() !== '' && normalizeSignedNumber(text, locale) === null}
+      className="h-8 w-44"
+    />
+  );
 }
 
 function ValueEditor({
@@ -104,10 +137,11 @@ function ValueEditor({
   const single = (value: string, set: (v: string) => void, aria: string) =>
     isDate ? (
       <DatePicker value={value} onChange={set} ariaLabel={aria} />
+    ) : kind === 'number' ? (
+      <NumberValueInput key={condition.field} value={value} onChange={set} ariaLabel={aria} />
     ) : (
       <Input
         value={value}
-        inputMode={kind === 'number' ? 'decimal' : undefined}
         onChange={(event) => set(event.target.value)}
         aria-label={aria}
         className="h-8 w-44"

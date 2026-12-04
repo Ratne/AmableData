@@ -71,7 +71,16 @@ export interface Range {
   readonly tag: TagRef | null;
 }
 
-export type Locale = 'it' | 'en';
+/** Languages of the quizzes and of the app's screens. */
+export type Locale = 'it' | 'en' | 'es';
+
+export const LOCALE_NAMES: Readonly<Record<Locale, string>> = { it: 'Italiano', en: 'English', es: 'Español' };
+
+/** Language of a locale tag (`es`, `es-MX`); English for the others. */
+export function langOf(locale: string): Locale {
+  const lang = locale.toLowerCase().split(/[-_]/)[0];
+  return lang === 'it' || lang === 'es' ? lang : 'en';
+}
 
 export interface Labels {
   readonly start: string;
@@ -126,6 +135,7 @@ export const LIMITS = {
 export const DEFAULT_LABELS: Readonly<Record<Locale, Labels>> = {
   it: { start: 'Inizia', next: 'Avanti', back: 'Indietro', skip: 'Salta', finish: 'Vedi il risultato' },
   en: { start: 'Start', next: 'Next', back: 'Back', skip: 'Skip', finish: 'See my result' },
+  es: { start: 'Empezar', next: 'Siguiente', back: 'Atrás', skip: 'Omitir', finish: 'Ver mi resultado' },
 };
 
 export const DEFAULT_STYLE: QuizStyle = {
@@ -202,7 +212,7 @@ export function normalizeStyle(value: unknown): QuizStyle {
 
 export function normalizeSettings(value: unknown): Parsed<QuizSettings> {
   const raw = (value !== null && typeof value === 'object' ? value : {}) as Record<string, unknown>;
-  const locale: Locale = raw['locale'] === 'en' ? 'en' : 'it';
+  const locale = typeof raw['locale'] === 'string' ? langOf(raw['locale']) : 'it';
   const labelsRaw = (raw['labels'] ?? {}) as Record<string, unknown>;
   const defaults = DEFAULT_LABELS[locale];
   const label = (key: keyof Labels) => str(labelsRaw[key], 40) || defaults[key];
@@ -461,27 +471,48 @@ export function publicQuiz(publicId: string, name: string, definition: QuizDefin
   };
 }
 
+const STARTER: Readonly<Record<Locale, { question: string; answers: readonly [string, string, string]; low: string; high: string }>> = {
+  it: {
+    question: 'Qual è il tuo obiettivo principale?',
+    answers: ['Trovare nuovi clienti', 'Fidelizzare quelli che ho', 'Sto solo guardando'],
+    low: 'Curioso',
+    high: 'Pronto',
+  },
+  en: {
+    question: 'What is your main goal?',
+    answers: ['Find new customers', 'Keep the ones I have', 'Just looking'],
+    low: 'Curious',
+    high: 'Ready',
+  },
+  es: {
+    question: '¿Cuál es tu objetivo principal?',
+    answers: ['Conseguir nuevos clientes', 'Fidelizar a los que ya tengo', 'Solo estoy mirando'],
+    low: 'Con curiosidad',
+    high: 'Todo listo',
+  },
+};
+
 /** A starter quiz for the editor's "New quiz". */
 export function starterDefinition(locale: Locale = 'it'): QuizDefinition {
-  const it = locale === 'it';
+  const text = STARTER[locale];
   return {
     steps: [
       {
         id: 'q1',
         kind: 'choice',
-        text: it ? 'Qual è il tuo obiettivo principale?' : 'What is your main goal?',
+        text: text.question,
         description: '',
         image: null,
         answers: [
-          { id: 'a1', text: it ? 'Trovare nuovi clienti' : 'Find new customers', image: null, points: 3, tags: [], next: null },
-          { id: 'a2', text: it ? 'Fidelizzare quelli che ho' : 'Keep the ones I have', image: null, points: 2, tags: [], next: null },
-          { id: 'a3', text: it ? 'Sto solo guardando' : 'Just looking', image: null, points: 0, tags: [], next: null },
+          { id: 'a1', text: text.answers[0], image: null, points: 3, tags: [], next: null },
+          { id: 'a2', text: text.answers[1], image: null, points: 2, tags: [], next: null },
+          { id: 'a3', text: text.answers[2], image: null, points: 0, tags: [], next: null },
         ],
       },
     ],
     ranges: [
-      { min: 0, max: 1, label: it ? 'Curioso' : 'Curious', message: '', redirect_url: null, tag: null },
-      { min: 2, max: LIMITS.points, label: it ? 'Pronto' : 'Ready', message: '', redirect_url: null, tag: null },
+      { min: 0, max: 1, label: text.low, message: '', redirect_url: null, tag: null },
+      { min: 2, max: LIMITS.points, label: text.high, message: '', redirect_url: null, tag: null },
     ],
     settings: {
       locale,

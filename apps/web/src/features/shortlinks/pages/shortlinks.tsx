@@ -45,7 +45,7 @@ function copy(text: string, done: string): void {
 }
 
 export function ShortlinksPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   usePageChrome({ title: t('nav.shortlinks') });
   const { slug, api } = useShortlinks();
   const { can } = useShortlinkPermissions();

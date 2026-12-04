@@ -3,6 +3,13 @@
 Versions follow `version` in [manifest.json](manifest.json). Each version is a released bundle;
 installations get it, and the manifest changes, through the catalog.
 
+## 1.1.0 (2026-12-04)
+
+- Spanish, next to English and Italian: campaigns, settings, automation block and triggers.
+- Timer labels in Spanish, in the email and on the page, with their singular (1 día, 2 días). The
+  email timer draws `Ñ`, `Í`, `¿` and `¡`.
+- Until the defaults are saved, new campaigns of a Spanish user have Spanish labels.
+
 ## 1.0.3 (2026-11-09)
 
 - Anonymous visitors' deadlines are deleted 90 days after they expire, so the database stops

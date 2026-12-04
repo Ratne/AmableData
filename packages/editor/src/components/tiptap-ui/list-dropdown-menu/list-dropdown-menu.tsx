@@ -3,6 +3,7 @@ import { type Editor } from '@tiptap/react';
 
 // --- Hooks ---
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
+import { editorText } from '../../../lib/editor-text';
 
 // --- Icons ---
 import { ChevronDownIcon } from '../../tiptap-icons/chevron-down-icon';
@@ -90,8 +91,8 @@ function ListDropdownMenuImpl(
           tabIndex={-1}
           disabled={!canToggle}
           data-disabled={!canToggle}
-          aria-label="List options"
-          tooltip="List"
+          aria-label={editorText('listOptions')}
+          tooltip={editorText('list')}
           {...props}
           ref={ref}
         >
@@ -107,7 +108,7 @@ function ListDropdownMenuImpl(
               <ListButton
                 editor={editor}
                 type={option.type}
-                text={option.label}
+                text={editorText(option.type)}
                 showTooltip={false}
               />
             </DropdownMenuItem>

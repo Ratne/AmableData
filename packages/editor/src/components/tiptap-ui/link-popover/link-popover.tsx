@@ -6,6 +6,7 @@ import type { Editor } from '@tiptap/react';
 // --- Hooks ---
 import { useIsBreakpoint } from '../../../hooks/use-is-breakpoint';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
+import { editorText } from '../../../lib/editor-text';
 
 // --- Icons ---
 import { CornerDownLeftIcon } from '../../tiptap-icons/corner-down-left-icon';
@@ -79,8 +80,8 @@ export const LinkButton = forwardRef<HTMLButtonElement, ButtonProps>(
         variant="ghost"
         role="button"
         tabIndex={-1}
-        aria-label="Link"
-        tooltip="Link"
+        aria-label={editorText('link')}
+        tooltip={editorText('link')}
         ref={ref}
         {...props}
       >
@@ -126,7 +127,7 @@ const LinkMain: React.FC<LinkMainProps> = ({
         <CardItemGroup orientation="horizontal">
           <Input
             type="url"
-            placeholder="Paste a link..."
+            placeholder={editorText('pasteLink')}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -141,7 +142,7 @@ const LinkMain: React.FC<LinkMainProps> = ({
             <Button
               type="button"
               onClick={setLink}
-              title="Apply link"
+              title={editorText('applyLink')}
               disabled={!url && !isActive}
               variant="ghost"
             >
@@ -156,7 +157,7 @@ const LinkMain: React.FC<LinkMainProps> = ({
               <Button
                 type="button"
                 onClick={openLink}
-                title="Open in new window"
+                title={editorText('openLink')}
                 disabled={!url && !isActive}
                 variant="ghost"
               >
@@ -168,7 +169,7 @@ const LinkMain: React.FC<LinkMainProps> = ({
               <Button
                 type="button"
                 onClick={removeLink}
-                title="Remove link"
+                title={editorText('removeLink')}
                 disabled={!url && !isActive}
                 variant="ghost"
               >

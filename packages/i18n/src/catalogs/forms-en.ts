@@ -169,6 +169,7 @@ export const formsEn = {
   'forms.settings.locale.auto': 'Visitor’s browser',
   'forms.settings.locale.en': 'English',
   'forms.settings.locale.it': 'Italian',
+  'forms.settings.locale.es': 'Spanish',
   'forms.settings.allowedDomains': 'Allowed websites',
   'forms.settings.allowedDomainsHint':
     'Domains where the form may be embedded, comma separated. Empty: any.',

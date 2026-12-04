@@ -30,7 +30,7 @@ export const generalIt: Readonly<Record<GeneralMessageKey, string>> = {
   'general.regional.timezoneHint':
     'Usato per gli invii programmati, le date nelle email e le automazioni.',
   'general.regional.language': 'Lingua dello spazio di lavoro',
-  'general.regional.languageHint': 'Lingua degli inviti inviati ai nuovi utenti.',
+  'general.regional.languageHint': 'Lingua degli inviti ai nuovi utenti, delle email al team e delle fasi delle nuove pipeline.',
   'general.regional.languageInviter': 'Lingua di chi invita',
   'general.regional.country': 'Paese predefinito',
   'general.regional.countryHint':

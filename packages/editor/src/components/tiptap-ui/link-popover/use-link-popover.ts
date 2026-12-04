@@ -8,6 +8,7 @@ import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 import { LinkIcon } from '../../tiptap-icons/link-icon';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { isMarkInSchema, isNodeTypeSelected, sanitizeUrl } from '../../../lib/tiptap-utils';
 
 /**
@@ -279,7 +280,7 @@ export function useLinkPopover(config?: UseLinkPopoverConfig) {
     isVisible,
     canSet,
     isActive,
-    label: 'Link',
+    label: editorText('link'),
     Icon: LinkIcon,
     ...linkHandler,
   };

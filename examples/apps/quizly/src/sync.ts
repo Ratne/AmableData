@@ -1,7 +1,7 @@
 import { AmableApiError, type AppContext } from '@amable/app-sdk';
 import manifest from '../manifest.json';
 import type { SqlDb } from './db';
-import { pickRange, walk, type QuizDefinition } from './quiz';
+import { pickRange, walk, type Locale, type QuizDefinition } from './quiz';
 import {
   claimSync,
   getSession,
@@ -30,10 +30,11 @@ const field = (key: string) => `app_${manifest.id.replace(/-/g, '_')}_${key}`;
 
 const ENTITY_MAX_BYTES = 14_000;
 
-const TEXT = {
+const TEXT: Readonly<Record<Locale, { completed: string; score: string; result: string }>> = {
   it: { completed: 'Quiz completato', score: 'Punteggio', result: 'Risultato' },
   en: { completed: 'Quiz completed', score: 'Score', result: 'Result' },
-} as const;
+  es: { completed: 'Quiz completado', score: 'Puntuación', result: 'Resultado' },
+};
 
 export interface AnsweredStep {
   readonly step_id: string;

@@ -1,4 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import { loadCatalog } from '@amable/i18n/client';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MoneyInput } from '../../src/features/commerce/components/common';
+import { I18nProvider } from '../../src/i18n';
 import {
   bpsToInput,
   currencyExponent,
@@ -86,6 +91,45 @@ describe('money input parsing', () => {
         expect(parseMoneyInput(minorToInput(minor, 'EUR', locale), 'EUR', locale)).toBe(minor);
       }
     }
+  });
+});
+
+describe('Spanish amounts by country', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['es-MX', '1234.56'],
+    ['es-ES', '1234,56'],
+    ['it-IT', '1234,56'],
+    ['en-GB', '1234.56'],
+  ])('fills the money field for a %s browser', async (language, value) => {
+    vi.stubGlobal('navigator', { language, languages: [language] });
+    await Promise.all([loadCatalog('en'), loadCatalog('it'), loadCatalog('es')]);
+    const input = createElement(MoneyInput, { value: 123_456, currency: 'MXN', onChange: () => undefined });
+    const html = renderToStaticMarkup(createElement(I18nProvider, null, input));
+    expect(html).toContain(`value="${value}"`);
+  });
+
+  it.each([
+    ['es', '1.234.567,89', '1234567,89'],
+    ['es-ES', '1.234.567,89', '1234567,89'],
+    ['es-MX', '1,234,567.89', '1234567.89'],
+  ])('shows and reads back the same %s amount', (locale, shown, editable) => {
+    const minor = 123_456_789;
+    const display = formatMoney(minor, 'MXN', locale).replace(/[^\d.,]/g, '');
+    expect(display).toBe(shown);
+    expect(parseMoneyInput(display, 'MXN', locale)).toBe(minor);
+    expect(minorToInput(minor, 'MXN', locale)).toBe(editable);
+    expect(parseMoneyInput(editable, 'MXN', locale)).toBe(minor);
+    expect(parseBpsInput(bpsToInput(2250, locale), locale)).toBe(2250);
+  });
+
+  it('reads a lone grouping mark as the country writes it', () => {
+    expect(parseMoneyInput('1,234.56', 'MXN', 'es-MX')).toBe(123_456);
+    expect(parseMoneyInput('1,234', 'MXN', 'es-MX')).toBe(123_400);
+    expect(parseMoneyInput('1.234', 'EUR', 'es-ES')).toBe(123_400);
+    // With the text locale the same Mexican input would not be a thousand.
+    expect(parseMoneyInput('1,234', 'MXN', 'es')).toBeNull();
   });
 });
 

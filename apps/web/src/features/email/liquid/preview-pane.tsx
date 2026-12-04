@@ -114,7 +114,7 @@ export function PreviewPane({
         <CodeEditor value={docSource} onChange={() => undefined} errorLine={errorLine} rows={6} readOnly ariaLabel={documentSource?.label} />
       )}
       <IssueList errors={errors} />
-      {preview.isError ? <p className="text-xs text-(--obsidian-dashboard-shell-danger)">{errorMessage(preview.error)}</p> : null}
+      {preview.isError ? <p className="text-xs text-(--obsidian-dashboard-shell-danger)">{errorMessage(t, preview.error)}</p> : null}
       {result !== undefined && result.unknown.length > 0 ? (
         <p className="flex items-start gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-xs" data-testid="liquid-unknown">
           <AlertTriangle className="mt-0.5 size-3.5 flex-none text-(--obsidian-dashboard-shell-warning)" />

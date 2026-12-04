@@ -112,6 +112,7 @@ function summaryEmail(session: SessionRow, details: BankTransferDetails, tenantI
       subject: fill(s.summarySubject, { reference: details.reference }),
       preheader: null,
       body: textToDoc(body),
+      lang: locale,
       fromName: null,
       replyTo: null,
     },

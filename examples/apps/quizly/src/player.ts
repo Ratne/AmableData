@@ -1,4 +1,4 @@
-import { nextIndex, type PublicQuiz, type PublicStep, type QuizDefinition } from './quiz';
+import { nextIndex, type Locale, type PublicQuiz, type PublicStep, type QuizDefinition } from './quiz';
 
 /**
  * The quiz page (`/q/<public id>`, also inside the embed iframe). Every answer
@@ -40,7 +40,16 @@ const TEXT = {
     result: 'Your result',
     formMissing: 'The form is not available.',
   },
-} as const;
+  es: {
+    preview: 'Vista previa: las respuestas no llegan al CRM.',
+    error: 'Algo salió mal. Inténtalo de nuevo.',
+    retry: 'Reintentar',
+    required: 'Responde para continuar.',
+    loading: 'Un momento…',
+    result: 'Tu resultado',
+    formMissing: 'El formulario no está disponible.',
+  },
+} satisfies Record<Locale, object>;
 
 const boot = JSON.parse(document.getElementById('quizly-data')?.textContent ?? '{}') as Boot;
 const quiz = boot.quiz;

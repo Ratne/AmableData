@@ -24,7 +24,7 @@ import { lazy, Suspense, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from '../../email/api';
 import { CapacityNotice } from '../../email/components';
-import { blockText, BroadcastStatusBadge, percent } from '../../email/format';
+import { BroadcastStatusBadge, percent } from '../../email/format';
 import { formatDateTime } from '../../../lib/dates';
 
 // Drafts only: sent broadcasts show the report without loading the email editor.
@@ -75,7 +75,7 @@ function Stat({ label, value, rate }: { label: string; value: number; rate?: num
 }
 
 function Report({ broadcast }: { broadcast: Broadcast }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -88,7 +88,6 @@ function Report({ broadcast }: { broadcast: Broadcast }) {
   const action = useEmailMutation({
     mutationFn: (which: 'pause' | 'resume' | 'cancel') => api.broadcasts.action(broadcast.id, which),
     invalidate: [emailKeys.broadcast(slug, broadcast.id), emailKeys.broadcasts(slug), emailKeys.stats(slug, broadcast.id)],
-    errorText: (code) => t('email.common.error', { message: blockText(t, code) }),
   });
   const s = stats.data;
   const p = broadcast.progress;

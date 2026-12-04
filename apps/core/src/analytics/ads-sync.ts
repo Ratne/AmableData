@@ -32,10 +32,12 @@ import {
 } from '@amable/app-edge/analytics';
 import type { OAuthKeyValueStore, OAuthSealer, SystemEmail } from '@amable/core';
 import { renderEmailLayout } from '@amable/i18n';
+import { interpolate, type Locale } from '@amable/i18n/locale';
 import { mapLimited } from '../concurrency';
 import { getAuthServices } from '../auth/services';
 import type { Env } from '../env';
 import { authSealer, d1OAuthStore } from '../providers/select';
+import { workspaceLocale } from '../workspace/settings';
 import {
   AdsBrokerError,
   adsOAuthBrokerFor,
@@ -1002,25 +1004,58 @@ async function adsTokenForConnection(
 
 const ALERT_ROLES = ['owner', 'admin'];
 
-function adConnectionAlertEmail(alert: AdConnectionAlert, to: string, appOrigin: string): SystemEmail {
-  const account = alert.connection.account_name ?? alert.connection.account_id;
-  const what = `The ${alert.connection.platform} ad account "${account}" of ${alert.site.name} needs to be reconnected: its authorization expired or was revoked. Spend sync is paused until then.`;
+const PLATFORM_NAMES: Record<AdPlatform, string> = { meta: 'Meta', google: 'Google', tiktok: 'TikTok' };
+
+const ALERT_COPY: Record<
+  Locale,
+  { platforms: Record<AdPlatform, string>; subject: string; title: string; body: string; open: string }
+> = {
+  en: {
+    platforms: { meta: 'meta', google: 'google', tiktok: 'tiktok' },
+    subject: '[amabledata] Reconnect {platform} ads on {site}',
+    title: 'Reconnect {platform} ads',
+    body: 'The {platform} ad account "{account}" of {site} needs to be reconnected: its authorization expired or was revoked. Spend sync is paused until then.',
+    open: 'Open amabledata',
+  },
+  it: {
+    platforms: PLATFORM_NAMES,
+    subject: "[amabledata] Riconnetti l'account pubblicitario {platform} su {site}",
+    title: "Riconnetti l'account pubblicitario {platform}",
+    body: 'L\'account pubblicitario {platform} "{account}" di {site} va riconnesso: l\'autorizzazione è scaduta o è stata revocata. Fino ad allora la sincronizzazione della spesa è in pausa.',
+    open: 'Apri amabledata',
+  },
+  es: {
+    platforms: PLATFORM_NAMES,
+    subject: '[amabledata] Vuelve a conectar la cuenta publicitaria de {platform} en {site}',
+    title: 'Vuelve a conectar la cuenta publicitaria de {platform}',
+    body: 'Hay que volver a conectar la cuenta publicitaria de {platform} "{account}" de {site}: su autorización caducó o se revocó. Hasta entonces, la sincronización del gasto está en pausa.',
+    open: 'Abrir amabledata',
+  },
+};
+
+function adConnectionAlertEmail(alert: AdConnectionAlert, to: string, appOrigin: string, locale: Locale): SystemEmail {
+  const copy = ALERT_COPY[locale];
+  const vars = {
+    platform: copy.platforms[alert.connection.platform],
+    account: alert.connection.account_name ?? alert.connection.account_id,
+    site: alert.site.name,
+  };
   const origin = appOrigin.replace(/\/+$/, '');
   const { html, text } = renderEmailLayout({
-    lang: 'en',
-    title: `Reconnect ${alert.connection.platform} ads`,
+    lang: locale,
+    title: interpolate(copy.title, vars),
     blocks: [
-      { type: 'paragraph', text: what },
-      { type: 'action', label: 'Open amabledata', url: `${origin}/` },
+      { type: 'paragraph', text: interpolate(copy.body, vars) },
+      { type: 'action', label: copy.open, url: `${origin}/` },
     ],
     logoUrl: `${origin}/brand/logo.png`,
   });
   return {
     to,
-    subject: `[amabledata] Reconnect ${alert.connection.platform} ads on ${alert.site.name}`,
+    subject: interpolate(copy.subject, vars),
     text,
     html,
-    locale: 'en',
+    locale,
   };
 }
 
@@ -1055,7 +1090,8 @@ export function adsSyncPorts(env: Env, ns: AnalyticsNamespace, now: () => number
           .bind(alert.tenantId, JSON.stringify(ALERT_ROLES))
           .all<{ email: string }>();
         const email = (await getAuthServices(env)).email;
-        for (const { email: to } of rows.results) await email.send(adConnectionAlertEmail(alert, to, appOrigin));
+        const locale = await workspaceLocale(env, alert.tenantId);
+        for (const { email: to } of rows.results) await email.send(adConnectionAlertEmail(alert, to, appOrigin, locale));
       } catch (error) {
         console.error(`[analytics] ads alert of ${alert.connection.id} failed: ${errorText(error)}`);
       }

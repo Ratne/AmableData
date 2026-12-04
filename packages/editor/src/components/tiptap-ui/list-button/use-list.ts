@@ -13,6 +13,7 @@ import { ListOrderedIcon } from '../../tiptap-icons/list-ordered-icon';
 import { ListTodoIcon } from '../../tiptap-icons/list-todo-icon';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import {
   findNodePosition,
   getSelectedBlockNodes,
@@ -51,12 +52,6 @@ export const listIcons = {
   bulletList: ListIcon,
   orderedList: ListOrderedIcon,
   taskList: ListTodoIcon,
-};
-
-export const listLabels: Record<ListType, string> = {
-  bulletList: 'Bullet List',
-  orderedList: 'Ordered List',
-  taskList: 'Task List',
 };
 
 export const LIST_SHORTCUT_KEYS: Record<ListType, string> = {
@@ -326,7 +321,7 @@ export function useList(config: UseListConfig) {
     isActive,
     handleToggle,
     canToggle,
-    label: listLabels[type],
+    label: editorText(type),
     shortcutKeys: LIST_SHORTCUT_KEYS[type],
     Icon: listIcons[type],
   };

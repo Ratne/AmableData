@@ -52,6 +52,8 @@ const EN_LABELS = {
   events: 'Event log (UTC)',
   note: 'Times are UTC. The SHA-256 of this sealed file is recorded in the request audit trail; any change to the file changes it.',
   signature: 'Signature',
+  screen: 'screen',
+  touch: 'touch',
 };
 type Labels = Record<keyof typeof EN_LABELS, string>;
 const IT_LABELS: Labels = {
@@ -78,8 +80,37 @@ const IT_LABELS: Labels = {
   events: 'Registro eventi (UTC)',
   note: 'Orari in UTC. Lo SHA-256 di questo file sigillato è registrato nella traccia di audit della richiesta; qualsiasi modifica al file lo cambia.',
   signature: 'Firma',
+  screen: 'schermo',
+  touch: 'touch',
 };
-const LABELS: Record<Locale, Labels> = { en: EN_LABELS, it: IT_LABELS };
+const ES_LABELS: Labels = {
+  title: 'Certificado de firma',
+  document: 'Documento',
+  request: 'ID de la solicitud',
+  sender: 'Enviado por',
+  originalHash: 'SHA-256 del documento original',
+  created: 'Enviado',
+  completed: 'Completado',
+  pages: 'Páginas',
+  signers: 'Firmantes',
+  party: 'Parte',
+  email: 'Correo electrónico',
+  signedAt: 'Firmado',
+  ip: 'Dirección IP',
+  country: 'País',
+  userAgent: 'Navegador',
+  device: 'Dispositivo',
+  timeZone: 'Zona horaria',
+  emailCheck: 'Correo confirmado con código',
+  linkOnly: 'Enlace de firma enviado al correo electrónico',
+  consent: 'Consentimiento',
+  events: 'Registro de eventos (UTC)',
+  note: 'Las horas están en UTC. El SHA-256 de este archivo sellado queda guardado en el registro de auditoría de la solicitud; cualquier cambio en el archivo lo modifica.',
+  signature: 'Firma',
+  screen: 'pantalla',
+  touch: 'táctil',
+};
+const LABELS: Record<Locale, Labels> = { en: EN_LABELS, it: IT_LABELS, es: ES_LABELS };
 
 const EVENT_LABELS: Record<Locale, Record<string, string>> = {
   en: {
@@ -124,6 +155,41 @@ const EVENT_LABELS: Record<Locale, Record<string, string>> = {
     downloaded: 'Scaricato',
     link_rotated: 'Link rinnovato',
   },
+  es: {
+    created: 'Solicitud creada',
+    sent: 'Invitación enviada por correo',
+    reminder_requested: 'Recordatorio solicitado',
+    reminder_sent: 'Recordatorio enviado por correo',
+    notify_failed: 'Correo no enviado',
+    link_copied: 'Enlace copiado por el remitente',
+    opened: 'Documento abierto',
+    otp_sent: 'Código enviado por correo',
+    otp_failed: 'Código incorrecto',
+    otp_verified: 'Correo confirmado',
+    consent_given: 'Consentimiento dado',
+    signed: 'Firmado',
+    declined: 'Rechazado',
+    completed: 'Completado',
+    document_sealed: 'Documento sellado',
+    voided: 'Anulado',
+    expired: 'Caducado',
+    downloaded: 'Descargado',
+    link_rotated: 'Enlace renovado',
+  },
+};
+
+/** Who acted, when it was not a signer. */
+const ACTOR_LABELS: Record<Locale, Record<string, string>> = {
+  en: { system: 'system', user: 'user', api_key: 'api_key', app: 'app' },
+  it: { system: 'Sistema', user: 'Utente', api_key: 'Chiave API', app: 'App' },
+  es: { system: 'Sistema', user: 'Usuario', api_key: 'Clave API', app: 'App' },
+};
+
+/** How the signature image was made. */
+const METHOD_LABELS: Record<Locale, Record<string, string>> = {
+  en: { drawn: 'drawn', typed: 'typed', upload: 'upload' },
+  it: { drawn: 'disegnata', typed: 'scritta', upload: 'immagine caricata' },
+  es: { drawn: 'dibujada', typed: 'escrita', upload: 'imagen subida' },
 };
 
 type ImageLoader = (key: string) => Promise<Uint8Array | null>;
@@ -434,12 +500,12 @@ class Writer {
   }
 }
 
-function deviceOf(meta: Record<string, unknown>): string {
+function deviceOf(meta: Record<string, unknown>, L: Labels): string {
   const parts = [
     meta['platform'],
-    meta['screen'] === undefined ? undefined : `screen ${String(meta['screen'])}`,
+    meta['screen'] === undefined ? undefined : `${L.screen} ${String(meta['screen'])}`,
     meta['pixel_ratio'] === undefined ? undefined : `@${String(meta['pixel_ratio'])}x`,
-    meta['touch_points'] !== undefined && Number(meta['touch_points']) > 0 ? 'touch' : undefined,
+    meta['touch_points'] !== undefined && Number(meta['touch_points']) > 0 ? L.touch : undefined,
   ];
   return (
     parts
@@ -543,7 +609,7 @@ export async function sealDocument(input: SealInput): Promise<Uint8Array> {
       w.row(L.ip, signed.ip ?? '—');
       w.row(L.country, signed.country ?? '—');
       w.row(L.userAgent, signed.user_agent ?? '—');
-      w.row(L.device, deviceOf(signed.meta));
+      w.row(L.device, deviceOf(signed.meta, L));
       w.row(
         L.timeZone,
         typeof signed.meta['time_zone'] === 'string' ? signed.meta['time_zone'] : '—',
@@ -566,7 +632,7 @@ export async function sealDocument(input: SealInput): Promise<Uint8Array> {
     if (signature !== undefined && isImageValue(signature)) {
       const image = await imageOf(signature.key, signature.content_type);
       if (image !== null) {
-        w.row(L.signature, `SHA-256 ${signature.sha256} (${signature.method})`);
+        w.row(L.signature, `SHA-256 ${signature.sha256} (${METHOD_LABELS[locale][signature.method] ?? signature.method})`);
         w.image(image, 200, 60);
       }
     }
@@ -578,9 +644,7 @@ export async function sealDocument(input: SealInput): Promise<Uint8Array> {
   for (const event of input.events) {
     const who =
       event.signer_id === null
-        ? event.actor.type === 'system'
-          ? 'system'
-          : event.actor.type
+        ? (ACTOR_LABELS[locale][event.actor.type] ?? event.actor.type)
         : (names.get(event.signer_id) ?? '');
     const where = [event.ip, event.country].filter((p) => p !== null && p !== '').join(' · ');
     w.event([

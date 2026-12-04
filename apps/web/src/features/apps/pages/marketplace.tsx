@@ -10,7 +10,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import { LayoutGrid, Link2, RefreshCw, Search } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiErrorCode, useTenantAccess } from '../../developers/api';
+import { apiErrorCode, errorMessage, useTenantAccess } from '../../developers/api';
 import { appKeys, text, useAppsApi } from '../api';
 import { AppIcon, StatusPill, useAppLabels } from '../components';
 
@@ -32,7 +32,7 @@ export function MarketplacePage() {
   const refresh = useMutation({
     mutationFn: api.refresh,
     onSuccess: () => client.invalidateQueries({ queryKey: appKeys.catalog(slug) }),
-    onError: (error) => toast.error(apiErrorCode(error)),
+    onError: (error) => toast.error(errorMessage(t, error)),
   });
   const preview = useMutation({
     mutationFn: () => api.preview(manifestUrl.trim()),

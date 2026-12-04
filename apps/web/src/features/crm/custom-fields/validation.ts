@@ -4,6 +4,7 @@ import type {
   CustomFieldType,
   CustomFieldValueInput,
 } from '@amable/api-types/crm';
+import { normalizeSignedNumber, numberToInput } from '../../../lib/money';
 
 /**
  * Client-side check of a custom field value before it is sent, mirroring the
@@ -74,15 +75,9 @@ function isValidDate(text: string): boolean {
   );
 }
 
-function parseNumber(text: string): number | null {
-  const compact = text.replace(/\s/g, '');
-  if (!/^[-+]?(\d+([.,]\d+)?|[.,]\d+)$/.test(compact)) return null;
-  return Number(compact.replace(',', '.'));
-}
-
-function decimalsOf(text: string): number {
-  const part = text.replace(/\s/g, '').split(/[.,]/)[1];
-  return part?.length ?? 0;
+function parseNumber(text: string, locale: string): number | null {
+  const normalized = normalizeSignedNumber(text, locale);
+  return normalized === null ? null : Number(normalized);
 }
 
 function isEmpty(value: WidgetValue): boolean {
@@ -115,11 +110,12 @@ function checkRange(n: number, field: FieldDefinition): ValidationResult | null 
 }
 
 /** Number types share decimals and range checks. */
-function validateDecimal(type: CustomFieldType, text: string, field: FieldDefinition) {
-  const n = parseNumber(text);
-  if (n === null) return fail('number');
+function validateDecimal(type: CustomFieldType, text: string, field: FieldDefinition, locale: string) {
+  const normalized = normalizeSignedNumber(text, locale);
+  if (normalized === null) return fail('number');
+  const n = Number(normalized);
   const maxDecimals = field.config.decimals ?? (type === 'DECIMAL_NUMBER' ? 6 : 2);
-  if (decimalsOf(text) > maxDecimals) return fail('decimals', { count: maxDecimals });
+  if ((normalized.split('.')[1]?.length ?? 0) > maxDecimals) return fail('decimals', { count: maxDecimals });
   if (type === 'PERCENT' && field.config.min === undefined && field.config.max === undefined) {
     if (n < 0 || n > 100) return fail('percent');
   }
@@ -129,6 +125,8 @@ function validateDecimal(type: CustomFieldType, text: string, field: FieldDefini
 export function validateCustomFieldValue(
   field: FieldDefinition,
   input: WidgetValue,
+  /** Notation of the typed numbers: `1,234` is a thousand in `en`, a decimal in `it`. */
+  locale: string,
 ): ValidationResult {
   if (isEmpty(input)) return field.required ? fail('required') : ok(null);
   const text = typeof input === 'string' ? input.trim() : '';
@@ -197,14 +195,14 @@ export function validateCustomFieldValue(
     case 'CURRENCY':
     case 'DECIMAL_NUMBER':
     case 'PERCENT':
-      return validateDecimal(field.type, text, field);
+      return validateDecimal(field.type, text, field, locale);
     case 'WHOLE_NUMBER': {
-      const n = parseNumber(text);
+      const n = parseNumber(text, locale);
       if (n === null || !Number.isSafeInteger(n)) return fail('wholeNumber');
       return checkRange(n, field) ?? ok(n);
     }
     case 'YEAR': {
-      const n = parseNumber(text);
+      const n = parseNumber(text, locale);
       return n !== null && Number.isInteger(n) && n >= 1000 && n <= 9999 ? ok(n) : fail('year');
     }
     case 'DAY_OF_WEEK': {
@@ -233,11 +231,12 @@ export function validateCustomFieldValue(
 export function toWidgetValue(
   type: CustomFieldType,
   value: CustomFieldValueInput | undefined,
+  locale: string,
 ): WidgetValue {
   if (value === undefined || value === null) {
     return type === 'LIST_BOX' || type === 'USER_LIST_BOX' || type === 'DRILLDOWN' ? [] : null;
   }
   if (Array.isArray(value)) return value;
   if (typeof value === 'boolean') return type === 'YES_NO' ? value : String(value);
-  return String(value);
+  return typeof value === 'number' ? numberToInput(value, locale) : String(value);
 }

@@ -1,6 +1,7 @@
+import { totpCode } from '@amable/auth';
 import { afterEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../src/auth/services';
-import { createHarness, login, seedUser, stepUp, TEST_PASSWORD } from './helpers/harness';
+import { createHarness, lastEmail, login, seedUser, stepUp, TEST_PASSWORD } from './helpers/harness';
 
 afterEach(() => overrideAuthServices(null));
 
@@ -84,6 +85,32 @@ describe('sessions', () => {
     expect(ok.body.recoveryCodes).toHaveLength(10);
     h.clock.advance(5 * 60_000 + 1);
     expect((await client.post('/api/me/2fa/recovery-codes')).status).toBe(403);
+  });
+
+  it.each([
+    ['es', 'método: códigos de recuperación', 'método: correo electrónico', 'método: app de autenticación'],
+    ['it', 'metodo: codici di recupero', 'metodo: email', 'metodo: app di autenticazione'],
+    ['en', 'method: recovery codes', 'method: email', 'method: TOTP'],
+  ])('names the changed second factor in the language of the user (%s)', async (locale, recovery, email, totp) => {
+    const h = await createHarness();
+    const user = await seedUser(h, { email: 'factor@example.com', locale });
+    const client = await login(h, user.email);
+    await stepUp(h, client);
+    expect((await client.post('/api/me/2fa/recovery-codes')).status).toBe(200);
+    expect(lastEmail(h, user.email).text).toContain(`(${recovery})`);
+
+    expect((await client.post('/api/me/2fa/start')).status).toBe(200);
+    expect((await client.post('/api/me/2fa/email-code')).status).toBe(200);
+    const code = /\b(\d{6})\b/.exec(lastEmail(h, user.email).subject)?.[1];
+    expect((await client.post('/api/me/2fa/verify', { method: 'enroll_email', code })).status).toBe(200);
+    expect(lastEmail(h, user.email).text).toContain(`(${email})`);
+
+    expect((await client.post('/api/me/2fa/start')).status).toBe(200);
+    const setup = await client.post('/api/me/2fa/totp-setup');
+    const totpCodeNow = await totpCode(String(setup.body.secret), h.clock.now);
+    expect((await client.post('/api/me/2fa/verify', { method: 'enroll_totp', code: totpCodeNow })).status).toBe(200);
+    expect(lastEmail(h, user.email).text).toContain(`(${totp})`);
+    expect(lastEmail(h, user.email).html).toContain(`(${totp})`);
   });
 
   it('lists devices and revokes one', async () => {

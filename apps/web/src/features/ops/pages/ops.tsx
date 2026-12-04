@@ -40,7 +40,7 @@ export function OpsPage() {
 const TELEMETRY_DOCS_URL = 'https://github.com/Ratne/AmableData/blob/main/docs/telemetry.md';
 
 function TelemetryCard({ slug }: { slug: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const [showPreview, setShowPreview] = useState(false);
   const telemetry = useQuery({
     queryKey: opsKeys.telemetry(slug),
@@ -113,7 +113,7 @@ function TelemetryCard({ slug }: { slug: string }) {
 }
 
 function OpsView({ slug, status }: { slug: string; status: OpsStatus }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const when = (ts: number | null) => (ts === null ? t('ops.never') : formatDateTime(locale, ts));
   const replay = useApiMutation(
     {

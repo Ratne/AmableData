@@ -6,6 +6,7 @@ import { Switch } from '@amable/ui/ui/switch';
 import { Plus, X } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../../i18n';
+import { normalizeSignedNumber, numberToInput } from '../../../../lib/money';
 
 /** Form building blocks of the builder side panels. */
 
@@ -117,14 +118,16 @@ export function NumberInput({
   className?: string;
   ariaLabel?: string;
 }) {
+  const { formatLocale: locale } = useI18n();
   const parse = (raw: string): number | null => {
-    const n = Number(raw);
-    if (raw.trim() === '' || !Number.isFinite(n)) return null;
+    const normalized = normalizeSignedNumber(raw, locale);
+    if (normalized === null) return null;
+    const n = Number(normalized);
     if (integer && !Number.isInteger(n)) return null;
     if ((min !== undefined && n < min) || (max !== undefined && n > max)) return null;
     return n;
   };
-  const [raw, setRaw] = useDraftText(value, String, parse);
+  const [raw, setRaw] = useDraftText(value, (n) => numberToInput(n, locale), parse);
   const invalid = parse(raw) === null;
   return (
     <Input

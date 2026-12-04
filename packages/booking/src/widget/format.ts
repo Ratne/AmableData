@@ -1,4 +1,6 @@
+import { formatLocale } from '@amable/i18n/locale';
 import { addDays, dateKey, localDateOf, parseDateKey, weekdayOf, type LocalDate } from '../tz';
+import type { BookingLocale } from '../types';
 
 /** Date helpers of the widget: everything is rendered in the viewer's chosen time zone. */
 
@@ -51,26 +53,26 @@ export function lastDayOfMonth(month: LocalDate): LocalDate {
   return addDays(addMonths(month, 1), -1);
 }
 
-export function formatMonth(month: LocalDate, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
+export function formatMonth(month: LocalDate, locale: BookingLocale): string {
+  return new Intl.DateTimeFormat(formatLocale(locale, navigator.languages), { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(
     Date.UTC(month.y, month.m - 1, 15),
   );
 }
 
-export function formatDay(key: string, locale: string): string {
+export function formatDay(key: string, locale: BookingLocale): string {
   const date = parseDateKey(key);
   if (date === null) return key;
-  return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
+  return new Intl.DateTimeFormat(formatLocale(locale, navigator.languages), { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(
     Date.UTC(date.y, date.m - 1, date.d, 12),
   );
 }
 
-export function formatTime(ms: number, timeZone: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone }).format(ms);
+export function formatTime(ms: number, timeZone: string, locale: BookingLocale): string {
+  return new Intl.DateTimeFormat(formatLocale(locale, navigator.languages), { hour: '2-digit', minute: '2-digit', timeZone }).format(ms);
 }
 
-export function formatFull(ms: number, timeZone: string, locale: string): string {
-  return new Intl.DateTimeFormat(locale, {
+export function formatFull(ms: number, timeZone: string, locale: BookingLocale): string {
+  return new Intl.DateTimeFormat(formatLocale(locale, navigator.languages), {
     weekday: 'long',
     day: 'numeric',
     month: 'long',

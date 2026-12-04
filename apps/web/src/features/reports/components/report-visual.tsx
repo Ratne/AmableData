@@ -54,7 +54,7 @@ export interface ReportVisualProps {
 }
 
 function useValueFormatter(currency: string | null): ValueFormatter {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => createValueFormatter(locale, currency), [locale, currency]);
 }
 
@@ -65,7 +65,7 @@ function shownMeasures(result: ReportResult, measures: readonly string[] | undef
 }
 
 function ChangeBadge({ value, kind }: { value: number | null; kind: MeasureKind }) {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   if (value === null) return null;
   const up = value >= 0;
   const text = new Intl.NumberFormat(locale, {
@@ -427,7 +427,7 @@ export function ReportTable({
 }
 
 function FunnelVisual({ result, measures }: { result: ReportResult; measures: string[] }) {
-  const { t } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const format = useValueFormatter(result.currency);
   const first = measures[0] ?? '';
   const stages =
@@ -455,7 +455,7 @@ function FunnelVisual({ result, measures }: { result: ReportResult; measures: st
             <span className="shrink-0 tabular-nums text-muted-foreground">
               {format(stage.kind, stage.value)}
               {index > 0 && top !== 0 && Math.abs(stage.value) <= Math.abs(top)
-                ? ` · ${new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 0 }).format(stage.value / top)}`
+                ? ` · ${new Intl.NumberFormat(locale, { style: 'percent', maximumFractionDigits: 0 }).format(stage.value / top)}`
                 : ''}
             </span>
           </div>

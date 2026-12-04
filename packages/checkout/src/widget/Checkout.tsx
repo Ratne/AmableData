@@ -3,6 +3,7 @@ import { collectMeta, collectTracking, initialValues } from '@amable/forms/widge
 import { FieldRow } from '@amable/forms/widget/fields';
 import { WIDGET_STRINGS } from '@amable/forms/strings';
 import { EMAIL_RE, validateSubmission, visibleFieldKeys } from '@amable/forms/validate';
+import { formatLocale } from '@amable/i18n/locale';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { countryOptions } from '../countries';
@@ -215,7 +216,7 @@ export function Checkout({
   preview,
 }: CheckoutProps) {
   const fieldStrings = WIDGET_STRINGS[locale];
-  const money = (minor: number) => formatMoney(minor, config.currency, locale);
+  const money = (minor: number) => formatMoney(minor, config.currency, formatLocale(locale, navigator.languages));
   const promoParam = config.settings.promo_param;
   const [selection, setSelection] = useState<Selection>(() => initialSelection(config));
   const [buyer, setBuyer] = useState<Buyer>(() => initialBuyer(config));

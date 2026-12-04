@@ -67,7 +67,7 @@ function DealCard({
   draggable: boolean;
   contactName: string | null;
 }) {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   const { nameOf } = useDirectory();
   const { slug } = useCrm();
   return (
@@ -127,7 +127,7 @@ function Board({
   onMove: (dealId: string, stage: Stage) => void;
   canWrite: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const [over, setOver] = useState<string | null>(null);
   const stages = [...pipeline.stages].sort((a, b) => a.position - b.position);
   return (
@@ -206,7 +206,7 @@ function NewDealDialog({
   onOpenChange: (open: boolean) => void;
   pipeline: Pipeline;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { api } = useCrm();
   const [title, setTitle] = useState('');
   const [value, setValue] = useState('');
@@ -315,7 +315,7 @@ function NewDealDialog({
 }
 
 export function DealsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const { nameOf } = useDirectory();

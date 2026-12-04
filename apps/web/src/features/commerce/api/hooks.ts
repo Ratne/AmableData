@@ -68,7 +68,7 @@ export function usePermissions(): { can: (permission: Permission) => boolean; re
 
 /** `formatMoney` bound to the UI locale. */
 export function useMoney(): (minor: number, currency: string) => string {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useCallback((minor, currency) => formatMoney(minor, currency, locale), [locale]);
 }
 
@@ -77,7 +77,7 @@ export function useDates(): {
   date: (iso: string | null | undefined) => string;
   dateTime: (iso: string | null | undefined) => string;
 } {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => {
     const dateFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
     const dateTimeFormat = new Intl.DateTimeFormat(locale, {

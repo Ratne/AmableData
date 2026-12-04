@@ -31,6 +31,7 @@ export const esignIt: Readonly<Record<EsignMessageKey, string>> = {
   'esign.locale.auto': 'Lingua del browser del firmatario',
   'esign.locale.en': 'Inglese',
   'esign.locale.it': 'Italiano',
+  'esign.locale.es': 'Spagnolo',
 
   'esign.fieldType.signature': 'Firma',
   'esign.fieldType.initials': 'Sigla',

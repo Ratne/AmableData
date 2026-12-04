@@ -10,6 +10,7 @@ import {
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
 import { describe, expect, it } from 'vitest';
 import { passed, runConformance } from '../../../../packages/app-cli/src/conformance';
+import { runScreen, translated, untranslated } from '../../../../packages/app-cli/test/run-screen';
 import manifest from '../manifest.json';
 import { createWorker } from '../src/app';
 import { checkToken, lookup, requestUrl, toSuggestion, type Fetch } from '../src/mapbox';
@@ -231,5 +232,34 @@ describe('mapbox: app', () => {
     });
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(passed(results)).toBe(true);
+  });
+});
+
+describe('mapbox: languages', () => {
+  const open = async (locale: string) => {
+    const app = await setup({ token: null });
+    const html = await (await app.fetch(`${manifest.base_url}/ui/settings`)).text();
+    return runScreen(new URL('../src/screen.ts', import.meta.url), {
+      html,
+      locale,
+      answers: { '/api/settings': { configured: true, hint: '…mnop', permanent: true } },
+    });
+  };
+
+  it('has every manifest text in Italian and Spanish', () => {
+    expect([...untranslated(manifest, 'it'), ...untranslated(manifest, 'es')]).toEqual([]);
+  });
+
+  it('speaks the language of the user, with or without a country, and English otherwise', async () => {
+    const spanish = await open('es-MX');
+    expect(translated(spanish.document)).toMatchObject({
+      token: 'Token de acceso de Mapbox',
+      save: 'Guardar',
+    });
+    expect(spanish.document.querySelector('#status')!.textContent).toBe(
+      'Token guardado (…mnop): las sugerencias vienen de Mapbox.',
+    );
+    expect(translated((await open('it')).document)).toMatchObject({ save: 'Salva' });
+    expect(translated((await open('fr')).document)).toMatchObject({ save: 'Save' });
   });
 });

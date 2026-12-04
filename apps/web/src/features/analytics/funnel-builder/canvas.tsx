@@ -56,7 +56,7 @@ function sourceHandleOf(graph: Pick<FunnelGraph, 'nodes'>, edge: FunnelEdge): st
 }
 
 function useEdgeLabel() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   return useCallback(
     (graph: Pick<FunnelGraph, 'nodes' | 'edges'>, edge: FunnelEdge): string => {
       switch (edge.via.type) {

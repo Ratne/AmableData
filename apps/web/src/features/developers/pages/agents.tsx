@@ -199,7 +199,7 @@ function AgentTable({
   creators: Map<string, { name: string; role: Role }>;
   onSelect: (id: string) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   return (
     <Table className="max-lg:block">
       <TableHeader className="max-lg:sr-only">

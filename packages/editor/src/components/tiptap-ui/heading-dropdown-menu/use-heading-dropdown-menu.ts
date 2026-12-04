@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/react';
 
 // --- Hooks ---
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
+import { editorText } from '../../../lib/editor-text';
 
 // --- Icons ---
 import { HeadingIcon } from '../../tiptap-icons/heading-icon';
@@ -124,7 +125,7 @@ export function useHeadingDropdownMenu(config?: UseHeadingDropdownMenuConfig) {
     isActive,
     canToggle: canToggleState,
     levels,
-    label: 'Heading',
+    label: editorText('heading'),
     Icon: activeLevel ? headingIcons[activeLevel] : HeadingIcon,
   };
 }

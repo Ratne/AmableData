@@ -194,18 +194,31 @@ function rampsOf(style: TimerStyle): Ramps {
   return { box: { base: 0 }, digits: { base: LEVELS }, labels: { base: LEVELS * 2 }, separators: { base: LEVELS * 3 }, palette };
 }
 
-/** Background, boxes, labels and separators: everything that does not move. */
+function drawLabel(canvas: Canvas, style: TimerStyle, layout: Layout, column: Column, text: string, ramps: Ramps): void {
+  const label = labelMetrics(style);
+  const x = column.x + (column.width - textWidth(text, label.unit, label.spacing)) / 2;
+  canvas.text(text, x, layout.boxY + layout.boxHeight + 1.5 * layout.unit, label.unit, label.halfWidth, ramps.labels, label.spacing);
+}
+
+/** Room of a label: its column plus the round ends of the strokes, well inside the gap between columns. */
+const LABEL_BLEED = 3;
+
+/** Replaces the label of a column (1 day, 2 days). */
+function changeLabel(canvas: Canvas, style: TimerStyle, layout: Layout, column: Column, text: string, ramps: Ramps): void {
+  for (let row = layout.boxY + layout.boxHeight; row < layout.height; row += 1) {
+    const start = row * layout.width + column.x - LABEL_BLEED;
+    canvas.pixels.fill(0, start, start + column.width + 2 * LABEL_BLEED);
+  }
+  drawLabel(canvas, style, layout, column, text, ramps);
+}
+
+/** Background, boxes, separators and plural labels: what does not move. */
 function staticCanvas(style: TimerStyle, layout: Layout, ramps: Ramps): Canvas {
   const canvas = new Canvas(layout.width, layout.height);
   const radius = style.radius * (layout.boxHeight / 2);
-  const label = labelMetrics(style);
   layout.columns.forEach((column, index) => {
     if (style.boxes) canvas.box(column.boxX, layout.boxY, column.boxWidth, layout.boxHeight, Math.min(radius, column.boxWidth / 2), ramps.box);
-    if (style.show_labels) {
-      const text = unitLabel(style, column.unit);
-      const x = column.x + (column.width - textWidth(text, label.unit, label.spacing)) / 2;
-      canvas.text(text, x, layout.boxY + layout.boxHeight + 1.5 * layout.unit, label.unit, label.halfWidth, ramps.labels, label.spacing);
-    }
+    if (style.show_labels) drawLabel(canvas, style, layout, column, unitLabel(style, column.unit), ramps);
     const next = layout.columns[index + 1];
     if (style.separators && next !== undefined) {
       const center = (column.x + column.width + next.x) / 2;
@@ -263,7 +276,12 @@ export function renderTimerGif(style: TimerStyle, options: RenderOptions): Uint8
 
   const canvas = new Canvas(layout.width, layout.height);
   canvas.pixels.set(base.pixels);
-  for (const column of layout.columns) drawDigits(canvas, base, layout, column, first.get(column.unit)!, ramps);
+  const labelOf = (unit: Unit, value: string) => unitLabel(style, unit, Number(value));
+  for (const column of layout.columns) {
+    const value = first.get(column.unit)!;
+    drawDigits(canvas, base, layout, column, value, ramps);
+    if (style.show_labels && labelOf(column.unit, value) !== unitLabel(style, column.unit)) changeLabel(canvas, style, layout, column, labelOf(column.unit, value), ramps);
+  }
   const frames: GifFrame[] = [full(canvas.pixels.slice(), 100)];
   const count = options.still === true ? 1 : Math.min(MAX_FRAMES, remaining + 1);
   let previous = first;
@@ -271,12 +289,20 @@ export function renderTimerGif(style: TimerStyle, options: RenderOptions): Uint8
     const values = valuesOf(style, remaining - i);
     let left = Infinity;
     let right = -Infinity;
+    let bottom = layout.boxY + layout.boxHeight;
     for (const column of layout.columns) {
       const value = values.get(column.unit)!;
       if (value === previous.get(column.unit) || value.length > column.digits) continue;
       drawDigits(canvas, base, layout, column, value, ramps);
       left = Math.min(left, column.boxX);
       right = Math.max(right, column.boxX + column.boxWidth);
+      const label = labelOf(column.unit, value);
+      if (style.show_labels && label !== labelOf(column.unit, previous.get(column.unit)!)) {
+        changeLabel(canvas, style, layout, column, label, ramps);
+        left = Math.min(left, column.x - LABEL_BLEED);
+        right = Math.max(right, column.x + column.width + LABEL_BLEED);
+        bottom = layout.height;
+      }
     }
     previous = values;
     if (left === Infinity) continue;
@@ -284,8 +310,8 @@ export function renderTimerGif(style: TimerStyle, options: RenderOptions): Uint8
       left,
       top: layout.boxY,
       width: right - left,
-      height: layout.boxHeight,
-      pixels: canvas.crop(left, layout.boxY, right - left, layout.boxHeight),
+      height: bottom - layout.boxY,
+      pixels: canvas.crop(left, layout.boxY, right - left, bottom - layout.boxY),
       delay: 100,
     });
   }

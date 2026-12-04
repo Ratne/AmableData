@@ -10,7 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, Circle, Cloud, Globe, Link2, Mail, Plus, ShieldCheck, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { apiErrorCode, devKeys, useDevelopersApi, useDevMutation, useTenantAccess, type DomainKind, type TenantDomain } from '../api';
+import { apiErrorCode, devKeys, errorMessage, useDevelopersApi, useDevMutation, useTenantAccess, type DomainKind, type TenantDomain } from '../api';
 import { Pill, SendingDomainBanner, useStepUp } from '../components';
 import { formatDateTime } from '../../../lib/dates';
 import { CopyButton } from '../../../components/feature-kit';
@@ -53,7 +53,7 @@ function DomainCard({
   /** Site without its `www.` twin. */
   canAddWww: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const invalidate = [devKeys.domains(slug), devKeys.sending(slug), ['email']];
   const { guard, dialog: stepUpDialog } = useStepUp();
@@ -187,7 +187,7 @@ function DomainCard({
           <span>{t('dev.domains.checked', { at: formatDateTime(locale, domain.checked_at) })}</span>
           {domain.last_error ? <span className="text-red-600">{t('dev.domains.lastError', { error: domain.last_error })}</span> : null}
           {apply.error && apiErrorCode(apply.error) !== 'step_up_required' ? (
-            <span className="text-red-600">{apiErrorCode(apply.error)}</span>
+            <span className="text-red-600">{errorMessage(t, apply.error)}</span>
           ) : null}
         </div>
       </CardContent>

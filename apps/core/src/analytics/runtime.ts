@@ -5,6 +5,7 @@ import { sweepSales } from './sales-dispatch';
 import type { CrmResult } from '../crm/ops';
 import { getAuthServices } from '../auth/services';
 import type { Env } from '../env';
+import { workspaceLocale } from '../workspace/settings';
 import { deliverAlert, type AlertTransport } from './alerts';
 import { devIntegrations, syncDueIntegrations, unavailableIntegrations, type Integrations } from './integrations';
 import { syncTenant, type SyncPorts, type SyncReport } from './sync';
@@ -63,6 +64,7 @@ function alertTransport(env: Env): AlertTransport {
         .all<{ email: string }>();
       return new Set(rows.results.map((r) => r.email));
     },
+    locale: (tenantId) => workspaceLocale(env, tenantId),
     async post(url, body, headers) {
       if (!live) {
         console.log(`[analytics] alert webhook (dev, not sent) → ${url} ${body.slice(0, 200)}`);

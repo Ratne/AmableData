@@ -18,7 +18,7 @@ const STATUS_TONE: Record<Enrollment['status'], string> = {
 };
 
 function useDate() {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return (iso: string | null) =>
     iso === null
       ? ''

@@ -1,3 +1,5 @@
+import { BUILDER_LABELS_ES } from "./labels-es";
+
 /**
  * Italian translations of the builder catalog labels (widget titles, section
  * and control labels, options, descriptions, placeholders), keyed by the
@@ -388,7 +390,10 @@ export const BUILDER_LABELS_IT: Readonly<Record<string, string>> = {
   "You can upload a different one for tablet and mobile: switch device in the top bar and pick the image. Left empty, the one of the larger device applies.": "Puoi caricarne una diversa per tablet e mobile: cambia dispositivo nella barra in alto e scegli l'immagine. Se la lasci vuota vale quella del dispositivo più grande.",
 };
 
-const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = { it: BUILDER_LABELS_IT };
+const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  it: BUILDER_LABELS_IT,
+  es: BUILDER_LABELS_ES,
+};
 
 /** Localize a catalog label: the English label itself when the language has none. */
 export function builderLabel(label: string, locale: string): string {

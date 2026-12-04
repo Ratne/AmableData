@@ -1,5 +1,5 @@
 import { createAppBridge } from '@amable/app-bridge';
-import { DEFAULT_STYLE, END, maxScore, starterDefinition, type QuizDefinition, type TagRef } from './quiz';
+import { DEFAULT_STYLE, END, langOf, LOCALE_NAMES, maxScore, starterDefinition, type Locale, type QuizDefinition, type TagRef } from './quiz';
 
 /** Quizly's page in the Marketing menu: quizzes, their questions and results, the code to paste, statistics and answers. */
 
@@ -254,7 +254,132 @@ const TEXT = {
     formInactive: (name: string) => `Il form "${name}" non è attivo: attivalo in Form, altrimenti lo step di opt-in non funziona.`,
     formDomain: (name: string, host: string) => `Il form "${name}" accetta solo alcuni domini: aggiungi ${host} ai suoi domini consentiti.`,
   },
-};
+  es: {
+    title: 'Quizly',
+    intro: 'Embudos con quiz: preguntas con puntos, etiquetas y caminos propios; la puntuación elige la página final.',
+    add: 'Nuevo quiz',
+    empty: 'Aún no hay ningún quiz. Crea uno y después pégalo en una landing page o comparte su enlace.',
+    name: 'Nombre',
+    status: 'Estado',
+    steps: 'Pasos',
+    started: 'Iniciados',
+    finished: 'Terminados',
+    contacts: 'Contactos',
+    draft: 'Borrador',
+    published: 'Publicado',
+    publish: 'Publicado (visible para cualquiera que tenga el enlace)',
+    back: '← Quizzes',
+    save: 'Guardar',
+    saved: 'Guardado',
+    duplicate: 'Duplicar',
+    copySuffix: ' (copia)',
+    remove: 'Eliminar',
+    sure: 'Haz clic otra vez para confirmar',
+    failed: 'Algo salió mal',
+    tabQuestions: 'Preguntas',
+    tabResults: 'Resultados',
+    tabLook: 'Apariencia',
+    tabSettings: 'Configuración',
+    tabCode: 'Código para pegar',
+    tabPreview: 'Vista previa',
+    tabStats: 'Estadísticas',
+    tabResponses: 'Respuestas',
+    addChoice: '+ Opción múltiple',
+    addOpen: '+ Pregunta abierta',
+    addOptin: '+ Formulario de opt-in',
+    kindChoice: 'Opción múltiple',
+    kindOpen: 'Pregunta abierta',
+    kindOptin: 'Formulario de opt-in',
+    question: 'Pregunta',
+    optinTitle: 'Título encima del formulario',
+    description: 'Descripción (opcional)',
+    image: 'URL de la imagen (opcional)',
+    answer: 'Respuesta',
+    points: 'Puntos',
+    tags: 'Etiquetas (separadas por comas, opcionales)',
+    then: 'Después',
+    addAnswer: '+ Respuesta',
+    nextStep: 'Paso siguiente',
+    endQuiz: 'Resultado',
+    goTo: (n: number, text: string) => `Ir a ${String(n)}. ${text}`,
+    placeholder: 'Texto de ejemplo',
+    required: 'Obligatoria',
+    multiline: 'Respuesta larga (varias líneas)',
+    form: 'Formulario',
+    chooseForm: 'Elige un formulario…',
+    skippable: 'Se puede omitir',
+    optinHint: 'El formulario del CRM, con sus campos, conexiones y automatizaciones. Una vez enviado, el quiz conoce al contacto: las respuestas y las etiquetas le llegan. Los contactos que llegan con ?c= o ?email= en el enlace omiten este paso.',
+    moveUp: 'Mover arriba',
+    moveDown: 'Mover abajo',
+    delete: 'Eliminar',
+    maxScore: (n: number) => `Puntuación máxima posible: ${String(n)}`,
+    from: 'De',
+    to: 'A',
+    label: 'Resultado',
+    message: 'Mensaje (cuando no hay página)',
+    page: 'Página de agradecimiento (opcional)',
+    finalTag: 'Etiqueta (opcional)',
+    addRange: '+ Resultado',
+    rangesHint: 'Gana el primer resultado cuyo intervalo contiene la puntuación. Al final se abre su página; su etiqueta va al contacto.',
+    defaultPage: 'Página cuando ningún resultado coincide (opcional)',
+    defaultMessage: 'Mensaje cuando ningún resultado coincide',
+    colors: 'Colores',
+    accent: 'Color de acento',
+    background: 'Fondo',
+    card: 'Tarjeta',
+    text: 'Texto',
+    radius: 'Esquinas redondeadas',
+    font: 'Fuente',
+    fontSystem: 'Del sistema',
+    fontSerif: 'Con serifa',
+    fontRounded: 'Redondeada',
+    customCss: 'CSS personalizado',
+    customCssHint: 'Clases: .qz-card, .qz-title, .qz-desc, .qz-answer, .qz-button, .qz-progress, .qz-input.',
+    language: 'Idioma del quiz',
+    introEnabled: 'Empezar con una pantalla de bienvenida',
+    introTitle: 'Título de bienvenida',
+    introText: 'Texto de bienvenida',
+    showProgress: 'Barra de progreso',
+    allowBack: 'Botón para volver atrás',
+    buttons: 'Botones',
+    start: 'Empezar',
+    next: 'Siguiente',
+    backLabel: 'Atrás',
+    skip: 'Omitir',
+    saveFirst: 'Guarda el quiz para obtener su código, su vista previa y sus estadísticas.',
+    link: 'Enlace al quiz (compártelo o úsalo como página)',
+    emailLink: 'Enlace para correos (el CRM completa el contacto: las respuestas y las etiquetas le llegan sin opt-in)',
+    embed: 'Insertar en una landing page o en un sitio web (bloque HTML)',
+    iframe: 'Iframe simple (cuando no se permiten scripts)',
+    codeHint: 'El CRM completa {{ contact.id }} al enviar el correo: déjalo como está. También funciona ?email=…, para contactos que ya están en el CRM.',
+    copy: 'Copiar',
+    copied: 'Copiado',
+    open: 'Abrir en una pestaña nueva',
+    previewHint: 'Vista previa del quiz guardado: las respuestas no se guardan ni llegan al CRM. Guarda para ver tus cambios.',
+    draftHint: 'El quiz es un borrador: solo funciona la vista previa. Publícalo para abrirlo a todos.',
+    period: 'Periodo',
+    days7: 'Últimos 7 días',
+    days30: 'Últimos 30 días',
+    days90: 'Últimos 90 días',
+    all: 'Todo el tiempo',
+    completion: 'Finalización',
+    average: 'Puntuación promedio',
+    reached: 'resp.',
+    answers: 'Respuestas',
+    results: 'Resultados',
+    noResult: '(sin resultado)',
+    noData: 'Aún no hay respuestas.',
+    when: 'Cuándo',
+    contact: 'Contacto',
+    anonymous: 'Anónimo',
+    score: 'Puntuación',
+    inProgress: 'En curso',
+    finishedOnly: 'Solo terminados',
+    more: 'Cargar más',
+    formInactive: (name: string) => `El formulario "${name}" no está activo: actívalo en Formularios o el paso de opt-in no funcionará.`,
+    formDomain: (name: string, host: string) => `El formulario "${name}" solo acepta algunos dominios: añade ${host} a sus dominios permitidos.`,
+  },
+} satisfies Record<Locale, object>;
 
 type Text = (typeof TEXT)['en'];
 type Tab = 'questions' | 'results' | 'look' | 'settings' | 'code' | 'preview' | 'stats' | 'responses';
@@ -382,7 +507,7 @@ function draftOf(view: QuizView): Draft {
 }
 
 function newDraft(): Draft {
-  const definition = clone(starterDefinition(locale.startsWith('it') ? 'it' : 'en')) as Json;
+  const definition = clone(starterDefinition(langOf(locale))) as Json;
   return { id: null, name: '', status: 'draft', definition, snippets: null, warnings: [] };
 }
 
@@ -630,7 +755,7 @@ function settingsTab(): string {
   const s = draft!.definition['settings'] as Json;
   const l = s['labels'] as Json;
   return `<div class="grid">
-      <label><span>${esc(t.language)}</span><select data-bind="settings.locale">${option('it', 'Italiano', s['locale'])}${option('en', 'English', s['locale'])}</select></label>
+      <label><span>${esc(t.language)}</span><select data-bind="settings.locale">${Object.entries(LOCALE_NAMES).map(([value, name]) => option(value, name, s['locale'])).join('')}</select></label>
     </div>
     <div class="bar">
       <label class="check"><input type="checkbox" data-bind="settings.show_progress" data-type="bool"${checked(s['show_progress'])} /> ${esc(t.showProgress)}</label>
@@ -957,7 +1082,7 @@ root.addEventListener('click', (event) => {
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
   locale = context.locale;
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   render();
 });
 

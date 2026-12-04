@@ -29,6 +29,7 @@ export const esignEn = {
   'esign.locale.auto': "Signer's browser language",
   'esign.locale.en': 'English',
   'esign.locale.it': 'Italian',
+  'esign.locale.es': 'Spanish',
 
   'esign.fieldType.signature': 'Signature',
   'esign.fieldType.initials': 'Initials',

@@ -353,7 +353,7 @@ export async function verifyChallenge(
         await defer(
           c,
           sendSystemEmail(services, user.email, user.locale, 'mfa_changed', {
-            method: method === 'enroll_totp' ? 'TOTP' : 'email',
+            method: method === 'enroll_totp' ? 'totp' : 'email',
           }),
         );
       }

@@ -48,7 +48,7 @@ function formatSize(locale: Parameters<typeof formatNumber>[0], bytes: number): 
 }
 
 export function BackupsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { tenant } = useParams({ strict: false });
   const slug = tenant ?? 'demo';
   usePageChrome({ title: t('backups.title') });

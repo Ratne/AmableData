@@ -43,7 +43,7 @@ import {
 } from './deadlines';
 import { renderTimerGif } from './gif/render';
 import { campaignsPage, settingsPage } from './pages';
-import { normalizeStyle, widgetCss, type TimerStyle } from './style';
+import { langOf, normalizeStyle, widgetCss, type TimerStyle } from './style';
 import { CONTACT_ID, contactToken, readContactToken, VISITOR_ID, type Subject } from './token';
 
 /**
@@ -398,7 +398,7 @@ export function createWorker(deps: { fetch?: Fetch; now?: () => number } = {}) {
           const found = await ctx.api.contacts.list({ q: q.slice(0, 200), limit: '10' });
           return json({ data: found.data.map((c) => ({ id: String(c['id']), name: contactName(c) })) });
         },
-        '/api/settings': async (req, _session, ctx) => {
+        '/api/settings': async (req, session, ctx) => {
           if (req.method === 'POST') {
             const settings = settingsOf(await req.json().catch(() => ({})));
             await ctx.api.data.set(SETTINGS_KEY, settings);
@@ -407,7 +407,10 @@ export function createWorker(deps: { fetch?: Fetch; now?: () => number } = {}) {
           try {
             return json(settingsOf((await ctx.api.data.get(SETTINGS_KEY))['value']));
           } catch (error) {
-            if (error instanceof AmableApiError && error.status === 404) return json(settingsOf(null));
+            if (error instanceof AmableApiError && error.status === 404) {
+              // Nothing saved yet: Spanish for a Spanish user, Italian as always for the others.
+              return json(settingsOf({ label_locale: langOf(session.user.locale) === 'es' ? 'es' : 'it' }));
+            }
             throw error;
           }
         },
@@ -644,7 +647,7 @@ function changeOf(value: unknown): Change | null {
 }
 
 export interface Settings {
-  readonly label_locale: 'it' | 'en';
+  readonly label_locale: TimerStyle['label_locale'];
   readonly preset: TimerStyle['preset'];
   readonly duration_hours: number;
 }

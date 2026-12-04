@@ -65,6 +65,7 @@ export function apiErrorMessage(
       return error.detail ?? t(messages.conflict);
     if (error.status === 413 && messages.tooLarge !== undefined) return t(messages.tooLarge);
     if (error.status === 423) return t('common.lock.busy');
+    if (error.status === 429) return t('auth.login.rateLimited');
     if (error.status === 422 || error.status === 400) {
       const first = error.details[0];
       if (first !== undefined)

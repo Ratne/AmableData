@@ -3,6 +3,13 @@
 Versions follow `version` in [manifest.json](manifest.json). Each version is a released bundle;
 installations get it, and the manifest changes, through the catalog.
 
+## 1.1.0 (2026-12-04)
+
+- Spanish, next to English and Italian: settings, WhatsApp templates page, onboarding result pages,
+  automation block and triggers.
+- WhatsApp templates in the Spanish of Mexico, Spain and Argentina (`es_MX`, `es_ES`, `es_AR`); for a
+  Spanish user new templates start in Spanish.
+
 ## 1.0.1 (2026-10-22)
 
 - Uninstalling deletes the webhook at Kapso also when the app had not been used for a while

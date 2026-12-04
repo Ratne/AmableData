@@ -51,7 +51,7 @@ function formatSize(locale: Parameters<typeof formatNumber>[0], bytes: number): 
 
 /** Settings > Backups > Data & archiving (owner only, like the rest of the page). */
 export function ArchiveCard({ slug }: { slug: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const queryClient = useQueryClient();
   const overview = useQuery({ queryKey: backupKeys.archive(slug), queryFn: () => backupsApi.archive(slug) });
   const [draft, setDraft] = useState<Partial<ArchiveRetention>>({});

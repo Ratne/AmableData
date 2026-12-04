@@ -348,7 +348,7 @@ export function normalizeCustomFieldValue(
         return ok({ text: null, number: raw ? 1 : 0, json: null, api: raw });
       if (lenient || typeof raw === 'string' || typeof raw === 'number') {
         const text = String(raw).trim().toLowerCase();
-        if (['true', 'yes', 'y', '1', 'si', 'sì'].includes(text)) {
+        if (['true', 'yes', 'y', '1', 'si', 'sì', 'sí'].includes(text)) {
           return ok({ text: null, number: 1, json: null, api: true });
         }
         if (['false', 'no', 'n', '0'].includes(text)) {

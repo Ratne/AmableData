@@ -12,6 +12,7 @@ import { ListOrderedIcon } from '../../tiptap-icons/list-ordered-icon';
 import { ListTodoIcon } from '../../tiptap-icons/list-todo-icon';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { isNodeInSchema } from '../../../lib/tiptap-utils';
 
 // --- Tiptap UI ---
@@ -38,24 +39,20 @@ export interface UseListDropdownMenuConfig {
 }
 
 export interface ListOption {
-  label: string;
   type: ListType;
   icon: React.ElementType;
 }
 
 export const listOptions: ListOption[] = [
   {
-    label: 'Bullet List',
     type: 'bulletList',
     icon: ListIcon,
   },
   {
-    label: 'Ordered List',
     type: 'orderedList',
     icon: ListOrderedIcon,
   },
   {
-    label: 'Task List',
     type: 'taskList',
     icon: ListTodoIcon,
   },
@@ -199,7 +196,7 @@ export function useListDropdownMenu(config?: UseListDropdownMenuConfig) {
     canToggle: canToggleAny,
     types,
     filteredLists,
-    label: 'List',
+    label: editorText('list'),
     Icon: activeList ? listIcons[activeList.type] : ListIcon,
   };
 }

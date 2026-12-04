@@ -16,6 +16,10 @@ const TEXT: Record<EsignLocale, string> = {
     'Accetto di firmare questo documento con firma elettronica e di essere vincolato al suo contenuto. ' +
     "Acconsento alla registrazione di indirizzo email, indirizzo IP, dati del dispositivo e del browser e dell'orario di ogni azione " +
     'come prova di questa firma.',
+  es:
+    'Acepto firmar este documento con firma electrónica y que su contenido sea vinculante para mí. ' +
+    'Doy mi consentimiento para que se registren mi dirección de correo electrónico, mi dirección IP, los datos de mi dispositivo y de mi navegador ' +
+    'y la hora de cada acción como prueba de esta firma.',
 };
 
 export function consentText(locale: EsignLocale): string {

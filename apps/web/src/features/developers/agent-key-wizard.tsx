@@ -112,7 +112,7 @@ export function AgentKeyWizard({
   onClose: () => void;
   onCreate: (fields: AgentKeyFields) => Promise<void>;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const [step, setStep] = useState(0);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');

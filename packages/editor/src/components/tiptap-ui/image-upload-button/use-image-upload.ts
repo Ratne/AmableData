@@ -9,6 +9,7 @@ import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 import { useIsBreakpoint } from '../../../hooks/use-is-breakpoint';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { isExtensionAvailable } from '../../../lib/tiptap-utils';
 
 // --- Icons ---
@@ -191,7 +192,7 @@ export function useImageUpload(config?: UseImageUploadConfig) {
     isActive,
     handleImage,
     canInsert,
-    label: 'Add image',
+    label: editorText('addImage'),
     shortcutKeys: IMAGE_UPLOAD_SHORTCUT_KEY,
     Icon: ImagePlusIcon,
   };

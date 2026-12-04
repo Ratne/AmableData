@@ -456,7 +456,7 @@ function isoDate(ms: number): string {
 }
 
 function PreviewCard({ eventTypeId, dirty }: { eventTypeId: string; dirty: boolean }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useBooking();
   const [offset, setOffset] = useState(0);
   const from = isoDate(Date.now() + offset * 7 * 86_400_000);

@@ -1,6 +1,7 @@
 import { forwardRef, useCallback, useMemo } from 'react';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { parseShortcutKeys } from '../../../lib/tiptap-utils';
 
 // --- Hooks ---
@@ -91,7 +92,7 @@ export const ColorHighlightButton = forwardRef<HTMLButtonElement, ColorHighlight
         editor,
         highlightColor,
         useColorValue,
-        label: text || `Toggle highlight (${highlightColor})`,
+        label: text || editorText('toggleHighlight', { color: String(highlightColor) }),
         hideWhenUnavailable,
         mode,
         onApplied,

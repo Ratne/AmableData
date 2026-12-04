@@ -28,7 +28,7 @@ function detailPairs(details: string | null): string[] {
 }
 
 export function AuditLogPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useMembersApi();
   usePageChrome({ title: t('nav.auditLog') });
   const me = useTenantMeQuery(slug);

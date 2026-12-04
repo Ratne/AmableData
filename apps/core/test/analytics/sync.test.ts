@@ -298,6 +298,7 @@ describe('alert delivery', () => {
     const transport: AlertTransport = {
       email: { send: (m) => (sent.push(m.to), Promise.resolve()) },
       memberEmails: () => Promise.resolve(new Set(['owner@example.com'])),
+      locale: () => Promise.resolve('en'),
       post: (url, body, headers) => (posts.push({ url, body, headers }), Promise.resolve(200)),
       now: () => T0,
       appOrigin: 'https://app.example.com',

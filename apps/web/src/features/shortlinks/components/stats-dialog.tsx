@@ -17,10 +17,11 @@ import { displayShortUrl } from '../lib/links';
 const PERIODS = [7, 30, 90] as const;
 
 function StatCard({ label, value }: { label: string; value: number }) {
+  const { formatLocale: locale } = useI18n();
   return (
     <div className="rounded-lg border p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
-      <div className="text-2xl font-semibold tabular-nums">{value.toLocaleString()}</div>
+      <div className="text-2xl font-semibold tabular-nums">{value.toLocaleString(locale)}</div>
     </div>
   );
 }
@@ -36,7 +37,7 @@ function Breakdown({
   unknown: string;
   format?: (value: string) => string;
 }) {
-  const { t } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const total = rows.reduce((sum, r) => sum + r.clicks, 0);
   return (
     <section className="grid content-start gap-2 rounded-lg border p-3">
@@ -49,7 +50,7 @@ function Breakdown({
             <li key={r.value} className="grid gap-0.5">
               <div className="flex justify-between gap-2">
                 <span className="truncate">{r.value === '' ? unknown : (format?.(r.value) ?? r.value)}</span>
-                <span className="tabular-nums text-muted-foreground">{r.clicks.toLocaleString()}</span>
+                <span className="tabular-nums text-muted-foreground">{r.clicks.toLocaleString(locale)}</span>
               </div>
               <div className="h-1 rounded bg-muted">
                 <div
@@ -66,14 +67,14 @@ function Breakdown({
 }
 
 export function StatsDialog({ link, onClose }: { link: Shortlink; onClose: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, locale, formatLocale } = useI18n();
   const [days, setDays] = useState<number>(30);
   const stats = useLinkStats(link.id, days);
   const config = {
     humans: { label: t('shortlinks.stats.humans'), color: 'var(--chart-1)' },
     bots: { label: t('shortlinks.stats.bots'), color: 'var(--chart-3)' },
   } satisfies ChartConfig;
-  const dayLabel = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const dayLabel = new Intl.DateTimeFormat(formatLocale, { day: 'numeric', month: 'short', timeZone: 'UTC' });
   const countryName = (() => {
     try {
       const names = new Intl.DisplayNames([locale], { type: 'region' });
@@ -128,7 +129,7 @@ export function StatsDialog({ link, onClose }: { link: Shortlink; onClose: () =>
                 <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false} />
                 <Tooltip
                   labelFormatter={(day) => dayLabel.format(Date.parse(String(day)))}
-                  formatter={(value, name) => [Number(value).toLocaleString(), config[name as keyof typeof config]?.label ?? name]}
+                  formatter={(value, name) => [Number(value).toLocaleString(formatLocale), config[name as keyof typeof config]?.label ?? name]}
                 />
                 <Legend formatter={(name: string) => config[name as keyof typeof config]?.label ?? name} />
                 <Line type="monotone" dataKey="humans" stroke="var(--color-humans)" strokeWidth={2} dot={false} />

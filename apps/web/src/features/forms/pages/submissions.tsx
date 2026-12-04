@@ -40,7 +40,7 @@ function valueText(fields: Map<string, FormField>, key: string, value: unknown, 
 }
 
 export function SubmissionsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { formId = '' } = useParams({ strict: false }) as { formId?: string };
   const search: { submission?: unknown } = useSearch({ strict: false });
   const { slug, api } = useForms();

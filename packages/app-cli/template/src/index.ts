@@ -34,8 +34,8 @@ function page(title: string): Response {
   </head>
   <body>
     <form id="settings">
-      <label>Greeting <input name="greeting" maxlength="100" /></label>
-      <button type="submit">Save</button>
+      <label><span data-i18n="greeting">Greeting</span> <input name="greeting" maxlength="100" /></label>
+      <button type="submit" data-i18n="save">Save</button>
     </form>
     <script type="module" src="screen.js"></script>
   </body>

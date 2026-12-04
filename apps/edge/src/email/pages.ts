@@ -1,6 +1,6 @@
 import { negotiateLocale, type Locale } from '@amable/i18n/locale';
 import { escapeHtml } from '../public/http';
-/** Minimal hosted recipient pages (no scripts, no external assets), English and Italian. */
+/** Minimal hosted recipient pages (no scripts, no external assets), in every supported language. */
 
 export type PageLocale = Locale;
 
@@ -42,6 +42,25 @@ const STRINGS = {
     trackingDisable: 'Disattiva il tracciamento',
     trackingEnable: 'Riattiva il tracciamento',
     saved: 'Preferenza salvata.',
+  },
+  es: {
+    title: 'Darse de baja',
+    confirm: '¿Quieres dejar de recibir nuestros correos en {email}?',
+    button: 'Darse de baja',
+    done: 'Te has dado de baja. Ya no recibirás nuestros correos en esta dirección.',
+    already: 'Esta dirección ya está dada de baja.',
+    invalid: 'Este enlace para darse de baja no es válido o ha caducado.',
+    test: 'Este es un correo de prueba: el enlace para darse de baja no hace nada.',
+    error: 'Algo salió mal. Inténtalo de nuevo en unos minutos.',
+    linkTitle: 'Enlace no disponible',
+    linkInvalid: 'Este enlace no es válido o ha caducado.',
+    prefsTitle: 'Preferencias de correo',
+    trackingTitle: 'Seguimiento de aperturas',
+    trackingOn: 'Registramos cuándo abres nuestros correos, mediante una imagen invisible.',
+    trackingOff: 'No registramos cuándo abres nuestros correos.',
+    trackingDisable: 'Desactivar el seguimiento',
+    trackingEnable: 'Volver a activar el seguimiento',
+    saved: 'Tu preferencia se ha guardado.',
   },
 } as const satisfies Record<Locale, Record<string, string>>;
 

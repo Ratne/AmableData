@@ -21,7 +21,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { Pencil, Plus, Target, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
-import { currencyExponent } from '../../../lib/money';
+import { minorToInput, parseMoneyInput } from '../../../lib/money';
 import { tenantRoute } from '../../../routes/tenant';
 import {
   analyticsApi,
@@ -68,9 +68,8 @@ function RuleEditor({
   onClose: () => void;
   onSaved: (rule: ConversionRule) => void;
 }) {
-  const { t } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const api = analyticsApi(tenant);
-  const digits = currencyExponent(currency);
   const [name, setName] = useState(rule?.name ?? '');
   const [trigger, setTrigger] = useState(rule?.trigger ?? 'pageview');
   const [value, setValue] = useState(rule?.value ?? '');
@@ -78,12 +77,12 @@ function RuleEditor({
   const [hostname, setHostname] = useState(rule?.hostname ?? '');
   const [count, setCount] = useState(rule?.count ?? 'once');
   const [amount, setAmount] = useState(
-    !rule || rule.value_minor === null ? '' : (rule.value_minor / 10 ** digits).toFixed(digits),
+    !rule || rule.value_minor === null ? '' : minorToInput(rule.value_minor, currency, locale),
   );
   const [backfill, setBackfill] = useState(true);
 
-  const parsedAmount = amount.trim() === '' ? null : Number(amount.replace(',', '.'));
-  const amountValid = parsedAmount === null || (Number.isFinite(parsedAmount) && parsedAmount >= 0);
+  const valueMinor = parseMoneyInput(amount, currency, locale);
+  const amountValid = amount.trim() === '' || valueMinor !== null;
   const valid = name.trim().length > 0 && value.trim().length > 0 && amountValid;
 
   const save = useAnalyticsMutation(
@@ -96,7 +95,7 @@ function RuleEditor({
         match: trigger === 'pageview' ? match : ('exact' as const),
         hostname: trigger === 'pageview' && hostname.trim() ? hostname.trim() : null,
         count,
-        value_minor: parsedAmount === null ? null : Math.round(parsedAmount * 10 ** digits),
+        value_minor: valueMinor,
       } satisfies CreateConversionRuleInput;
       return rule
         ? api.conversions.update(siteId, rule.id, input)

@@ -110,7 +110,7 @@ export function OverridesEditor({
   onChange: (overrides: BookingDateOverride[]) => void;
   disabled?: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const [date, setDate] = useState('');
   const format = new Intl.DateTimeFormat(locale, { dateStyle: 'full', timeZone: 'UTC' });
   const replace = (index: number, next: BookingDateOverride) => onChange(overrides.map((o, i) => (i === index ? next : o)));

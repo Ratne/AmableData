@@ -14,6 +14,7 @@ export type Catalog = Readonly<Record<MessageKey, string>>;
 const loaders: Readonly<Record<Locale, () => Promise<Catalog>>> = {
   en: () => import('./catalogs/en').then((m) => m.en),
   it: () => import('./catalogs/it').then((m) => m.it),
+  es: () => import('./catalogs/es').then((m) => m.es),
 };
 
 const loaded = new Map<Locale, Catalog>();

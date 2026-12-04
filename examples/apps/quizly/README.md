@@ -22,8 +22,8 @@ in the manifest).
 - **Results**: score ranges, the first that contains the score wins. Each has a label, a
   message or a thank-you page, and an optional tag. A default page or message covers scores no
   range contains.
-- **Look and settings**: colors, rounded corners, font, custom CSS, language (Italian or
-  English), welcome screen, progress bar, back button, button labels.
+- **Look and settings**: colors, rounded corners, font, custom CSS, language (Italian,
+  English or Spanish), welcome screen, progress bar, back button, button labels.
 - **Statistics**: started, finished, completion, contacts, average score; how many answered
   each question and how the answers split; how the results split.
 - **Answers**: every session, anonymous or with its contact, its score, result and answers.

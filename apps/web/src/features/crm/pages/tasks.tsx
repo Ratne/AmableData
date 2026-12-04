@@ -164,7 +164,7 @@ function NewEntryDialog({
 }
 
 function TaskList() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const { nameOf } = useDirectory();
@@ -320,7 +320,7 @@ type Entry =
   | { kind: 'task'; item: Task; start: number; end: number };
 
 function CalendarBoard({ onCreate }: { onCreate: (start: string) => void }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const [view, setView] = useState<CalendarView>('month');
   const [anchor, setAnchor] = useState(() => startOfDay(new Date()));

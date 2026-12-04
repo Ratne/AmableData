@@ -14,7 +14,7 @@ const risks = ['read', 'write', ...POLICY_CLASSES, 'secret'] as const;
 const columns = ['date', 'tool', 'operation', 'risk', 'outcome', 'duration', 'ip'] as const;
 
 export function AgentKeyActivity({ id }: { id: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const [filters, setFilters] = useState<Omit<CallFilters, 'cursor'>>({});
   const [cursors, setCursors] = useState<string[]>([]);

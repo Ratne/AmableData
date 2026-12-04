@@ -10,6 +10,7 @@ import {
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
 import { describe, expect, it } from 'vitest';
 import { passed, runConformance } from '../../../../packages/app-cli/src/conformance';
+import { runScreen, translated, untranslated } from '../../../../packages/app-cli/test/run-screen';
 import manifest from '../manifest.json';
 import { createWorker } from '../src/app';
 import { createRequest, parseParams, templateMessage, toCrmTemplate } from '../src/templates';
@@ -802,5 +803,69 @@ describe('kapso: privacy and conformance', () => {
     expect(
       app.kapso.callsTo('https://api.kapso.ai/meta/whatsapp/v24.0/1234567890/messages'),
     ).toEqual([]);
+  });
+});
+
+describe('kapso: languages', () => {
+  const open = async (page: 'settings' | 'templates', locale: string) => {
+    const app = await setup();
+    const html = await (await app.fetch(new Request(`${BASE}/ui/${page}`))).text();
+    return runScreen(new URL(`../src/${page}-screen.ts`, import.meta.url), {
+      html,
+      locale,
+      answers: {
+        '/api/settings': { configured: true, last4: '6789', number: null, numbers: [] },
+        '/api/templates': { number: '+39 333 123 4567', sandbox: false, templates: [] },
+      },
+    });
+  };
+  const language = (document: Document) =>
+    document.querySelector('select[name="language"]') as unknown as HTMLSelectElement;
+
+  it('has every manifest text in Italian and Spanish', () => {
+    expect([...untranslated(manifest, 'it'), ...untranslated(manifest, 'es')]).toEqual([]);
+  });
+
+  it('speaks the language of the user, with or without a country, and English otherwise', async () => {
+    expect(translated((await open('settings', 'es-MX')).document)).toMatchObject({
+      step2: '2. Número de WhatsApp',
+    });
+    expect(translated((await open('settings', 'it')).document)).toMatchObject({
+      step2: '2. Numero WhatsApp',
+    });
+    expect(translated((await open('settings', 'fr')).document)).toMatchObject({
+      step2: '2. WhatsApp number',
+    });
+    const { document } = await open('templates', 'es-MX');
+    expect(translated(document)).toMatchObject({ create: 'Nueva plantilla' });
+    expect(document.querySelector('#status')!.textContent).toBe('Aún no hay plantillas.');
+  });
+
+  it('offers the Spanish of each country for new templates, Spanish first for a Spanish user', async () => {
+    const spanish = language((await open('templates', 'es')).document);
+    expect([...spanish.options].map((o) => o.value).filter((v) => v.startsWith('es'))).toEqual([
+      'es',
+      'es_MX',
+      'es_ES',
+      'es_AR',
+    ]);
+    expect(spanish.value).toBe('es');
+    // Submitting a template resets the form: Spanish stays the default.
+    spanish.value = 'es_AR';
+    spanish.form!.reset();
+    expect(spanish.value).toBe('es');
+    expect(language((await open('templates', 'it')).document).value).toBe('it');
+    for (const code of ['es', 'es_MX', 'es_ES', 'es_AR']) {
+      expect(
+        createRequest({ name: 'cita', language: code, category: 'UTILITY', body: 'Hola' }),
+      ).toMatchObject({ ok: true, request: { language: code } });
+    }
+  });
+
+  it('tells the result of the onboarding in every language', async () => {
+    const app = await setup({ number: null });
+    const page = await (await app.fetch(new Request(`${BASE}/setup/connected/${'0'.repeat(32)}`))).text();
+    expect(page).toContain('Link expired · Link scaduto · Enlace caducado');
+    expect(page).toContain('<p lang="es">Este enlace de conexión ha caducado o ya se usó.');
   });
 });

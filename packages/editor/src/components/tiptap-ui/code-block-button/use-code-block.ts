@@ -8,6 +8,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import {
   findNodePosition,
   getSelectedBlockNodes,
@@ -256,7 +257,7 @@ export function useCodeBlock(config?: UseCodeBlockConfig) {
     isActive,
     handleToggle,
     canToggle: canToggleState,
-    label: 'Code Block',
+    label: editorText('codeBlock'),
     shortcutKeys: CODE_BLOCK_SHORTCUT_KEY,
     Icon: CodeBlockIcon,
   };

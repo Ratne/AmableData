@@ -80,7 +80,9 @@ const SHORTLINK_ERRORS: ApiErrorMessages = {
 };
 
 export function errorMessage(t: Translate, error: unknown): string {
-  return apiErrorMessage(t, error, SHORTLINK_ERRORS);
+  return apiErrorMessage(t, error, SHORTLINK_ERRORS, (e) =>
+    e.status === 409 && e.details[0]?.path === 'key' ? t('shortlinks.error.conflict') : null,
+  );
 }
 
 /** `useMutation` with cache invalidation (whole feature) and toasts. */

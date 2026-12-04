@@ -1,3 +1,4 @@
+import { formatLocale } from '@amable/i18n/client';
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   AuthApiError,
@@ -13,7 +14,7 @@ import {
 import { AuthCard, Button, Field, Notice, QrCode, RecoveryCodes } from '../components';
 
 function formatWhen(at: number) {
-  return new Date(at).toLocaleString(currentLocale(), { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(at).toLocaleString(formatLocale(currentLocale(), navigator.languages), { dateStyle: 'medium', timeStyle: 'short' });
 }
 
 /**

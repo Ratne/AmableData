@@ -59,6 +59,9 @@ Keep the description short: the context, not a list of every change.
   release still works after a rollback (CI checks it).
 - **Names**: use the `amable` / `amabledata` brand or neutral names; don't name other
   products in code, comments, file names or commit messages (CI checks it).
+- **Texts**: every text a user sees exists in English, Italian and Spanish. The
+  typecheck fails on a missing key, a test on a sentence left in English
+  (see `packages/i18n/README.md`).
 - **Formatting**: Prettier (`pnpm format`) on the files you touch.
 
 ## AI usage

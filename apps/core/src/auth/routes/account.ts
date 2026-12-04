@@ -286,7 +286,7 @@ accountRoutes.post('/me/2fa/recovery-codes', requireStepUp(), async (c) => {
   await defer(
     c,
     sendSystemEmail(c.get('services'), user.email, user.locale, 'mfa_changed', {
-      method: 'recovery codes',
+      method: 'recovery_codes',
     }),
   );
   return c.json({ recoveryCodes: codes });

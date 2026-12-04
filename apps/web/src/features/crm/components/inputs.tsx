@@ -201,7 +201,7 @@ export function DatePicker({
   invalid?: boolean;
   className?: string;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const [open, setOpen] = useState(false);
   const selected = parseIsoDate(value);
   const label = selected

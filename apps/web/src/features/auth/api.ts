@@ -1,4 +1,4 @@
-import { isLocale, resolveLocale, type Locale } from '@amable/i18n/client';
+import { formatLocale, isLocale, resolveLocale, type Locale } from '@amable/i18n/client';
 import { useI18n } from '../../i18n';
 import { stepUpFetch } from '../../lib/step-up';
 
@@ -106,7 +106,7 @@ export function errorMessage(t: ReturnType<typeof useT>, error: unknown): string
       return t('auth.login.turnstile');
     case 'account_locked': {
       const until = Number(error.body.lockedUntil);
-      return t('auth.login.locked', { time: new Date(until).toLocaleTimeString(currentLocale()) });
+      return t('auth.login.locked', { time: new Date(until).toLocaleTimeString(formatLocale(currentLocale(), navigator.languages)) });
     }
     case 'invalid_code':
       return t('auth.challenge.wrong', { count: Number(error.body.attemptsLeft) });

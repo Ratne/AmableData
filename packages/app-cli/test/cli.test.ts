@@ -1,10 +1,12 @@
 import { parseAppManifest } from '@amable/core/apps';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { passed, runConformance } from '../src/conformance';
 import { createApp } from '../src/create';
 import { readKeys, rotateKeys, pruneKeys, publicJwks } from '../src/keys';
+import { runScreen, translated } from './run-screen';
 
 // Inside the package so the generated app resolves @amable/app-sdk from its node_modules.
 const ROOT = join(import.meta.dirname, '.tmp');
@@ -85,5 +87,24 @@ describe('amable-app', () => {
 
     const broken = await runConformance({ manifest: { ...(manifest as object), base_url: 'http://conf-app.example.dev' }, fetch });
     expect(passed(broken)).toBe(false);
+  });
+
+  it('the generated screen speaks the language of the user, English when the app does not have it', async () => {
+    const created = await createApp({ dir: join(ROOT, 'lang-app') });
+    const worker = (await import(join(created.dir, 'src', 'index.ts'))) as {
+      default: { fetch(request: Request, env: unknown): Promise<Response> };
+    };
+    const env = { APP_KEYS: created.secret, INSTALLS: memoryKv() };
+    const html = await (await worker.default.fetch(new Request('https://lang-app.example.dev/ui/settings'), env)).text();
+    const open = async (locale: string) => {
+      const { document, sent, settle } = await runScreen(pathToFileURL(join(created.dir, 'src', 'screen.ts')), { html, locale });
+      document.querySelector<HTMLButtonElement>('button')!.click();
+      await settle();
+      return [...Object.values(translated(document)), sent.find((m) => m.type === 'toast')?.message];
+    };
+    expect(await open('es')).toEqual(['Saludo', 'Guardar', 'Guardado']);
+    expect(await open('es-MX')).toEqual(['Saludo', 'Guardar', 'Guardado']);
+    expect(await open('it')).toEqual(['Saluto', 'Salva', 'Salvato']);
+    expect(await open('fr')).toEqual(['Greeting', 'Save', 'Saved']);
   });
 });

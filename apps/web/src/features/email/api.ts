@@ -37,8 +37,11 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
+import { useI18n } from '../../i18n';
 import { ApiError, fetchAllPages } from '../../lib/api';
+import { apiErrorMessage } from '../../lib/feature-hooks';
 import { request } from '../../lib/tenant-api';
+import { blockText } from './format';
 
 /** Typed client of the email + broadcast REST v2 routes (and the CRM lookups their pickers need). */
 function emailApi(slug: string) {
@@ -152,9 +155,25 @@ export function usePermissions(): { can: (permission: Permission) => boolean; re
   return { can: (p) => set.has(p), ready: me.isSuccess };
 }
 
-export function errorMessage(error: unknown): string {
-  if (error instanceof ApiError) return error.code === 'http_error' ? `HTTP ${String(error.status)}` : error.code;
-  return error instanceof Error ? error.message : String(error);
+type Translate = ReturnType<typeof useI18n>['t'];
+
+/** Why sending is blocked, when that is what the API answered. */
+export function sendBlockReason(t: Translate, error: unknown): string | null {
+  if (!(error instanceof ApiError)) return null;
+  const reason = blockText(t, error.code);
+  return reason === error.code ? null : reason;
+}
+
+export function errorMessage(t: Translate, error: unknown): string {
+  const reason = sendBlockReason(t, error);
+  if (reason !== null) return t('email.common.error', { message: reason });
+  return apiErrorMessage(t, error, {
+    forbidden: 'crm.error.forbidden',
+    notFound: 'crm.error.notFound',
+    conflict: 'crm.error.conflict',
+    tooLarge: 'email.common.tooLarge',
+    validation: 'crm.error.validation',
+  });
 }
 
 /** Mutation with toast feedback and cache invalidation. */
@@ -163,8 +182,10 @@ export function useEmailMutation<TInput, TOutput>(options: {
   invalidate?: readonly QueryKey[];
   success?: string | ((output: TOutput) => string);
   onSuccess?: (output: TOutput) => void;
-  errorText?: (message: string) => string;
+  /** Text for the errors the caller knows better; null for the usual one. */
+  errorText?: (error: unknown) => string | null;
 }) {
+  const { t } = useI18n();
   const client = useQueryClient();
   return useMutation({
     mutationFn: options.mutationFn,
@@ -175,9 +196,6 @@ export function useEmailMutation<TInput, TOutput>(options: {
       }
       options.onSuccess?.(output);
     },
-    onError: (error) => {
-      const message = errorMessage(error);
-      toast.error(options.errorText ? options.errorText(message) : message);
-    },
+    onError: (error) => toast.error(options.errorText?.(error) ?? errorMessage(t, error)),
   });
 }

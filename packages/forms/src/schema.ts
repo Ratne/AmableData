@@ -216,6 +216,7 @@ export function readableDefinition(stored: unknown): unknown {
 const STARTER_LABELS: Readonly<Record<Locale, { first: string; last: string; privacy: string }>> = {
   en: { first: 'First name', last: 'Last name', privacy: 'I have read and accept the privacy policy' },
   it: { first: 'Nome', last: 'Cognome', privacy: 'Ho letto e accetto la privacy policy' },
+  es: { first: 'Nombre', last: 'Apellidos', privacy: 'He leído y acepto la política de privacidad' },
 };
 
 /** Starting point of a new form: name, email and a privacy consent. */

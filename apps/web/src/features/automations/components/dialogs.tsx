@@ -204,7 +204,7 @@ export function VersionsDialog({
   canRestore: boolean;
   onRestored: (detail: AutomationDetail) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useAutomationApi();
   const { nameOf } = useDirectory();
   const [confirm, setConfirm] = useState<{ id: string; number: number } | null>(null);

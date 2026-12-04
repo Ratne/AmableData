@@ -119,7 +119,7 @@ export function MoneyInput({
   className?: string;
   ariaLabel?: string;
 }) {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   const [text, setText] = useState(() =>
     value === null ? '' : minorToInput(value, currency, locale),
   );
@@ -173,7 +173,7 @@ export function PercentInput({
   className?: string;
   ariaLabel?: string;
 }) {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   const [text, setText] = useState(() => (value === null ? '' : bpsToInput(value, locale)));
   useEffect(() => {
     setText((current) => {

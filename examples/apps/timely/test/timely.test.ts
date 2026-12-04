@@ -3,13 +3,14 @@ import { fakeCrm, routeFetch, signedCaller, testInstall } from '@amable/app-sdk/
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { passed, runConformance } from '../../../../packages/app-cli/src/conformance';
+import { runScreen, translated, untranslated } from '../../../../packages/app-cli/test/run-screen';
 import { parseAppManifest } from '../../../../packages/core/src/apps';
 import manifest from '../manifest.json';
 import { createWorker } from '../src/app';
 import { deadlineFor } from '../src/deadlines';
 import { linkSecrets } from '../src/keys';
 import { renderTimerGif } from '../src/gif/render';
-import { presetStyle, splitRemaining, widgetCss } from '../src/style';
+import { normalizeStyle, presetStyle, splitRemaining, widgetCss } from '../src/style';
 import { contactToken, readContactToken } from '../src/token';
 import { decodeGif } from './gif';
 
@@ -524,5 +525,106 @@ describe('chunked campaign-wide changes', () => {
     expect(await dropStaleAnonymous(db, at)).toBe(5_100);
     const left = await db.prepare(`SELECT subject FROM deadlines ORDER BY subject`).all<{ subject: string }>();
     expect(left.results.map((r) => r.subject)).toEqual(['contact', 'recent']);
+  });
+});
+
+describe('timely: languages', () => {
+  it('has every manifest text in Italian and Spanish', () => {
+    expect([...untranslated(manifest, 'it'), ...untranslated(manifest, 'es')]).toEqual([]);
+  });
+
+  it('keeps the language of the labels, English for one it does not have', () => {
+    const locale = (value: unknown) => normalizeStyle({ label_locale: value }).label_locale;
+    expect(['es', 'es-MX', 'it', 'en', 'fr'].map(locale)).toEqual(['es', 'es', 'it', 'en', 'en']);
+    // Styles without a language stay Italian, as they were.
+    expect(locale(undefined)).toBe('it');
+  });
+
+  it('starts new campaigns in Spanish for a Spanish user, until the defaults are saved', async () => {
+    const app = await setup();
+    const settings = async (locale: string) => {
+      const token = await app.crm.sessionToken({ appId: manifest.id, audience: BASE, install: app.install, user: { id: 'u_1', name: null, locale } });
+      const response = await app.fetch(new Request(`${BASE}/api/settings`, { headers: { authorization: `Bearer ${token}` } }));
+      return ((await response.json()) as { label_locale: string }).label_locale;
+    };
+    expect([await settings('es'), await settings('it'), await settings('en')]).toEqual(['es', 'it', 'it']);
+    await app.screen('/api/settings', { method: 'POST', body: { label_locale: 'en' } });
+    expect(await settings('es')).toBe('en');
+  });
+
+  it('opens the screens in the language of the user', async () => {
+    const app = await setup();
+    const open = async (page: 'campaigns' | 'settings', locale: string) =>
+      runScreen(new URL(`../src/${page}-screen.ts`, import.meta.url), {
+        html: await (await app.pub(`/ui/${page}`)).text(),
+        locale,
+        answers: {
+          '/api/campaigns': { data: [1440, 2880].map((duration_minutes) => ({ id: 'c', name: 'C', mode: 'evergreen', duration_minutes, running: 0, expired: 0 })) },
+          '/api/settings': { label_locale: 'es', preset: 'classic', duration_hours: 72 },
+        },
+      });
+    const types = async (locale: string) => {
+      const { document } = await open('campaigns', locale);
+      return [document.querySelector('[data-action="new"]')!.textContent, ...[...document.querySelectorAll('td.muted')].map((cell) => cell.textContent)];
+    };
+    expect(await types('es-MX')).toEqual(['Nueva campaña', 'Evergreen · 1 día', 'Evergreen · 2 días']);
+    expect(await types('it')).toEqual(['Nuova campagna', 'Evergreen · 1 giorni', 'Evergreen · 2 giorni']);
+    expect(await types('fr')).toEqual(['New campaign', 'Evergreen · 1 days', 'Evergreen · 2 days']);
+    const settings = await open('settings', 'es-MX');
+    expect(translated(settings.document)).toMatchObject({ preset: 'Apariencia', save: 'Guardar' });
+    const select = settings.document.querySelector('select[name="label_locale"]') as unknown as HTMLSelectElement;
+    expect([...select.options].map((o) => o.textContent)).toEqual(['Italiano', 'English', 'Español']);
+    expect(select.value).toBe('es');
+  });
+
+  it('counts down in Spanish on the page, with the singular next to a 1', async () => {
+    const app = await setup();
+    const c = await app.campaign({ expiry: 'message', style: { label_locale: 'es' } });
+    const widget = async (change: Record<string, unknown>) => {
+      const state = (await (await app.pub(`/w/${c.public_id}/state?v=${VISITOR}`)).json()) as { server_now: number };
+      const { document } = await runScreen(new URL('../src/widget.ts', import.meta.url), {
+        html: `<div data-timely="${c.public_id}"></div>`,
+        answers: { [`/w/${c.public_id}/state`]: { ...state, ...change, server_now: 0 } },
+      });
+      return document.querySelector<HTMLElement>('[data-timely]')!;
+    };
+    const left = (days: number, hours: number, minutes: number, seconds: number) => ((days * 24 + hours) * 60 + minutes) * MINUTE + seconds * 1000 + 900;
+    const labels = (node: HTMLElement) => [...node.querySelectorAll('.timely-label')].map((l) => l.textContent);
+    const one = await widget({ deadline_at: left(1, 1, 1, 1) });
+    expect(labels(one)).toEqual(['Día', 'Hora', 'Minuto', 'Segundo']);
+    expect(one.getAttribute('aria-label')).toBe('1 Día, 1 Hora, 1 Minuto, 1 Segundo');
+    expect(labels(await widget({ deadline_at: left(2, 0, 21, 30) }))).toEqual(['Días', 'Horas', 'Minutos', 'Segundos']);
+    expect((await widget({ status: 'expired', deadline_at: -1 })).textContent).toBe('Esta oferta ha finalizado');
+    // English and Italian timers keep their fixed labels, and their CSS.
+    const italian = await widget({ deadline_at: left(1, 1, 1, 1), style: { label_locale: 'it' } });
+    expect(labels(italian)).toEqual(['Giorni', 'Ore', 'Minuti', 'Secondi']);
+    expect(widgetCss('abc', presetStyle('classic', 'it'))).not.toContain('data-plural');
+  });
+
+  it('draws the Spanish labels of the email timer, changing them with the number', () => {
+    const style = presetStyle('classic', 'es');
+    const custom = (label_text: Record<string, string>) => ({ ...presetStyle('classic', 'en'), label_text });
+    const plural = custom({ days: 'Días', hours: 'Horas', minutes: 'Minutos', seconds: 'Segundos' });
+    const at = (look: typeof style, remaining: number) => {
+      const gif = decodeGif(renderTimerGif(look, { remaining }));
+      const canvas = new Uint8Array(gif.width * gif.height);
+      return gif.frames.map((f) => {
+        for (let y = 0; y < f.height; y += 1) canvas.set(f.pixels.subarray(y * f.width, (y + 1) * f.width), (f.top + y) * gif.width + f.left);
+        return Buffer.from(canvas).toString('base64');
+      });
+    };
+    // From 2 days, 2 hours, 2 minutes and 3 seconds: singular at one second, then at one minute.
+    const start = 2 * 86_400 + 2 * 3_600 + 2 * 60 + 3;
+    const spanish = at(style, start);
+    const fixed = at(plural, start);
+    expect(spanish.map((frame, i) => frame === fixed[i]).slice(0, 5)).toEqual([true, true, false, true, false]);
+    // Every frame is what a timer starting at that moment shows.
+    for (const i of [2, 4, 59]) expect(spanish[i]).toBe(at(style, start - i)[0]);
+    // ñ is not n, í is not i, and the opening marks are drawn.
+    const label = (text: string) => at(custom({ days: text }), 10)[0];
+    expect(label('Años')).not.toBe(label('Anos'));
+    expect(label('Días')).not.toBe(label('Dias'));
+    expect(label('¡Ya!')).not.toBe(label(' Ya!'));
+    expect(label('¿Ya?')).not.toBe(label(' Ya?'));
   });
 });

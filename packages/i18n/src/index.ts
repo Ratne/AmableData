@@ -1,5 +1,6 @@
 import { en } from './catalogs/en';
 import type { MessageKey } from './catalogs/en';
+import { es } from './catalogs/es';
 import { it } from './catalogs/it';
 import { interpolate, resolveLocale, type Locale } from './locale';
 
@@ -21,7 +22,7 @@ export {
   type Theme,
 } from './locale';
 
-const catalogs: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = { en, it };
+const catalogs: Readonly<Record<Locale, Readonly<Record<MessageKey, string>>>> = { en, it, es };
 
 /**
  * Typed message accessor. Unknown locales fall back to English; keys are

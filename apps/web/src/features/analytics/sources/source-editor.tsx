@@ -24,7 +24,7 @@ import { useAnalyticsMutation } from '../api';
 import { errorDetails, funnelKeys, funnelsApi, useAdConnections } from '../api-funnels';
 import { Segmented } from '../components/ui';
 import { Field, selectClass, SwitchRow } from '../funnel-builder/panels/form-bits';
-import { currencyExponent } from '../../../lib/money';
+import { currencyExponent, normalizeSignedNumber, numberToInput } from '../../../lib/money';
 import { TrackingFieldsTable } from './fields-table';
 import {
   conversionMode,
@@ -69,7 +69,7 @@ function ErrorLine({ message }: { message: string | undefined }) {
 }
 
 /** Text input bound to a nullable number (`''` = null). */
-function OptionalNumber({
+export function OptionalNumber({
   value,
   onChange,
   step,
@@ -84,9 +84,9 @@ function OptionalNumber({
   suffix?: ReactNode;
   invalid?: boolean;
 }) {
-  const [raw, setRaw] = useState(value === null ? '' : String(value));
-  const parsed = raw.trim() === '' ? null : Number(raw.replace(',', '.'));
-  const bad = parsed !== null && !Number.isFinite(parsed);
+  const { formatLocale: locale } = useI18n();
+  const [raw, setRaw] = useState(value === null ? '' : numberToInput(value, locale));
+  const bad = raw.trim() !== '' && normalizeSignedNumber(raw, locale) === null;
   return (
     <span className="flex items-center gap-1.5">
       <Input
@@ -98,9 +98,12 @@ function OptionalNumber({
         value={raw}
         onChange={(e) => {
           setRaw(e.target.value);
-          const next =
-            e.target.value.trim() === '' ? null : Number(e.target.value.replace(',', '.'));
-          if (next === null || Number.isFinite(next)) onChange(next);
+          // NaN fails the validation of the source, so a text that is not a number cannot be saved.
+          onChange(
+            e.target.value.trim() === ''
+              ? null
+              : Number(normalizeSignedNumber(e.target.value, locale) ?? Number.NaN),
+          );
         }}
       />
       {suffix ? <span className="text-xs text-muted-foreground">{suffix}</span> : null}

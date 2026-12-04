@@ -5,7 +5,7 @@ import type { Env } from '../env';
 import type { DeclineNotice } from './signing';
 
 const ADMIN_ROLES = ['owner', 'admin'];
-const NO_REASON: Record<Locale, string> = { en: 'none', it: 'nessuno' };
+const NO_REASON: Record<Locale, string> = { en: 'none', it: 'nessuno', es: 'ninguno' };
 
 interface Recipient {
   email: string;

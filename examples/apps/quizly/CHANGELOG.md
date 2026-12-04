@@ -3,6 +3,11 @@
 Versions follow `version` in [manifest.json](manifest.json). Each version is a released bundle;
 installations get it, and the manifest changes, through the catalog.
 
+## 1.1.0 (2026-12-04)
+
+- Spanish, next to English and Italian: the editor, the quiz page with its buttons and messages, the
+  starter quiz, the timeline entry and the trigger.
+
 ## 1.0.2 (2026-11-09)
 
 - Partial indexes for the cleanup of abandoned sessions and the resync of unsent results: both

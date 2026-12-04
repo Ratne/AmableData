@@ -92,8 +92,8 @@ describe('custom field input validation', () => {
     '%s accepts valid input and rejects invalid input',
     (type, extra, good, normalized, bad, code) => {
       const field = def(type, extra);
-      expect(validateCustomFieldValue(field, good)).toEqual({ ok: true, value: normalized });
-      const rejected = validateCustomFieldValue(field, bad);
+      expect(validateCustomFieldValue(field, good, 'en')).toEqual({ ok: true, value: normalized });
+      const rejected = validateCustomFieldValue(field, bad, 'en');
       expect(rejected.ok).toBe(false);
       if (!rejected.ok) expect(rejected.error).toBe(code);
     },
@@ -103,30 +103,62 @@ describe('custom field input validation', () => {
     for (const type of CUSTOM_FIELD_TYPES) {
       const empty: WidgetValue =
         type === 'LIST_BOX' || type === 'USER_LIST_BOX' || type === 'DRILLDOWN' ? [] : '';
-      expect(validateCustomFieldValue(def(type), empty)).toEqual({ ok: true, value: null });
-      const required = validateCustomFieldValue(def(type, { required: true }), empty);
+      expect(validateCustomFieldValue(def(type), empty, 'en')).toEqual({ ok: true, value: null });
+      const required = validateCustomFieldValue(def(type, { required: true }), empty, 'en');
       expect(required.ok ? null : required.error).toBe('required');
     }
   });
 
   it('passes the range in the error so the message can show it', () => {
-    expect(validateCustomFieldValue(def('WHOLE_NUMBER', { config: { max: 10 } }), '11')).toEqual({
+    expect(validateCustomFieldValue(def('WHOLE_NUMBER', { config: { max: 10 } }), '11', 'en')).toEqual({
       ok: false,
       error: 'max',
       vars: { max: 10 },
     });
-    expect(validateCustomFieldValue(def('CURRENCY'), '1.234')).toEqual({
+    expect(validateCustomFieldValue(def('CURRENCY'), '1.234', 'en')).toEqual({
       ok: false,
       error: 'decimals',
       vars: { count: 2 },
     });
   });
 
+  it.each([
+    ['en', '1,234', 1234],
+    ['en', '1,234.5', 1234.5],
+    ['en', '1.234', 1.234],
+    ['es-MX', '-1,234.5', -1234.5],
+    ['it', '1.234', 1234],
+    ['it', '1,234', 1.234],
+    ['es-ES', '1.234.567,5', 1234567.5],
+    // The other notation still reads when it is not ambiguous.
+    ['it', '12.5', 12.5],
+    ['en', '12,5', 12.5],
+  ])('reads numbers in the notation of the reader: %s %s', (locale, text, value) => {
+    expect(validateCustomFieldValue(def('DECIMAL_NUMBER'), text, locale)).toEqual({ ok: true, value });
+  });
+
+  it('reads thousands in whole numbers and rejects malformed ones', () => {
+    expect(validateCustomFieldValue(def('WHOLE_NUMBER'), '1,234', 'en')).toEqual({ ok: true, value: 1234 });
+    for (const bad of ['1,23,4', '1.2.3', '12a', '--1', '1.', '1e3']) {
+      expect(validateCustomFieldValue(def('DECIMAL_NUMBER'), bad, 'en')).toEqual({ ok: false, error: 'number' });
+    }
+  });
+
+  it('opens and saves a stored number without changing it', () => {
+    expect(toWidgetValue('DECIMAL_NUMBER', 1.234, 'it')).toBe('1,234');
+    for (const locale of ['en', 'it', 'es', 'es-MX', 'es-ES', 'es-419']) {
+      for (const value of [1.234, -1.234, 1234, 0.5, 1234567.891]) {
+        const draft = toWidgetValue('DECIMAL_NUMBER', value, locale);
+        expect(validateCustomFieldValue(def('DECIMAL_NUMBER'), draft, locale)).toEqual({ ok: true, value });
+      }
+    }
+  });
+
   it('turns stored API values back into widget values', () => {
-    expect(toWidgetValue('WHOLE_NUMBER', 42)).toBe('42');
-    expect(toWidgetValue('YES_NO', false)).toBe(false);
-    expect(toWidgetValue('LIST_BOX', null)).toEqual([]);
-    expect(toWidgetValue('DRILLDOWN', ['eu', 'it'])).toEqual(['eu', 'it']);
-    expect(toWidgetValue('TEXT', undefined)).toBeNull();
+    expect(toWidgetValue('WHOLE_NUMBER', 42, 'en')).toBe('42');
+    expect(toWidgetValue('YES_NO', false, 'en')).toBe(false);
+    expect(toWidgetValue('LIST_BOX', null, 'en')).toEqual([]);
+    expect(toWidgetValue('DRILLDOWN', ['eu', 'it'], 'en')).toEqual(['eu', 'it']);
+    expect(toWidgetValue('TEXT', undefined, 'en')).toBeNull();
   });
 });

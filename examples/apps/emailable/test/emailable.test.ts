@@ -10,6 +10,7 @@ import {
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
 import { describe, expect, it } from 'vitest';
 import { passed, runConformance } from '../../../../packages/app-cli/src/conformance';
+import { runScreen, translated, untranslated } from '../../../../packages/app-cli/test/run-screen';
 import manifest from '../manifest.json';
 import { createWorker } from '../src/app';
 import {
@@ -392,5 +393,34 @@ describe('emailable: app', () => {
     });
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(passed(results)).toBe(true);
+  });
+});
+
+describe('emailable: languages', () => {
+  const open = async (locale: string) => {
+    const app = await setup({ apiKey: null });
+    const html = await (await app.fetch(`${manifest.base_url}/ui/settings`)).text();
+    return runScreen(new URL('../src/screen.ts', import.meta.url), {
+      html,
+      locale,
+      answers: { '/api/settings': { configured: true, last4: '1234', credits: 40232 } },
+    });
+  };
+
+  it('has every manifest text in Italian and Spanish', () => {
+    expect([...untranslated(manifest, 'it'), ...untranslated(manifest, 'es')]).toEqual([]);
+  });
+
+  it('speaks the language of the user, with or without a country, and English otherwise', async () => {
+    const spanish = await open('es-MX');
+    expect(translated(spanish.document)).toMatchObject({
+      key: 'Clave API de Emailable',
+      save: 'Guardar',
+    });
+    expect(spanish.document.querySelector('#status')!.textContent).toBe(
+      'Clave guardada (…1234). Créditos restantes: 40.232.',
+    );
+    expect(translated((await open('it')).document)).toMatchObject({ save: 'Salva' });
+    expect(translated((await open('fr')).document)).toMatchObject({ save: 'Save' });
   });
 });

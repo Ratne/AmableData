@@ -109,7 +109,7 @@ function CreateDialog({
 
 /** `/t/$tenant/automations` — list with status, active contacts and last publication. */
 export function AutomationsListPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const navigate = useNavigate();
   const { slug, api } = useAutomationApi();
   const perms = useAutomationPermissions();

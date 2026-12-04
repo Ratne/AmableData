@@ -5,6 +5,7 @@ import { type Editor } from '@tiptap/react';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { isNodeTypeSelected } from '../../../lib/tiptap-utils';
 
 // --- Icons ---
@@ -39,11 +40,6 @@ export interface UseUndoRedoConfig {
 export const UNDO_REDO_SHORTCUT_KEYS: Record<UndoRedoAction, string> = {
   undo: 'mod+z',
   redo: 'mod+shift+z',
-};
-
-export const historyActionLabels: Record<UndoRedoAction, string> = {
-  undo: 'Undo',
-  redo: 'Redo',
 };
 
 export const historyIcons = {
@@ -182,7 +178,7 @@ export function useUndoRedo(config: UseUndoRedoConfig) {
     isVisible,
     handleAction,
     canExecute,
-    label: historyActionLabels[action],
+    label: editorText(action),
     shortcutKeys: UNDO_REDO_SHORTCUT_KEYS[action],
     Icon: historyIcons[action],
   };

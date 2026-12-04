@@ -4,11 +4,11 @@
  * A new language starts here; the compiler then asks for its texts.
  */
 
-export const LOCALES = ['en', 'it'] as const;
+export const LOCALES = ['en', 'it', 'es'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 /** Each language in its own name, for the pickers. */
-export const LOCALE_NAMES: Readonly<Record<Locale, string>> = { en: 'English', it: 'Italiano' };
+export const LOCALE_NAMES: Readonly<Record<Locale, string>> = { en: 'English', it: 'Italiano', es: 'Español' };
 
 /** Language setting of forms, checkouts, calendars and signatures: `auto` follows the visitor. */
 export const LOCALE_SETTINGS = ['auto', ...LOCALES] as const;
@@ -47,6 +47,22 @@ export function resolvePublicLocale(setting: string, preferred: readonly string[
     if (locale !== null) return locale;
   }
   return DEFAULT_LOCALE;
+}
+
+/**
+ * Locale for numbers and dates. Spanish is one translation for many countries,
+ * which write them differently, so it takes the region of the visitor's first
+ * Spanish tag that names one: a country (`es-MX`) or Latin America (`es-419`).
+ */
+export function formatLocale(locale: Locale, preferred: readonly string[]): string {
+  if (locale !== 'es') return locale;
+  for (const tag of preferred) {
+    const region = /^es[-_](?:[a-z]{4}[-_])?([a-z]{2}|419)(?![a-z\d])/i.exec(tag.trim())?.[1];
+    if (region === undefined) continue;
+    const regional = `es-${region.toUpperCase()}`;
+    return Intl.NumberFormat.supportedLocalesOf(regional).length > 0 ? regional : locale;
+  }
+  return locale;
 }
 
 /**
@@ -108,7 +124,7 @@ function cached<T>(cache: Map<string, T>, key: string, create: () => T): T {
 
 /** Intl formatting bound to a locale and (tenant) time zone. */
 export function formatDateTime(
-  locale: Locale,
+  locale: string,
   value: number | Date,
   timeZone?: string,
   options: Intl.DateTimeFormatOptions = { dateStyle: 'medium', timeStyle: 'short' },
@@ -118,7 +134,7 @@ export function formatDateTime(
 }
 
 export function formatNumber(
-  locale: Locale,
+  locale: string,
   value: number,
   options?: Intl.NumberFormatOptions,
 ): string {

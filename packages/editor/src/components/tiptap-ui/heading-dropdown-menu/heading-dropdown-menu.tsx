@@ -5,6 +5,7 @@ import { ChevronDownIcon } from '../../tiptap-icons/chevron-down-icon';
 
 // --- Hooks ---
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
+import { editorText } from '../../../lib/editor-text';
 
 // --- Tiptap UI ---
 import { HeadingButton } from '../heading-button';
@@ -84,9 +85,9 @@ export const HeadingDropdownMenu = forwardRef<HTMLButtonElement, HeadingDropdown
             tabIndex={-1}
             disabled={!canToggle}
             data-disabled={!canToggle}
-            aria-label="Format text as heading"
+            aria-label={editorText('formatAsHeading')}
             aria-pressed={isActive}
-            tooltip="Heading"
+            tooltip={editorText('heading')}
             {...buttonProps}
             ref={ref}
           >
@@ -108,7 +109,7 @@ export const HeadingDropdownMenu = forwardRef<HTMLButtonElement, HeadingDropdown
                 <HeadingButton
                   editor={editor}
                   level={level}
-                  text={`Heading ${level}`}
+                  text={editorText('headingLevel', { level })}
                   showTooltip={false}
                 />
               </DropdownMenuItem>

@@ -1,5 +1,7 @@
 /** Screen shells; the logic is in campaigns-screen.ts and settings-screen.ts, bundled to public/. */
 
+import { LOCALE_NAMES } from './style';
+
 const STYLE = `
   :root { color-scheme: light; --fg: #111827; --muted: #6b7280; --line: #e5e7eb; --card: #ffffff; --soft: #f9fafb; --accent: #4f46e5; --danger: #b91c1c; }
   body.dark { color-scheme: dark; --fg: #f3f4f6; --muted: #9ca3af; --line: #374151; --card: #111827; --soft: #1f2937; --accent: #818cf8; --danger: #f87171; }
@@ -80,7 +82,9 @@ export function settingsPage(baseUrl: string): Response {
     `    <p data-i18n="intro">Defaults for new campaigns. Each campaign can change them.</p>
     <form id="settings" class="grid">
       <label><span data-i18n="locale">Language of the timer labels</span>
-        <select name="label_locale"><option value="it">Italiano</option><option value="en">English</option></select>
+        <select name="label_locale">${Object.entries(LOCALE_NAMES)
+          .map(([value, name]) => `<option value="${value}">${name}</option>`)
+          .join('')}</select>
       </label>
       <label><span data-i18n="preset">Look</span>
         <select name="preset"><option value="classic">Classic</option><option value="minimal">Minimal</option><option value="bold">Bold</option><option value="neon">Neon</option><option value="soft">Soft</option></select>

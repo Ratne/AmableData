@@ -6,6 +6,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 
 // --- Hooks ---
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
+import { editorText } from '../../../lib/editor-text';
 
 // --- Icons ---
 import { BlockquoteIcon } from '../../tiptap-icons/blockquote-icon';
@@ -249,7 +250,7 @@ export function useBlockquote(config?: UseBlockquoteConfig) {
     isActive,
     handleToggle,
     canToggle,
-    label: 'Blockquote',
+    label: editorText('blockquote'),
     shortcutKeys: BLOCKQUOTE_SHORTCUT_KEY,
     Icon: BlockquoteIcon,
   };

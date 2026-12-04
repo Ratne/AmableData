@@ -131,7 +131,7 @@ export function FolderPanel({
   onDropItems,
   className,
 }: FolderPanelProps) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const folders = useMemo(() => tree?.data ?? [], [tree]);
   const index = useMemo(() => indexFolders(folders), [folders]);
   const maxDepth = tree?.max_depth ?? 5;

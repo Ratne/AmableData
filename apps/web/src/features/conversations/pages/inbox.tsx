@@ -35,7 +35,7 @@ function timeLabel(locale: string, iso: string): string {
 }
 
 function ConversationRow({ conversation, active, onOpen }: { conversation: Conversation; active: boolean; onOpen: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, locale, formatLocale } = useI18n();
   const channels = useChannels();
   const { nameOf } = useDirectory();
   return (
@@ -51,7 +51,7 @@ function ConversationRow({ conversation, active, onOpen }: { conversation: Conve
         <span className={cn('min-w-0 flex-1 truncate text-sm', conversation.unread > 0 && 'font-semibold')}>
           {conversation.contact?.name ?? conversation.address}
         </span>
-        <span className="shrink-0 text-xs text-(--obsidian-dashboard-shell-text-subtle)">{timeLabel(locale, conversation.last_message_at)}</span>
+        <span className="shrink-0 text-xs text-(--obsidian-dashboard-shell-text-subtle)">{timeLabel(formatLocale, conversation.last_message_at)}</span>
       </div>
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-xs text-(--obsidian-dashboard-shell-text-subtle)">
@@ -80,7 +80,7 @@ function DeliveryIcon({ message }: { message: ConversationMessage }) {
 }
 
 function MessageBubble({ message }: { message: ConversationMessage }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { nameOf } = useDirectory();
   const mine = message.direction !== 'in';
   return (

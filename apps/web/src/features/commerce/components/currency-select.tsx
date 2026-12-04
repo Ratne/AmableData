@@ -30,7 +30,7 @@ export function CurrencySelect({
   invalid,
   ...rest
 }: CurrencySelectProps) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const options = useMemo<SearchableOption[]>(
     () =>
       currencyOptions(locale, [...(defaultCurrency ? [defaultCurrency] : []), ...COMMON], value).map((c) => ({

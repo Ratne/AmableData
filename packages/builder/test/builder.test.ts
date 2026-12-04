@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BUILDER_LABELS_ES,
   BUILDER_LABELS_IT,
   WIDGET_LIST,
   applyCanvasOp,
@@ -141,6 +142,13 @@ describe('builder schema', () => {
     expect(builderLabel('Heading', 'en')).toBe('Heading');
     expect(builderLabel('Padding', 'it')).toBe('Padding');
     expect(Object.keys(BUILDER_LABELS_IT).length).toBeGreaterThan(200);
+  });
+
+  it('ships a Spanish dictionary with every Italian key', () => {
+    expect(builderLabel('Heading', 'es')).toBe('Título');
+    expect(builderLabel('Post-purchase offer', 'es')).toBe('Oferta de checkout');
+    expect(builderLabel('Padding', 'es')).toBe('Padding');
+    expect(Object.keys(BUILDER_LABELS_IT).filter((key) => !BUILDER_LABELS_ES[key])).toEqual([]);
   });
 });
 

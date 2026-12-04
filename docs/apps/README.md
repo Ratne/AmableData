@@ -141,7 +141,8 @@ Rules worth knowing:
   only the app writes them, admins can hide them.
 - Apps with a personal-data scope must set `handles_personal_data: true` and provide both
   privacy endpoints.
-- Texts shown to users are localized objects (`{ "en": …, "it": … }`); `en` is required.
+- Texts shown to users are localized objects (`{ "en": …, "it": …, "es": … }`); `en` is required and
+  replaces any missing language.
 - A new manifest is applied to existing installs automatically, unless it asks for new scopes:
   then the admin is asked again (`app.scopes_pending`) and the app keeps working with the old
   scopes meanwhile. See [Releasing an update](#releasing-an-update).
@@ -484,7 +485,7 @@ rules; reviewers check them.
 
 - Explain in the manifest description, the settings screen and the README what the app does,
   which account it needs, what it costs (credits, messages) and what happens to the data.
-- Localize every text in English and Italian; follow the CRM's `locale` and `theme` in screens.
+- Localize every text in English, Italian and Spanish; follow the CRM's `locale` and `theme` in screens.
 - Errors shown to users say what to do next.
 - Know the provider's sandbox: say what it cannot do (Kapso's sandbox cannot use templates) and
   degrade gracefully instead of failing.
@@ -606,7 +607,7 @@ installations then pause it everywhere.
 Checklist before opening the pull request:
 
 - [ ] `amable-app validate` passes; the description says what the app does, which account it
-      needs and what it costs, in English and Italian.
+      needs and what it costs, in English, Italian and Spanish.
 - [ ] Scopes are the minimum; `handles_personal_data` and both privacy endpoints are set if any
       scope reads personal data.
 - [ ] The source is public (link it in `homepage`), with a README explaining setup and privacy.
@@ -618,7 +619,7 @@ Checklist before opening the pull request:
       users say what to do.
 - [ ] Provider credentials live in app data with `secret: true`; provider webhooks are signed
       per install and deleted on disconnect and uninstall.
-- [ ] Screens work in light and dark theme, in both languages, inside the iframe.
+- [ ] Screens work in light and dark theme, in every language, inside the iframe.
 - [ ] `privacy_url` and `support_url` work.
 
 ## Releasing an update

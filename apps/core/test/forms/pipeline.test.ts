@@ -514,6 +514,34 @@ describe('connections', () => {
     expect(fakes.emails[0]?.text).not.toContain('top secret plans');
   });
 
+  it('writes the staff email in the workspace language', async () => {
+    db.op('workspace.settings.update', { language: 'es' });
+    await addConnection('email_notification', { recipients: ['sales@acme.test'] });
+    await submit({ first_name: 'Ada', email: 'ada@example.com', news: true });
+    expect(fakes.emails[0]).toMatchObject({ locale: 'es', subject: 'Nueva respuesta: Lead' });
+    expect(fakes.emails[0]?.html).toContain('lang="es"');
+    expect(fakes.emails[0]?.text).toContain('Nueva respuesta al formulario "Lead"');
+    expect(fakes.emails[0]?.text).toContain('Enviada el 2');
+    expect(fakes.emails[0]?.text).toContain('Send me news: sí');
+  });
+
+  it('keeps a subject written by the user, whatever the language', async () => {
+    db.op('workspace.settings.update', { language: 'es' });
+    await addConnection('email_notification', { recipients: ['sales@acme.test'], subject: 'New lead: {{first_name}}' });
+    await submit({ first_name: 'Ada', email: 'ada@example.com' });
+    expect(fakes.emails[0]).toMatchObject({ locale: 'es', subject: 'New lead: Ada' });
+  });
+
+  it('writes the staff email in English when the workspace has no language', async () => {
+    await addConnection('email_notification', { recipients: ['sales@acme.test'] });
+    await submit({ first_name: 'Ada', email: 'ada@example.com', news: true });
+    expect(fakes.emails[0]).toMatchObject({ locale: 'en', subject: 'New submission: Lead' });
+    expect(fakes.emails[0]?.html).toContain('lang="en"');
+    expect(fakes.emails[0]?.text).toContain('New submission of "Lead"');
+    expect(fakes.emails[0]?.text).toContain('Submitted at 2');
+    expect(fakes.emails[0]?.text).toContain('Send me news: yes');
+  });
+
   it('creates DocuSeal signature requests with the API key and prefilled values', async () => {
     await addConnection(
       'docuseal',

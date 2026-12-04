@@ -202,7 +202,7 @@ export function useDeployThen(appId: string, then: () => void) {
 
 /** Settings → Apps → Installed: where the apps run, and (self-hosted owner) the token. */
 export function CloudflareAppsCard() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useAppsApi();
   const client = useQueryClient();
   const status = useCloudflareStatus();

@@ -27,7 +27,7 @@ type StatusFilter = 'all' | 'draft' | 'active' | 'archived';
 const STATUS_TONE: Record<CheckoutSummary['status'], Tone> = { draft: 'warning', active: 'success', archived: 'neutral' };
 
 export function CheckoutsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCommerce();
   const { can } = usePermissions();
   const navigate = useNavigate();

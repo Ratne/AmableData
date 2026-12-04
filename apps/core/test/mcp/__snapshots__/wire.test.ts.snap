@@ -472,7 +472,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Book on behalf of a contact",
     },
-    "inputSchemaSha256": "77097840c7d706932152dffbd5785bbf4ac6671d909ed96e1b25c9ef85e5b0b3",
+    "inputSchemaSha256": "d6192d3f555d9c2cdf0227464a83be4d65e1e667075857ed483ef2805f17a381",
     "name": "create_booking",
   },
   {
@@ -505,7 +505,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Send a document for e-signature",
     },
-    "inputSchemaSha256": "1a29e472b70b2560e1a46dac7fbfabce34c816aebb5cb5cfbd087f887e78c29f",
+    "inputSchemaSha256": "408b445fed75d760f4ce656c22fc7dbcb052e486b9ae0fbb652311a657938f1f",
     "name": "send_esign_request",
   },
   {
@@ -1022,7 +1022,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Create a booking event type",
     },
-    "inputSchemaSha256": "0c0cad9819c1fcc01f84b016538fc13b9121d18898b0754f608e6fa041c72db4",
+    "inputSchemaSha256": "b47df76e4c0269f6cc789ed91407810b09def835fe6b5175ba53d806d1bb9093",
     "name": "create_booking_event_type",
   },
   {
@@ -1033,7 +1033,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Update a booking event type",
     },
-    "inputSchemaSha256": "731b95185efc90fdd628442680ab267d03762816f650915f282591614ff1e02a",
+    "inputSchemaSha256": "115abefb91abd2e3c40859d8b1cfc3bb977711f800c606123f704e2aeedc9b54",
     "name": "update_booking_event_type",
   },
   {

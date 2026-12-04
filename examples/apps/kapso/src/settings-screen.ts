@@ -1,4 +1,5 @@
 import { createAppBridge } from '@amable/app-bridge';
+import { langOf, type Lang } from './lang';
 
 const TEXT = {
   en: {
@@ -57,7 +58,35 @@ const TEXT = {
     failed: 'Qualcosa è andato storto',
     opened: 'Completa la registrazione nella nuova scheda, poi ricarica questa pagina.',
   },
-};
+  es: {
+    intro:
+      'Conecta un número de WhatsApp a través de Kapso: las conversaciones llegan a la bandeja de entrada compartida y las automatizaciones pueden enviar plantillas aprobadas.',
+    step1: '1. Clave API de Kapso',
+    keyHint: 'Créala en Kapso, en Project settings → API keys.',
+    key: 'Clave API',
+    save: 'Guardar',
+    remove: 'Quitar',
+    step2: '2. Número de WhatsApp',
+    pick: 'Número del proyecto de Kapso',
+    use: 'Usar este número',
+    disconnect: 'Desconectar',
+    newTitle: 'Conectar un número nuevo',
+    newHint:
+      'Abre el registro de Meta en una pestaña nueva: usa un número nuevo o conserva la app WhatsApp Business en tu teléfono (coexistence). Vuelve aquí cuando termines.',
+    connect: 'Conectar un número con Kapso',
+    keySaved: (last4: string) => `Clave guardada (…${last4}).`,
+    noKey: 'Aún no hay ninguna clave.',
+    connected: (n: string) => `Conectado: ${n}. Los mensajes llegan a la bandeja de entrada.`,
+    sandbox:
+      'Es un número sandbox de Kapso: solo habla con los teléfonos que se unieron al sandbox y no puede enviar plantillas.',
+    notConnected: 'Aún no hay ningún número conectado.',
+    none: 'El proyecto aún no tiene números: conecta uno aquí abajo.',
+    saved: 'Guardado',
+    invalid: 'Kapso rechazó esta clave',
+    failed: 'Algo salió mal',
+    opened: 'Completa el registro en la pestaña nueva y después recarga esta página.',
+  },
+} satisfies Record<Lang, object>;
 
 interface PhoneNumber {
   phone_number_id: string;
@@ -113,7 +142,7 @@ function render(): void {
 
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   for (const node of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
     const value = t[node.dataset['i18n'] as keyof typeof t];
     if (typeof value === 'string') node.textContent = value;

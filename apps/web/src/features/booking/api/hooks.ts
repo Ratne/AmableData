@@ -76,7 +76,7 @@ export function useReferences() {
 
 /** Booking times in the browser's time zone, with the zone name when it differs from the invitee's. */
 export function useBookingDates() {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => {
     const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
     const time = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });

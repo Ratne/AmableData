@@ -67,7 +67,7 @@ function AddDialog({ onClose }: { onClose: () => void }) {
 }
 
 export function SuppressionsPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   usePageChrome({ title: t('email.suppressions.title') });

@@ -300,6 +300,19 @@ describe('send pipeline', () => {
     for (const out of await html('reset')) expect(out).toContain('background-color: #2563eb');
   });
 
+  it('declares the language of an inline email, English when the sender gives none', async () => {
+    const world = createMailWorld();
+    await configureSender(world);
+    const contactId = world.contact({});
+    const content = sendRequest(contactId).content;
+    const requests = [
+      sendRequest(contactId, { id: 'es', content: { ...content, lang: 'es' } }),
+      sendRequest(contactId, { id: 'none' }),
+    ];
+    await world.op('send.process', { batch: requests.map((request) => ({ request, queueAttempts: 1 })) });
+    expect(world.provider.sent.map((email) => /<html[^>]* lang="([^"]+)"/.exec(email.html)?.[1])).toEqual(['es', 'en']);
+  });
+
   it('refuses a single email that does not fit in the queue', async () => {
     const world = createMailWorld();
     const contactId = world.contact({});

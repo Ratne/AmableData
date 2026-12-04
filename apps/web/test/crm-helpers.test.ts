@@ -45,6 +45,19 @@ describe('CSV import helpers', () => {
       Tags: 'tags',
       Whatever: 'ignore',
     });
+    const es = ['Nombre', 'Apellidos', 'Correo electrónico', 'Móvil', 'Empresa', 'Cumpleaños', 'Dirección', 'Código postal', 'País', 'Etiquetas'];
+    expect(Object.values(guessMapping(es, []))).toEqual([
+      'given_name',
+      'family_name',
+      'email',
+      'phone',
+      'company_name',
+      'birthday',
+      'address.line1',
+      'address.postal_code',
+      'address.country_code',
+      'tags',
+    ]);
     expect(duplicateTargets({ a: 'email', b: 'email', c: 'ignore', d: 'ignore' })).toEqual([
       'email',
     ]);

@@ -2,14 +2,16 @@
   "schema_version": 1,
   "id": "quizly",
   "name": "Quizly",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "tagline": {
     "en": "Quiz funnels with scores, tags and branching",
-    "it": "Quiz funnel con punteggi, tag e percorsi"
+    "it": "Quiz funnel con punteggi, tag e percorsi",
+    "es": "Embudos con quiz: puntuaciones, etiquetas y caminos"
   },
   "description": {
     "en": "Quizzes that qualify your leads: open and multiple-choice questions, a path per answer, points and optional CRM tags. Opt-in with any of your forms, its connections keep working. Answers reach the contact as they are given, even if the quiz is left halfway. The score picks the result: a thank-you page, a tag and the \"Quiz completed\" trigger. Embed it in landing pages or share its link.",
-    "it": "Quiz che qualificano i lead: domande aperte e a scelta, un percorso per risposta, punti e tag CRM facoltativi. Opt-in con uno dei tuoi form, le sue connessioni continuano a funzionare. Le risposte arrivano sul contatto mentre le dà, anche a quiz lasciato a metà. Il punteggio sceglie il risultato: pagina di ringraziamento, tag e trigger \"Quiz completato\". Incorporalo nelle landing page o condividi il link."
+    "it": "Quiz che qualificano i lead: domande aperte e a scelta, un percorso per risposta, punti e tag CRM facoltativi. Opt-in con uno dei tuoi form, le sue connessioni continuano a funzionare. Le risposte arrivano sul contatto mentre le dà, anche a quiz lasciato a metà. Il punteggio sceglie il risultato: pagina di ringraziamento, tag e trigger \"Quiz completato\". Incorporalo nelle landing page o condividi il link.",
+    "es": "Quizzes que califican a tus leads: preguntas abiertas y de opción múltiple, un camino por respuesta, puntos y etiquetas del CRM opcionales. Opt-in con cualquiera de tus formularios, cuyas conexiones siguen funcionando. Las respuestas llegan al contacto a medida que las da, aunque deje el quiz a medias. La puntuación elige el resultado: página de agradecimiento, etiqueta y evento \"Quiz completado\". Insértalo en tus landing pages o comparte su enlace."
   },
   "developer": {
     "name": "AmableData",
@@ -44,7 +46,8 @@
       "key": "last_quiz",
       "label": {
         "en": "Last quiz",
-        "it": "Ultimo quiz"
+        "it": "Ultimo quiz",
+        "es": "Último quiz"
       },
       "type": "TEXT"
     },
@@ -52,7 +55,8 @@
       "key": "last_score",
       "label": {
         "en": "Last quiz score",
-        "it": "Punteggio ultimo quiz"
+        "it": "Punteggio ultimo quiz",
+        "es": "Puntuación del último quiz"
       },
       "type": "WHOLE_NUMBER"
     },
@@ -60,7 +64,8 @@
       "key": "last_result",
       "label": {
         "en": "Last quiz result",
-        "it": "Risultato ultimo quiz"
+        "it": "Risultato ultimo quiz",
+        "es": "Resultado del último quiz"
       },
       "type": "TEXT"
     }
@@ -71,11 +76,13 @@
         "key": "quiz_completed",
         "name": {
           "en": "Quiz completed",
-          "it": "Quiz completato"
+          "it": "Quiz completato",
+          "es": "Quiz completado"
         },
         "description": {
           "en": "The contact finished a Quizly quiz (data: quiz_id, quiz_name, score, max_score, result).",
-          "it": "Il contatto ha finito un quiz Quizly (dati: quiz_id, quiz_name, score, max_score, result)."
+          "it": "Il contatto ha finito un quiz Quizly (dati: quiz_id, quiz_name, score, max_score, result).",
+          "es": "El contacto terminó un quiz de Quizly (datos: quiz_id, quiz_name, score, max_score, result)."
         }
       }
     ],
@@ -87,7 +94,8 @@
         "nav_group": "marketing",
         "title": {
           "en": "Quizly",
-          "it": "Quizly"
+          "it": "Quizly",
+          "es": "Quizly"
         },
         "height": 1100
       }

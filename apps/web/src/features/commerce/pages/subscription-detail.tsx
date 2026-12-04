@@ -50,7 +50,7 @@ export function canResume(s: Pick<Subscription, 'status' | 'cancel_at_period_end
 
 export function SubscriptionDetailPage() {
   const { subscriptionId } = useParams({ from: subscriptionDetailRoute.id });
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCommerce();
   const { can } = usePermissions();
   const navigate = useNavigate();

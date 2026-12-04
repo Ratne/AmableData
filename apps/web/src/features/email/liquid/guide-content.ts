@@ -478,4 +478,233 @@ const it: readonly GuideSection[] = [
   },
 ];
 
-export const LIQUID_GUIDE: Readonly<Record<Locale, readonly GuideSection[]>> = { en, it };
+const es: readonly GuideSection[] = [
+  {
+    id: 'what',
+    title: 'Qué es el contenido dinámico',
+    blocks: [
+      {
+        type: 'p',
+        text: 'Los fragmentos de contenido dinámico son textos reutilizables con lógica Liquid: un saludo, una oferta VIP, una firma, un aviso legal. Los escribes una vez y los usas en cualquier plantilla, envío masivo o correo de automatización; cada destinatario recibe la versión calculada con sus propios datos.',
+      },
+      {
+        type: 'p',
+        text: 'Liquid es un pequeño lenguaje de plantillas: `{{ … }}` muestra un valor y `{% … %}` ejecuta lógica (condiciones, bucles, variables). Los correos también pueden usar Liquid directamente, sin fragmentos: con campos insertados, bloques Condición y bloques HTML / Liquid en el editor.',
+      },
+      {
+        type: 'list',
+        items: [
+          'Usa un fragmento cuando el mismo texto aparece en varios correos o cuando las personas sin perfil técnico de tu equipo no deben tocar la lógica.',
+          'Usa Liquid dentro del correo cuando la lógica es solo de ese correo.',
+          'Abre el asistente de Liquid (`{{ }} Asistente de Liquid` en la barra del editor, o el panel derecho del editor de fragmentos) para elegir campos, crear condiciones y ver el resultado con un contacto real.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'create',
+    title: 'Crear y editar un fragmento',
+    blocks: [
+      {
+        type: 'list',
+        items: [
+          'Plantillas → Contenido dinámico → Nuevo fragmento.',
+          'Nombre: lo que ve tu equipo en el selector de campos.',
+          'Clave: letras minúsculas, números y `_` (p. ej. `vip_offer`). Se convierte en `{{ snippets.vip_offer }}` y no se puede cambiar después.',
+          'Contenido: texto y Liquid. El editor numera las líneas, resalta el código Liquid y señala los errores de sintaxis mientras escribes; el panel de la derecha muestra la vista previa con cualquier contacto.',
+        ],
+      },
+      {
+        type: 'p',
+        text: 'Los cambios son inmediatos: todos los correos que usan el fragmento toman el contenido nuevo desde el próximo envío, también los envíos masivos programados que aún no han salido. No hay historial de versiones. Para cambiar un fragmento sin riesgos, crea una clave nueva (p. ej. `vip_offer_v2`), pruébala, actualiza los correos y elimina la anterior.',
+      },
+    ],
+  },
+  {
+    id: 'insert',
+    title: 'Insertar un fragmento en un correo',
+    blocks: [
+      {
+        type: 'list',
+        items: [
+          'En el editor de correo escribe `{{` y elige el fragmento en el grupo Contenido dinámico, o haz clic en él en el asistente de Liquid (pestaña Campos).',
+          'El fragmento se usa como una variable: `{{ snippets.<clave> }}`. `{% render %}` y `{% include %}` de Liquid no están disponibles: el sandbox no tiene archivos.',
+          'El fragmento primero se genera para el destinatario y después se coloca en el correo como texto: las etiquetas HTML escritas en un fragmento se muestran tal cual, no se interpretan. Para dar formato, usa el editor de correo.',
+          'Un fragmento no puede usar otros fragmentos, y si falla durante el envío queda vacío: revísalo siempre en la vista previa.',
+        ],
+      },
+      { type: 'code', code: '{{ snippets.vip_offer }}' },
+    ],
+  },
+  {
+    id: 'fields',
+    title: 'Campos dinámicos',
+    blocks: [
+      {
+        type: 'p',
+        text: 'Estas variables existen cuando se genera un correo. La lista viene del contexto de este espacio de trabajo e incluye los campos personalizados de tus contactos y tus fragmentos. Los campos personalizados están en `contact.custom.<clave>`; si un contacto no tiene valor en un campo, ese campo no existe (usa un valor alternativo).',
+      },
+      { type: 'fields' },
+      {
+        type: 'p',
+        text: 'Las listas como `contact.tags` admiten `size`, `first`, `last` y bucles. La fecha actual no es una variable: escribe el literal `"now"` con el filtro `date`, p. ej. `{{ "now" | date: "%Y" }}`.',
+      },
+    ],
+  },
+  {
+    id: 'filters',
+    title: 'Filtros',
+    blocks: [
+      {
+        type: 'p',
+        text: 'Los filtros transforman un valor: `{{ valor | filtro: argumento }}`, y se pueden encadenar. Solo existen los filtros de abajo; un filtro desconocido es un error de sintaxis.',
+      },
+      {
+        type: 'code',
+        code: '{{ contact.first_name | default: "qué tal" }}\n{{ contact.first_name | capitalize }}\n{{ contact.city | upcase }}  {{ contact.email | downcase }}\n{{ contact.custom.bio | truncate: 80 }}\n{{ contact.custom.bio | truncatewords: 12, "…" }}\n{{ contact.tags | join: ", " }}  {{ contact.tags | size }}\n{{ contact.custom.price | times: 0.9 | round: 2 }}\n{{ "now" | date: "%d/%m/%Y" }}',
+      },
+      { type: 'filters' },
+    ],
+  },
+  {
+    id: 'dates',
+    title: 'Fechas y zonas horarias',
+    blocks: [
+      {
+        type: 'p',
+        text: '`date` recibe un formato strftime y, si quieres, una zona horaria. Sin ella, las fechas usan la zona horaria del espacio de trabajo definida en Configuración › Envío de correo, igual en la vista previa que en el correo enviado. Pasa `contact.time_zone` para mostrar la hora en la zona del destinatario (los contactos sin zona usan la del espacio de trabajo) o una zona IANA fija como `"Europe/Rome"`. Las fechas sin hora, como los campos de tipo fecha, nunca cambian por la zona horaria.',
+      },
+      {
+        type: 'code',
+        code: '{{ contact.custom.renewal_date | date: "%d/%m/%Y" }}\n{{ contact.custom.webinar_at | date: "%d/%m %H:%M", contact.time_zone }}\n{{ "now" | date: "%Y" }}',
+      },
+      {
+        type: 'list',
+        items: [
+          '`%d` día (01–31), `%-d` día sin cero, `%m` mes, `%B` nombre del mes, `%b` mes abreviado, `%A` día de la semana, `%Y` año, `%H:%M` hora, `%I %p` hora en formato de 12 horas, `%s` segundos Unix.',
+          'Los nombres de los meses y los días están en inglés: para tenerlos en español usa un `case` sobre `date: "%m"`.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'conditions',
+    title: 'Condiciones',
+    blocks: [
+      {
+        type: 'code',
+        code: '{% if contact.score > 80 %}\n  Eres parte de nuestros mejores clientes.\n{% elsif contact.tags contains "Prueba" %}\n  Tu prueba está activa.\n{% else %}\n  ¡Te damos la bienvenida!\n{% endif %}',
+      },
+      {
+        type: 'list',
+        items: [
+          'Operadores: `==`, `!=`, `>`, `<`, `>=`, `<=`, `contains` (texto o lista), `and`, `or`.',
+          'No hay paréntesis, y `and`/`or` se evalúan de derecha a izquierda: divide la lógica compleja en varios `if` anidados.',
+          'En Liquid, un texto vacío es “verdadero”. Para comprobar que un campo tiene valor escribe `{% if contact.first_name != blank %}`, no `{% if contact.first_name %}`.',
+          '`unless` es lo contrario de `if`: `{% unless contact.tags contains "VIP" %}…{% endunless %}`.',
+          '`case` compara un valor con varios: `{% case contact.country %}{% when "ES", "MX" %}Hola{% when "FR" %}Bonjour{% else %}Hello{% endcase %}`.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'loops',
+    title: 'Bucles',
+    blocks: [
+      {
+        type: 'code',
+        code: '{% for tag in contact.tags limit: 3 %}\n  {{ tag }}{% unless forloop.last %}, {% endunless %}\n{% else %}\n  Todavía no hay intereses.\n{% endfor %}',
+      },
+      {
+        type: 'list',
+        items: [
+          '`limit:` y `offset:` acortan los bucles; `{% else %}` se ejecuta cuando la lista está vacía.',
+          'Dentro del bucle: `forloop.index` (desde 1), `forloop.first`, `forloop.last`, `{% break %}`, `{% continue %}`.',
+          'Rangos: `{% for i in (1..3) %}`. Cada generación tiene un límite de tiempo y memoria (consulta Límites del sandbox): los bucles muy grandes se detienen con un error.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'whitespace',
+    title: 'Variables y espacios',
+    blocks: [
+      {
+        type: 'code',
+        code: '{%- assign name = contact.first_name | default: "qué tal" -%}\n{%- capture greeting -%}Hola, {{ name }}{%- endcapture -%}\n{{ greeting }}',
+      },
+      {
+        type: 'p',
+        text: '`assign` guarda un valor, `capture` guarda el texto generado. Un guion dentro de los delimitadores (`{%-`, `-%}`, `{{-`, `-}}`) quita los espacios y los saltos de línea alrededor de la etiqueta, así la lógica escrita en sus propias líneas no deja líneas en blanco en el correo.',
+      },
+    ],
+  },
+  {
+    id: 'fallbacks',
+    title: 'Valores alternativos',
+    blocks: [
+      {
+        type: 'p',
+        text: '`default` reemplaza un valor que falta, está vacío o es falso. Los campos insertados en el editor tienen un valor alternativo (haz clic en el campo); en la pestaña Crear, la opción “Valor alternativo” genera el código por ti. La vista previa en vivo muestra las variables vacías del contacto seleccionado.',
+      },
+      { type: 'code', code: 'Hola, {{ contact.first_name | default: "qué tal" }}:' },
+    ],
+  },
+  {
+    id: 'recipes',
+    title: 'Recetas',
+    blocks: [
+      { type: 'p', text: 'Saludo con valor alternativo:' },
+      { type: 'code', code: 'Hola, {{ contact.first_name | default: "qué tal" }}:' },
+      {
+        type: 'p',
+        text: 'Texto según el idioma o el género. No son campos estándar: guárdalos en un campo personalizado (p. ej. `language`, `gender`) y crea una condición con él:',
+      },
+      {
+        type: 'code',
+        code: '{% case contact.custom.language %}\n{% when "es" %}¡Hola, {{ contact.first_name }}!\n{% when "fr" %}Bonjour {{ contact.first_name }} !\n{% else %}Hello {{ contact.first_name }}!\n{% endcase %}',
+      },
+      { type: 'p', text: 'Mostrar un bloque solo a los contactos con una etiqueta:' },
+      { type: 'code', code: '{% if contact.tags contains "Webinar 2026" %}\nTu grabación está lista.\n{% endif %}' },
+      { type: 'p', text: 'Precio VIP desde un campo personalizado:' },
+      {
+        type: 'code',
+        code: '{% if contact.custom.vip_level == "gold" %}\n  Tu precio: {{ 100 | times: 0.8 }} €\n{% elsif contact.custom.vip_level != blank %}\n  Tu precio: {{ 100 | times: 0.9 }} €\n{% else %}\n  Precio: 100 €\n{% endif %}',
+      },
+      { type: 'p', text: 'Cuenta regresiva hasta una fecha, y la fecha en la zona horaria del contacto:' },
+      {
+        type: 'code',
+        code: '{%- assign now_s = "now" | date: "%s" | plus: 0 -%}\n{%- assign end_s = contact.custom.renewal_date | date: "%s" | plus: 0 -%}\n{%- assign days = end_s | minus: now_s | divided_by: 86400 -%}\n{% if days > 0 %}Tu plan se renueva en {{ days }} días, el {{ contact.custom.renewal_date | date: "%d/%m/%Y", contact.time_zone }}.{% endif %}',
+      },
+      {
+        type: 'p',
+        text: 'Llamada a la acción según la etapa del ciclo de vida. Usa la etiqueta o el campo personalizado donde guardas la etapa:',
+      },
+      {
+        type: 'code',
+        code: '{% case contact.custom.lifecycle_stage %}\n{% when "lead", "suscriptor" %}Empieza tu prueba gratuita: https://example.com/trial\n{% when "cliente" %}Mejora tu plan: https://example.com/upgrade\n{% else %}Habla con nosotros: https://example.com/contact\n{% endcase %}',
+        note: 'En un correo, es mejor añadir los enlaces y botones con el editor (bloque Botón) dentro de un bloque Condición; en un fragmento, el HTML se muestra como texto.',
+      },
+    ],
+  },
+  {
+    id: 'sandbox',
+    title: 'Límites del sandbox y seguridad',
+    blocks: [
+      {
+        type: 'list',
+        items: [
+          'Sin archivos ni red: `include`, `render` y `layout` no encuentran nada.',
+          'Solo se pueden leer los datos que aparecen en Campos dinámicos; las propiedades internas de los objetos (`constructor`, `__proto__`) son invisibles.',
+          'Los filtros desconocidos son errores. Todos los resultados se escapan en la parte HTML del correo (el asunto y el texto sin formato no), así que los datos de los contactos nunca pueden inyectar código HTML.',
+          'El código Liquid escrito como texto normal en el editor de correo no se ejecuta: insértalo con un campo, un bloque Condición, un bloque HTML / Liquid o el asistente.',
+          'La vista previa oculta los campos personalizados sensibles a los roles que no pueden leerlos. Los envíos reales usan el valor verdadero: evita los campos sensibles en los correos.',
+          'La vista previa usa el mismo sandbox y el mismo contexto que el envío (con un enlace de ejemplo para darse de baja); no se guarda ni se envía nada.',
+        ],
+      },
+      { type: 'limits' },
+    ],
+  },
+];
+
+export const LIQUID_GUIDE: Readonly<Record<Locale, readonly GuideSection[]>> = { en, it, es };

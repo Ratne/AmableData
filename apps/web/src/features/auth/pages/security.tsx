@@ -1,4 +1,4 @@
-import { LOCALE_NAMES, LOCALES, THEMES, type Locale, type Theme } from '@amable/i18n/client';
+import { formatLocale, LOCALE_NAMES, LOCALES, THEMES, type Locale, type Theme } from '@amable/i18n/client';
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { isStepUpRequired, noteStepUp, requestStepUp } from '../../../lib/step-up';
 import { authApi, currentLocale, errorMessage, useT, type ChallengeState } from '../api';
@@ -166,7 +166,7 @@ export function SecurityPage() {
         >
           <p>
             {t('auth.security.resetPending', {
-              time: new Date(resetDueAt).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' }),
+              time: new Date(resetDueAt).toLocaleString(formatLocale(locale, navigator.languages), { dateStyle: 'medium', timeStyle: 'short' }),
             })}
           </p>
           <Button className="sm:w-auto" onClick={() => void cancelReset()}>
@@ -187,7 +187,7 @@ export function SecurityPage() {
                 <p className="text-xs text-muted-foreground">
                   {s.current
                     ? t('auth.security.current')
-                    : t('auth.security.lastSeen', { time: new Date(s.lastSeenAt).toLocaleString(locale) })}
+                    : t('auth.security.lastSeen', { time: new Date(s.lastSeenAt).toLocaleString(formatLocale(locale, navigator.languages)) })}
                 </p>
               </div>
               {!s.current && (

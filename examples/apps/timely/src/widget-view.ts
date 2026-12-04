@@ -1,4 +1,4 @@
-import { pad, splitRemaining, unitLabel, widgetCss, type TimerStyle } from './style';
+import { pad, splitRemaining, unitLabel, widgetCss, type LabelLocale, type TimerStyle, type Unit } from './style';
 
 /** The DOM countdown, shared by the public widget and the editor's live preview. */
 
@@ -24,7 +24,11 @@ export interface MountedTimer {
   stop(): void;
 }
 
-const EXPIRED_TEXT = { it: 'Offerta scaduta', en: 'This offer has expired' } as const;
+const EXPIRED_TEXT: Readonly<Record<LabelLocale, string>> = {
+  it: 'Offerta scaduta',
+  en: 'This offer has expired',
+  es: 'Esta oferta ha finalizado',
+};
 
 function injectCss(publicId: string, css: string): void {
   const id = `timely-css-${publicId}`;
@@ -49,6 +53,7 @@ export function mountTimer(host: HTMLElement, initial: TimerState, options: { on
   let offset = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let values: Partial<Record<string, HTMLElement>> = {};
+  let labels: Partial<Record<string, HTMLElement>> = {};
   let built = '';
   let expiredShown = false;
   let barPadding: { side: 'top' | 'bottom'; previous: string } | null = null;
@@ -71,13 +76,19 @@ export function mountTimer(host: HTMLElement, initial: TimerState, options: { on
     expiredShown = false;
     host.textContent = '';
     values = {};
+    labels = {};
     style.units.forEach((unit, i) => {
       if (i > 0 && style.separators) host.appendChild(el('span', 'timely-sep', ':'));
       const box = el('div', 'timely-unit');
       const value = el('div', 'timely-value', '00');
       values[unit] = value;
       box.appendChild(value);
-      if (style.show_labels) box.appendChild(el('div', 'timely-label', unitLabel(style, unit)));
+      if (style.show_labels) {
+        const label = el('div', 'timely-label', unitLabel(style, unit));
+        label.dataset['plural'] = unitLabel(style, unit);
+        labels[unit] = label;
+        box.appendChild(label);
+      }
       host.appendChild(box);
     });
   };
@@ -120,10 +131,17 @@ export function mountTimer(host: HTMLElement, initial: TimerState, options: { on
     options.onExpire?.();
   };
 
+  const setLabel = (unit: Unit, value: number) => {
+    const node = labels[unit];
+    const text = unitLabel(state.style, unit, value);
+    if (node !== undefined && node.textContent !== text) node.textContent = text;
+  };
+
   const paint = () => {
     const remaining = (state.deadlineAt - (Date.now() + offset)) / 1000;
     if (state.status !== 'not_started' && remaining <= 0) {
       for (const node of Object.values(values)) if (node !== undefined) node.textContent = '00';
+      for (const unit of state.style.units) setLabel(unit, 0);
       expire();
       placeBar();
       return false;
@@ -134,9 +152,10 @@ export function mountTimer(host: HTMLElement, initial: TimerState, options: { on
       if (node !== undefined && value !== undefined) {
         const text = unit === state.style.units[0] && value > 99 ? String(value) : pad(value);
         if (node.textContent !== text) node.textContent = text;
+        setLabel(unit as Unit, value);
       }
     }
-    host.setAttribute('aria-label', state.style.units.map((u) => `${String(parts.values[u] ?? 0)} ${unitLabel(state.style, u)}`).join(', '));
+    host.setAttribute('aria-label', state.style.units.map((u) => `${String(parts.values[u] ?? 0)} ${unitLabel(state.style, u, parts.values[u])}`).join(', '));
     placeBar();
     return state.status === 'running';
   };

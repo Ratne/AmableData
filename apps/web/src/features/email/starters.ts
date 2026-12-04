@@ -170,6 +170,37 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       ),
       button('Visit the website'),
     ],
+    es: ({ primary }) => [
+      section(
+        primary,
+        centered(h(1, 'Las novedades del mes')),
+        centered(p('Tres lecturas para disfrutar con calma, elegidas para ti.')),
+      ),
+      p('Hola, ', name('qué tal'), ':'),
+      p(
+        'Este mes trabajamos en dos novedades y queremos contártelas. Escribe aquí dos o tres líneas de introducción.',
+      ),
+      columns(
+        { stack: true },
+        card(
+          h(3, 'La primera noticia'),
+          p('Explica en pocas frases qué pasó y por qué le interesa a quien lee.'),
+          p(link('Leer más')),
+        ),
+        card(
+          h(3, 'La segunda noticia'),
+          p('Otra novedad breve. Si lo necesitas, añade una columna o una imagen.'),
+          p(link('Leer más')),
+        ),
+      ),
+      h(2, 'Reserva la fecha'),
+      list(
+        'bulletList',
+        [bold('12 de marzo'), ' encuentro abierto al público'],
+        [bold('28 de marzo'), ' último día para inscribirte'],
+      ),
+      button('Visitar el sitio web'),
+    ],
   },
   welcome: {
     it: () => [
@@ -212,6 +243,26 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       p('Talk soon,'),
       p('Your name'),
     ],
+    es: () => [
+      centered(h(1, 'Te damos la bienvenida')),
+      p('Hola, ', name('qué tal'), ':'),
+      p(
+        'Gracias por registrarte. A partir de ahora recibirás solo lo que te prometimos, sin correos innecesarios.',
+      ),
+      section(
+        soft,
+        h(3, 'Primeros pasos'),
+        list(
+          'orderedList',
+          ['Completa tu perfil'],
+          ['Mira la guía de cinco minutos'],
+          ['Responde a este correo si tienes alguna pregunta'],
+        ),
+      ),
+      button('Empezar aquí'),
+      p('Hasta pronto,'),
+      p('Tu nombre'),
+    ],
   },
   promotion: {
     it: ({ primary, onPrimary }) => [
@@ -248,6 +299,27 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       section(soft, centered(p('Use the code ', bold('THANKS20'), ' at checkout.'))),
       centered(
         p(sized('Offer valid until Sunday. It cannot be combined with other promotions.', 12)),
+      ),
+    ],
+    es: ({ primary, onPrimary }) => [
+      section(
+        { ...primary, paddingTop: 48, paddingBottom: 40 },
+        centered(p(sized('20% de descuento', 48, { type: 'bold' }))),
+        centered(p(sized('En todo el catálogo, hasta el domingo.', 18))),
+        button('Comprar ahora', { ...onPrimary, size: 'large' }),
+      ),
+      columns(
+        { stack: true, gap: 24 },
+        column(centered(h(3, 'Envío rápido')), centered(p('En tu casa en dos días.'))),
+        column(
+          centered(h(3, 'Devolución gratuita')),
+          centered(p('Tienes treinta días para cambiar de opinión.')),
+        ),
+        column(centered(h(3, 'Atención de verdad')), centered(p('Respondemos el mismo día.'))),
+      ),
+      section(soft, centered(p('Usa el código ', bold('GRACIAS20'), ' al pagar.'))),
+      centered(
+        p(sized('Oferta válida hasta el domingo. No se puede combinar con otras promociones.', 12)),
       ),
     ],
   },
@@ -304,6 +376,34 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       ),
       button('Reserve your place'),
     ],
+    es: ({ primary }) => [
+      section(
+        soft,
+        centered(p(bold('Invitación'))),
+        centered(h(1, 'Un día para compartir')),
+        centered(p('Charlas, talleres y tiempo para conocernos.')),
+      ),
+      section(
+        primary,
+        columns(
+          { stack: true },
+          column(h(3, 'Cuándo'), p('Sábado 12 de marzo, de 10:00 a 17:00')),
+          column(h(3, 'Dónde'), p('Calle Mayor 1, Madrid')),
+        ),
+      ),
+      p('Hola, ', name('qué tal'), ':'),
+      p(
+        'Nos encantaría contar contigo. Los lugares son limitados: confirma a más tardar el 5 de marzo.',
+      ),
+      h(3, 'El programa'),
+      list(
+        'bulletList',
+        [bold('10:00'), ' bienvenida y café'],
+        [bold('11:00'), ' taller'],
+        [bold('15:00'), ' visita guiada'],
+      ),
+      button('Reservar mi lugar'),
+    ],
   },
   receipt: {
     it: () => [
@@ -332,6 +432,19 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       button('View your order'),
       section(soft, p('Something not right? Reply to this email and we will fix it.')),
     ],
+    es: () => [
+      h(1, 'Gracias por tu compra'),
+      p('Hola, ', name('qué tal'), ':'),
+      p('Recibimos tu pedido. Este es el resumen.'),
+      rule,
+      row(text('Primer producto'), text('40,00 €')),
+      row(text('Segundo producto'), text('25,00 €')),
+      row(text('Envío'), text('5,00 €')),
+      rule,
+      row(bold('Total'), bold('70,00 €')),
+      button('Ver el pedido'),
+      section(soft, p('¿Algo no está bien? Responde a este correo y lo solucionamos.')),
+    ],
   },
   plain: {
     it: () => [
@@ -349,6 +462,13 @@ const BODIES: Readonly<Record<StarterId, Body>> = {
       p('If you want to know more, it is all ', link('on this page'), '.'),
       p('Feel free to reply: I read everything myself.'),
       p('Your name'),
+    ],
+    es: () => [
+      p('Hola, ', name('qué tal'), ':'),
+      p('Te escribo por una sola cosa. Cuéntala aquí, como en un correo escrito a mano.'),
+      p('Si quieres saber más, encontrarás todo ', link('en esta página'), '.'),
+      p('Puedes responder a este correo: leo todos los mensajes.'),
+      p('Tu nombre'),
     ],
   },
 };

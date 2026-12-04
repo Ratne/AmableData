@@ -178,6 +178,10 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.domains.checked': 'Ultimo controllo: {at}',
   'dev.domains.lastError': 'Ultimo errore: {error}',
 
+  'dev.error.zone_not_found': 'Nessuna zona Cloudflare di questo account copre l’hostname.',
+  'dev.error.limit_reached': 'Hai raggiunto il numero massimo di endpoint.',
+  'dev.error.endpoint_disabled': 'Attiva l’endpoint prima di reinviare la consegna.',
+
   'dev.sending.blockedTitle': "L'invio email è bloccato",
   'dev.sending.blockedBody':
     'Collega e verifica un dominio di invio prima che broadcast ed email delle automazioni possano partire.',

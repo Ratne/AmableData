@@ -147,6 +147,7 @@ describe('email document helpers', () => {
     expect(spamHints('FREE SHIPPING TODAY', 'Click here!!!')).toEqual(['click here', 'free', '!!!', 'ALL CAPS']);
     expect(spamHints('Freedom', 'carefree')).toEqual([]);
     expect(spamHints('Offerta', 'Spedizione gratis')).toEqual(['gratis']);
+    expect(spamHints('Oferta', 'Haz clic aquí, dinero fácil')).toEqual(['dinero fácil', 'haz clic aquí']);
   });
 });
 

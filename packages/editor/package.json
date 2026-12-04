@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@amable/email-render": "workspace:*",
+    "@amable/i18n": "workspace:*",
     "@base-ui/react": "^1.9.0",
     "@floating-ui/dom": "^1.8.0",
     "@floating-ui/react": "^0.27.20",

@@ -1,5 +1,5 @@
 import { createAppBridge } from '@amable/app-bridge';
-import { LABELS, normalizeStyle, PRESET_PALETTES, PRESETS, presetStyle, UNITS, type Preset, type TimerStyle, type Unit } from './style';
+import { LABELS, langOf, LOCALE_NAMES, normalizeStyle, PRESET_PALETTES, PRESETS, presetStyle, SINGULAR, UNITS, type LabelLocale, type Preset, type TimerStyle, type Unit } from './style';
 import { mountTimer, type MountedTimer } from './widget-view';
 
 /** Timely's page in the Marketing menu: campaigns, their look, the code to paste, the deadlines of contacts. */
@@ -209,7 +209,109 @@ const TEXT = {
     expiredState: 'scaduta',
     sources: { email_open: 'apertura email', email_click: 'clic email', page_visit: 'visita pagina', automation: 'automazione', manual: 'manuale' } as Record<string, string>,
   },
-};
+  es: {
+    title: 'Timely',
+    intro: 'Cuentas regresivas de verdad: cada contacto tiene un solo plazo por campaña, el mismo en los correos, en las páginas y en las automatizaciones.',
+    add: 'Nueva campaña',
+    empty: 'Aún no hay campañas. Crea una y después pega su temporizador en un correo o en una página.',
+    name: 'Nombre',
+    type: 'Tipo',
+    running: 'En curso',
+    expiredCount: 'Vencidos',
+    back: '← Campañas',
+    save: 'Guardar',
+    saved: 'Guardado',
+    remove: 'Eliminar',
+    sure: 'Haz clic otra vez para confirmar',
+    failed: 'Algo salió mal',
+    tabSetup: 'Plazo',
+    tabDesign: 'Apariencia',
+    tabCode: 'Código para pegar',
+    tabContacts: 'Contactos',
+    evergreen: 'Evergreen: cada contacto tiene su propia cuenta regresiva',
+    fixed: 'Fecha fija: el mismo plazo para todos',
+    duration: 'Duración',
+    minutes: 'minutos',
+    hours: 'horas',
+    days: 'días',
+    hardEnd: 'Nunca después de (opcional)',
+    fixedEnd: 'Fecha límite',
+    startOn: 'La cuenta regresiva empieza cuando el contacto…',
+    email_open: 'abre un correo con el temporizador',
+    email_click: 'hace clic en un enlace de Timely',
+    page_visit: 'visita una página con el temporizador (también los visitantes anónimos)',
+    startHint: 'También la inicia el paso de automatización "Iniciar plazo de Timely".',
+    openHint:
+      'Apple Mail y Gmail pueden descargar las imágenes en cuanto llega el correo, antes de que el contacto lo lea: la apertura puede iniciar la cuenta regresiva antes de tiempo. En las campañas estrictas, iníciala con un clic, una visita a la página o un paso de automatización.',
+    expiry: 'Cuando se acaba el tiempo, las páginas…',
+    zeros: 'muestran ceros',
+    message: 'muestran el mensaje de plazo vencido',
+    hide: 'ocultan el temporizador',
+    redirect: 'llevan a la página de oferta finalizada',
+    offerUrl: 'Página de la oferta (la abren los enlaces de Timely)',
+    expiredUrl: 'Página de oferta finalizada (después del plazo)',
+    preset: 'Estilo predefinido',
+    colors: 'Colores',
+    background: 'Fondo',
+    box: 'Recuadros',
+    digits: 'Dígitos',
+    labels: 'Etiquetas',
+    boxes: 'Recuadros alrededor de los dígitos',
+    radius: 'Esquinas redondeadas',
+    separators: 'Dos puntos entre las unidades',
+    showLabels: 'Etiquetas de las unidades',
+    units: 'Unidades',
+    size: 'Tamaño',
+    weight: 'Grosor',
+    sm: 'Pequeño',
+    md: 'Mediano',
+    lg: 'Grande',
+    thin: 'Fino',
+    regular: 'Normal',
+    bold: 'Grueso',
+    labelLocale: 'Idioma de las etiquetas',
+    labelText: 'Etiquetas personalizadas',
+    expiredText: 'Mensaje de plazo vencido (vacío: ceros)',
+    customCss: 'CSS personalizado (widget de las páginas)',
+    customCssHint: 'Usa .timely-<id> o las clases .timely-unit, .timely-value, .timely-label, .timely-sep, .timely-expired.',
+    preview: 'Vista previa',
+    previewEmail: 'Correo (GIF animado)',
+    previewPage: 'Página',
+    saveFirst: 'Guarda la campaña para obtener su código y sus contactos.',
+    codeEmail: 'Correo',
+    emailHtml: 'Temporizador con enlace (pégalo en un bloque HTML del correo)',
+    emailImage: 'URL de la imagen del temporizador (bloque de imagen)',
+    emailLink: 'Enlace que inicia la cuenta regresiva y abre la oferta',
+    emailShared: 'El mismo temporizador para todos (fecha fija, sin contacto)',
+    codePage: 'Páginas y sitios web',
+    pageInline: 'Temporizador en la página (bloque HTML de la landing page o cualquier sitio web)',
+    pageBar: 'Barra en la parte superior de la página',
+    codeHint: 'El CRM completa {{ contact.id }} al enviar el correo: déjalo como está.',
+    copy: 'Copiar',
+    copied: 'Copiado',
+    search: 'Buscar contactos',
+    onlyContacts: 'Solo contactos (ocultar visitantes anónimos)',
+    contact: 'Contacto',
+    started: 'Inicio',
+    deadline: 'Fecha límite',
+    source: 'Iniciado por',
+    visitor: 'Visitante anónimo',
+    none: 'Aún no hay plazos.',
+    selected: (n: number) => `${String(n)} ${n === 1 ? 'seleccionado' : 'seleccionados'}`,
+    all: 'todos',
+    reset: 'Restablecer (empezará de nuevo con el próximo evento)',
+    restart: 'Reiniciar ahora',
+    extend: 'Ampliar',
+    setTo: 'Fijar la fecha límite el',
+    apply: 'Aplicar',
+    changed: (n: number) => (n === 1 ? '1 plazo modificado' : `${String(n)} plazos modificados`),
+    startFor: 'Iniciar la cuenta regresiva de un contacto',
+    start: 'Iniciar',
+    more: 'Cargar más',
+    expiredState: 'vencido',
+    sources: { email_open: 'apertura de correo', email_click: 'clic en un correo', page_visit: 'visita a la página', automation: 'automatización', manual: 'manual' } as Record<string, string>,
+  },
+} satisfies Record<LabelLocale, object>;
 
 type Text = typeof TEXT.en;
 type Tab = 'setup' | 'design' | 'code' | 'contacts';
@@ -263,7 +365,7 @@ const bridge = createAppBridge();
 bridge.autoResize();
 let t: Text = TEXT.en;
 let locale = 'en';
-let settings = { label_locale: 'it' as 'it' | 'en', preset: 'classic' as Preset, duration_hours: 72 };
+let settings = { label_locale: 'it' as LabelLocale, preset: 'classic' as Preset, duration_hours: 72 };
 let campaigns: CampaignView[] = [];
 let draft: Draft | null = null;
 let tab: Tab = 'setup';
@@ -370,7 +472,8 @@ function payload(d: Draft): Record<string, unknown> {
 function typeLabel(c: CampaignView): string {
   if (c.mode === 'fixed') return `${t.fixedEnd}: ${formatDate(c.fixed_end_at ?? 0)}`;
   const { duration_value, duration_unit } = durationParts(c.duration_minutes);
-  return `Evergreen · ${String(duration_value)} ${t[duration_unit]}`;
+  const one = duration_value === 1 ? SINGULAR[langOf(locale)]?.[duration_unit].toLowerCase() : undefined;
+  return `Evergreen · ${String(duration_value)} ${one ?? t[duration_unit]}`;
 }
 
 function renderList(): void {
@@ -446,7 +549,7 @@ function designTab(d: Draft): string {
     <div class="grid">
       <label><span>${esc(t.size)}</span><select name="style.size">${(['sm', 'md', 'lg'] as const).map((k) => option(k, t[k], s.size)).join('')}</select></label>
       <label><span>${esc(t.weight)}</span><select name="style.weight">${(['thin', 'regular', 'bold'] as const).map((k) => option(k, t[k], s.weight)).join('')}</select></label>
-      <label><span>${esc(t.labelLocale)}</span><select name="style.label_locale">${option('it', 'Italiano', s.label_locale)}${option('en', 'English', s.label_locale)}</select></label>
+      <label><span>${esc(t.labelLocale)}</span><select name="style.label_locale">${Object.entries(LOCALE_NAMES).map(([value, name]) => option(value, name, s.label_locale)).join('')}</select></label>
     </div>
     <h3>${esc(t.labelText)}</h3>
     <div class="grid">${UNITS.map((u) => `<label><input name="style.label_text.${u}" maxlength="24" placeholder="${esc(LABELS[s.label_locale][u])}" value="${esc(s.label_text[u] ?? '')}" /></label>`).join('')}</div>
@@ -853,7 +956,7 @@ root.addEventListener('click', (event) => {
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
   locale = context.locale;
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  t = TEXT[langOf(context.locale)];
   render();
 });
 

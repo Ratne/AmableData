@@ -38,7 +38,7 @@ function CustomFieldRow({
   canReadSensitive: boolean;
   onSave: (key: string, value: CustomFieldValueInput) => Promise<unknown>;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { nameOf } = useDirectory();
   const [draft, setDraft] = useState<WidgetValue | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -55,7 +55,7 @@ function CustomFieldRow({
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (draft === undefined) return;
-    const result = validateCustomFieldValue(field, draft);
+    const result = validateCustomFieldValue(field, draft, locale);
     if (!result.ok) {
       setError(t(`crm.validation.${result.error}`, result.vars));
       return;
@@ -141,7 +141,7 @@ function CustomFieldRow({
               size="icon"
               className="size-7 opacity-60 group-hover:opacity-100"
               aria-label={t('crm.field.editNamed', { name: field.label })}
-              onClick={() => setDraft(toWidgetValue(field.type, value))}
+              onClick={() => setDraft(toWidgetValue(field.type, value, locale))}
             >
               <Pencil className="size-3.5" aria-hidden />
             </Button>

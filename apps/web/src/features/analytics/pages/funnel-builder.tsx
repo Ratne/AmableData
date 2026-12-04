@@ -89,7 +89,7 @@ function Builder({
   initial: FunnelGraph;
   controls: AnalyticsState;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const search = useSearch({ from: analyticsFunnelBuilderRoute.id });
   const navigate = useNavigate();
   const queryClient = useQueryClient();

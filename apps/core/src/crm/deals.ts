@@ -11,6 +11,8 @@ import type {
   UpdatePipelineInput,
   UpdateStageInput,
 } from '@amable/api-types';
+import { DEFAULT_LOCALE, type Locale } from '@amable/i18n/locale';
+import { getWorkspace } from '../workspace/settings';
 import type { CrmContext } from './context';
 import { placeholders } from './db/sql';
 import { CrmError, invalid, notFound } from './errors';
@@ -30,13 +32,24 @@ interface PipelineRow {
 }
 type StageRow = Stage;
 
-const DEFAULT_STAGES: CreateStageInput[] = [
-  { name: 'New', probability: 10 },
-  { name: 'Qualified', probability: 30 },
-  { name: 'Proposal', probability: 60 },
-  { name: 'Won', probability: 100, kind: 'won' },
-  { name: 'Lost', probability: 0, kind: 'lost' },
-];
+const DEFAULT_STAGE_NAMES: Record<Locale, readonly [string, string, string, string, string]> = {
+  en: ['New', 'Qualified', 'Proposal', 'Won', 'Lost'],
+  it: ['Nuova', 'Qualificata', 'Proposta', 'Vinta', 'Persa'],
+  es: ['Nueva', 'Calificada', 'Propuesta', 'Ganada', 'Perdida'],
+};
+
+/** Stages of a new pipeline, in the language of the workspace. */
+function defaultStages(ctx: CrmContext): CreateStageInput[] {
+  const [fresh, qualified, proposal, won, lost] =
+    DEFAULT_STAGE_NAMES[getWorkspace(ctx).language ?? DEFAULT_LOCALE];
+  return [
+    { name: fresh, probability: 10 },
+    { name: qualified, probability: 30 },
+    { name: proposal, probability: 60 },
+    { name: won, probability: 100, kind: 'won' },
+    { name: lost, probability: 0, kind: 'lost' },
+  ];
+}
 
 function stagesOf(ctx: CrmContext, pipelineIds: string[]): Map<string, Stage[]> {
   const result = new Map<string, Stage[]>(pipelineIds.map((id) => [id, []]));
@@ -128,7 +141,7 @@ export function createPipeline(ctx: CrmContext, input: CreatePipelineInput): Pip
     now,
     now,
   );
-  (input.stages ?? DEFAULT_STAGES).forEach((stage, i) => insertStage(ctx, id, stage, i));
+  (input.stages ?? defaultStages(ctx)).forEach((stage, i) => insertStage(ctx, id, stage, i));
   if (input.is_default === true || isFirst) setDefault(ctx, id);
   return getPipeline(ctx, { id });
 }

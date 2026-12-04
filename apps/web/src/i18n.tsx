@@ -1,6 +1,7 @@
 import {
   cachedCatalog,
   DEFAULT_LOCALE,
+  formatLocale,
   isLocale,
   loadCatalog,
   resolveLocale,
@@ -33,6 +34,8 @@ type Translate = (key: MessageKey, vars?: Readonly<Record<string, string | numbe
 
 interface I18nContextValue {
   readonly locale: Locale;
+  /** For numbers and dates only (`es-MX`); texts use `locale`. */
+  readonly formatLocale: string;
   readonly setLocale: (locale: Locale) => void;
   readonly t: Translate;
 }
@@ -73,7 +76,10 @@ export function I18nProvider({
     let cancelled = false;
     loadCatalog(requested).then(
       (catalog) => {
-        if (!cancelled) setActive({ locale: requested, catalog });
+        if (cancelled) return;
+        // Before the render: components of @amable/ui read their language from here.
+        document.documentElement.lang = requested;
+        setActive({ locale: requested, catalog });
       },
       (error: unknown) => {
         console.error('i18n: catalog failed to load', error);
@@ -101,7 +107,10 @@ export function I18nProvider({
     (key, vars) => (catalog === undefined ? key : translate(catalog, key, vars)),
     [catalog],
   );
-  const value = useMemo(() => ({ locale, setLocale, t }), [locale, setLocale, t]);
+  const value = useMemo(
+    () => ({ locale, formatLocale: formatLocale(locale, navigator.languages), setLocale, t }),
+    [locale, setLocale, t],
+  );
   if (active === null) return null;
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
 }

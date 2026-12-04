@@ -3,10 +3,11 @@ import { fakeCrm, routeFetch, signedCaller, testInstall } from '@amable/app-sdk/
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { passed, runConformance } from '../../../../packages/app-cli/src/conformance';
+import { runScreen, untranslated } from '../../../../packages/app-cli/test/run-screen';
 import { appCustomFieldKey, parseAppManifest } from '../../../../packages/core/src/apps';
 import manifest from '../manifest.json';
 import { createWorker } from '../src/app';
-import { maxScore, parseDefinition, pickRange, publicQuiz, walk, type Given, type QuizDefinition } from '../src/quiz';
+import { langOf, maxScore, parseDefinition, pickRange, publicQuiz, starterDefinition, walk, type Given, type QuizDefinition } from '../src/quiz';
 
 /** Where the CRM deployed this copy (`APP_BASE_URL`). */
 const BASE = 'https://amable-app-quizly.acme.workers.dev';
@@ -496,5 +497,68 @@ describe('quizly: privacy and lifecycle', () => {
     });
     expect(results.filter((r) => !r.ok)).toEqual([]);
     expect(passed(results)).toBe(true);
+  });
+});
+
+describe('quizly: languages', () => {
+  it('has every manifest text in Italian and Spanish', () => {
+    expect([...untranslated(manifest, 'it'), ...untranslated(manifest, 'es')]).toEqual([]);
+  });
+
+  it('keeps the language of a quiz, English for one it does not have', () => {
+    const saved = (locale: unknown) => definition({ ...DEFINITION, settings: { locale } }).settings;
+    expect(saved('es')).toMatchObject({ locale: 'es', labels: { start: 'Empezar', next: 'Siguiente', back: 'Atrás', skip: 'Omitir' } });
+    expect(saved('es-MX').locale).toBe('es');
+    expect(saved('it').labels.next).toBe('Avanti');
+    expect(saved('fr').locale).toBe('en');
+    // Quizzes without a language stay Italian, as they were.
+    expect(saved(undefined).locale).toBe('it');
+    expect(starterDefinition(langOf('es-AR')).steps[0]!.text).toBe('¿Cuál es tu objetivo principal?');
+  });
+
+  it('shows a Spanish quiz in Spanish, up to the result and the timeline', async () => {
+    const app = await setup();
+    const steps = [{ id: 'n', kind: 'open', text: '¿Algo más?', required: true }];
+    const q = await app.quiz({ definition: { steps, ranges: [], settings: { locale: 'es', intro_enabled: true } } });
+    const page = await app.pub(`/q/${q.public_id}`);
+    expect(page.text).toContain('<html lang="es">');
+    const { document, settle } = await runScreen(new URL('../src/player.ts', import.meta.url), {
+      html: page.text,
+      answers: {
+        [`/q/${q.public_id}/session`]: { session: 's', known: false },
+        [`/q/${q.public_id}/finish`]: { score: 0, max_score: 0, label: null, message: '', redirect_url: null },
+      },
+    });
+    const button = () => document.querySelector<HTMLButtonElement>('.qz-button')!;
+    expect(button().textContent).toBe('Empezar');
+    button().click();
+    expect(button().textContent).toBe('Siguiente');
+    button().click();
+    expect(document.querySelector('.qz-error')!.textContent).toBe('Responde para continuar.');
+    document.querySelector<HTMLInputElement>('.qz-input')!.value = 'No';
+    button().click();
+    expect(document.querySelector('.qz-desc')!.textContent).toBe('Un momento…');
+    await settle();
+    expect(document.querySelector('.qz-title')!.textContent).toBe('Tu resultado');
+
+    const player = await app.play(q.public_id, { c: 'ct_ada' });
+    await player.answer('n', { text: 'No' });
+    await player.finish();
+    expect(app.crm.timeline).toMatchObject([{ title: 'Quiz completado: Team quiz', body: expect.stringContaining('Puntuación: 0 / 0') }]);
+  });
+
+  it('opens the editor in the language of the user, and starts new quizzes in it', async () => {
+    const app = await setup();
+    const html = (await app.pub('/ui/quizzes')).text;
+    const open = async (locale: string) => {
+      const { document } = await runScreen(new URL('../src/quizzes-screen.ts', import.meta.url), { html, locale, answers: { '/api/quizzes': { data: [] } } });
+      const add = document.querySelector<HTMLButtonElement>('[data-action="new"]')!;
+      const label = add.textContent;
+      add.click();
+      return [label, document.querySelector<HTMLInputElement>('[data-bind="steps.0.text"]')!.value];
+    };
+    expect(await open('es-MX')).toEqual(['Nuevo quiz', '¿Cuál es tu objetivo principal?']);
+    expect(await open('it')).toEqual(['Nuovo quiz', 'Qual è il tuo obiettivo principale?']);
+    expect(await open('fr')).toEqual(['New quiz', 'What is your main goal?']);
   });
 });

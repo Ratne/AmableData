@@ -102,7 +102,7 @@ const normalize = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '');
 
-/** Header spellings (en/it) that map to a target without user input. */
+/** Header spellings (en/it/es, accents removed) that map to a target without user input. */
 const ALIASES: Readonly<Record<string, ImportTarget>> = {
   firstname: 'given_name',
   givenname: 'given_name',
@@ -170,6 +170,34 @@ const ALIASES: Readonly<Record<string, ImportTarget>> = {
   utmcampaign: 'utm_campaign',
   utmterm: 'utm_term',
   utmcontent: 'utm_content',
+  nombre: 'given_name',
+  nombres: 'given_name',
+  apellido: 'family_name',
+  apellidos: 'family_name',
+  nombrecompleto: 'name',
+  correo: 'email',
+  correoelectronico: 'email',
+  movil: 'phone',
+  celular: 'phone',
+  empresa: 'company_name',
+  cargo: 'job_title',
+  puesto: 'job_title',
+  paginaweb: 'website',
+  fechadenacimiento: 'birthday',
+  cumpleanos: 'birthday',
+  etiqueta: 'tags',
+  etiquetas: 'tags',
+  direccion: 'address.line1',
+  calle: 'address.line1',
+  ciudad: 'address.locality',
+  localidad: 'address.locality',
+  poblacion: 'address.locality',
+  estado: 'address.region',
+  codigopostal: 'address.postal_code',
+  cp: 'address.postal_code',
+  pais: 'address.country_code',
+  origen: 'lead_source',
+  fuente: 'lead_source',
 };
 
 /**

@@ -26,7 +26,7 @@ import { ErrorNotice, FormField, Pill } from '../components/common';
 type StatusFilter = 'all' | 'active' | 'inactive' | 'archived';
 
 export function FormsListPage() {
-  const { t, locale } = useI18n();
+  const { t, locale, formatLocale } = useI18n();
   const { slug, api } = useForms();
   const { can } = usePermissions();
   const navigate = useNavigate();
@@ -79,7 +79,7 @@ export function FormsListPage() {
     {
       id: 'submissions',
       header: t('forms.field.submissions'),
-      cell: (f) => f.submission_count.toLocaleString(locale),
+      cell: (f) => f.submission_count.toLocaleString(formatLocale),
       align: 'right',
       sortable: true,
       sortValue: (f) => f.submission_count,

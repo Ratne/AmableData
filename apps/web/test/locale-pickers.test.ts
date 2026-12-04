@@ -119,9 +119,11 @@ describe('languages', () => {
       expect(ISO_639_1).toContain(code);
       expect(fallbackLanguageName(code, 'it')).toBeTruthy();
       expect(fallbackLanguageName(code, 'en')).toBeTruthy();
+      expect(fallbackLanguageName(code, 'es')).toBeTruthy();
     }
     expect(fallbackLanguageName('ss', 'it')).toBe('Swati');
     expect(fallbackLanguageName('kl', 'it')).toBe('Groenlandese');
+    expect(fallbackLanguageName('kl', 'es')).toBe('Groenlandés');
     expect(fallbackLanguageName('de', 'it')).toBeUndefined();
   });
 
@@ -252,5 +254,8 @@ describe('phone numbers', () => {
     expect(defaultPhoneCountry('it', ['it-CH'])).toBe('CH');
     expect(defaultPhoneCountry('en', ['en-GB'])).toBe('GB');
     expect(defaultPhoneCountry('en', [])).toBe('US');
+    expect(defaultPhoneCountry('es', ['es-MX', 'en-US'])).toBe('MX');
+    // Latin America as a whole has no dialling code.
+    expect(defaultPhoneCountry('es', ['es-419', 'es'])).toBe('ES');
   });
 });

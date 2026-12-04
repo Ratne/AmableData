@@ -159,7 +159,7 @@ export function TimelinePanel({
 }
 
 function ActivityList({ items, tagName }: { items: Activity[]; tagName: (id: string) => string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { nameOf } = useDirectory();
   return (
     <ol className="relative ml-2 border-l">
@@ -205,7 +205,7 @@ function isEmptyDoc(doc: JSONContent | null): boolean {
 }
 
 function NoteItem({ note, canEdit }: { note: Note; canEdit: boolean }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { api } = useCrm();
   const { nameOf } = useDirectory();
   const [editing, setEditing] = useState<JSONContent | null>(null);
@@ -341,7 +341,7 @@ export function NotesPanel({ subject }: { subject: Subject }) {
 // ------------------------------------------------------------------- tasks
 
 function TaskRow({ task }: { task: Task }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { api } = useCrm();
   const { can } = usePermissions();
   const { nameOf } = useDirectory();
@@ -451,7 +451,7 @@ export function TasksPanel({ subject }: { subject: Subject }) {
 // ------------------------------------------------------------ appointments
 
 export function AppointmentsPanel({ contactId }: { contactId: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const [title, setTitle] = useState('');
@@ -542,7 +542,7 @@ export function AppointmentsPanel({ contactId }: { contactId: string }) {
 // ------------------------------------------------------------------- deals
 
 export function DealsPanel({ contactId, companyId }: { contactId?: string; companyId?: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const pipelines = usePipelines();

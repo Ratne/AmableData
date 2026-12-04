@@ -11,7 +11,16 @@ export type Preset = (typeof PRESETS)[number];
 
 export type Size = 'sm' | 'md' | 'lg';
 export type Weight = 'thin' | 'regular' | 'bold';
-export type LabelLocale = 'en' | 'it';
+/** Languages of the timer labels and of the app's screens. */
+export type LabelLocale = 'en' | 'it' | 'es';
+
+export const LOCALE_NAMES: Readonly<Record<LabelLocale, string>> = { it: 'Italiano', en: 'English', es: 'Español' };
+
+/** Language of a locale tag (`es`, `es-MX`); English for the others. */
+export function langOf(locale: string): LabelLocale {
+  const lang = locale.toLowerCase().split(/[-_]/)[0];
+  return lang === 'it' || lang === 'es' ? lang : 'en';
+}
 
 export interface TimerStyle {
   readonly preset: Preset;
@@ -41,6 +50,14 @@ export interface TimerStyle {
 export const LABELS: Readonly<Record<LabelLocale, Record<Unit, string>>> = {
   en: { days: 'Days', hours: 'Hours', minutes: 'Minutes', seconds: 'Seconds' },
   it: { days: 'Giorni', hours: 'Ore', minutes: 'Minuti', seconds: 'Secondi' },
+  es: { days: 'Días', hours: 'Horas', minutes: 'Minutos', seconds: 'Segundos' },
+};
+
+/** Labels next to a 1; null: the timer keeps the plural, as English and Italian always did. */
+export const SINGULAR: Readonly<Record<LabelLocale, Record<Unit, string> | null>> = {
+  en: null,
+  it: null,
+  es: { days: 'Día', hours: 'Hora', minutes: 'Minuto', seconds: 'Segundo' },
 };
 
 type Palette = Pick<TimerStyle, 'background' | 'box' | 'digits' | 'labels' | 'boxes' | 'radius' | 'separators'>;
@@ -80,7 +97,7 @@ const short = (value: unknown, max: number) => (typeof value === 'string' ? valu
 /** Any stored or submitted value as a complete style; unknown fields are dropped. */
 export function normalizeStyle(input: unknown): TimerStyle {
   const raw = (input !== null && typeof input === 'object' ? input : {}) as Record<string, unknown>;
-  const base = presetStyle(pick(raw['preset'], PRESETS, 'classic'), pick<LabelLocale>(raw['label_locale'], ['en', 'it'], 'it'));
+  const base = presetStyle(pick(raw['preset'], PRESETS, 'classic'), typeof raw['label_locale'] === 'string' ? langOf(raw['label_locale']) : 'it');
   const units = Array.isArray(raw['units']) ? UNITS.filter((u) => (raw['units'] as unknown[]).includes(u)) : base.units;
   const labelText = (raw['label_text'] !== null && typeof raw['label_text'] === 'object' ? raw['label_text'] : {}) as Record<string, unknown>;
   const radius = typeof raw['radius'] === 'number' && Number.isFinite(raw['radius']) ? Math.min(1, Math.max(0, raw['radius'])) : base.radius;
@@ -106,8 +123,9 @@ export function normalizeStyle(input: unknown): TimerStyle {
   };
 }
 
-export function unitLabel(style: TimerStyle, unit: Unit): string {
-  return style.label_text[unit] ?? LABELS[style.label_locale][unit];
+/** The label of a unit showing `value`; without a value, the plural (never shorter than the singular). */
+export function unitLabel(style: TimerStyle, unit: Unit, value?: number): string {
+  return style.label_text[unit] ?? (value === 1 ? SINGULAR[style.label_locale]?.[unit] : undefined) ?? LABELS[style.label_locale][unit];
 }
 
 export interface Parts {
@@ -153,5 +171,10 @@ ${scope} .timely-expired{color:${style.digits};font-size:${String(Math.round(h *
 ${scope}.timely-bar{position:fixed;left:0;right:0;z-index:2147483000;box-shadow:0 2px 12px rgba(0,0,0,.18)}
 ${scope}.timely-bar.timely-top{top:0}${scope}.timely-bar.timely-bottom{bottom:0}
 `;
-  return `${css}${style.custom_css.replace(/<\//g, '<\\/')}`;
+  // The plural keeps its room under a singular label: the timer does not move when a unit gets to 1.
+  const plural =
+    SINGULAR[style.label_locale] === null
+      ? ''
+      : `${scope} .timely-label{text-align:center}${scope} .timely-label::after{content:attr(data-plural);display:block;height:0;overflow:hidden;visibility:hidden}\n`;
+  return `${css}${plural}${style.custom_css.replace(/<\//g, '<\\/')}`;
 }

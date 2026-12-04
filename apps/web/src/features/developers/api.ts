@@ -7,11 +7,13 @@ import type {
   WebhookEndpoint,
 } from '@amable/api-types';
 import type { Permission } from '@amable/core';
+import type { MessageKey } from '@amable/i18n';
 import { toast } from '@amable/ui';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
+import { useI18n } from '../../i18n';
 import { ApiError } from '../../lib/api';
-import { useTenantMeQuery } from '../../lib/feature-hooks';
+import { apiErrorMessage, useTenantMeQuery } from '../../lib/feature-hooks';
 import { request } from '../../lib/tenant-api';
 import type { AgentPolicy, AgentRisk, ExpiryDays } from './agent-keys';
 
@@ -190,6 +192,44 @@ export function apiErrorCode(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+const ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
+  step_up_required: 'dev.agents.error.step_up_required',
+  hostname_taken: 'dev.domains.hostnameTaken',
+  invalid_hostname: 'analytics.domains.error.invalid',
+  automation_unavailable: 'dev.domains.automation.manual',
+  zone_not_found: 'dev.error.zone_not_found',
+  limit_reached: 'dev.error.limit_reached',
+  endpoint_disabled: 'dev.error.endpoint_disabled',
+  // Apps whose state changed since the page was loaded.
+  not_active: 'crm.error.conflict',
+  not_paused: 'crm.error.conflict',
+  not_installed: 'crm.error.conflict',
+  nothing_pending: 'crm.error.conflict',
+  already_uninstalled: 'crm.error.conflict',
+};
+
+/** Text of a failed call for the user; `apiErrorCode` is for logic and technical details. */
+export function errorMessage(t: ReturnType<typeof useI18n>['t'], error: unknown): string {
+  return apiErrorMessage(
+    t,
+    error,
+    {
+      forbidden: 'crm.error.forbidden',
+      notFound: 'crm.error.notFound',
+      conflict: 'crm.error.conflict',
+      validation: 'crm.error.validation',
+    },
+    (e) => {
+      const key = ERROR_KEYS[e.code];
+      if (key !== undefined) return t(key);
+      // What the DNS or email provider answered.
+      if ((e.status === 502 || e.status === 503) && e.detail !== null)
+        return t('email.common.error', { message: e.detail });
+      return null;
+    },
+  );
+}
+
 export function useDevMutation<TInput, TOutput>(options: {
   mutationFn: (input: TInput) => Promise<TOutput>;
   invalidate?: readonly QueryKey[];
@@ -198,6 +238,7 @@ export function useDevMutation<TInput, TOutput>(options: {
   /** Return true when the error was handled (e.g. a step-up was started). */
   onError?: (error: unknown, input: TInput) => boolean;
 }) {
+  const { t } = useI18n();
   const client = useQueryClient();
   return useMutation({
     mutationFn: options.mutationFn,
@@ -208,7 +249,7 @@ export function useDevMutation<TInput, TOutput>(options: {
     },
     onError: (error, input) => {
       if (options.onError?.(error, input) === true) return;
-      toast.error(apiErrorCode(error));
+      toast.error(errorMessage(t, error));
     },
   });
 }

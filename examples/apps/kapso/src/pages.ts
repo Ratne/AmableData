@@ -1,5 +1,7 @@
 /** Screen shells (logic in settings-screen.ts and templates-screen.ts, bundled to public/) and the onboarding result pages. */
 
+import type { Lang } from './lang';
+
 const STYLE = `
   body { font: 14px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; color: #111; background: transparent; }
   body.dark { color: #eee; }
@@ -96,7 +98,8 @@ export function templatesPage(baseUrl: string): Response {
           <label><span data-i18n="language">Language</span>
             <select name="language">
               <option value="it">Italiano (it)</option><option value="en">English (en)</option><option value="en_US">English US (en_US)</option>
-              <option value="en_GB">English UK (en_GB)</option><option value="es">Español (es)</option><option value="fr">Français (fr)</option>
+              <option value="en_GB">English UK (en_GB)</option><option value="es">Español (es)</option>
+              <option value="es_MX">Español MX (es_MX)</option><option value="es_ES">Español ES (es_ES)</option><option value="es_AR">Español AR (es_AR)</option><option value="fr">Français (fr)</option>
               <option value="de">Deutsch (de)</option><option value="pt_BR">Português BR (pt_BR)</option><option value="pt_PT">Português PT (pt_PT)</option>
               <option value="nl">Nederlands (nl)</option><option value="ro">Română (ro)</option><option value="ar">العربية (ar)</option>
             </select>
@@ -131,23 +134,27 @@ export function templatesPage(baseUrl: string): Response {
   );
 }
 
+/** Shown in every language: the page does not know who comes back from Kapso. */
 const RESULT = {
   connected: (detail: string | null) => ({
-    title: 'WhatsApp connected · WhatsApp collegato',
+    title: 'WhatsApp connected · WhatsApp collegato · WhatsApp conectado',
     en: `The number ${detail ?? ''} is now the WhatsApp channel of your workspace. You can close this tab.`,
     it: `Il numero ${detail ?? ''} è ora il canale WhatsApp del tuo workspace. Puoi chiudere questa scheda.`,
+    es: `El número ${detail ?? ''} ya es el canal de WhatsApp de tu espacio de trabajo. Puedes cerrar esta pestaña.`,
   }),
   failed: (detail: string | null) => ({
-    title: 'WhatsApp not connected · WhatsApp non collegato',
+    title: 'WhatsApp not connected · WhatsApp non collegato · WhatsApp no conectado',
     en: `The connection did not complete (${detail ?? 'unknown error'}). Close this tab and try again from the Kapso app settings.`,
     it: `Il collegamento non è andato a buon fine (${detail ?? 'errore sconosciuto'}). Chiudi questa scheda e riprova dalle impostazioni dell'app Kapso.`,
+    es: `La conexión no se completó (${detail ?? 'error desconocido'}). Cierra esta pestaña e inténtalo de nuevo desde la configuración de la app Kapso.`,
   }),
   expired: () => ({
-    title: 'Link expired · Link scaduto',
+    title: 'Link expired · Link scaduto · Enlace caducado',
     en: 'This connection link has expired or was already used. Start again from the Kapso app settings.',
     it: "Questo link di collegamento è scaduto o è già stato usato. Ricomincia dalle impostazioni dell'app Kapso.",
+    es: 'Este enlace de conexión ha caducado o ya se usó. Empieza de nuevo desde la configuración de la app Kapso.',
   }),
-};
+} satisfies Record<string, (detail: string | null) => Record<Lang | 'title', string>>;
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => `&#${String(c.charCodeAt(0))};`);
@@ -159,7 +166,7 @@ export function resultPage(kind: keyof typeof RESULT, detail: string | null = nu
 <html lang="en">
   <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>${escapeHtml(text.title)}</title>
   <style>body { font: 16px/1.5 system-ui, sans-serif; max-width: 560px; margin: 15vh auto; padding: 0 16px; }</style></head>
-  <body><h1>${escapeHtml(text.title)}</h1><p>${escapeHtml(text.en)}</p><p lang="it">${escapeHtml(text.it)}</p></body>
+  <body><h1>${escapeHtml(text.title)}</h1><p>${escapeHtml(text.en)}</p><p lang="it">${escapeHtml(text.it)}</p><p lang="es">${escapeHtml(text.es)}</p></body>
 </html>`;
   return new Response(html, {
     status: kind === 'connected' ? 200 : 400,

@@ -1,3 +1,4 @@
+import { formatLocale } from '@amable/i18n/locale';
 import { useEffect, useState } from 'preact/hooks';
 import { OFFER_RETURN_PARAM, SESSION_PARAM } from '../gateway';
 import type { BankTransferDetails, NextStep, OfferActionResult, OfferView } from '../public';
@@ -211,7 +212,7 @@ export function Offer({
     );
   }
   const offer = state.offer;
-  const money = (minor: number) => formatMoney(minor, offer.currency, locale);
+  const money = (minor: number) => formatMoney(minor, offer.currency, formatLocale(locale, navigator.languages));
   const price =
     offer.recurring === null
       ? money(offer.amount_minor)

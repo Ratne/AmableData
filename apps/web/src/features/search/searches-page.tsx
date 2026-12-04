@@ -19,7 +19,7 @@ import { formatDate } from '../../lib/dates';
 
 /** Every saved search (segment) of the workspace; opening one loads it in its list. */
 export function SavedSearchesPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const { nameOf } = useDirectory();

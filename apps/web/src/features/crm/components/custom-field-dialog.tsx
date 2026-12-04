@@ -22,6 +22,7 @@ import { Label } from '@amable/ui/ui/label';
 import { Plus, X } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
+import { normalizeSignedNumber, numberToInput } from '../../../lib/money';
 import { CurrencySelect } from '../../commerce/components/currency-select';
 import { crmKeys, useCrm, useCrmMutation } from '../api/hooks';
 import { ChoiceSelect } from './inputs';
@@ -160,7 +161,7 @@ export function FieldDialog({
   groups: ReadonlyArray<{ id: string; label: string }>;
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const [label, setLabel] = useState(field?.label ?? '');
   const [key, setKey] = useState(field?.key ?? '');
@@ -207,6 +208,8 @@ export function FieldDialog({
     if (!/^[a-z][a-z0-9_]{0,62}$/.test(key)) return setError(t('crm.customFields.keyInvalid'));
     if (hasOptions && cleanOptions(options).length === 0)
       return setError(t('crm.customFields.optionsRequired'));
+    if ([config.min, config.max, config.decimals, config.max_length].some(Number.isNaN))
+      return setError(t('crm.validation.number'));
     if (config.min !== undefined && config.max !== undefined && config.min > config.max)
       return setError(t('crm.customFields.rangeInvalid'));
     setError(null);
@@ -214,8 +217,9 @@ export function FieldDialog({
   };
   const numberConfig = (name: 'min' | 'max' | 'decimals' | 'max_length', value: string) => {
     const next = { ...config };
-    if (value.trim() === '' || !Number.isFinite(Number(value))) delete next[name];
-    else next[name] = Number(value);
+    if (value.trim() === '') delete next[name];
+    // NaN marks a text that is not a number: saving stops on it.
+    else next[name] = Number(normalizeSignedNumber(value, locale) ?? Number.NaN);
     setConfig(next);
   };
 
@@ -318,7 +322,7 @@ export function FieldDialog({
                   <Input
                     id={`cf-${name}`}
                     inputMode="decimal"
-                    defaultValue={config[name] === undefined ? '' : String(config[name])}
+                    defaultValue={config[name] === undefined ? '' : numberToInput(config[name], locale)}
                     onChange={(e) => numberConfig(name, e.target.value)}
                   />
                 </div>

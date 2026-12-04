@@ -11,13 +11,14 @@ import { ArrowLeft, KeyRound, Pause, Play, Settings, ShieldCheck, Trash2 } from 
 import { useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { isStepUpRequired } from '../../../lib/step-up';
-import { apiErrorCode, useTenantAccess } from '../../developers/api';
+import { errorMessage, useTenantAccess } from '../../developers/api';
 import { appKeys, text, useAppsApi, type AppInstallView } from '../api';
 import { AppIcon, ScopeList, StatusPill, useAppLabels, VerifiedBadge } from '../components';
 import { CloudflareAppsCard } from '../deployment';
 import { formatDateTime } from '../../../lib/dates';
 
 function useInstallAction<T>(fn: (id: string) => Promise<T>, success: string) {
+  const { t } = useI18n();
   const { slug } = useAppsApi();
   const client = useQueryClient();
   return useMutation({
@@ -27,13 +28,13 @@ function useInstallAction<T>(fn: (id: string) => Promise<T>, success: string) {
       toast.success(success);
     },
     onError: (error) => {
-      if (!isStepUpRequired(error)) toast.error(apiErrorCode(error));
+      if (!isStepUpRequired(error)) toast.error(errorMessage(t, error));
     },
   });
 }
 
 function Health({ install }: { install: AppInstallView }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useAppsApi();
   const detail = useQuery({ queryKey: appKeys.install(slug, install.id), queryFn: () => api.install(install.id) });
   const events = useQuery({ queryKey: appKeys.events(slug, install.id), queryFn: () => api.events(install.id) });
@@ -82,7 +83,7 @@ function Health({ install }: { install: AppInstallView }) {
 }
 
 function InstallCard({ install, onUninstall }: { install: AppInstallView; onUninstall: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, locale, formatLocale } = useI18n();
   const { slug, api } = useAppsApi();
   const access = useTenantAccess();
   const [showHealth, setShowHealth] = useState(false);
@@ -107,7 +108,7 @@ function InstallCard({ install, onUninstall }: { install: AppInstallView; onUnin
           </CardTitle>
           <p className="text-sm text-(--obsidian-dashboard-shell-text-subtle)">{text(install.manifest.tagline, locale)}</p>
           <p className="text-xs text-(--obsidian-dashboard-shell-text-subtle)">
-            {t('apps.installed.since', { at: formatDateTime(locale, install.activated_at ?? install.created_at) })}
+            {t('apps.installed.since', { at: formatDateTime(formatLocale, install.activated_at ?? install.created_at) })}
             {install.manifest.version !== undefined ? ` · ${t('apps.version', { version: install.manifest.version })}` : null}
             {' · API '}
             {install.api_version}
@@ -119,7 +120,7 @@ function InstallCard({ install, onUninstall }: { install: AppInstallView; onUnin
         {install.status === 'uninstalling' && install.cleanup_until !== null ? (
           <p className="text-sm">
             {t(install.keep_data === true ? 'apps.installed.cleanupKeep' : 'apps.installed.cleanupDelete', {
-              at: formatDateTime(locale, install.cleanup_until),
+              at: formatDateTime(formatLocale, install.cleanup_until),
             })}
           </p>
         ) : null}

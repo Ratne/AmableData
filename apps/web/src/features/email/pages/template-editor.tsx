@@ -8,6 +8,7 @@ import { Link, useParams } from '@tanstack/react-router';
 import { ArrowLeft, BookOpen, Eye, Save, Send } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
+import { ApiError } from '../../../lib/api';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock } from '../../../lib/edit-lock/use-edit-lock';
 import { editorLabels } from '../../../lib/labels';
@@ -82,7 +83,7 @@ export function TemplateEditorPage() {
     mutationFn: () => api.templates.update(id, { name, subject, body: (doc ?? { type: 'doc' }) as { type: 'doc' } }),
     invalidate: [emailKeys.template(slug, id), emailKeys.templates(slug)],
     success: t('email.common.saved'),
-    errorText: (message) => (message === 'locked' ? t('common.lock.lost') : message),
+    errorText: (error) => (error instanceof ApiError && error.status === 423 ? t('common.lock.lost') : null),
   });
   const editable = canWrite && lock.canEdit;
 

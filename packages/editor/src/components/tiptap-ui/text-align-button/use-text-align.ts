@@ -6,6 +6,7 @@ import { type Editor } from '@tiptap/react';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 
 // --- Lib ---
+import { editorText, type EditorTextKey } from '../../../lib/editor-text';
 import { isExtensionAvailable, isNodeTypeSelected } from '../../../lib/tiptap-utils';
 
 // --- Icons ---
@@ -53,11 +54,11 @@ export const textAlignIcons = {
   justify: AlignJustifyIcon,
 };
 
-export const textAlignLabels: Record<TextAlign, string> = {
-  left: 'Align left',
-  center: 'Align center',
-  right: 'Align right',
-  justify: 'Align justify',
+export const textAlignLabels: Record<TextAlign, EditorTextKey> = {
+  left: 'alignLeft',
+  center: 'alignCenter',
+  right: 'alignRight',
+  justify: 'alignJustify',
 };
 
 /**
@@ -214,7 +215,7 @@ export function useTextAlign(config: UseTextAlignConfig) {
     isActive,
     handleTextAlign,
     canAlign,
-    label: textAlignLabels[align],
+    label: editorText(textAlignLabels[align]),
     shortcutKeys: TEXT_ALIGN_SHORTCUT_KEYS[align],
     Icon: textAlignIcons[align],
   };

@@ -2,14 +2,16 @@
   "schema_version": 1,
   "id": "emailable",
   "name": "Emailable",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "tagline": {
     "en": "Verify the email of every new contact",
-    "it": "Verifica l'email di ogni nuovo contatto"
+    "it": "Verifica l'email di ogni nuovo contatto",
+    "es": "Verifica el correo de cada contacto nuevo"
   },
   "description": {
     "en": "Checks with your Emailable account whether an email address really receives mail. New contacts (created in the CRM, from forms or imports) are verified automatically: the outcome goes to the Email status field and to the Invalid, Risky and Disposable email tags, misspelled domains get a suggested fix, and forms can block invalid addresses. Automations get the \"Verify email\" block, whose state and score can drive the next steps.",
-    "it": "Controlla con il tuo account Emailable se un indirizzo email riceve davvero posta. I nuovi contatti (creati nel CRM, dai form o dagli import) vengono verificati in automatico: l'esito va nel campo Stato email e nei tag Invalid, Risky e Disposable email, i domini scritti male ricevono un suggerimento e i form possono bloccare gli indirizzi non validi. Le automazioni hanno il blocco \"Verifica email\", con stato e punteggio da usare nei passi successivi."
+    "it": "Controlla con il tuo account Emailable se un indirizzo email riceve davvero posta. I nuovi contatti (creati nel CRM, dai form o dagli import) vengono verificati in automatico: l'esito va nel campo Stato email e nei tag Invalid, Risky e Disposable email, i domini scritti male ricevono un suggerimento e i form possono bloccare gli indirizzi non validi. Le automazioni hanno il blocco \"Verifica email\", con stato e punteggio da usare nei passi successivi.",
+    "es": "Comprueba con tu cuenta de Emailable si una dirección recibe correo de verdad. Los contactos nuevos (creados en el CRM, desde formularios o importaciones) se verifican automáticamente: el resultado va al campo Estado del correo y a las etiquetas Invalid, Risky y Disposable email, los dominios mal escritos reciben una sugerencia y los formularios pueden bloquear las direcciones no válidas. Las automatizaciones tienen el bloque \"Verificar correo\", con estado y puntuación para los pasos siguientes."
   },
   "developer": {
     "name": "AmableData",
@@ -40,7 +42,8 @@
       "key": "email_status",
       "label": {
         "en": "Email status",
-        "it": "Stato email"
+        "it": "Stato email",
+        "es": "Estado del correo"
       },
       "type": "TEXT"
     }
@@ -49,7 +52,8 @@
     "model": "free",
     "note": {
       "en": "Verifications use the credits of your own Emailable account.",
-      "it": "Le verifiche usano i crediti del tuo account Emailable."
+      "it": "Le verifiche usano i crediti del tuo account Emailable.",
+      "es": "Las verificaciones usan los créditos de tu propia cuenta de Emailable."
     }
   },
   "extensions": {
@@ -64,11 +68,13 @@
         "key": "verify_email",
         "name": {
           "en": "Verify email",
-          "it": "Verifica email"
+          "it": "Verifica email",
+          "es": "Verificar correo"
         },
         "description": {
           "en": "Checks whether the address receives mail. Outputs: state (deliverable, undeliverable, risky, unknown), score (0-100), reason, did_you_mean, disposable.",
-          "it": "Controlla se l'indirizzo riceve posta. Output: state (deliverable, undeliverable, risky, unknown), score (0-100), reason, did_you_mean, disposable."
+          "it": "Controlla se l'indirizzo riceve posta. Output: state (deliverable, undeliverable, risky, unknown), score (0-100), reason, did_you_mean, disposable.",
+          "es": "Comprueba si la dirección recibe correo. Resultados: state (deliverable, undeliverable, risky, unknown), score (0-100), reason, did_you_mean, disposable."
         },
         "endpoint": "/actions/verify-email",
         "input_schema": {
@@ -80,11 +86,13 @@
               "max_length": 320,
               "title": {
                 "en": "Email",
-                "it": "Email"
+                "it": "Email",
+                "es": "Correo electrónico"
               },
               "description": {
                 "en": "Leave empty to verify the contact's email.",
-                "it": "Lascia vuoto per verificare l'email del contatto."
+                "it": "Lascia vuoto per verificare l'email del contatto.",
+                "es": "Déjalo vacío para verificar el correo del contacto."
               }
             }
           }
@@ -99,7 +107,8 @@
         "path": "/ui/settings",
         "title": {
           "en": "Settings",
-          "it": "Impostazioni"
+          "it": "Impostazioni",
+          "es": "Configuración"
         },
         "height": 260
       }

@@ -24,6 +24,6 @@
   },
   "extensions": {
     "contact_validate": { "fields": ["email"], "endpoint": "/hooks/validate", "cache_ttl_seconds": 86400 },
-    "ui": [{ "slot": "app.settings", "key": "settings", "path": "/ui/settings", "title": { "en": "Settings", "it": "Impostazioni" } }]
+    "ui": [{ "slot": "app.settings", "key": "settings", "path": "/ui/settings", "title": { "en": "Settings", "it": "Impostazioni", "es": "Configuración" } }]
   }
 }

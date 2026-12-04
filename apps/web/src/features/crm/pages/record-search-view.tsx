@@ -92,7 +92,7 @@ function useStoredColumns(storageKey: string, fallback: readonly string[]) {
  */
 export function RecordSearchView(props: RecordSearchViewProps) {
   const { entity } = props;
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const catalog = useFieldCatalog(entity);
   const { nameOf } = useDirectory();

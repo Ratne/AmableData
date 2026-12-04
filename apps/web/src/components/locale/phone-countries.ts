@@ -174,7 +174,7 @@ export function phoneDisplay(value: string): { country: string | null; text: str
   return { country: parsed.country, text: `${formatDial(dial)} ${parsed.national}`.trim() };
 }
 
-const LOCALE_COUNTRY: Readonly<Record<string, string>> = { it: 'IT', en: 'US' };
+const LOCALE_COUNTRY: Readonly<Record<string, string>> = { it: 'IT', en: 'US', es: 'ES' };
 
 /**
  * Default dialling country: the browser region when its language matches the

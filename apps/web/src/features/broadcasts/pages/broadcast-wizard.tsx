@@ -42,7 +42,7 @@ import { editorLabels } from '../../../lib/labels';
 import { MultiChoice } from '../../crm/components/inputs';
 import { TagPicker } from '../../crm/components/tag-picker';
 import { SendingDomainBanner } from '../../developers/components';
-import { emailKeys, errorMessage, useEmailApi, useEmailMutation, usePermissions } from '../../email/api';
+import { emailKeys, errorMessage, sendBlockReason, useEmailApi, useEmailMutation, usePermissions } from '../../email/api';
 import { useFolderPath } from '../../folders/api';
 import { nameWithFolder } from '../../folders/lib/tree';
 import { EmailPreviewDialog, TestSendDialog, useLiquidFields } from '../../email/components';
@@ -143,7 +143,7 @@ function draftPatch(draft: Draft, fallbackName: string): UpdateBroadcastInput {
 
 /** Draft broadcast editor: Recipients → Email → Review & schedule, autosaved between steps. */
 export function BroadcastWizard({ broadcast }: { broadcast: Broadcast }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const queryClient = useQueryClient();
@@ -200,7 +200,7 @@ export function BroadcastWizard({ broadcast }: { broadcast: Broadcast }) {
         .catch((error: unknown) => {
           setSaveState('error');
           if (error instanceof ApiError && error.status === 423) toast.warning(t('common.lock.lost'));
-          else toast.error(errorMessage(error));
+          else toast.error(errorMessage(t, error));
         });
       return saving.current;
     },
@@ -732,7 +732,10 @@ function ReviewStep({
       setBuckets(out.buckets);
       window.sessionStorage.removeItem(`amable:broadcast-wizard:${broadcast.id}`);
     },
-    errorText: (code) => t('broadcasts.composer.blocked', { reason: blockText(t, code) }),
+    errorText: (error) => {
+      const reason = sendBlockReason(t, error);
+      return reason === null ? null : t('broadcasts.composer.blocked', { reason });
+    },
   });
 
   return (

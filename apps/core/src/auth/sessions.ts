@@ -22,7 +22,11 @@ import {
   type UserRow,
 } from './store';
 
-const UNKNOWN_LOCATION: Record<Locale, string> = { en: 'unknown location', it: 'posizione sconosciuta' };
+const UNKNOWN_LOCATION: Record<Locale, string> = {
+  en: 'unknown location',
+  it: 'posizione sconosciuta',
+  es: 'ubicación desconocida',
+};
 const SESSION_COOKIE_MAX_AGE = Math.floor(AUTH_POLICY.sessionAbsoluteMs / 1000);
 const CHALLENGE_COOKIE_MAX_AGE = Math.floor(AUTH_POLICY.challengeTtlMs / 1000);
 

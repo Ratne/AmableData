@@ -1,3 +1,4 @@
+import { formatLocale } from '@amable/i18n/locale';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { fill, SIGNING_STRINGS, type SigningStrings } from '../strings';
 import { SIGNING_IMAGE_TYPES, type SigningOwnField, type SigningPage, type SigningView } from '../types';
@@ -209,6 +210,7 @@ function Page(props: {
           invalid={props.invalid.has(f.id)}
           focused={props.focused === f.id}
           pageHeight={height}
+          // Not the visitor's country: the signed PDF stamps the date in this format.
           locale={props.view.locale}
           strings={props.strings}
           onChange={(v) => props.onChange(f.id, v)}
@@ -463,7 +465,7 @@ export function App(props: { initial: SigningView; api: SigningApi }) {
     view.expires_at === null
       ? null
       : fill(s.expiresOn, {
-          date: new Intl.DateTimeFormat(view.locale, { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(view.expires_at)),
+          date: new Intl.DateTimeFormat(formatLocale(view.locale, navigator.languages), { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date(view.expires_at)),
         });
 
   return (

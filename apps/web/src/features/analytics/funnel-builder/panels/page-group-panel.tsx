@@ -23,7 +23,7 @@ function PageRow({
   onChange: (page: FunnelPage) => void;
   onRemove: () => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const resources = usePageResources();
   const source = page.amable_page_id !== undefined ? 'amable' : 'url';
   const known = resources.some((r) => r.id === page.amable_page_id);

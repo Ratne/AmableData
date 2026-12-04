@@ -64,7 +64,7 @@ const SEED: DemoContact[] = Array.from({ length: 12 }, (_, index) => ({
 
 /** Dev-only page: the standard list table and the restyled generic components side by side. */
 export function UiKitPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   usePageChrome({ title: t('dev.uiKit.title'), status: 'dev', statusTone: 'warning' });
   const [rows, setRows] = useState(SEED);
   const [archive, setArchive] = useState<DemoContact[]>([]);

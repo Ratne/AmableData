@@ -128,7 +128,7 @@ function MembersView({
   invites: PendingInvite[];
   invitesPending: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useMembersApi();
   const queryClient = useQueryClient();
   const navigate = useNavigate();

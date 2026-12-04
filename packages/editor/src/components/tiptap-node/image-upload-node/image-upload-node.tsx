@@ -6,6 +6,7 @@ import { NodeViewWrapper } from '@tiptap/react';
 import { Button } from '../../tiptap-ui-primitive/button';
 import { CloseIcon } from '../../tiptap-icons/close-icon';
 import './image-upload-node.scss';
+import { editorText, usePageLanguage } from '../../../lib/editor-text';
 import { focusNextNode, isValidPosition } from '../../../lib/tiptap-utils';
 
 export interface FileItem {
@@ -88,7 +89,7 @@ function useFileUpload(options: UploadOptions) {
   const uploadFile = async (file: File): Promise<string | null> => {
     if (file.size > options.maxSize) {
       const error = new Error(
-        `File size exceeds maximum allowed (${options.maxSize / 1024 / 1024}MB)`,
+        editorText('fileTooLarge', { size: options.maxSize / 1024 / 1024 }),
       );
       options.onError?.(error);
       return null;
@@ -142,7 +143,7 @@ function useFileUpload(options: UploadOptions) {
             item.id === fileId ? { ...item, status: 'error', progress: 0 } : item,
           ),
         );
-        options.onError?.(error instanceof Error ? error : new Error('Upload failed'));
+        options.onError?.(error instanceof Error ? error : new Error(editorText('uploadFailed')));
       }
       return null;
     }
@@ -150,13 +151,17 @@ function useFileUpload(options: UploadOptions) {
 
   const uploadFiles = async (files: File[]): Promise<string[]> => {
     if (!files || files.length === 0) {
-      options.onError?.(new Error('No files to upload'));
+      options.onError?.(new Error(editorText('noFilesToUpload')));
       return [];
     }
 
     if (options.limit && files.length > options.limit) {
       options.onError?.(
-        new Error(`Maximum ${options.limit} file${options.limit === 1 ? '' : 's'} allowed`),
+        new Error(
+          editorText(options.limit === 1 ? 'tooManyFilesOne' : 'tooManyFilesMany', {
+            limit: options.limit,
+          }),
+        ),
       );
       return [];
     }
@@ -397,16 +402,20 @@ const DropZoneContent: React.FC<{ maxSize: number; limit: number }> = ({ maxSize
 
     <div className="tiptap-image-upload-content">
       <span className="tiptap-image-upload-text">
-        <em>Click to upload</em> or drag and drop
+        <em>{editorText('clickToUpload')}</em> {editorText('orDragAndDrop')}
       </span>
       <span className="tiptap-image-upload-subtext">
-        Maximum {limit} file{limit === 1 ? '' : 's'}, {maxSize / 1024 / 1024}MB each.
+        {editorText(limit === 1 ? 'uploadLimitOne' : 'uploadLimitMany', {
+          limit,
+          size: maxSize / 1024 / 1024,
+        })}
       </span>
     </div>
   </>
 );
 
 export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
+  usePageLanguage();
   const { accept, limit, maxSize } = props.node.attrs;
   const inputRef = useRef<HTMLInputElement>(null);
   const extension = props.extension;
@@ -457,7 +466,7 @@ export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) {
-      extension.options.onError?.(new Error('No file selected'));
+      extension.options.onError?.(new Error(editorText('noFileSelected')));
       return;
     }
     handleUpload(Array.from(files));
@@ -484,7 +493,7 @@ export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
         <div className="tiptap-image-upload-previews">
           {fileItems.length > 1 && (
             <div className="tiptap-image-upload-header">
-              <span>Uploading {fileItems.length} files</span>
+              <span>{editorText('uploadingFiles', { count: fileItems.length })}</span>
               <Button
                 type="button"
                 variant="ghost"
@@ -493,7 +502,7 @@ export const ImageUploadNode: React.FC<NodeViewProps> = (props) => {
                   clearAllFiles();
                 }}
               >
-                Clear All
+                {editorText('clearAll')}
               </Button>
             </div>
           )}

@@ -2,14 +2,16 @@
   "schema_version": 1,
   "id": "timely",
   "name": "Timely",
-  "version": "1.0.3",
+  "version": "1.1.0",
   "tagline": {
     "en": "Real countdown timers for emails and pages",
-    "it": "Countdown reali per email e pagine"
+    "it": "Countdown reali per email e pagine",
+    "es": "Cuentas regresivas reales para correos y páginas"
   },
   "description": {
     "en": "Personal deadlines for every contact: the countdown starts when the contact opens the email, clicks, visits the page or enters an automation, and is the same everywhere. Animated timers for emails, embeddable timers for landing pages and any website, presets and custom CSS. When the deadline passes, pages redirect to the expired offer and automations get the event. Deadlines can be reset or changed per contact.",
-    "it": "Scadenze personali per ogni contatto: il countdown parte quando il contatto apre l'email, clicca, visita la pagina o entra in un'automazione, ed è lo stesso ovunque. Timer animati per le email, timer embeddabili per landing page e qualsiasi sito, preset grafici e CSS custom. Alla scadenza le pagine reindirizzano all'offerta scaduta e le automazioni ricevono l'evento. Le scadenze si possono resettare o modificare per contatto."
+    "it": "Scadenze personali per ogni contatto: il countdown parte quando il contatto apre l'email, clicca, visita la pagina o entra in un'automazione, ed è lo stesso ovunque. Timer animati per le email, timer embeddabili per landing page e qualsiasi sito, preset grafici e CSS custom. Alla scadenza le pagine reindirizzano all'offerta scaduta e le automazioni ricevono l'evento. Le scadenze si possono resettare o modificare per contatto.",
+    "es": "Plazos personales para cada contacto: la cuenta regresiva empieza cuando abre el correo, hace clic, visita la página o entra en una automatización, y es la misma en todas partes. Temporizadores animados para correos, temporizadores para landing pages y cualquier sitio web, estilos predefinidos y CSS personalizado. Al vencer el plazo, las páginas llevan a la oferta finalizada y las automatizaciones reciben el evento. Los plazos se pueden restablecer o cambiar por contacto."
   },
   "developer": {
     "name": "AmableData",
@@ -44,11 +46,13 @@
         "key": "start_deadline",
         "name": {
           "en": "Start Timely deadline",
-          "it": "Avvia scadenza Timely"
+          "it": "Avvia scadenza Timely",
+          "es": "Iniciar plazo de Timely"
         },
         "description": {
           "en": "Starts the contact's countdown of a campaign (nothing changes if it is already running, unless you restart it).",
-          "it": "Avvia il countdown del contatto per una campagna (se è già in corso non cambia nulla, a meno che tu non lo riavvii)."
+          "it": "Avvia il countdown del contatto per una campagna (se è già in corso non cambia nulla, a meno che tu non lo riavvii).",
+          "es": "Inicia la cuenta regresiva del contacto en una campaña (si ya está en curso no cambia nada, salvo que la reinicies)."
         },
         "endpoint": "/actions/start-deadline",
         "input_schema": {
@@ -58,7 +62,8 @@
               "type": "string",
               "title": {
                 "en": "Campaign",
-                "it": "Campagna"
+                "it": "Campagna",
+                "es": "Campaña"
               },
               "options_endpoint": "/options/campaigns"
             },
@@ -66,7 +71,8 @@
               "type": "boolean",
               "title": {
                 "en": "Restart if already running",
-                "it": "Riavvia se già in corso"
+                "it": "Riavvia se già in corso",
+                "es": "Reiniciar si ya está en curso"
               },
               "default": false
             },
@@ -74,7 +80,8 @@
               "type": "integer",
               "title": {
                 "en": "Duration in hours (empty: the campaign's)",
-                "it": "Durata in ore (vuoto: quella della campagna)"
+                "it": "Durata in ore (vuoto: quella della campagna)",
+                "es": "Duración en horas (vacío: la de la campaña)"
               },
               "minimum": 1,
               "maximum": 8760
@@ -90,22 +97,26 @@
         "key": "deadline_started",
         "name": {
           "en": "Timely deadline started",
-          "it": "Scadenza Timely avviata"
+          "it": "Scadenza Timely avviata",
+          "es": "Plazo de Timely iniciado"
         },
         "description": {
           "en": "The contact's countdown started (data: campaign_id, campaign_name, deadline_at).",
-          "it": "Il countdown del contatto è partito (dati: campaign_id, campaign_name, deadline_at)."
+          "it": "Il countdown del contatto è partito (dati: campaign_id, campaign_name, deadline_at).",
+          "es": "La cuenta regresiva del contacto empezó (datos: campaign_id, campaign_name, deadline_at)."
         }
       },
       {
         "key": "deadline_expired",
         "name": {
           "en": "Timely deadline expired",
-          "it": "Scadenza Timely scaduta"
+          "it": "Scadenza Timely scaduta",
+          "es": "Plazo de Timely vencido"
         },
         "description": {
           "en": "The contact's countdown reached zero (data: campaign_id, campaign_name, deadline_at).",
-          "it": "Il countdown del contatto è arrivato a zero (dati: campaign_id, campaign_name, deadline_at)."
+          "it": "Il countdown del contatto è arrivato a zero (dati: campaign_id, campaign_name, deadline_at).",
+          "es": "La cuenta regresiva del contacto llegó a cero (datos: campaign_id, campaign_name, deadline_at)."
         }
       }
     ],
@@ -117,7 +128,8 @@
         "nav_group": "marketing",
         "title": {
           "en": "Timely",
-          "it": "Timely"
+          "it": "Timely",
+          "es": "Timely"
         },
         "height": 1000
       },
@@ -127,7 +139,8 @@
         "path": "/ui/settings",
         "title": {
           "en": "Settings",
-          "it": "Impostazioni"
+          "it": "Impostazioni",
+          "es": "Configuración"
         },
         "height": 420
       }

@@ -45,6 +45,11 @@ const MANAGE_LINES: Record<Locale, { both: string; reschedule: string; cancel: s
     reschedule: 'Devi cambiarla? Spostala qui: {url}',
     cancel: 'Non puoi esserci? Annulla qui: {url}',
   },
+  es: {
+    both: '¿Necesitas cambiarla? Cancela o reprograma aquí: {url}',
+    reschedule: '¿Necesitas cambiarla? Reprograma aquí: {url}',
+    cancel: '¿No puedes asistir? Cancela aquí: {url}',
+  },
 };
 
 function manageLine(vars: BookingMessageVars): string {
@@ -99,6 +104,28 @@ const DEFAULTS: Record<Locale, Record<MessageKind, { subject: string; body: stri
     cancelled: {
       subject: 'Annullato: {{ booking.event_title }} il {{ booking.start_date }}',
       body: 'Ciao {{ contact.first_name | default: "" }},\n\nla tua prenotazione di {{ booking.event_title }} del {{ booking.start_date }} alle {{ booking.start_time }} è stata annullata.',
+    },
+  },
+  es: {
+    confirmation: {
+      subject: 'Reserva confirmada: {{ booking.event_title }} el {{ booking.start_date }}',
+      body: 'Hola {{ contact.first_name | default: "" }},\n\nTu reserva está confirmada.\n\n{{ booking.event_title }}\n{{ booking.start_date }}, {{ booking.start_time }} - {{ booking.end_time }} ({{ booking.time_zone }})\n{{ booking.location }}\n\n{{ booking.manage_line }}',
+    },
+    reminder: {
+      subject: 'Recordatorio: {{ booking.event_title }} el {{ booking.start_date }} a las {{ booking.start_time }}',
+      body: 'Hola {{ contact.first_name | default: "" }},\n\nTe recordamos tu reserva.\n\n{{ booking.event_title }}\n{{ booking.start_date }}, {{ booking.start_time }} - {{ booking.end_time }} ({{ booking.time_zone }})\n{{ booking.location }}\n\n{{ booking.manage_line }}',
+    },
+    followup: {
+      subject: 'Gracias por {{ booking.event_title }}',
+      body: 'Hola {{ contact.first_name | default: "" }},\n\nGracias por reunirte con {{ booking.host_name }} para {{ booking.event_title }} el {{ booking.start_date }}.\n\nSi tienes alguna pregunta, responde a este correo.',
+    },
+    rescheduled: {
+      subject: 'Reserva reprogramada: {{ booking.event_title }} el {{ booking.start_date }}',
+      body: 'Hola {{ contact.first_name | default: "" }},\n\nTu reserva tiene una nueva hora.\n\n{{ booking.event_title }}\n{{ booking.start_date }}, {{ booking.start_time }} - {{ booking.end_time }} ({{ booking.time_zone }})\n\n{{ booking.manage_line }}',
+    },
+    cancelled: {
+      subject: 'Reserva cancelada: {{ booking.event_title }} el {{ booking.start_date }}',
+      body: 'Hola {{ contact.first_name | default: "" }},\n\nTu reserva de {{ booking.event_title }} del {{ booking.start_date }} a las {{ booking.start_time }} se ha cancelado.',
     },
   },
 };
@@ -242,6 +269,7 @@ export function emailRequest(input: {
       subject: fillBookingVars(template.subject, values),
       preheader: null,
       body: textToDoc(fillBookingVars(template.body, values)),
+      lang: input.vars.locale,
       fromName: null,
       replyTo: null,
     },

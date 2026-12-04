@@ -11,26 +11,33 @@ export const ISO_639_1: readonly string[] = (
   'za zh zu'
 ).split(' ');
 
-/** `code:English:Italiano` for languages missing from Chromium's trimmed ICU data. */
+/** `code:English:Italiano:Español` for languages missing from Chromium's trimmed ICU data. */
 const FALLBACK_TABLE =
-  'aa:Afar:Afar ab:Abkhazian:Abcaso ae:Avestan:Avestico av:Avaric:Avaro ba:Bashkir:Baschiro ' +
-  'bi:Bislama:Bislama bo:Tibetan:Tibetano ce:Chechen:Ceceno ch:Chamorro:Chamorro cr:Cree:Cree ' +
-  'cu:Church Slavic:Slavo ecclesiastico cv:Chuvash:Ciuvascio dz:Dzongkha:Dzongkha ff:Fula:Fula ' +
-  'fj:Fijian:Figiano gv:Manx:Mannese ho:Hiri Motu:Hiri motu hz:Herero:Herero ' +
-  'ie:Interlingue:Interlingue ii:Sichuan Yi:Yi del Sichuan ik:Inupiaq:Inupiak io:Ido:Ido ' +
-  'iu:Inuktitut:Inuktitut kg:Kongo:Kongo ki:Kikuyu:Kikuyu kj:Kuanyama:Kuanyama ' +
-  'kl:Kalaallisut:Groenlandese kr:Kanuri:Kanuri ks:Kashmiri:Kashmiri kv:Komi:Komi ' +
-  'kw:Cornish:Cornico li:Limburgish:Limburghese lu:Luba-Katanga:Luba-Katanga ' +
-  'mh:Marshallese:Marshallese na:Nauru:Nauruano nd:North Ndebele:Ndebele del nord ' +
-  'ng:Ndonga:Ndonga nr:South Ndebele:Ndebele del sud nv:Navajo:Navajo oj:Ojibwa:Ojibwe ' +
-  'os:Ossetic:Osseto pi:Pali:Pali rn:Rundi:Kirundi sc:Sardinian:Sardo ' +
-  'se:Northern Sami:Sami del nord sg:Sango:Sango ss:Swati:Swati ty:Tahitian:Tahitiano ' +
-  've:Venda:Venda vo:Volapük:Volapük za:Zhuang:Zhuang';
+  'aa:Afar:Afar:Afar ab:Abkhazian:Abcaso:Abjasio ae:Avestan:Avestico:Avéstico ' +
+  'av:Avaric:Avaro:Avar ba:Bashkir:Baschiro:Baskir bi:Bislama:Bislama:Bislama ' +
+  'bo:Tibetan:Tibetano:Tibetano ce:Chechen:Ceceno:Checheno ch:Chamorro:Chamorro:Chamorro ' +
+  'cr:Cree:Cree:Cree cu:Church Slavic:Slavo ecclesiastico:Eslavo eclesiástico ' +
+  'cv:Chuvash:Ciuvascio:Chuvasio dz:Dzongkha:Dzongkha:Dzongkha ff:Fula:Fula:Fula ' +
+  'fj:Fijian:Figiano:Fiyiano gv:Manx:Mannese:Manés ho:Hiri Motu:Hiri motu:Hiri motu ' +
+  'hz:Herero:Herero:Herero ie:Interlingue:Interlingue:Interlingue ' +
+  'ii:Sichuan Yi:Yi del Sichuan:Yi de Sichuán ik:Inupiaq:Inupiak:Inupiaq io:Ido:Ido:Ido ' +
+  'iu:Inuktitut:Inuktitut:Inuktitut kg:Kongo:Kongo:Kongo ki:Kikuyu:Kikuyu:Kikuyu ' +
+  'kj:Kuanyama:Kuanyama:Kuanyama kl:Kalaallisut:Groenlandese:Groenlandés ' +
+  'kr:Kanuri:Kanuri:Kanuri ks:Kashmiri:Kashmiri:Cachemir kv:Komi:Komi:Komi ' +
+  'kw:Cornish:Cornico:Córnico li:Limburgish:Limburghese:Limburgués ' +
+  'lu:Luba-Katanga:Luba-Katanga:Luba-katanga mh:Marshallese:Marshallese:Marshalés ' +
+  'na:Nauru:Nauruano:Nauruano nd:North Ndebele:Ndebele del nord:Ndebele septentrional ' +
+  'ng:Ndonga:Ndonga:Ndonga nr:South Ndebele:Ndebele del sud:Ndebele meridional ' +
+  'nv:Navajo:Navajo:Navajo oj:Ojibwa:Ojibwe:Ojibwa os:Ossetic:Osseto:Osético pi:Pali:Pali:Pali ' +
+  'rn:Rundi:Kirundi:Kirundi sc:Sardinian:Sardo:Sardo ' +
+  'se:Northern Sami:Sami del nord:Sami septentrional sg:Sango:Sango:Sango ss:Swati:Swati:Suazi ' +
+  'ty:Tahitian:Tahitiano:Tahitiano ve:Venda:Venda:Venda vo:Volapük:Volapük:Volapük ' +
+  'za:Zhuang:Zhuang:Zhuang';
 
 const FALLBACK_NAMES = new Map(
   FALLBACK_TABLE.split(/ (?=[a-z]{2}:)/).map((entry) => {
-    const [code = '', en = '', it = ''] = entry.split(':');
-    return [code, { en, it } as Readonly<Record<string, string>>] as const;
+    const [code = '', en = '', it = '', es = ''] = entry.split(':');
+    return [code, { en, it, es } as Readonly<Record<string, string>>] as const;
   }),
 );
 

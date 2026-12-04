@@ -3,6 +3,10 @@
 Versions follow `version` in [manifest.json](manifest.json). Each version is a released bundle;
 installations get it, and the manifest changes, through the catalog.
 
+## 1.1.0 (2026-12-04)
+
+- Spanish, next to English and Italian: settings screen, Marketplace page, automation block.
+
 ## 1.0.1 (2026-10-22)
 
 - Saving a key while Emailable is not answering says so, instead of "Emailable refused this key";

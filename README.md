@@ -61,7 +61,7 @@ automatically when the workers boot, so upgrading is just a deploy.
   roles and permissions, step-up for sensitive actions, CSP with nonces, CSRF
   protection, rate limiting, Turnstile, SSRF-safe fetch, audit log and daily R2 backups.
 
-English and Italian UI, light and dark theme.
+English, Italian and Spanish UI, light and dark theme.
 
 ## Quick start
 

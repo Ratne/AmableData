@@ -71,7 +71,7 @@ export function AgentKeyDetail({
   permissions: readonly Permission[];
   creator?: { name: string; role: Role };
 }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);

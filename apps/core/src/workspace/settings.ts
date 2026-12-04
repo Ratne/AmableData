@@ -1,6 +1,8 @@
 import { COMPANY_FIELDS, type CompanyProfile } from '@amable/api-types';
-import { isLocale, type Locale } from '@amable/i18n/locale';
-import type { CrmContext } from '../crm/context';
+import { DEFAULT_LOCALE, isLocale, type Locale } from '@amable/i18n/locale';
+import { SYSTEM_ACTOR, type CrmContext } from '../crm/context';
+import type { CrmResult } from '../crm/ops';
+import type { Env } from '../env';
 
 /**
  * Workspace settings kept in the tenant DO as `workspace.*` rows of tenant_meta.
@@ -44,6 +46,20 @@ export function getWorkspace(ctx: CrmContext, _input: Record<string, never> = {}
       COMPANY_FIELDS.map((field) => [field, stored.get(`${COMPANY_PREFIX}${field}`) ?? null]),
     ) as CompanyProfile,
   };
+}
+
+/**
+ * Language of the notices to the workspace's own team, read from the worker:
+ * English when it is not set or cannot be read, so a notice is never lost for it.
+ */
+export async function workspaceLocale(env: Env, tenantId: string): Promise<Locale> {
+  try {
+    const stub = env.TENANT_DB.get(env.TENANT_DB.idFromName(tenantId));
+    const result = (await stub.crm('workspace.settings.get', SYSTEM_ACTOR, {})) as CrmResult<StoredWorkspace>;
+    return (result.ok ? result.value.language : null) ?? DEFAULT_LOCALE;
+  } catch {
+    return DEFAULT_LOCALE;
+  }
 }
 
 export function updateWorkspace(ctx: CrmContext, input: WorkspacePatch): StoredWorkspace {

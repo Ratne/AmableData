@@ -148,7 +148,7 @@ const INPUT_TYPE: Partial<Record<CustomFieldType, string>> = {
 /** One editor per custom field type (24 types). */
 export function CustomFieldInput(props: CustomFieldInputProps) {
   const { field, value, onChange, disabled, invalid, autoFocus } = props;
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const radioName = useId();
   const common = {
     disabled,

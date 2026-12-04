@@ -1,4 +1,5 @@
 import { createAppBridge } from '@amable/app-bridge';
+import { langOf, type Lang } from './lang';
 
 const TEXT = {
   en: {
@@ -94,7 +95,55 @@ const TEXT = {
     count: (n: number, approved: number) => `${String(n)} template, ${String(approved)} approvati.`,
     rejected: 'Rifiutato',
   },
-};
+  es: {
+    intro:
+      'Las plantillas son los únicos mensajes que WhatsApp permite enviar cuando el contacto no ha escrito en las últimas 24 horas. Meta revisa cada una antes de que se pueda usar.',
+    name: 'Nombre',
+    language: 'Idioma',
+    category: 'Categoría',
+    state: 'Estado',
+    text: 'Texto',
+    create: 'Nueva plantilla',
+    utility: 'Utilidad (pedidos, citas, cuenta)',
+    marketing: 'Marketing (ofertas, novedades)',
+    authentication: 'Autenticación (códigos de un solo uso)',
+    header: 'Encabezado (opcional, hasta 60 caracteres)',
+    body: 'Texto',
+    paramsHint:
+      'Los parámetros son nombres entre llaves dobles, como {{first_name}}. Meta pide un ejemplo de cada uno.',
+    footer: 'Pie de página (opcional)',
+    buttons: 'Botones (opcionales)',
+    addButton: 'Añadir un botón',
+    authHint:
+      'El texto de las plantillas de autenticación lo escribe Meta: tú envías el código como parámetro {{1}}.',
+    security: 'Añadir "no compartas este código"',
+    expiry: 'El código caduca después de (minutos, opcional)',
+    submit: 'Enviar a Meta para su revisión',
+    example: (p: string) => `Ejemplo de {{${p}}}`,
+    quickReply: 'Respuesta rápida',
+    link: 'Enlace',
+    call: 'Llamada',
+    buttonText: 'Texto del botón',
+    buttonUrl: 'https://… (termina con {{1}} para una parte variable)',
+    buttonExample: 'Ejemplo de la parte variable',
+    buttonPhone: '+393331234567',
+    removeButton: 'Quitar',
+    delete: 'Eliminar',
+    confirmDelete: (n: string) =>
+      `¿Eliminar "${n}" en todos los idiomas? Meta no permite volver a usar el nombre durante 30 días.`,
+    translate: 'Añadir un idioma',
+    submitted: 'Enviada: Meta suele responder en minutos, a veces en hasta 24 horas.',
+    deleted: 'Plantilla eliminada',
+    failed: 'Algo salió mal',
+    notConnected: 'Primero conecta un número de WhatsApp en la configuración de la app Kapso.',
+    sandbox:
+      'El número conectado es un sandbox de Kapso: las plantillas necesitan un número de producción.',
+    empty: 'Aún no hay plantillas.',
+    count: (n: number, approved: number) =>
+      `${String(n)} ${n === 1 ? 'plantilla' : 'plantillas'}, ${String(approved)} ${approved === 1 ? 'aprobada' : 'aprobadas'}.`,
+    rejected: 'Rechazada',
+  },
+} satisfies Record<Lang, object>;
 
 interface Template {
   id: string;
@@ -279,7 +328,10 @@ function syncCategory(): void {
 
 bridge.onContext((context) => {
   document.body.classList.toggle('dark', context.theme === 'dark');
-  t = context.locale.startsWith('it') ? TEXT.it : TEXT.en;
+  const lang = langOf(context.locale);
+  t = TEXT[lang];
+  // New templates start in Spanish for a Spanish user; the others keep the first language of the list.
+  if (lang === 'es') $<HTMLOptionElement>('option[value="es"]').defaultSelected = true;
   for (const node of document.querySelectorAll<HTMLElement>('[data-i18n]')) {
     const value = t[node.dataset['i18n'] as keyof typeof t];
     if (typeof value === 'string') node.textContent = value;

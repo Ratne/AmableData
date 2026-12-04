@@ -1,5 +1,4 @@
 import { moneyFormatOptions } from '@amable/api-types/currencies';
-import type { Locale } from '@amable/i18n';
 import { useEffect, useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { currencyExponent, minorToMajor } from '../../../lib/money';
@@ -9,7 +8,7 @@ function safeCurrency(currency: string): string {
 }
 
 export interface Formatters {
-  readonly locale: Locale;
+  readonly locale: string;
   readonly number: (value: number, digits?: number) => string;
   readonly compact: (value: number) => string;
   /** `ratio` is 0..1. */
@@ -23,7 +22,7 @@ export interface Formatters {
   readonly relative: (iso: string, now: number) => string;
 }
 
-export function createFormatters(locale: Locale): Formatters {
+export function createFormatters(locale: string): Formatters {
   const numberCache = new Map<string, Intl.NumberFormat>();
   const nf = (key: string, options: Intl.NumberFormatOptions) => {
     let format = numberCache.get(key);
@@ -120,7 +119,7 @@ export function createFormatters(locale: Locale): Formatters {
 }
 
 export function useFormatters(): Formatters {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => createFormatters(locale), [locale]);
 }
 

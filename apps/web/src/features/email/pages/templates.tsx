@@ -56,7 +56,7 @@ export function TemplatesPage() {
 }
 
 function TemplateList() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const navigate = useNavigate();
@@ -331,7 +331,7 @@ function SnippetsEmptyState({ canWrite, onNew, onGuide }: { canWrite: boolean; o
 }
 
 function SnippetList() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const [editing, setEditing] = useState<Snippet | null | 'new'>(null);

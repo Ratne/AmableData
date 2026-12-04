@@ -174,6 +174,7 @@ export const formsIt: Readonly<Record<FormsMessageKey, string>> = {
   'forms.settings.locale.auto': 'Browser del visitatore',
   'forms.settings.locale.en': 'Inglese',
   'forms.settings.locale.it': 'Italiano',
+  'forms.settings.locale.es': 'Spagnolo',
   'forms.settings.allowedDomains': 'Siti autorizzati',
   'forms.settings.allowedDomainsHint':
     'Domini dove il form può essere incorporato, separati da virgola. Vuoto: tutti.',

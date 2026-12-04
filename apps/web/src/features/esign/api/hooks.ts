@@ -85,7 +85,7 @@ const ESIGN_ERRORS: ApiErrorMessages = {
 
 export function errorMessage(t: Translate, error: unknown): string {
   return apiErrorMessage(t, error, ESIGN_ERRORS, (e) => {
-    if (e.status === 415) return e.detail ?? t('esign.error.validation');
+    if (e.status === 415) return t('esign.editor.dropNotPdf');
     // Only schema failures carry field paths worth showing; other 400/422 answer with a message.
     const fieldError = e.code === 'validation_failed' && e.details[0]?.path !== 'body';
     if ((e.status === 422 || e.status === 400) && !fieldError)
@@ -104,7 +104,7 @@ export function useEsignMutation<TInput, TResult>(options: EsignMutationOptions<
 
 /** Dates of the audit trail in the browser's locale and time zone. */
 export function useEsignDates() {
-  const { locale } = useI18n();
+  const { formatLocale: locale } = useI18n();
   return useMemo(() => {
     const full = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' });
     const precise = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'medium' });

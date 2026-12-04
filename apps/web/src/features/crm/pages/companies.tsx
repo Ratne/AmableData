@@ -237,7 +237,7 @@ function CompanyContacts({ companyId }: { companyId: string }) {
 }
 
 function CompanyView({ company }: { company: Company }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCrm();
   const { can } = usePermissions();
   const navigate = useNavigate();

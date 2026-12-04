@@ -5,6 +5,7 @@
  */
 export * from './schema';
 export * from './labels-it';
+export * from './labels-es';
 export * from './css';
 export * from './inline-html';
 export * from './icons';

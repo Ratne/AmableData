@@ -24,7 +24,7 @@ export function TimeZoneSelect({
   className,
   ...rest
 }: TimeZoneSelectProps) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const options = useMemo<SearchableOption[]>(() => {
     const now = new Date();
     return timeZoneOptions(now, value || null).map((zone) => {

@@ -8,6 +8,7 @@ import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import {
   findNodePosition,
   getSelectedBlockNodes,
@@ -310,7 +311,7 @@ export function useHeading(config: UseHeadingConfig) {
     isActive,
     handleToggle,
     canToggle: canToggleState,
-    label: `Heading ${level}`,
+    label: editorText('headingLevel', { level }),
     shortcutKeys: HEADING_SHORTCUT_KEYS[level],
     Icon: headingIcons[level],
   };

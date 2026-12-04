@@ -28,7 +28,7 @@ function groupScopes(permissions: readonly Permission[]): Array<[string, Permiss
 }
 
 export function ApiKeysPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const access = useTenantAccess();
   usePageChrome({ title: t('dev.apiKeys.title') });

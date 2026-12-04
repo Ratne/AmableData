@@ -175,6 +175,10 @@ export const developersEn = {
   'dev.domains.checked': 'Last check: {at}',
   'dev.domains.lastError': 'Last error: {error}',
 
+  'dev.error.zone_not_found': 'No Cloudflare zone of this account covers the hostname.',
+  'dev.error.limit_reached': 'You reached the maximum number of endpoints.',
+  'dev.error.endpoint_disabled': 'Enable the endpoint before replaying the delivery.',
+
   'dev.sending.blockedTitle': 'Email sending is blocked',
   'dev.sending.blockedBody':
     'Connect and verify a sending domain before broadcasts and automation emails can go out.',

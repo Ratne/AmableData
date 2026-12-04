@@ -23,6 +23,7 @@ import type {
   ReactNode,
   Ref,
 } from 'react';
+import { uiLabel } from '../../../lib/labels';
 import { EASE_OUT, useControllableState } from '../../../lib/controllable';
 import { cn } from '../../../lib/utils';
 import { inertProps } from '../../../lib/inert';
@@ -336,7 +337,7 @@ export function DashboardShell({
             variant="secondary"
             size="icon"
             className="@2xl/dashboard-shell:hidden"
-            aria-label="Open navigation"
+            aria-label={uiLabel('openNavigation')}
             aria-expanded={isDrawerOpen}
             aria-controls={isDrawerOpen ? drawerId : undefined}
             onClick={() => setIsDrawerOpen(true)}
@@ -345,7 +346,7 @@ export function DashboardShell({
           </DashboardButton>
           <Heading
             id={titleId}
-            className="truncate text-base font-medium leading-none tracking-normal"
+            className="-my-1 truncate py-1 text-base font-medium leading-none tracking-normal"
           >
             {title}
           </Heading>
@@ -413,7 +414,7 @@ export function DashboardShell({
             <div
               role="separator"
               aria-orientation="vertical"
-              aria-label="Resize sidebar"
+              aria-label={uiLabel('resizeSidebar')}
               aria-controls={sidebarId}
               aria-valuemin={minSidebarWidth}
               aria-valuemax={maxSidebarWidth}
@@ -580,7 +581,7 @@ const SidebarContent = memo(function SidebarContent({
             ref={closeButtonRef}
             variant="ghost"
             size="icon"
-            aria-label="Close navigation"
+            aria-label={uiLabel('closeNavigation')}
             onClick={onClose}
           >
             <X aria-hidden />
@@ -712,7 +713,8 @@ function NavSection({
           'flex w-full cursor-pointer items-center gap-1.5 rounded-md text-left outline-none transition-colors duration-150 hover:text-(--obsidian-dashboard-shell-foreground) focus-visible:ring-2 focus-visible:ring-(--obsidian-dashboard-shell-ring)',
         )}
       >
-        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {/* The padding keeps accents and descenders inside the clipped box. */}
+        <span className="-my-1 min-w-0 flex-1 truncate py-1">{title}</span>
         {holdsActive && (
           <span
             aria-hidden
@@ -795,7 +797,7 @@ function NavItem({ item, isActive, isQuiet, pillId, onSelect }: NavItemProps) {
           <span className="size-2 rounded-full" style={{ backgroundColor: item.color }} />
         </span>
       ) : null}
-      <span className="relative min-w-0 flex-1 truncate text-left">{item.label}</span>
+      <span className="relative -my-1 min-w-0 flex-1 truncate py-1 text-left">{item.label}</span>
       {item.count !== undefined && (
         <span className="relative inline-flex h-4 min-w-6 shrink-0 items-center justify-center rounded-[5px] border-[0.5px] border-(--obsidian-dashboard-shell-border-strong) bg-(--obsidian-dashboard-shell-muted) px-1 text-[11px] font-normal leading-none tabular-nums text-(--obsidian-dashboard-shell-text-muted)">
           {item.count}

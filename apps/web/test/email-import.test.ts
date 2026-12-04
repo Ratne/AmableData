@@ -7,6 +7,7 @@ import {
   type TiptapDocument,
   type TiptapNode,
 } from '@amable/email-render';
+import { LOCALES } from '@amable/i18n/locale';
 import { readFileSync } from 'node:fs';
 import { createElement, type ComponentProps } from 'react';
 import { flushSync } from 'react-dom';
@@ -84,9 +85,7 @@ async function usable(doc: TiptapNode) {
 
 it.each(
   STARTER_IDS.flatMap((id) =>
-    (['it', 'en'] as const).flatMap((locale) =>
-      [true, false].map((logo) => [id, locale, logo] as const),
-    ),
+    LOCALES.flatMap((locale) => [true, false].map((logo) => [id, locale, logo] as const)),
   ),
 )(
   'has a %s starter in %s (logo: %s) that opens and renders without notices',

@@ -60,7 +60,7 @@ const nextKey = () => {
 };
 
 export function OrderWizardPage() {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useCommerce();
   const { can, ready } = usePermissions();
   const navigate = useNavigate();

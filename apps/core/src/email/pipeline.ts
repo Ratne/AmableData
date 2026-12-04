@@ -147,6 +147,7 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
         subject: c.subject ?? '',
         footerAddress,
         brand,
+        ...(c.lang === undefined ? {} : { lang: c.lang }),
         transactional: request.source.type === 'transactional',
         timezone,
       }),

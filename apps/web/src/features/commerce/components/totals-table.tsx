@@ -7,7 +7,7 @@ import { previewFromOrder, type PricedDocument } from '../lib/order-draft';
 
 /** Lines + subtotal, discount, tax per rate, shipping and total of a priced document. */
 export function TotalsTable({ order, className }: { order: PricedDocument; className?: string }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const money = useMoney();
   const preview = useMemo(() => previewFromOrder(order), [order]);
   const m = (minor: number) => money(minor, preview.currency);

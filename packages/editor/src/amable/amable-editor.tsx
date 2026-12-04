@@ -20,6 +20,7 @@ import { TextAlignButton } from '../components/tiptap-ui/text-align-button';
 import { UndoRedoButton } from '../components/tiptap-ui/undo-redo-button';
 import { Button } from '../components/tiptap-ui-primitive/button';
 import { Toolbar, ToolbarGroup, ToolbarSeparator } from '../components/tiptap-ui-primitive/toolbar';
+import { usePageLanguage } from '../lib/editor-text';
 import { EmailContext, type PickImage } from './email-context';
 import { createExtensions, type UploadImage } from './extensions';
 import type { LiquidFieldGroup } from './fields';
@@ -211,6 +212,7 @@ export function AmableEditor({
   className,
   onReady,
 }: AmableEditorProps) {
+  usePageLanguage();
   const labels = useMemo(() => ({ ...DEFAULT_EDITOR_LABELS, ...labelOverrides }), [labelOverrides]);
   const fields = liquidFields === undefined ? (mode === 'email' ? [] : null) : liquidFields;
   const lastEmitted = useRef<JSONContent | null | undefined>(value);

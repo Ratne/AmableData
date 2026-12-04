@@ -89,7 +89,7 @@ function EventPicker({
 }
 
 function DeliveryDialog({ id, onClose }: { id: string | null; onClose: () => void }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const detail = useQuery({
     queryKey: ['developers', slug, 'delivery', id],
@@ -140,7 +140,7 @@ function DeliveryDialog({ id, onClose }: { id: string | null; onClose: () => voi
 }
 
 function EndpointPanel({ endpoint }: { endpoint: WebhookEndpoint }) {
-  const { t, locale } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
   const [filter, setFilter] = useState<DeliveryStatus | 'all'>('all');
   const [openDelivery, setOpenDelivery] = useState<string | null>(null);

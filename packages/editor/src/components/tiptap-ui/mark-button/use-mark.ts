@@ -5,6 +5,7 @@ import type { Editor } from '@tiptap/react';
 import { useTiptapEditor } from '../../../hooks/use-tiptap-editor';
 
 // --- Lib ---
+import { editorText } from '../../../lib/editor-text';
 import { isMarkInSchema, isNodeTypeSelected } from '../../../lib/tiptap-utils';
 
 // --- Icons ---
@@ -121,7 +122,7 @@ export function shouldShowButton(props: {
  * Gets the formatted mark name
  */
 export function getFormattedMarkName(type: Mark): string {
-  return type.charAt(0).toUpperCase() + type.slice(1);
+  return editorText(type);
 }
 
 /**

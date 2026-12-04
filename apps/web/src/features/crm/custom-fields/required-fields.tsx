@@ -37,7 +37,7 @@ export interface RequiredCustomFieldsState {
  * create that leaves any of them empty.
  */
 export function useRequiredCustomFields(entity: CustomFieldEntityPath): RequiredCustomFieldsState {
-  const { t } = useI18n();
+  const { t, formatLocale: locale } = useI18n();
   const layout = useCustomFieldLayout(entity);
   const fields = useMemo(() => requiredFieldsOf(layout.data), [layout.data]);
   const [values, setValues] = useState<Record<string, WidgetValue>>({});
@@ -60,7 +60,8 @@ export function useRequiredCustomFields(entity: CustomFieldEntityPath): Required
       for (const field of fields) {
         const result = validateCustomFieldValue(
           field,
-          values[field.key] ?? toWidgetValue(field.type, undefined),
+          values[field.key] ?? toWidgetValue(field.type, undefined, locale),
+          locale,
         );
         if (!result.ok) found[field.key] = t(`crm.validation.${result.error}`, result.vars);
         else if (result.value !== null) out[field.key] = result.value;
@@ -82,6 +83,7 @@ export function RequiredCustomFields({
   state: RequiredCustomFieldsState;
   disabled?: boolean;
 }) {
+  const { formatLocale: locale } = useI18n();
   if (state.fields.length === 0) return null;
   return (
     <div className="grid gap-3 sm:grid-cols-2">
@@ -94,7 +96,7 @@ export function RequiredCustomFields({
             </Label>
             <CustomFieldInput
               field={field}
-              value={state.values[field.key] ?? toWidgetValue(field.type, undefined)}
+              value={state.values[field.key] ?? toWidgetValue(field.type, undefined, locale)}
               onChange={(next) => state.setValue(field.key, next)}
               invalid={error !== undefined}
               disabled={disabled}
