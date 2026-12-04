@@ -5,6 +5,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { engineMigrations } from '../../src/automation/migrations';
 import { createTestTenant, type TestTenant } from '../crm/helpers';
 import { createEngineHarness, type EngineHarness } from '../automation/helpers';
+import { createMailWorld } from '../email/helpers';
+import { mailMigrations } from '../../src/email/db/migrations';
 
 function errorCode(fn: () => unknown): string {
   try {
@@ -26,6 +28,61 @@ async function asyncErrorCode(promise: Promise<unknown>): Promise<string> {
 
 const names = (folders: readonly Folder[]) =>
   folders.map((f) => `${'  '.repeat(f.depth - 1)}${f.name}`);
+
+describe('email template folders (MailDb)', () => {
+  it('files a new template, pages a folder filter and keeps the rest of the template when moving', async () => {
+    const w = createMailWorld();
+    const folder = await w.op('templates.folders.create', { name: 'Welcome' });
+    const create = (name: string, folder_id?: string | null) =>
+      w.op('templates.create', {
+        name,
+        subject: 'Hi',
+        body: { type: 'doc' },
+        createdBy: null,
+        ...(folder_id === undefined ? {} : { folder_id }),
+      });
+    const filed = [];
+    for (const name of ['a', 'b', 'c']) filed.push(await create(name, folder.id));
+    const loose = await create('loose');
+    expect(loose.folder_id).toBeNull();
+    expect(
+      await w.fail('templates.create', {
+        name: 'x',
+        subject: '',
+        body: { type: 'doc' },
+        createdBy: null,
+        folder_id: 'nope',
+      }),
+    ).toMatchObject({ code: 'not_found', status: 404 });
+
+    const first = await w.op('templates.list', { folder_id: folder.id, limit: 2 });
+    expect(first.data.map((t) => t.name)).toEqual(['c', 'b']);
+    const rest = await w.op('templates.list', {
+      folder_id: folder.id,
+      limit: 2,
+      cursor: first.next_cursor ?? '',
+    });
+    expect(rest).toMatchObject({ data: [{ name: 'a' }], next_cursor: null });
+    expect((await w.op('templates.list', { folder_id: 'none' })).data.map((t) => t.name)).toEqual([
+      'loose',
+    ]);
+    expect((await w.op('templates.list', {})).data).toHaveLength(4);
+
+    // Moving is only filing: nothing that is sent changes, not even the edit date.
+    w.clock.now += 60_000;
+    await w.op('templates.folders.moveItems', { ids: [loose.id], folder_id: folder.id });
+    expect(await w.op('templates.get', { id: loose.id })).toEqual({
+      ...loose,
+      folder_id: folder.id,
+    });
+    await w.op('templates.update', { id: loose.id, data: { subject: 'New' } });
+    expect(await w.op('templates.get', { id: loose.id })).toMatchObject({ folder_id: folder.id });
+
+    // Deleting the folder never deletes its templates.
+    await w.op('templates.folders.delete', { id: folder.id, mode: 'move_to_parent' });
+    expect((await w.op('templates.list', { folder_id: 'none' })).data).toHaveLength(4);
+  });
+});
 
 describe('page folders (TenantDb)', () => {
   let t: TestTenant;
@@ -301,6 +358,27 @@ describe('folder migrations on existing Durable Objects', () => {
       { name: 'Old', folder_id: null },
     ]);
     expect(db.prepare(`SELECT COUNT(*) AS n FROM eng_folders`).get()).toEqual({ n: 0 });
+  });
+
+  it('adds the template folders to a MailDb at schema 4, once', async () => {
+    const db = new DatabaseSync(':memory:');
+    const storage = fakeDoStorage(db);
+    const store = () => createDoSqliteMigrationStore(storage, { metaTable: 'mail_meta' });
+    await runMigrations(
+      store(),
+      mailMigrations.filter((m) => m.id <= 4),
+    );
+    db.prepare(
+      `INSERT INTO mail_templates (id, name, subject, body, body_hash, created_at, updated_at) VALUES ('t1', 'Old', 'Hi', '{}', 'h', 1, 1)`,
+    ).run();
+
+    const latest = Math.max(...mailMigrations.map((m) => m.id));
+    expect(await runMigrations(store(), mailMigrations)).toBe(latest);
+    expect(await runMigrations(store(), mailMigrations)).toBe(latest);
+    expect(db.prepare(`SELECT name, subject, body, folder_id FROM mail_templates`).all()).toEqual([
+      { name: 'Old', subject: 'Hi', body: '{}', folder_id: null },
+    ]);
+    expect(db.prepare(`SELECT COUNT(*) AS n FROM mail_folders`).get()).toEqual({ n: 0 });
   });
 
   it('adds the page folders to a TenantDb at schema 7, once', async () => {

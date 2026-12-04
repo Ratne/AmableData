@@ -4,6 +4,7 @@ import {
   ListTable,
   PageBody,
   PageToolbar,
+  cn,
   usePageChrome,
   type ListTableColumn,
 } from '@amable/ui';
@@ -22,10 +23,15 @@ import { Input } from '@amable/ui/ui/input';
 import { Label } from '@amable/ui/ui/label';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { BookOpen, Pencil, Plus } from 'lucide-react';
+import { BookOpen, FolderInput, FolderTree, Pencil, Plus } from 'lucide-react';
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { listTableLabels } from '../../../lib/labels';
+import { folderKeys, useFolderTree } from '../../folders/api';
+import { DraggableItem, FolderBreadcrumb, useMoveToDialog } from '../../folders/components/folder-list';
+import { FolderPanel } from '../../folders/components/folder-panel';
+import { createTarget, draggedIds, folderQuery } from '../../folders/lib/tree';
+import { useFolderSelection } from '../../folders/use-folder-selection';
 import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from '../api';
 import { CodeEditor, insertAtCursor } from '../liquid/code-editor';
 import { GuideDialog } from '../liquid/guide';
@@ -54,16 +60,39 @@ function TemplateList() {
   const { slug, api } = useEmailApi();
   const { can } = usePermissions();
   const navigate = useNavigate();
-  const list = useQuery({ queryKey: emailKeys.templates(slug), queryFn: () => api.templates.list() });
+  const canWrite = can('templates:write');
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [showFolders, setShowFolders] = useState(true);
+  const folders = useFolderSelection();
+  const { tree } = useFolderTree('email_template');
+  const itemsKey = emailKeys.templates(slug);
+  const moveTo = useMoveToDialog('email_template', itemsKey, tree.data);
+  const folderFilter = folderQuery(folders.selection, folders.includeSubfolders);
+  const list = useQuery({
+    queryKey: [...itemsKey, folderFilter],
+    queryFn: () => api.templates.list(folderFilter),
+  });
   const [creating, setCreating] = useState(false);
   const remove = useEmailMutation({
     mutationFn: async (rows: EmailTemplateSummary[]) => {
       for (const row of rows) await api.templates.remove(row.id);
     },
-    invalidate: [emailKeys.templates(slug)],
+    invalidate: [itemsKey, folderKeys.tree(slug, 'email_template')],
   });
+  const open = (row: EmailTemplateSummary) =>
+    void navigate({ to: '/t/$tenant/templates/$templateId', params: { tenant: slug, templateId: row.id } });
   const columns: ListTableColumn<EmailTemplateSummary>[] = [
-    { id: 'name', header: t('email.common.name'), cell: (row) => <span className="font-medium">{row.name}</span>, sortable: true, sortValue: (r) => r.name },
+    {
+      id: 'name',
+      header: t('email.common.name'),
+      cell: (row) => (
+        <DraggableItem enabled={canWrite} ids={() => draggedIds(row.id, selectedIds)}>
+          <span className="truncate font-medium">{row.name}</span>
+        </DraggableItem>
+      ),
+      sortable: true,
+      sortValue: (r) => r.name,
+    },
     { id: 'subject', header: t('email.common.subject'), cell: (row) => row.subject || '—', hideBelow: 'md' },
     {
       id: 'status',
@@ -84,31 +113,105 @@ function TemplateList() {
     },
   ];
   return (
-    <>
-      <PageToolbar
-        actions={
-          can('templates:write') ? (
-            <DashboardButton variant="primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" />
-              {t('email.templates.new')}
+    <div className="flex min-h-full">
+      <FolderPanel
+        kind="email_template"
+        tree={tree.data}
+        selection={folders.selection}
+        onSelect={(selection) => {
+          setSelectedIds([]);
+          folders.select(selection);
+        }}
+        canWrite={canWrite}
+        itemsKey={itemsKey}
+        onDropItems={(ids, folderId) => {
+          moveTo.move.mutate({ ids, folderId });
+          setSelectedIds([]);
+        }}
+        className={cn(
+          'sticky top-0 max-h-dvh w-60 shrink-0 self-start overflow-y-auto border-r p-3',
+          showFolders ? 'hidden md:flex' : 'hidden',
+        )}
+      />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <PageToolbar
+          filters={
+            <DashboardButton
+              onClick={() => setShowFolders((v) => !v)}
+              aria-pressed={showFolders}
+              aria-label={t('folders.toggle')}
+              title={t('folders.toggle')}
+              className="hidden md:inline-flex"
+            >
+              <FolderTree className="size-4" aria-hidden />
             </DashboardButton>
-          ) : null
-        }
-      />
-      <ListTable<EmailTemplateSummary>
-        rows={list.data?.data ?? []}
-        getRowId={(row) => row.id}
-        getRowLabel={(row) => row.name}
-        columns={columns}
-        labels={listTableLabels(t)}
-        loading={list.isPending}
-        defaultSort={{ columnId: 'updated', direction: 'desc' }}
-        onRowOpen={(row) => void navigate({ to: '/t/$tenant/templates/$templateId', params: { tenant: slug, templateId: row.id } })}
-        {...(can('templates:write') ? { deletion: { onDelete: (rows) => remove.mutateAsync(rows), confirm: true } } : {})}
-        emptyState={<p className="py-10 text-center text-sm text-(--obsidian-dashboard-shell-text-subtle)">{t('email.templates.empty')}</p>}
-      />
-      {creating ? <NewTemplateDialog onClose={() => setCreating(false)} /> : null}
-    </>
+          }
+          actions={
+            canWrite ? (
+              <DashboardButton variant="primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" />
+                {t('email.templates.new')}
+              </DashboardButton>
+            ) : null
+          }
+        />
+        <FolderBreadcrumb
+          tree={tree.data}
+          selection={folders.selection}
+          onSelect={folders.select}
+          includeSubfolders={folders.includeSubfolders}
+          onIncludeSubfoldersChange={folders.setIncludeSubfolders}
+        />
+        <ListTable<EmailTemplateSummary>
+          rows={list.data ?? []}
+          selectedIds={selectedIds}
+          onSelectedIdsChange={setSelectedIds}
+          getRowId={(row) => row.id}
+          getRowLabel={(row) => row.name}
+          columns={columns}
+          labels={listTableLabels(t)}
+          loading={list.isPending}
+          defaultSort={{ columnId: 'updated', direction: 'desc' }}
+          onRowOpen={open}
+          {...(canWrite
+            ? {
+                bulkActions: [
+                  {
+                    id: 'move',
+                    label: t('folders.moveTo'),
+                    icon: FolderInput,
+                    onSelect: (rows: EmailTemplateSummary[]) => moveTo.open(rows, rows[0]?.name ?? null),
+                  },
+                ],
+                rowActions: (row: EmailTemplateSummary) => [
+                  {
+                    id: 'move',
+                    label: t('folders.moveTo'),
+                    icon: FolderInput,
+                    onSelect: () => moveTo.open([row], row.name),
+                  },
+                ],
+                deletion: {
+                  onDelete: (rows: EmailTemplateSummary[]) => remove.mutateAsync(rows),
+                  confirm: true,
+                },
+              }
+            : {})}
+          emptyState={
+            <p className="py-10 text-center text-sm text-(--obsidian-dashboard-shell-text-subtle)">
+              {t(folders.selection === 'all' ? 'email.templates.empty' : 'email.templates.emptyFolder')}
+            </p>
+          }
+        />
+      </div>
+      {creating ? (
+        <NewTemplateDialog
+          folderId={createTarget(folders.selection)}
+          onClose={() => setCreating(false)}
+        />
+      ) : null}
+      {moveTo.dialog}
+    </div>
   );
 }
 

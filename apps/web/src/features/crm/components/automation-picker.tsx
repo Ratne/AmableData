@@ -13,24 +13,11 @@ import { Spinner } from '@amable/ui/ui/spinner';
 import { ChevronDown, Folder, Workflow } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
-import { useFolderTree } from '../../folders/api';
-import { ancestorsOf, indexFolders } from '../../folders/lib/tree';
+import { useFolderPath } from '../../folders/api';
 import { useAutomationSearch } from '../api/contact-tabs';
 import { useDebounced } from '../../../components/feature-kit';
 
 const SEARCH_DEBOUNCE_MS = 250;
-
-/** "Parent › Child" of the automation folder (empty when unfiled). */
-function useFolderPath(): (folderId: string | null) => string {
-  const { tree } = useFolderTree('automation');
-  const index = useMemo(() => indexFolders(tree.data?.data ?? []), [tree.data]);
-  return (folderId) =>
-    folderId === null
-      ? ''
-      : ancestorsOf(index, folderId)
-          .map((folder) => folder.name)
-          .join(' › ');
-}
 
 /**
  * Picks one published automation with a server-side search (debounced,
@@ -51,7 +38,7 @@ export function AutomationPicker({
   const [query, setQuery] = useState('');
   const debounced = useDebounced(query, SEARCH_DEBOUNCE_MS);
   const search = useAutomationSearch(debounced, open);
-  const folderPath = useFolderPath();
+  const folderPath = useFolderPath('automation');
   const listRef = useRef<HTMLDivElement>(null);
   const results = useMemo(() => search.data?.pages.flatMap((page) => page.data) ?? [], [search.data]);
   const [active, setActive] = useState('');

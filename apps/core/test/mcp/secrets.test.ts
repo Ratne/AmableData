@@ -1154,6 +1154,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "crm.get_workspace_logo",
           "crm.get_conversations_id",
           "crm.get_conversations_id_messages",
+          "email.get_email_template_folders_id",
           "email.get_email_snippets_id",
           "email.get_email_messages_id",
           "email.get_broadcasts_id_archive_csv",

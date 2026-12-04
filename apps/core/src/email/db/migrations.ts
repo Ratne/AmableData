@@ -229,4 +229,25 @@ export const mailMigrations: readonly Migration[] = [
         WHERE disposition IS NULL`,
     ],
   },
+  {
+    // Folders of email templates (generic folder model, see apps/core/src/folders/store.ts).
+    // Additive: existing templates stay unfiled (folder_id NULL).
+    id: 5,
+    name: 'template_folders',
+    statements: [
+      `CREATE TABLE mail_folders (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        parent_id TEXT,
+        name TEXT NOT NULL,
+        position INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      )`,
+      `CREATE UNIQUE INDEX mail_folders_name ON mail_folders (kind, COALESCE(parent_id, ''), name COLLATE NOCASE)`,
+      `CREATE INDEX mail_folders_parent ON mail_folders (kind, parent_id, position)`,
+      `ALTER TABLE mail_templates ADD COLUMN folder_id TEXT`,
+      `CREATE INDEX mail_templates_folder ON mail_templates (folder_id) WHERE deleted_at IS NULL`,
+    ],
+  },
 ];

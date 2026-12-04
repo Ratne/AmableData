@@ -10,6 +10,7 @@ import {
   FOLDER_MIME,
   indexFolders,
   ITEMS_MIME,
+  nameWithFolder,
   parseFolderSearch,
   readDrag,
   revealPath,
@@ -105,5 +106,12 @@ describe('codeChanges', () => {
     // Items from several folders.
     expect(codeChanges(index, undefined, 'plain')).toBe(true);
     expect(codeChanges(indexFolders([folder('plain', null, 1)]), undefined, 'plain')).toBe(false);
+  });
+});
+
+describe('nameWithFolder', () => {
+  it('adds the folder only to filed items', () => {
+    expect(nameWithFolder('Welcome', '')).toBe('Welcome');
+    expect(nameWithFolder('Welcome', 'Sales › 2026')).toBe('Welcome (Sales › 2026)');
   });
 });

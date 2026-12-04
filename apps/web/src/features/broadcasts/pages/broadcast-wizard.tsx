@@ -43,6 +43,8 @@ import { MultiChoice } from '../../crm/components/inputs';
 import { TagPicker } from '../../crm/components/tag-picker';
 import { SendingDomainBanner } from '../../developers/components';
 import { emailKeys, errorMessage, useEmailApi, useEmailMutation, usePermissions } from '../../email/api';
+import { useFolderPath } from '../../folders/api';
+import { nameWithFolder } from '../../folders/lib/tree';
 import { EmailPreviewDialog, TestSendDialog, useLiquidFields } from '../../email/components';
 import { useBrandTheme, useImagePicker } from '../../email/editor-props';
 import { blockText } from '../../email/format';
@@ -534,6 +536,7 @@ function EmailStep({
   const fields = useLiquidFields();
   const labels = useMemo(() => editorLabels(t), [t]);
   const templates = useQuery({ queryKey: emailKeys.templates(slug), queryFn: () => api.templates.list() });
+  const folderPath = useFolderPath('email_template');
   const [templateId, setTemplateId] = useState('');
   const [docVersion, setDocVersion] = useState(0);
   const [preheaderDraft, setPreheaderDraft] = useState<string | null>(null);
@@ -623,9 +626,9 @@ function EmailStep({
                     <SelectValue placeholder={t('broadcasts.composer.noTemplate')} />
                   </SelectTrigger>
                   <SelectContent>
-                    {(templates.data?.data ?? []).map((tpl) => (
+                    {(templates.data ?? []).map((tpl) => (
                       <SelectItem key={tpl.id} value={tpl.id}>
-                        {tpl.name}
+                        {nameWithFolder(tpl.name, folderPath(tpl.folder_id))}
                       </SelectItem>
                     ))}
                   </SelectContent>

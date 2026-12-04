@@ -7,6 +7,7 @@ import { Toggle } from '@amable/ui/ui/toggle';
 import { useId, useMemo, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { ChoiceSelect, MultiChoice, type Choice } from '../../crm/components/inputs';
+import type { NamedRef } from '../api/client';
 import { useReferences } from '../api/hooks';
 
 /** Small form building blocks shared by the goal, step, settings and decision editors. */
@@ -307,6 +308,7 @@ export function ReferenceMultiPicker({
 
 export function ReferenceSelect({
   path,
+  labelOf = (ref) => ref.name,
   value,
   onChange,
   placeholder,
@@ -314,6 +316,7 @@ export function ReferenceSelect({
   disabled,
 }: {
   path: string;
+  labelOf?: (ref: NamedRef) => string;
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
@@ -339,7 +342,7 @@ export function ReferenceSelect({
       placeholder={placeholder}
       disabled={disabled}
       className="w-full"
-      choices={(refs.data ?? []).map((ref) => ({ value: ref.id, label: ref.name }))}
+      choices={(refs.data ?? []).map((ref) => ({ value: ref.id, label: labelOf(ref) }))}
       onChange={onChange}
     />
   );

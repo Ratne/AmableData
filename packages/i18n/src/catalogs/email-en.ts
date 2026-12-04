@@ -28,6 +28,7 @@ export const emailEn = {
   'email.templates.new': 'New template',
   'email.templates.empty':
     'No templates yet. Create one to reuse it in broadcasts and automations.',
+  'email.templates.emptyFolder': 'No templates in this folder.',
   'email.templates.compiled': 'Ready',
   'email.templates.notCompiled': 'Needs fixes',
   'email.templates.editorTitle': 'Edit template',

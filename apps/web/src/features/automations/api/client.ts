@@ -13,6 +13,7 @@ import type {
   PublishResult,
 } from '@amable/api-types';
 import type { Contact, Page } from '@amable/api-types/crm';
+import { fetchAllPages } from '../../../lib/api';
 import { request } from '../../../lib/tenant-api';
 
 /**
@@ -24,10 +25,12 @@ import { request } from '../../../lib/tenant-api';
 export interface NamedRef {
   readonly id: string;
   readonly name: string;
+  readonly folder_id?: string | null;
 }
 
 interface Listed {
   readonly id: string;
+  readonly folder_id?: string | null;
   readonly name?: string;
   readonly title?: string;
   readonly subject?: string;
@@ -132,9 +135,16 @@ export function automationClient(slug: string) {
      * pickers of other modules (forms, products, templates, sites…).
      */
     references: async (path: string): Promise<NamedRef[]> => {
-      const page = await request<{ data: Listed[] }>(`${base}${path}`, { query: { limit: 100 } });
-      return page.data.map((row) => ({
+      const rows = await fetchAllPages(async (cursor) => {
+        const page = await request<{ data: Listed[]; next_cursor?: string | null }>(
+          `${base}${path}`,
+          { query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) } },
+        );
+        return { data: page.data, next_cursor: page.next_cursor ?? null };
+      });
+      return rows.map((row) => ({
         id: row.id,
+        ...(row.folder_id === undefined ? {} : { folder_id: row.folder_id }),
         name: row.name ?? row.title ?? row.subject ?? row.domain ?? row.id,
       }));
     },

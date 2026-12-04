@@ -16,7 +16,7 @@ import { toIso } from '../crm/util';
 /**
  * Generic folder tree over one items table. Each Durable Object keeps the
  * folders of its own items (Engine: automations in `eng_folders`; TenantDb:
- * landing pages in `folders`), so moving items and counting them is one local
+ * landing pages in `folders`; MailDb: email templates in `mail_folders`), so moving items and counting them is one local
  * transaction. Table and predicate names come from code, never from input.
  */
 export interface FolderStoreConfig {

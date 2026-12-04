@@ -1,7 +1,7 @@
 import type { Context } from 'hono';
 import type { ContentfulStatusCode } from 'hono/utils/http-status';
 import { CrmHttpError, createCrmRouter, errorBody } from '../crm/api/core';
-import { CrmError } from '../crm/errors';
+import { CrmError, type CrmErrorShape } from '../crm/errors';
 import { getTenant, handleError, type AppEnv } from '../middleware';
 import type { MailErrorShape } from './context';
 import type { MailDb } from './mail-db';
@@ -13,6 +13,11 @@ class MailHttpError extends Error {
     super(shape.message);
   }
 }
+
+const mailHttpError = (shape: MailErrorShape | CrmErrorShape): Error =>
+  Array.isArray(shape.details)
+    ? new CrmHttpError(shape as CrmErrorShape)
+    : new MailHttpError(shape as MailErrorShape);
 
 /** v2 router for the email module: CRM validation hook + MailDb error mapping. */
 export function createMailRouter(): ReturnType<typeof createCrmRouter> {
@@ -52,6 +57,6 @@ export async function callMail<K extends MailOpName>(
 ): Promise<MailOpOutput<K>> {
   const { tenant } = getTenant(c);
   const result = (await mailDb(c).mail(tenant.id, op, input)) as MailResult<MailOpOutput<K>>;
-  if (!result.ok) throw new MailHttpError(result.error);
+  if (!result.ok) throw mailHttpError(result.error);
   return result.value;
 }

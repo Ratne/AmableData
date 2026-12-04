@@ -440,6 +440,19 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason: 'Update a template. A guarded edit requires proof of no active or queued use.',
     when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
   },
+  'email.post_email_template_folders': {
+    class: 'write',
+    reason: 'Create a folder of email templates (root or inside a parent).',
+  },
+  'email.post_email_template_folders_move_items': {
+    class: 'write',
+    reason: 'Move email templates into a folder (or unfile them with folder_id null).',
+  },
+  'email.delete_email_template_folders_id': { class: 'irreversible', reason: 'Delete a folder.' },
+  'email.patch_email_template_folders_id': {
+    class: 'write',
+    reason: 'Rename, move (reparent) or reorder a folder.',
+  },
   'email.post_email_templates_id_test': {
     class: 'outbound',
     reason:

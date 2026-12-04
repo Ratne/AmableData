@@ -18,6 +18,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { ArrowLeft, Code, FileUp, Plus, TriangleAlert, Info } from 'lucide-react';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useI18n } from '../../i18n';
+import { folderKeys } from '../folders/api';
 import { landingClient } from '../landing/api/client';
 import { emailKeys, useEmailApi, useEmailMutation, usePermissions } from './api';
 import { GMAIL_CLIP_BYTES, SAMPLE_CONTEXT } from './components';
@@ -50,7 +51,14 @@ interface Draft {
 }
 
 /** New template: empty, from a ready-made one, or from the HTML of an existing email. */
-export function NewTemplateDialog({ onClose }: { onClose: () => void }) {
+export function NewTemplateDialog({
+  folderId,
+  onClose,
+}: {
+  /** Folder of the new template (null = unfiled). */
+  folderId: string | null;
+  onClose: () => void;
+}) {
   const { t, locale } = useI18n();
   const { slug, api } = useEmailApi();
   const navigate = useNavigate();
@@ -75,9 +83,10 @@ export function NewTemplateDialog({ onClose }: { onClose: () => void }) {
         name: draft.name.slice(0, 200),
         subject: draft.subject.slice(0, 300),
         body: body as JSONContent & { type: 'doc' },
+        folder_id: folderId,
       });
     },
-    invalidate: [emailKeys.templates(slug)],
+    invalidate: [emailKeys.templates(slug), folderKeys.tree(slug, 'email_template')],
     onSuccess: (template) =>
       void navigate({
         to: '/t/$tenant/templates/$templateId',

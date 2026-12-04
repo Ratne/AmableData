@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { mergedOpenApiDocument } from '../../src/developers/openapi';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import { fakeEngineNamespace } from '../automation/helpers';
+import { fakeMailDbNamespace } from '../email/helpers';
 import {
   addMember,
   createHarness,
@@ -23,6 +24,7 @@ beforeAll(async () => {
   h = await createHarness();
   h.env.TENANT_DB = fakeTenantDbNamespace();
   h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
+  h.env.MAIL_DB = fakeMailDbNamespace().namespace;
   const acme = await seedTenant(h, 'acme');
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
@@ -56,6 +58,16 @@ const KINDS = [
     item: async (client: TestClient, name: string) =>
       String((await client.post(`${BASE}/pages`, { title: name, path: `/${name}` })).body['id']),
     list: (query: string) => `${BASE}/pages?${query}`,
+  },
+  {
+    path: 'emailTemplateFolders',
+    readers: ROLES,
+    item: async (client: TestClient, name: string) =>
+      String(
+        (await client.post(`${BASE}/emailTemplates`, { name, subject: 'Hi', body: { type: 'doc' } }))
+          .body['id'],
+      ),
+    list: (query: string) => `${BASE}/emailTemplates?${query}`,
   },
 ] as const;
 
@@ -196,12 +208,15 @@ describe('folder routes in the OpenAPI document', () => {
       paths: Record<string, Record<string, Record<string, unknown>>>;
     };
     const folderPaths = Object.entries(doc.paths).filter(([p]) =>
-      /\/(automation|page)Folders/.test(p),
+      /\/(automation|page|emailTemplate)Folders/.test(p),
     );
     expect(folderPaths.map(([p]) => p).sort()).toEqual([
       '/automationFolders',
       '/automationFolders/moveItems',
       '/automationFolders/{id}',
+      '/emailTemplateFolders',
+      '/emailTemplateFolders/moveItems',
+      '/emailTemplateFolders/{id}',
       '/pageFolders',
       '/pageFolders/moveItems',
       '/pageFolders/{id}',
@@ -211,6 +226,12 @@ describe('folder routes in the OpenAPI document', () => {
       for (const [method, operation] of Object.entries(operations)) {
         if (typeof operation !== 'object' || operation === null || !('responses' in operation))
           continue;
+        if (p.startsWith('/emailTemplate')) {
+          expect(operation['x-amable-permission']).toBe(
+            method === 'get' ? 'broadcasts:read' : 'templates:write',
+          );
+          continue;
+        }
         const kind = p.includes('automation') ? 'automations' : 'pages';
         // Folder code changes live pages at once, like publishing.
         const access = method === 'get' ? 'read' : p.endsWith('/code') ? 'publish' : 'write';

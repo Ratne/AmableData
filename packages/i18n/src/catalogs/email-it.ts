@@ -29,6 +29,7 @@ export const emailIt: Readonly<Record<keyof typeof emailEn, string>> = {
   'email.templates.tabSnippets': 'Contenuti dinamici',
   'email.templates.new': 'Nuovo template',
   'email.templates.empty': 'Nessun template. Creane uno da riusare in broadcast e automazioni.',
+  'email.templates.emptyFolder': 'Nessun template in questa cartella.',
   'email.templates.compiled': 'Pronto',
   'email.templates.notCompiled': 'Da correggere',
   'email.templates.editorTitle': 'Modifica template',

@@ -1,8 +1,15 @@
-import type { BroadcastSchedule, TestSendInput } from '@amable/api-types';
+import type {
+  BroadcastSchedule,
+  CreateFolderInput,
+  MoveFolderItemsInput,
+  TestSendInput,
+  UpdateFolderInput,
+} from '@amable/api-types';
 import type { EmailSendRequest } from '@amable/core';
 import * as broadcasts from '../broadcast/service';
 import { getBroadcastRow } from '../broadcast/store';
 import { chunks, placeholders } from '../crm/db/sql';
+import { CrmError, type CrmErrorShape } from '../crm/errors';
 import { MailError, type MailDeps, type MailErrorShape } from './context';
 import * as library from './library';
 import { ackEmailEvents, pendingEmailEvents } from './outbox';
@@ -48,6 +55,21 @@ const mailOps = {
       renderPolicy: input.renderPolicy,
     });
   },
+  // template folders
+  'templates.folders.list': (deps: MailDeps, _input: Record<string, never>) =>
+    library.templateFolders(deps).tree(),
+  'templates.folders.get': (deps: MailDeps, input: { id: string }) =>
+    library.templateFolders(deps).get(input),
+  'templates.folders.create': (deps: MailDeps, input: CreateFolderInput) =>
+    library.templateFolders(deps).create(input),
+  'templates.folders.update': (deps: MailDeps, input: { id: string; data: UpdateFolderInput }) =>
+    library.templateFolders(deps).update(input),
+  'templates.folders.delete': (
+    deps: MailDeps,
+    input: { id: string; mode: 'empty' | 'move_to_parent' },
+  ) => library.templateFolders(deps).delete(input),
+  'templates.folders.moveItems': (deps: MailDeps, input: MoveFolderItemsInput) =>
+    library.templateFolders(deps).moveItems(input),
   'snippets.list': (deps: MailDeps, _input: Record<string, never>) => library.listSnippets(deps),
   'snippets.get': library.getSnippet,
   'snippets.getWithUsage': snippetWithUsage,
@@ -118,7 +140,10 @@ export type MailOpName = keyof MailOps;
 export type MailOpInput<K extends MailOpName> = Parameters<MailOps[K]>[1];
 export type MailOpOutput<K extends MailOpName> = Awaited<ReturnType<MailOps[K]>>;
 
-export type MailResult<T> = { ok: true; value: T } | { ok: false; error: MailErrorShape };
+export type MailResult<T> =
+  | { ok: true; value: T }
+  // The shared folder store raises CRM errors (their details are a list).
+  | { ok: false; error: MailErrorShape | CrmErrorShape };
 
 function isMailOp(op: string): op is MailOpName {
   return Object.hasOwn(mailOps, op);
@@ -133,7 +158,8 @@ export async function runMailOp(deps: MailDeps, op: string, input: unknown): Pro
   try {
     return { ok: true, value: await fn(deps, input) };
   } catch (error) {
-    if (error instanceof MailError) return { ok: false, error: error.toShape() };
+    if (error instanceof MailError || error instanceof CrmError)
+      return { ok: false, error: error.toShape() };
     throw error;
   }
 }

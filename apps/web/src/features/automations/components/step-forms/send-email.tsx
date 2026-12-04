@@ -10,6 +10,8 @@ import { clean } from '../../lib/clean';
 import { emailFromTemplate } from '../../lib/defaults';
 import { SendingDomainBanner } from '../../../developers/components';
 import { SenderFields } from '../../../email/sender-fields';
+import { useFolderPath } from '../../../folders/api';
+import { nameWithFolder } from '../../../folders/lib/tree';
 import { EmailDialog } from '../email-dialog';
 import { Field, ReferenceSelect, SendWindowEditor, SwitchRow } from '../form-bits';
 import { DEFAULT_WINDOW, type FormProps } from './shared';
@@ -17,6 +19,7 @@ import { DEFAULT_WINDOW, type FormProps } from './shared';
 export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_email'>) {
   const { t } = useI18n();
   const { slug } = useAutomationApi();
+  const folderPath = useFolderPath('email_template');
   const [editing, setEditing] = useState(false);
   const source = step.template_id !== undefined ? 'template' : 'inline';
   const subject = (
@@ -61,6 +64,7 @@ export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_emai
           <Field label={t('auto.step.template')}>
             <ReferenceSelect
               path="/emailTemplates"
+              labelOf={(ref) => nameWithFolder(ref.name, folderPath(ref.folder_id))}
               value={step.template_id ?? ''}
               allowEmpty={false}
               disabled={disabled}

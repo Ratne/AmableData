@@ -13,6 +13,7 @@ import {
   getEmailTemplateResponseSchema,
   getSnippetResponseSchema,
   idParamSchema,
+  listEmailTemplatesQuerySchema,
   listSuppressionsQuerySchema,
   pageQuerySchema,
   previewContextQuerySchema,
@@ -31,6 +32,7 @@ import {
 } from '@amable/api-types';
 import { findAutomationTemplateUsage, findAutomationUsageForTemplates } from '../automation/references';
 import { crmRoute, json, jsonBody } from '../crm/api/core';
+import { registerFolderRoutes } from '../folders/routes';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
 import { audit, getAuth, getTenant, type AppEnv } from '../middleware';
 import { callMail } from './http';
@@ -114,7 +116,7 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/emailTemplates',
       tags: templates,
       summary: 'List email templates',
-      request: { query: pageQuerySchema },
+      request: { query: listEmailTemplatesQuerySchema },
       responses: { 200: json(emailTemplatePageSchema, 'A page of templates, most recently updated first') },
     }),
     async (c) => c.json(await callMail(c, 'templates.list', c.req.valid('query')), 200),
@@ -183,6 +185,21 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       return c.json(await callMail(c, 'templates.delete', c.req.valid('param')), 200);
     },
   );
+  registerFolderRoutes(app, {
+    path: '/emailTemplateFolders',
+    tag: 'Email template folders',
+    items: 'email templates',
+    read: 'broadcasts:read',
+    write: 'templates:write',
+    backend: {
+      list: (c) => callMail(c, 'templates.folders.list', {}),
+      get: (c, input) => callMail(c, 'templates.folders.get', input),
+      create: (c, input) => callMail(c, 'templates.folders.create', input),
+      update: (c, input) => callMail(c, 'templates.folders.update', input),
+      delete: (c, input) => callMail(c, 'templates.folders.delete', input),
+      moveItems: (c, input) => callMail(c, 'templates.folders.moveItems', input),
+    },
+  });
   registerEditLockRoutes(app, {
     kind: 'templates',
     basePath: '/emailTemplates',

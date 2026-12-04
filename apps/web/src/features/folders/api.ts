@@ -16,10 +16,12 @@ import { useMemo } from 'react';
 import { useI18n } from '../../i18n';
 import { request } from '../../lib/tenant-api';
 import { errorMessage, useTenantSlug } from '../crm/api/hooks';
+import { ancestorsOf, indexFolders } from './lib/tree';
 
 const PATHS: Record<FolderKind, string> = {
   automation: 'automationFolders',
   page: 'pageFolders',
+  email_template: 'emailTemplateFolders',
 };
 
 export const folderKeys = {
@@ -28,7 +30,7 @@ export const folderKeys = {
   code: (slug: string, id: string) => ['folders', slug, 'page', 'code', id] as const,
 };
 
-/** REST v2 client of one folder tree (`/automationFolders` or `/pageFolders`). */
+/** REST v2 client of one folder tree (`/automationFolders`, `/pageFolders` or `/emailTemplateFolders`). */
 function folderClient(slug: string, kind: FolderKind) {
   const base = `/api/v2/t/${encodeURIComponent(slug)}/${PATHS[kind]}`;
   const one = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -58,6 +60,18 @@ export function useFolderTree(kind: FolderKind) {
   const api = useMemo(() => folderClient(slug, kind), [slug, kind]);
   const tree = useQuery({ queryKey: folderKeys.tree(slug, kind), queryFn: () => api.tree() });
   return { slug, api, tree };
+}
+
+/** "Parent › Child" of an item's folder (empty when unfiled). */
+export function useFolderPath(kind: FolderKind): (folderId: string | null | undefined) => string {
+  const { tree } = useFolderTree(kind);
+  const index = useMemo(() => indexFolders(tree.data?.data ?? []), [tree.data]);
+  return (folderId) =>
+    folderId == null
+      ? ''
+      : ancestorsOf(index, folderId)
+          .map((folder) => folder.name)
+          .join(' › ');
 }
 
 const NO_CODE: readonly FolderCode[] = [];

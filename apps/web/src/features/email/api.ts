@@ -37,7 +37,7 @@ import {
   type QueryKey,
 } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { ApiError } from '../../lib/api';
+import { ApiError, fetchAllPages } from '../../lib/api';
 import { request } from '../../lib/tenant-api';
 
 /** Typed client of the email + broadcast REST v2 routes (and the CRM lookups their pickers need). */
@@ -51,7 +51,11 @@ function emailApi(slug: string) {
   };
   return {
     templates: {
-      list: (cursor?: string) => request<Page<EmailTemplateSummary>>(`${v2}/emailTemplates${qs({ limit: 100, cursor })}`),
+      /** Every template of a folder filter (`folderQuery`), most recently updated first. */
+      list: (folder: { folder_id?: string; include_subfolders?: 'true' } = {}) =>
+        fetchAllPages((cursor) =>
+          request<Page<EmailTemplateSummary>>(`${v2}/emailTemplates${qs({ limit: 200, cursor, ...folder })}`),
+        ),
       get: (id: string) => request<EmailTemplate>(`${v2}/emailTemplates/${id}`),
       create: (input: CreateEmailTemplateInput) =>
         request<EmailTemplate>(`${v2}/emailTemplates`, { method: 'POST', json: input, idempotent: false }),

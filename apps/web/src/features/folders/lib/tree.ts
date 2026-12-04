@@ -56,6 +56,10 @@ export function codeChanges(
   return codeOf(from) !== codeOf(to);
 }
 
+/** Name of an item in a picker, followed by its folder. */
+export const nameWithFolder = (name: string, path: string): string =>
+  path === '' ? name : `${name} (${path})`;
+
 /** A folder and every folder below it. */
 export function subtreeIds(index: FolderIndex, id: string): Set<string> {
   const out = new Set<string>();

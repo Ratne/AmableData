@@ -6,9 +6,11 @@ import {
   idSchema,
   optText,
   pageOf,
+  pageQuerySchema,
   richTextSchema,
   timestampSchema,
 } from '../crm/common';
+import { folderFilterQuery } from '../folders/index';
 
 /**
  * Email marketing REST v2 schemas: templates, Dynamic Content snippets,
@@ -26,6 +28,7 @@ export const createEmailTemplateSchema = z.strictObject({
   body: richTextSchema.describe('Tiptap email document. See describe_email_builder for supported nodes.'),
   from_name: optText(100).describe('Display name for this template. Null uses the workspace default.'),
   reply_to: emailAddressSchema.nullable().optional().describe('Reply-to address for this template. Null uses the workspace default.'),
+  folder_id: idSchema.nullable().optional().describe('Folder of the new template. Omitted or null: unfiled.'),
 });
 export type CreateEmailTemplateInput = z.infer<typeof createEmailTemplateSchema>;
 
@@ -47,6 +50,8 @@ export const emailTemplateSchema = z.object({
   body: richTextSchema,
   from_name: z.string().nullable(),
   reply_to: z.string().nullable(),
+  /** Null: unfiled. Change it with `/emailTemplateFolders/moveItems`. */
+  folder_id: idSchema.nullable(),
   /** True when the compiled HTML cache matches the current body. */
   compiled: z.boolean(),
   created_at: timestampSchema,
@@ -67,6 +72,8 @@ export const getEmailTemplateResponseSchema = emailTemplateSchema.extend({
 export const emailTemplateSummarySchema = emailTemplateSchema.omit({ body: true });
 export type EmailTemplateSummary = z.infer<typeof emailTemplateSummarySchema>;
 export const emailTemplatePageSchema = pageOf(emailTemplateSummarySchema);
+export const listEmailTemplatesQuerySchema = pageQuerySchema.extend(folderFilterQuery);
+export type ListEmailTemplatesQuery = z.infer<typeof listEmailTemplatesQuerySchema>;
 
 // ------------------------------------------------------------- snippets
 

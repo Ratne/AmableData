@@ -3,6 +3,7 @@ import type {
   CreateSnippetInput,
   EmailTemplate,
   EmailTemplateSummary,
+  ListEmailTemplatesQuery,
   Page,
   Snippet,
   UpdateEmailTemplateInput,
@@ -10,6 +11,8 @@ import type {
 } from '@amable/api-types';
 import { EMAIL_BODY_MAX_CHARS } from '@amable/api-types';
 import type { CompiledEmail } from '@amable/email-render';
+import type { SqlValue } from '../crm/db/sql';
+import { createFolderStore, type FolderStore } from '../folders/store';
 import { decodeCursor, encodeCursor, type MailDeps, MailError, notFound, parseJson, toIso } from './context';
 import { compileDocument, rendererFor, type CompiledContent } from './render';
 import { emailBrand, getSetting, tenantTimeZone } from './settings';
@@ -24,6 +27,7 @@ interface TemplateRow {
   body: string;
   from_name: string | null;
   reply_to: string | null;
+  folder_id: string | null;
   body_hash: string;
   compiled_hash: string | null;
   compiled_html: string | null;
@@ -51,6 +55,7 @@ function summary(row: TemplateRow): EmailTemplateSummary {
     preheader,
     from_name: row.from_name,
     reply_to: row.reply_to,
+    folder_id: row.folder_id,
     compiled: row.compiled_hash !== null && row.compiled_hash === row.body_hash,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -113,28 +118,43 @@ async function refreshCompiled(deps: MailDeps, id: string): Promise<void> {
   );
 }
 
+/** Folders of the templates (`mail_folders` table, kind `email_template`). */
+export function templateFolders(deps: MailDeps): FolderStore {
+  return createFolderStore(
+    deps.db,
+    {
+      kind: 'email_template',
+      foldersTable: 'mail_folders',
+      itemsTable: 'mail_templates',
+      liveItems: 'deleted_at IS NULL',
+    },
+    deps,
+  );
+}
+
 export function listTemplates(
   deps: MailDeps,
-  input: { limit?: number; cursor?: string },
+  input: Partial<ListEmailTemplatesQuery>,
 ): Page<EmailTemplateSummary> {
   const limit = Math.min(Math.max(input.limit ?? 50, 1), 200);
   const cursor = decodeCursor(input.cursor);
-  const rows =
-    cursor === null
-      ? deps.db.all<TemplateRow>(
-          `SELECT * FROM mail_templates WHERE deleted_at IS NULL
-            ORDER BY updated_at DESC, id DESC LIMIT ?`,
-          limit + 1,
-        )
-      : deps.db.all<TemplateRow>(
-          `SELECT * FROM mail_templates WHERE deleted_at IS NULL
-              AND (updated_at < ? OR (updated_at = ? AND id < ?))
-            ORDER BY updated_at DESC, id DESC LIMIT ?`,
-          Number(cursor[0]),
-          Number(cursor[0]),
-          String(cursor[1]),
-          limit + 1,
-        );
+  const where = ['deleted_at IS NULL'];
+  const params: SqlValue[] = [];
+  const folder = templateFolders(deps).filter(input);
+  if (folder !== null) {
+    where.push(folder.sql);
+    params.push(...folder.params);
+  }
+  if (cursor !== null) {
+    where.push('(updated_at < ? OR (updated_at = ? AND id < ?))');
+    params.push(Number(cursor[0]), Number(cursor[0]), String(cursor[1]));
+  }
+  const rows = deps.db.all<TemplateRow>(
+    `SELECT * FROM mail_templates WHERE ${where.join(' AND ')}
+      ORDER BY updated_at DESC, id DESC LIMIT ?`,
+    ...params,
+    limit + 1,
+  );
   const page = rows.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -152,17 +172,19 @@ export async function createTemplate(
   input: CreateEmailTemplateInput & { createdBy: string | null },
 ): Promise<EmailTemplate> {
   const body = assertBodySize(input.body);
+  const folderId = templateFolders(deps).assertTarget(input.folder_id);
   const id = deps.newId();
   const now = deps.now();
   deps.db.run(
-    `INSERT INTO mail_templates (id, name, subject, body, from_name, reply_to, body_hash, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
+    `INSERT INTO mail_templates (id, name, subject, body, from_name, reply_to, folder_id, body_hash, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, '', ?, ?, ?)`,
     id,
     input.name,
     input.subject,
     body,
     input.from_name ?? null,
     input.reply_to ?? null,
+    folderId,
     input.createdBy,
     now,
     now,
