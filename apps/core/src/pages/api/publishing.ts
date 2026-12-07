@@ -6,12 +6,15 @@ import {
   publishPageResponseSchema,
   publishPageSchema,
   restorePageVersionSchema,
+  templateSyncSchema,
+  type TemplateSync,
 } from '@amable/api-types';
 import { HTTPException } from 'hono/http-exception';
 import { callCrm, crmRoute, json } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, HttpError, type AppEnv } from '../../middleware';
+import { refreshTemplatePages } from '../../public/public-cache';
 import { pageMetadataWarnings, pagesTag, pageIdParam, restrictPreviewAssets, versionParam, withUrl, workspaceMediaBase, type Ctx } from './shared';
 
 // Preserve the media types accepted by Hono's automatic JSON parser.
@@ -66,6 +69,30 @@ function staleDraft(c: Ctx, draftRevision: number) {
   );
 }
 
+/**
+ * "Update pages": the published pages that show the template get its new
+ * version; the outcome lands on the template when the background work ends.
+ */
+async function updateTemplatePages(c: Ctx, id: string): Promise<TemplateSync> {
+  const { data } = await callCrm(c, 'pages.templateUsage', { id });
+  const pages = data.filter((p) => p.live).length;
+  const at = () => new Date().toISOString();
+  const running: TemplateSync = { state: pages === 0 ? 'done' : 'running', at: at(), pages };
+  await callCrm(c, 'pages.setTemplateSync', { id, sync: running });
+  if (pages === 0) return running;
+  refreshTemplatePages(c, { id, pages }, async (outcome) => {
+    const sync: TemplateSync = outcome.ok
+      ? { state: 'done', at: at(), pages }
+      : { state: 'failed', at: at(), pages, error: outcome.error };
+    await callCrm(c, 'pages.setTemplateSync', { id, sync });
+    await audit(c, 'pages.template_pages_updated', {
+      target: id,
+      details: { pages, ok: outcome.ok, ...(outcome.ok ? {} : { error: outcome.error }) },
+    });
+  });
+  return running;
+}
+
 export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
     crmRoute('pages:publish', {
@@ -94,12 +121,44 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
         ...(restrictPreviewAssets(c) ? { workspaceOnlyMediaBase: workspaceMediaBase(c) } : {}),
       });
       if ('ok' in result) return staleDraft(c, result.draft_revision);
+      if (result.page.kind === 'template') {
+        const sync = await updateTemplatePages(c, id);
+        await audit(c, 'pages.template_published', {
+          target: id,
+          details: { version: result.version.version, pages: sync.pages },
+        });
+        return c.json(
+          { page: withUrl(c, { ...result.page, template_sync: sync }), version: result.version, warnings: result.warnings },
+          200,
+        );
+      }
       await audit(c, 'pages.page_published', {
         target: id,
         details: { version: result.version.version },
       });
       const warnings = [...result.warnings, ...(await pageMetadataWarnings(c, result.page))];
       return c.json({ page: withUrl(c, result.page), version: result.version, warnings }, 200);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:publish', {
+      method: 'post',
+      path: '/pages/{id}/updatePages',
+      tags: pagesTag,
+      summary: 'Synced template: renew again the published pages that show its published version',
+      request: { params: pageIdParam },
+      responses: {
+        202: json(templateSyncSchema, 'Update started; its outcome lands in template_sync of the template'),
+        422: json(errorResponseSchema, 'Not a published template'),
+      },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const page = await callCrm(c, 'pages.get', { id });
+      if (page.kind !== 'template' || page.published_version_id === null) {
+        throw invalidMany([{ path: 'id', message: 'Only a published template updates pages.' }]);
+      }
+      return c.json(await updateTemplatePages(c, id), 202);
     },
   );
   router.openapi(

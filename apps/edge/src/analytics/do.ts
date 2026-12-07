@@ -889,8 +889,9 @@ export class AnalyticsDO extends DurableObject<Env> {
    * The core worker's way to the public cache: this class is the one thing of
    * the edge it is bound to. Not analytics data, nothing is read or written here.
    */
-  async refreshPublicCache(change: PublicCacheChange): Promise<void> {
-    await publicCacheStub(this.ctx)?.refresh(change);
+  /** False when the copies or the cache in front of them could not be renewed. */
+  async refreshPublicCache(change: PublicCacheChange): Promise<boolean> {
+    return (await publicCacheStub(this.ctx)?.refresh(change)) ?? true;
   }
 
   syncCursor(): SyncCursor | null {

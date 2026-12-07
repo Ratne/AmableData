@@ -19,6 +19,7 @@ import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, mediaUr
 import { lighterBackground, lighterImages, type ImageSizes, type PageImages } from "./images";
 import { googleFontUrl, type PageFonts } from "./web-fonts";
 import { renderWidgetInner, type EmbedKind, type WidgetContext } from "./widgets";
+import { TEMPLATE_REF_TYPE, templateIdOf } from "./templates";
 
 /** "Hamburger" rules of the nav menu below the chosen collapse breakpoint. */
 function navCollapsedCss(collapse: "mobile" | "tablet", maxWidth: number): string {
@@ -284,6 +285,10 @@ const EDIT_OVERLAY_CSS = `
 .b-working-overlay.b-full{position:fixed}
 .b-working-spinner{width:40px;height:40px;border-radius:999px;border:4px solid color-mix(in srgb,var(--b-color-primary,#2563eb) 25%,transparent);border-top-color:var(--b-color-primary,#2563eb);animation:b-spin .8s linear infinite}
 [data-b-lockedby]{outline:2px solid #f59e0b !important;outline-offset:-2px}
+/* Synced template: read-only here, edited in the template itself */
+.b-tpl{outline:1px dashed #8b5cf6;outline-offset:-1px}
+.b-tpl__badge{position:absolute;z-index:9990;top:4px;left:4px;display:inline-flex;align-items:center;gap:4px;max-width:calc(100% - 8px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:#8b5cf6;color:#fff;font:600 10px/1 system-ui;padding:4px 8px;border-radius:999px;pointer-events:none}
+.b-tpl__empty{text-align:center;color:#6d28d9;font:13px/1.4 system-ui;padding:24px;border:1px dashed #a78bfa;border-radius:8px;background:#f5f3ff}
 /* Anchor visible (and selectable) in the editor only */
 .b-widget-anchor .b-anchor{height:auto}
 .b-widget-anchor .b-anchor::before{content:"⚓ " attr(data-b-anchor);display:inline-flex;align-items:center;background:#0ea5e9;color:#fff;font:600 10px/1 system-ui;padding:4px 8px;border-radius:999px;margin:2px 0}
@@ -614,6 +619,12 @@ const EDIT_OVERLAY_JS = `<script>
     if(!el)return;
     e.preventDefault();e.stopPropagation();
     parent.postMessage({source:"b-preview",type:"select",id:el.getAttribute("data-b-id")},"*");
+  },true);
+  document.addEventListener("dblclick",function(e){
+    var el=e.target.closest("[data-b-tpl]");
+    if(!el)return;
+    e.preventDefault();
+    parent.postMessage({source:"b-preview",type:"opentemplate",id:el.getAttribute("data-b-tpl")},"*");
   },true);
   document.addEventListener("contextmenu",function(e){
     var el=e.target.closest("[data-b-id]");
@@ -1009,6 +1020,45 @@ interface RenderPass {
   heroFound: boolean;
   /** Inside an element that some devices hide, or a popup. */
   hiddenDepth: number;
+  /** Inside a synced template in the editor: shown, not selectable. */
+  inTemplate: boolean;
+  templateLabels: TemplateLabels;
+}
+
+/** Editor texts of the synced template block. */
+export interface TemplateLabels {
+  /** `{name}` is replaced with the template name. */
+  badge: string;
+  choose: string;
+  missing: string;
+}
+
+const TEMPLATE_LABELS: TemplateLabels = {
+  badge: "{name} · synced, double-click to edit",
+  choose: "Choose a synced template in the panel",
+  missing: "Template not found, archived or not published yet",
+};
+
+/**
+ * A synced template (children put there by `expandTemplates`): its content as
+ * if written in the page; in the editor a read-only block selectable as one.
+ */
+function renderTemplateRef(node: ElementNode, pass: RenderPass): string {
+  const inner = () => node.children.map((c) => renderNode(c, pass)).join("");
+  if (!pass.editable) return inner();
+  const id = templateIdOf(node);
+  const name = typeof node.settings._templateName === "string" ? node.settings._templateName : "";
+  const nested = pass.inTemplate;
+  pass.inTemplate = true;
+  const body =
+    node.children.length > 0
+      ? `<div class="b-tpl__badge">${esc(pass.templateLabels.badge.replace("{name}", name))}</div>${inner()}`
+      : `<div class="b-tpl__empty">${esc(id === "" ? pass.templateLabels.choose : pass.templateLabels.missing)}</div>`;
+  pass.inTemplate = nested;
+  const attrs = nested
+    ? ""
+    : ` data-b-id="${esc(node.id)}" data-b-type="${esc(node.type)}"${node.locked ? ' data-b-locked="1"' : ""}`;
+  return `<div class="b-el ${wrapperClass(node.id)} b-tpl"${attrs}${id === "" ? "" : ` data-b-tpl="${esc(id)}"`}>${body}</div>`;
 }
 
 /** `sizes` of the images a widget writes itself; undefined = the image is part of author content. */
@@ -1205,7 +1255,12 @@ function withPageMenu(body: ElementNode[]): ElementNode[] {
 function renderNode(node: ElementNode, pass: RenderPass): string {
   const hidden = hiddenSomewhere(node) ? 1 : 0;
   pass.hiddenDepth += hidden;
-  const html = node.type === "popup" ? renderPopup(node, pass) : renderElement(node, pass);
+  const html =
+    node.type === "popup"
+      ? renderPopup(node, pass)
+      : node.type === TEMPLATE_REF_TYPE
+        ? renderTemplateRef(node, pass)
+        : renderElement(node, pass);
   pass.hiddenDepth -= hidden;
   return html;
 }
@@ -1218,7 +1273,7 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
 
   const cssId = typeof node.settings._cssId === "string" ? node.settings._cssId.trim() : "";
   const idAttr = cssId ? ` id="${esc(cssId)}"` : "";
-  const dataAttrs = editable
+  const dataAttrs = editable && !pass.inTemplate
     ? ` data-b-id="${esc(node.id)}" data-b-type="${esc(node.type)}"${node.locked ? ' data-b-locked="1"' : ""}`
     : "";
 
@@ -1239,7 +1294,7 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
         ? pass.sanitizeMarkup(String(node.settings.html ?? ""))
         : widgetImages(node, renderWidgetInner(node.type, node.settings, pass.widgets), pass);
   }
-  const emptyAttr = editable && node.type === "container" && node.children.length === 0
+  const emptyAttr = editable && !pass.inTemplate && node.type === "container" && node.children.length === 0
     ? " data-b-container-empty"
     : "";
   const embedAttr =
@@ -1300,6 +1355,8 @@ export interface RenderOptions {
   fonts?: PageFonts;
   /** Code of the page's folders, root first. The CSS always applies; head/footer HTML only on the live page. */
   folderCode?: readonly FolderCode[];
+  /** Editor texts of the synced template block (English by default). */
+  templateLabels?: TemplateLabels;
 }
 
 /** A rendered page plus what the caller needs to build its Content-Security-Policy. */
@@ -1445,6 +1502,8 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
     heroPending: true,
     heroFound: false,
     hiddenDepth: 0,
+    inTemplate: false,
+    templateLabels: opts.templateLabels ?? TEMPLATE_LABELS,
     widgets: {
       editable,
       tenantSlug: opts.tenantSlug ?? "",

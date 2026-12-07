@@ -593,7 +593,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "List landing pages",
     },
-    "inputSchemaSha256": "34d5ca683f17250bc1a890e4ca2b8adb44743bb0abf06315ecd42daf1dc0768a",
+    "inputSchemaSha256": "cde36627a1d958095618bb1b9f4cad71873fca78015d7668cebbfe841133fcfb",
     "name": "list_pages",
   },
   {

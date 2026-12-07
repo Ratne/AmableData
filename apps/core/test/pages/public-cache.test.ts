@@ -577,3 +577,179 @@ describe('public cache of the edge', () => {
     expect((await visit('https://edge.example/f/rival/' + id + '/config')).status).toBe(404);
   });
 });
+
+describe('synced templates', () => {
+  const block = (title: string) => ({
+    editorKind: 'canvas',
+    body: [{ id: 'box', type: 'container', children: [{ id: 't', type: 'heading', settings: { title } }] }],
+  });
+  const withRef = (title: string, templateId: string) => ({
+    editorKind: 'canvas',
+    body: [
+      { id: 'root', type: 'container', children: [{ id: 'h', type: 'heading', settings: { title } }] },
+      { id: 'foot', type: 'templateRef', settings: { templateId } },
+    ],
+  });
+  const tpl = (id: string) => `${BASE}/acme/pages/${id}`;
+  /** The outcome is written by background work after the answer: wait for it. */
+  const settledSync = async (id: string) => {
+    for (let i = 0; i < 50; i += 1) {
+      const sync = (await owner.get(tpl(id))).body['template_sync'] as { state: string } | undefined;
+      if (sync !== undefined && sync.state !== 'running') return sync;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('template update never ended');
+  };
+
+  async function newTemplate(title: string): Promise<string> {
+    const created = await owner.post(`${BASE}/acme/pageTemplates`, { title: 'Footer', document: block(title) });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body['kind']).toBe('template');
+    const id = String(created.body['id']);
+    expect((await owner.post(`${tpl(id)}/publish`)).status).toBe(200);
+    await told();
+    return id;
+  }
+
+  it('"Update pages" puts the new version on every published page that uses it, not on drafts', async () => {
+    const id = await newTemplate('Footer v1');
+    await publishPage('acme', { title: 'One', path: '/one', host: 'acme.example', document: withRef('Page one', id) });
+    await publishPage('acme', { title: 'Two', path: '/two', host: 'acme.example', document: withRef('Page two', id) });
+    const draft = await owner.post(`${BASE}/acme/pages`, { title: 'Draft', path: '/draft', document: withRef('Draft', id) });
+    for (const path of ['/one', '/two']) expect((await visit(`https://acme.example${path}`)).text).toContain('Footer v1');
+    // The ready copies carry the template: "Update pages" finds them by it.
+    const tagged = [...files.objects.values()].filter((o) => o.customMetadata['tags']?.split(',').includes(`tpl:${id}`));
+    expect(tagged).toHaveLength(2);
+    // The template itself is never served, nor listed in the sitemap.
+    expect((await visit(`https://edge.example/p/acme/_template/${id.toLowerCase()}`)).status).toBe(404);
+    expect((await visit('https://acme.example/sitemap.xml')).text).not.toContain('_template');
+
+    // Saving the template changes nothing online: only "Update pages" does.
+    const current = await owner.get(tpl(id));
+    const saved = await owner.request('PUT', `${tpl(id)}/draft`, {
+      document: block('Footer v2'),
+      base_revision: current.body['draft_revision'],
+    });
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    await told();
+    expect((await visit('https://acme.example/one')).text).toContain('Footer v1');
+
+    const usage = await owner.get(`${tpl(id)}/usage`);
+    expect(usage.status).toBe(200);
+    const used = usage.body['data'] as Array<{ title: string; live: boolean }>;
+    expect(used.map((p) => [p.title, p.live])).toEqual([
+      ['Draft', false],
+      ['One', true],
+      ['Two', true],
+    ]);
+
+    const published = await owner.post(`${tpl(id)}/publish`);
+    expect(published.status, JSON.stringify(published.body)).toBe(200);
+    expect((published.body['page'] as Record<string, unknown>)['template_sync']).toMatchObject({ state: 'running', pages: 2 });
+    await told();
+    expect(await settledSync(id)).toMatchObject({ state: 'done', pages: 2 });
+    expect((await visit('https://acme.example/one')).text).toContain('Footer v2');
+    expect((await visit('https://acme.example/two')).text).toContain('Footer v2');
+    // A visitor of another data center gets the new version too.
+    front.elsewhere();
+    expect((await visit('https://acme.example/two')).text).toContain('Footer v2');
+
+    const log = await h.env.DB.prepare(`SELECT action FROM audit_log WHERE target = ? ORDER BY created_at`).bind(id).all<{ action: string }>();
+    expect(log.results.map((r) => r.action)).toEqual(
+      expect.arrayContaining(['pages.template_created', 'pages.template_published', 'pages.template_pages_updated']),
+    );
+    expect(draft.status).toBe(201);
+  });
+
+  it('says so when the pages could not be updated, and lets the user try again', async () => {
+    const id = await newTemplate('Footer v1');
+    await publishPage('acme', { title: 'One', path: '/one', host: 'acme.example', document: withRef('Page one', id) });
+    const analytics = h.env.ANALYTICS;
+    h.env.ANALYTICS = {
+      idFromName: (name: string) => name,
+      get: () => ({ refreshPublicCache: () => Promise.reject(new Error('edge unreachable')) }),
+    } as unknown as typeof h.env.ANALYTICS;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      expect((await owner.post(`${tpl(id)}/publish`)).status).toBe(200);
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(await settledSync(id)).toMatchObject({ state: 'failed', pages: 1, error: 'edge unreachable' });
+    } finally {
+      vi.useRealTimers();
+      h.env.ANALYTICS = analytics;
+    }
+    const retried = await owner.post(`${tpl(id)}/updatePages`);
+    expect(retried.status, JSON.stringify(retried.body)).toBe(202);
+    await told();
+    expect(await settledSync(id)).toMatchObject({ state: 'done', pages: 1 });
+    expect((await visit('https://acme.example/one')).text).toContain('Footer v1');
+  });
+
+  it('warns when a page is published with a template that is not online, and ends an update the runtime stopped', async () => {
+    const draftOnly = await owner.post(`${BASE}/acme/pageTemplates`, { title: 'Draft footer', document: block('Never live') });
+    const draftId = String(draftOnly.body['id']);
+    const page = await owner.post(`${BASE}/acme/pages`, { title: 'Early', path: '/early', document: withRef('Early', draftId) });
+    const published = await owner.post(`${BASE}/acme/pages/${String(page.body['id'])}/publish`);
+    expect(published.status).toBe(200);
+    const warnings = published.body['warnings'] as Array<{ message: string }>;
+    expect(warnings.some((w) => w.message.includes(`synced template ${draftId} is missing, archived or not published`))).toBe(true);
+
+    const id = await newTemplate('Footer v1');
+    await publishPage('acme', { title: 'One', path: '/one', host: 'acme.example', document: withRef('Page one', id) });
+    const analytics = h.env.ANALYTICS;
+    h.env.ANALYTICS = {
+      idFromName: (name: string) => name,
+      get: () => ({ refreshPublicCache: () => new Promise(() => undefined) }),
+    } as unknown as typeof h.env.ANALYTICS;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      expect((await owner.post(`${tpl(id)}/publish`)).status).toBe(200);
+      expect((await owner.get(tpl(id))).body['template_sync']).toMatchObject({ state: 'running' });
+      vi.setSystemTime(Date.now() + 4 * 60_000);
+      expect((await owner.get(tpl(id))).body['template_sync']).toMatchObject({ state: 'failed', pages: 1 });
+    } finally {
+      vi.useRealTimers();
+      h.env.ANALYTICS = analytics;
+    }
+  });
+
+  it('keeps a used template from the trash, and a template out of another template', async () => {
+    const id = await newTemplate('Footer v1');
+    const page = await owner.post(`${BASE}/acme/pages`, { title: 'User', path: '/user', document: withRef('User', id) });
+    const refused = await owner.delete(tpl(id));
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(String(refused.body['message'])).toContain('User');
+
+    const nested = await owner.post(`${BASE}/acme/pageTemplates`, { title: 'Nested', document: withRef('x', id) });
+    expect(nested.status).toBe(422);
+    const other = await newTemplate('Other');
+    const current = await owner.get(tpl(other));
+    const nestedSave = await owner.request('PUT', `${tpl(other)}/draft`, {
+      document: withRef('x', id),
+      base_revision: current.body['draft_revision'],
+    });
+    expect(nestedSave.status).toBe(422);
+    expect((await owner.patch(tpl(other), { path: '/somewhere' })).status).toBe(422);
+    expect((await owner.post(`${tpl(other)}/unpublish`)).status).toBe(422);
+
+    // Once no page uses it, it can go.
+    expect((await owner.delete(`${BASE}/acme/pages/${String(page.body['id'])}`)).status).toBe(200);
+    expect((await owner.delete(tpl(id))).status).toBe(200);
+  });
+
+  it('finds the pages of a long template id and lists templates apart from pages', async () => {
+    // instr, not LIKE: SQLite of Durable Objects and D1 refuses LIKE patterns over 50 bytes.
+    const id = await newTemplate('Footer v1');
+    expect(`"templateId":"${id}"`.length).toBeGreaterThan(20);
+    await owner.post(`${BASE}/acme/pages`, { title: 'User', path: '/user', document: withRef('User', id) });
+    expect(((await owner.get(`${tpl(id)}/usage`)).body['data'] as unknown[]).length).toBe(1);
+
+    const pages = (await owner.get(`${BASE}/acme/pages`)).body['data'] as Array<{ kind: string }>;
+    expect(pages.every((p) => p.kind === 'page')).toBe(true);
+    const templates = (await owner.get(`${BASE}/acme/pages?kind=template`)).body['data'] as Array<{ id: string }>;
+    expect(templates.map((p) => p.id)).toEqual([id]);
+
+    const contents = await owner.get(`${BASE}/acme/pageTemplates/contents?ids=${id},missing`);
+    expect(Object.keys(contents.body['data'] as object)).toEqual([id]);
+  });
+});

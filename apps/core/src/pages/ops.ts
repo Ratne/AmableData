@@ -33,6 +33,11 @@ export const pagesOps = {
   'pages.restoreVersion': pages.restoreVersion,
   'pages.resolve': pages.resolvePage,
   'pages.sitemap': pages.sitemapPages,
+  // synced templates
+  'pages.createTemplate': pages.createTemplate,
+  'pages.templateUsage': pages.templateUsage,
+  'pages.templateContents': pages.templateContents,
+  'pages.setTemplateSync': pages.setTemplateSync,
   // saved sections
   'pages.listSavedSections': library.listSavedSections,
   'pages.createSavedSection': library.createSavedSection,

@@ -12,7 +12,7 @@ const PATHS: Record<PageSection, '/t/$tenant/landing-pages/$pageId/edit' | '/t/$
 };
 
 /** Header of a landing page: title, publish status and the editor / settings tabs. */
-export function useLandingChrome(pageId: string, page: Pick<LandingPage, 'title' | 'status'> | undefined, section: PageSection): void {
+export function useLandingChrome(pageId: string, page: Pick<LandingPage, 'title' | 'status' | 'kind'> | undefined, section: PageSection): void {
   const { t } = useI18n();
   const { slug } = useLanding();
   const navigate = useNavigate();
@@ -24,7 +24,8 @@ export function useLandingChrome(pageId: string, page: Pick<LandingPage, 'title'
           status: t(`landing.status.${page.status}`),
           statusTone: page.status === 'published' ? ('success' as const) : ('neutral' as const),
         }),
-    tabs: (['editor', 'settings'] as const).map((value) => ({ value, label: t(`landing.tab.${value}`) })),
+    // A template has no address nor SEO: only its editor.
+    tabs: page?.kind === 'template' ? [] : (['editor', 'settings'] as const).map((value) => ({ value, label: t(`landing.tab.${value}`) })),
     tab: section,
     onTabChange: (value) => {
       const next = value as PageSection;

@@ -12,6 +12,7 @@ export * from './icons';
 export * from './phosphor';
 export * from './widgets';
 export * from './render';
+export * from './templates';
 export * from './images';
 export * from './web-fonts';
 export { workspacePreviewMedia } from './preview-assets';

@@ -30,13 +30,17 @@ export function PublishDialog({
   const { api } = useLanding();
   const [note, setNote] = useState('');
   const reviewedRevision = useRef(page.draft_revision);
+  const template = page.kind === 'template';
   const publish = useLandingMutation({
     mutationFn: async () => {
       const revision = beforePublish ? await beforePublish() : reviewedRevision.current;
       if (revision === null) throw new Error('draft_not_saved');
       return api.pages.publish(page.id, revision, note.trim() || undefined);
     },
-    success: (result) => t('landing.publish.done', { version: result.version.version }),
+    success: (result) =>
+      template
+        ? t('landing.templates.updateStarted', { count: result.page.template_sync?.pages ?? 0 })
+        : t('landing.publish.done', { version: result.version.version }),
     onSuccess: (result) => {
       onPublished?.(result.page, result.version);
       onClose();
@@ -51,9 +55,13 @@ export function PublishDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>{t('landing.publish.title')}</DialogTitle>
+            <DialogTitle>{t(template ? 'landing.templates.updatePages' : 'landing.publish.title')}</DialogTitle>
             <DialogDescription>
-              {page.public_url ? t('landing.publish.descriptionUrl', { url: page.public_url }) : t('landing.publish.description')}
+              {template
+                ? t('landing.templates.updateDescription')
+                : page.public_url
+                  ? t('landing.publish.descriptionUrl', { url: page.public_url })
+                  : t('landing.publish.description')}
             </DialogDescription>
           </DialogHeader>
           <FormField label={t('landing.publish.note')} hint={t('landing.publish.noteHint')}>
@@ -64,7 +72,7 @@ export function PublishDialog({
               {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={publish.isPending}>
-              {publish.isPending ? <Spinner /> : null} {t('landing.publish.action')}
+              {publish.isPending ? <Spinner /> : null} {t(template ? 'landing.templates.updatePages' : 'landing.publish.action')}
             </Button>
           </DialogFooter>
         </form>

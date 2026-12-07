@@ -954,6 +954,14 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'write',
     reason: 'Create a draft page (without a document: one empty container).',
   },
+  'publishing.post_page_templates': {
+    class: 'write',
+    reason: 'Create a synced template (a block pages show by reference); pages show it once it is published.',
+  },
+  'publishing.post_pages_id_update_pages': {
+    class: 'publish',
+    reason: 'Renew the published pages that show a synced template.',
+  },
   'publishing.delete_pages_id': {
     class: 'publish',
     reason: 'Soft-delete a page (it stops being served; restorable).',
@@ -990,7 +998,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_pages_id_publish': {
     class: 'publish',
-    reason: 'Publish the current draft. External browser resources and native Form, Booking and Checkout widgets also require outbound.',
+    reason: 'Publish the current draft. Publishing a synced template changes every published page that uses it. External browser resources and native Form, Booking and Checkout widgets also require outbound.',
   },
   'publishing.post_pages_id_unpublish': {
     class: 'publish',

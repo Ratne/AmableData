@@ -165,6 +165,8 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
       'cache-tag': [
         `page:${published.page.id}`,
         `pages:${tenant.id}`,
+        // "Update pages" of a template renews exactly the copies that show it.
+        ...(published.templates ?? []).map((id) => `tpl:${id}`),
         ...(address.host === null ? [] : [`host:${address.host}`]),
       ].join(','),
       'content-security-policy': builderPageCsp(rendered, hashes),

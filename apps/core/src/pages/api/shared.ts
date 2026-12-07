@@ -3,11 +3,19 @@ import { SITE_ID_RE, tenantSitesStub } from '@amable/app-edge/analytics';
 import { namespace } from '../../analytics/service';
 import { domainService } from '../../domains/runtime';
 import { errorResponseSchema, idSchema, type MediaFile } from '@amable/api-types';
-import { renderBuilderDocumentHtml, type BuilderWarning, type FolderCode } from '@amable/builder';
+import {
+  expandTemplates,
+  isHtmlDocument,
+  renderBuilderDocumentHtml,
+  templateRefIds,
+  type BuilderWarning,
+  type FolderCode,
+  type PageDocument,
+} from '@amable/builder';
 import { DEFAULT_ALLOWED_TAGS, sanitizeHtml } from '@amable/auth/security';
 import '@amable/builder/phosphor-all';
 import type { Context } from 'hono';
-import { json } from '../../crm/api/core';
+import { callCrm, json } from '../../crm/api/core';
 import { getAuth, getTenant, type AppEnv } from '../../middleware';
 import { agentPolicy } from '../../mcp/risk';
 import type { MediaRow } from '../library';
@@ -126,6 +134,14 @@ export function exportFileName(page: Pick<PageRecord, 'path'>): string {
     .replace(/[^a-z0-9._-]+/g, '-')
     .replace(/^-+|-+$/g, '');
   return `${stem === '' ? 'home' : stem.slice(0, 80)}.page.zip`;
+}
+
+/** A document with the published content of its synced templates inside the references. */
+export async function withTemplates(c: Ctx, document: PageDocument): Promise<PageDocument> {
+  if (isHtmlDocument(document)) return document;
+  const ids = templateRefIds(document.body);
+  if (ids.length === 0) return document;
+  return expandTemplates(document, await callCrm(c, 'pages.templateContents', { ids }));
 }
 
 /** Draft rendered exactly like the public page, without the tracker. */

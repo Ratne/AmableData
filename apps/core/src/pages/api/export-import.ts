@@ -22,7 +22,8 @@ import {
 } from '../transfer';
 import { edgeOrigin } from '../../env';
 import { sha256Hex } from '@amable/auth';
-import { pagesTag, pageIdParam, withUrl, restrictPreviewAssets, errorJson, exportFileName } from './shared';
+import { inlineTemplates, isHtmlDocument } from '@amable/builder';
+import { pagesTag, pageIdParam, withUrl, restrictPreviewAssets, errorJson, exportFileName, withTemplates } from './shared';
 
 export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -38,7 +39,10 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { id } = c.req.valid('param');
       const page = await callCrm(c, 'pages.get', { id });
-      const files = collectMediaFiles([page.draft, page.seo, page.settings]);
+      // The other installation has no such template: its content travels as ordinary blocks.
+      const expanded = await withTemplates(c, page.draft);
+      const document = isHtmlDocument(expanded) ? expanded : inlineTemplates(expanded);
+      const files = collectMediaFiles([document, page.seo, page.settings]);
       const media = files.length === 0 ? [] : await callCrm(c, 'pages.mediaByFiles', { files });
       await audit(c, 'pages.page_exported', { target: id, details: { media: media.length } });
       const stream = streamPageExport({
@@ -55,7 +59,7 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
           page: {
             title: page.title,
             path: page.path,
-            document: page.draft,
+            document,
             seo: page.seo,
             settings: page.settings,
           },

@@ -11,6 +11,7 @@ import {
   Maximize2,
   Minimize2,
   Redo2,
+  RefreshCw,
   Rocket,
   Save,
   Settings,
@@ -76,7 +77,8 @@ export function EditorToolbar({
   const { t } = useI18n();
   const navigate = useNavigate();
   const { latestClip, clipboard, tray } = clip;
-  const publicUrl = meta.status === 'published' ? meta.public_url : null;
+  const isTemplate = meta.kind === 'template';
+  const publicUrl = meta.status === 'published' && !isTemplate ? meta.public_url : null;
 
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-4 py-2">
@@ -93,7 +95,11 @@ export function EditorToolbar({
       </Button>
       <div className="flex min-w-0 max-w-64 flex-col leading-tight">
         <span className="truncate text-sm font-medium">{meta.title || t('landing.untitled')}</span>
-        <code className="truncate text-[11px] text-muted-foreground">{meta.path}</code>
+        {isTemplate ? (
+          <span className="truncate text-[11px] text-violet-700 dark:text-violet-300">{t('landing.templates.kind')}</span>
+        ) : (
+          <code className="truncate text-[11px] text-muted-foreground">{meta.path}</code>
+        )}
       </div>
       <Pill tone={meta.status === 'published' ? 'success' : 'neutral'}>
         {t(`landing.status.${meta.status}`)}
@@ -204,14 +210,16 @@ export function EditorToolbar({
         onRemove={(id) => void clipboard.remove(id)}
         onClear={() => void clipboard.clear()}
       />
-      <Button
-        type="button"
-        variant={editingPopup ? 'secondary' : 'outline'}
-        size="sm"
-        onClick={onOpenPopups}
-      >
-        <SquareStack aria-hidden /> {t('landing.popups.button', { count: popupCount })}
-      </Button>
+      {isTemplate ? null : (
+        <Button
+          type="button"
+          variant={editingPopup ? 'secondary' : 'outline'}
+          size="sm"
+          onClick={onOpenPopups}
+        >
+          <SquareStack aria-hidden /> {t('landing.popups.button', { count: popupCount })}
+        </Button>
+      )}
       <div className="ml-auto flex flex-wrap items-center gap-2">
         <SaveIndicator state={b.saveState} dirty={b.dirty} editable={editable} onReload={onReloadDraft} />
         {editable ? (
@@ -227,21 +235,23 @@ export function EditorToolbar({
             <Save aria-hidden />
           </Button>
         ) : null}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon"
-          aria-label={t('landing.action.settings')}
-          title={t('landing.action.settings')}
-          onClick={() =>
-            void navigate({
-              to: '/t/$tenant/landing-pages/$pageId/settings',
-              params: { tenant: slug, pageId: meta.id },
-            })
-          }
-        >
-          <Settings aria-hidden />
-        </Button>
+        {isTemplate ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={t('landing.action.settings')}
+            title={t('landing.action.settings')}
+            onClick={() =>
+              void navigate({
+                to: '/t/$tenant/landing-pages/$pageId/settings',
+                params: { tenant: slug, pageId: meta.id },
+              })
+            }
+          >
+            <Settings aria-hidden />
+          </Button>
+        )}
         {publicUrl ? (
           <Button
             asChild
@@ -260,7 +270,8 @@ export function EditorToolbar({
         </Button>
         {canPublish ? (
           <Button type="button" size="sm" disabled={!editable} onClick={onPublish}>
-            <Rocket aria-hidden /> {t('landing.publish.action')}
+            {isTemplate ? <RefreshCw aria-hidden /> : <Rocket aria-hidden />}{' '}
+            {t(isTemplate ? 'landing.templates.updatePages' : 'landing.publish.action')}
           </Button>
         ) : null}
       </div>

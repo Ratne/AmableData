@@ -47,6 +47,7 @@ export const pagesGatewayHandlers: GatewayHandlers = {
       seo: found.seo,
       settings: found.settings,
       folder_code: found.folder_code,
+      templates: found.templates,
     };
   },
 

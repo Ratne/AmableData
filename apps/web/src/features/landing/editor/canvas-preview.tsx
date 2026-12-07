@@ -57,6 +57,7 @@ export function CanvasPreview({
   onDelete,
   onResize,
   onShortcut,
+  onOpenTemplate,
 }: {
   doc: BuilderDocument;
   pageId: string;
@@ -75,6 +76,8 @@ export function CanvasPreview({
   onResize: (resize: ColumnResize) => void;
   /** Builder shortcuts pressed while focus is inside the iframe. */
   onShortcut?: (action: CanvasShortcut) => void;
+  /** Double click on a synced template block. */
+  onOpenTemplate?: (templateId: string) => void;
 }) {
   const { t } = useI18n();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -92,8 +95,9 @@ export function CanvasPreview({
     onDelete,
     onResize,
     onShortcut,
+    onOpenTemplate,
   });
-  handlers.current = { onSelectNode, onContextMenu, onStartMove, onDelete, onResize, onShortcut };
+  handlers.current = { onSelectNode, onContextMenu, onStartMove, onDelete, onResize, onShortcut, onOpenTemplate };
 
   useEffect(() => {
     const el = containerRef.current;
@@ -135,6 +139,11 @@ export function CanvasPreview({
           folderCode,
           tenantSlug,
           pageId,
+          templateLabels: {
+            badge: t('landing.templates.badge'),
+            choose: t('landing.templates.choose'),
+            missing: t('landing.templates.missing'),
+          },
           ...(restrictedMediaBase !== undefined
             ? {
                 restrictedPreview: {
@@ -213,6 +222,7 @@ export function CanvasPreview({
       }
       if (!d.id) return;
       if (d.type === 'select') h.onSelectNode(d.id);
+      else if (d.type === 'opentemplate') h.onOpenTemplate?.(d.id);
       else if (d.type === 'startmove') h.onStartMove(d.id);
       else if (d.type === 'delete') h.onDelete(d.id);
       else if (d.type === 'contextmenu') {

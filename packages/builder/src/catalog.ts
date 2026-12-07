@@ -1453,6 +1453,27 @@ const googleMaps: WidgetDef = {
   ],
 };
 
+// --- Synced template ----------------------------------------------------------
+
+/**
+ * A block shared by many pages (header, footer, CTA): the page keeps only the
+ * template id, the content is the template's published version (see ./templates).
+ */
+const templateRef: WidgetDef = {
+  type: "templateRef",
+  title: "Synced template",
+  icon: "refresh-cw",
+  category: "layout",
+  defaults: { settings: {} },
+  sections: [
+    content("template_content", "Synced template", [
+      text("templateId", "Template ID", {
+        description: "Pick one of the templates created in Landing pages. It is edited in the template, and \"Update pages\" brings the changes to every page.",
+      }),
+    ]),
+  ],
+};
+
 // --- Form and booking (native amable embeds) ---------------------------------
 
 const form: WidgetDef = {
@@ -1593,6 +1614,7 @@ export const WIDGET_LIST: WidgetDef[] = [
   navMenu,
   pageMenu,
   anchor,
+  templateRef,
   heading,
   textEditor,
   button,

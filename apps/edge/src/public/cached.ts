@@ -18,7 +18,7 @@ type CacheKind = 'page' | 'sitemap' | 'media' | 'font' | 'form' | 'host';
 /** The entrypoint as `ctx.exports` exposes it. */
 interface PublicCacheStub {
   fetch(request: Request): Promise<Response>;
-  refresh(change: PublicCacheChange): Promise<void>;
+  refresh(change: PublicCacheChange): Promise<boolean>;
 }
 
 /**

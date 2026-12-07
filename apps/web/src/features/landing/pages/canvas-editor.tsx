@@ -1,5 +1,7 @@
 import {
+  expandTemplates,
   findNode,
+  findTemplateForbidden,
   getStyleValue,
   getWidgetDef,
   isContainerType,
@@ -7,7 +9,10 @@ import {
   listPopups,
   locateNode,
   setStyleValue,
+  TEMPLATE_REF_TYPE,
+  templateRefIds,
   type BuilderDocument,
+  type CanvasOp,
   type ElementNode,
 } from '@amable/builder';
 import { cn, DashboardConfirmDialog, toast } from '@amable/ui';
@@ -19,7 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock, type EditLockStatus } from '../../../lib/edit-lock/use-edit-lock';
-import { errorMessage, landingKeys, useLanding, usePage, usePermissions } from '../api/hooks';
+import { errorMessage, landingKeys, useLanding, usePage, usePermissions, useTemplateContents } from '../api/hooks';
 import { isCanvasPage, isHtmlPage, type CanvasPageWithDraft } from '../api/types';
 import { useFolderCode } from '../../folders/api';
 import { PageState } from '../components/common';
@@ -32,6 +37,7 @@ import { Palette } from '../editor/palette';
 import { PopupsDialog } from '../editor/popups-dialog';
 import { PreviewDialog } from '../editor/preview-dialog';
 import { SavedSectionsPicker, SaveSectionDialog } from '../editor/saved-sections';
+import { editorHref, SaveTemplateDialog, TemplateBanner, TemplateRefPanel } from '../editor/templates';
 import { TokensPanel } from '../editor/tokens-panel';
 import { CtxMenu, type ContextMenuState, type CtxMenuItem } from '../editor/context-menu';
 import { DragOverlay } from '../editor/drag-overlay';
@@ -100,6 +106,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
       toast.warning(holder ? t('common.lock.takenOver', { name: holder.user_name }) : t('common.lock.takenOverSomeone')),
   });
   const editable = lock.canEdit && can('pages:write');
+  const isTemplate = meta.kind === 'template';
 
   const reloadRef = useRef<() => Promise<void>>(async () => undefined);
   const b = useBuilderDocument({
@@ -107,6 +114,14 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
     page: initial,
     editable,
     onLocked: () => toast.warning(t('common.lock.lost')),
+    // No template inside a template, no popup either (the server says no too).
+    refuse: (op: CanvasOp) => {
+      if (!isTemplate) return false;
+      const nodes = op.kind === 'insert_node' || op.kind === 'replace_node' ? [op.node] : op.kind === 'replace_document' ? op.doc.body : [];
+      if (findTemplateForbidden(nodes) === null) return false;
+      toast.warning(t('landing.templates.noNesting'));
+      return true;
+    },
   });
   const dirtyRef = useRef(b.dirty);
   dirtyRef.current = b.dirty;
@@ -149,6 +164,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
   const [showPopups, setShowPopups] = useState(false);
   const [showLibrary, setShowLibrary] = useState(false);
   const [savingSection, setSavingSection] = useState<ElementNode | null>(null);
+  const [savingTemplate, setSavingTemplate] = useState<ElementNode | null>(null);
   const [showPreview, setShowPreview] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<ElementNode | null>(null);
@@ -165,7 +181,12 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
     () => (editingPopup ? [editingPopup] : doc.body.filter((n) => n.type !== 'popup')),
     [doc.body, editingPopup],
   );
-  const previewDoc = useMemo<BuilderDocument>(() => ({ ...doc, body: scopeBody }), [doc, scopeBody]);
+  const refIds = useMemo(() => templateRefIds(scopeBody), [scopeBody]);
+  const templates = useTemplateContents(refIds);
+  const previewDoc = useMemo<BuilderDocument>(() => {
+    const scoped = { ...doc, body: scopeBody };
+    return refIds.length === 0 ? scoped : expandTemplates(scoped, templates.data ?? {});
+  }, [doc, scopeBody, refIds, templates.data]);
   const popupList = listPopups(doc.body);
   const folderCode = useFolderCode(meta.folder_id);
   const scopeRef = useRef(scopeBody);
@@ -375,12 +396,19 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
         { id: 'copyStyle', label: t('landing.editor.copyStyle'), run: () => copyStyle(ctxNode.id) },
         ...(clip.hasStyle ? [{ id: 'pasteStyle', label: t('landing.editor.pasteStyle'), run: () => pasteStyle(ctxNode.id) }] : []),
         { id: 'save', label: t('landing.sections.save'), run: () => setSavingSection(ctxNode) },
+        ...(!isTemplate && findTemplateForbidden([ctxNode]) === null
+          ? [{ id: 'saveTemplate', label: t('landing.templates.saveAs'), run: () => setSavingTemplate(ctxNode) }]
+          : []),
+        ...(ctxNode.type === TEMPLATE_REF_TYPE && typeof ctxNode.settings.templateId === 'string'
+          ? [{ id: 'openTemplate', label: t('landing.templates.open'), run: () => openTemplate(String(ctxNode.settings.templateId)) }]
+          : []),
         { id: 'lock', label: ctxNode.locked ? t('landing.editor.unlock') : t('landing.editor.lock'), run: () => b.toggleLock(ctxNode.id) },
         { id: 'delete', label: t('landing.editor.delete'), run: () => requestDelete(ctxNode.id), danger: true },
       ]
     : [];
 
   const canPublish = can('pages:publish');
+  const openTemplate = (id: string) => window.open(editorHref(slug, id), '_blank', 'noopener');
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" data-testid="canvas-editor">
@@ -409,6 +437,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
       />
 
       <EditLockBanner lock={lock} canTakeover={canPublish} />
+      {isTemplate ? <TemplateBanner template={meta} canPublish={canPublish} /> : null}
 
       <div className={cn('grid min-h-0 flex-1 gap-0', fullView ? 'grid-cols-1' : 'grid-cols-[260px_minmax(0,1fr)_320px]')}>
         <aside className={cn('flex min-h-0 flex-col overflow-hidden border-r', fullView && 'hidden')}>
@@ -437,7 +466,12 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
                 <Button type="button" variant="outline" size="sm" className="mb-2 w-full" disabled={!editable} onClick={() => setShowLibrary(true)}>
                   <Library aria-hidden /> {t('landing.sections.title')}
                 </Button>
-                <Palette disabled={!editable} onAdd={onAdd} onStartDrag={(type) => dnd.startDrag({ kind: 'new', type })} />
+                <Palette
+                  disabled={!editable}
+                  hidden={isTemplate ? [TEMPLATE_REF_TYPE] : []}
+                  onAdd={onAdd}
+                  onStartDrag={(type) => dnd.startDrag({ kind: 'new', type })}
+                />
               </>
             ) : (
               <Navigator
@@ -493,6 +527,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
               onDelete={requestDelete}
               onResize={commitColumnResize}
               onShortcut={onShortcut}
+              onOpenTemplate={openTemplate}
               onContextMenu={(id, x, y) => {
                 const prev = selectedRef.current;
                 select(id);
@@ -545,6 +580,13 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
           <div className="min-h-0 flex-1 overflow-hidden">
             {rightMode === 'design' ? (
               <TokensPanel doc={doc} disabled={!editable} onChange={b.patchTokens} onChangeCode={b.patchCode} />
+            ) : selected?.type === TEMPLATE_REF_TYPE ? (
+              <TemplateRefPanel
+                key={selected.id}
+                node={selected}
+                disabled={!editable}
+                onChange={(templateId) => b.updateSettings(selected.id, { templateId: templateId ?? undefined })}
+              />
             ) : selected ? (
               <ControlsPanel
                 key={selected.id}
@@ -625,6 +667,19 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
       ) : null}
       {showLibrary ? <SavedSectionsPicker disabled={!editable} onClose={() => setShowLibrary(false)} onInsert={insertSection} /> : null}
       {savingSection ? <SaveSectionDialog node={savingSection} onClose={() => setSavingSection(null)} /> : null}
+      {savingTemplate ? (
+        <SaveTemplateDialog
+          node={savingTemplate}
+          doc={doc}
+          folderId={meta.folder_id}
+          canPublish={canPublish}
+          onClose={() => setSavingTemplate(null)}
+          onCreated={(ref) => {
+            b.replaceNode(ref.id, ref);
+            select(ref.id);
+          }}
+        />
+      ) : null}
       {showPreview ? <PreviewDialog pageId={meta.id} onClose={() => setShowPreview(false)} /> : null}
       {publishing ? (
         <PublishDialog

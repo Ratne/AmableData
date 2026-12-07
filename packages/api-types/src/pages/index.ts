@@ -97,8 +97,21 @@ export const pageSettingsSchema = z.strictObject({
 });
 export type PageSettings = z.infer<typeof pageSettingsSchema>;
 
+/** Outcome of the last "Update pages" of a synced template. */
+export const templateSyncSchema = z.object({
+  state: z.enum(['running', 'done', 'failed']),
+  at: timestampSchema,
+  /** Published pages that use the template. */
+  pages: z.number().int().nonnegative(),
+  error: z.string().optional(),
+});
+export type TemplateSync = z.infer<typeof templateSyncSchema>;
+
 export const landingPageSchema = z.object({
   id: idSchema,
+  /** `template`: a synced block (header, footer, CTA) pages show by reference; it has no address of its own. */
+  kind: z.enum(['page', 'template']),
+  template_sync: templateSyncSchema.optional().describe('Templates: outcome of the last update of the pages that use it.'),
   title: z.string(),
   path: z.string(),
   host: z.string().nullable(),
@@ -200,6 +213,10 @@ export const listPagesQuerySchema = z.object({
     .enum(['draft', 'published', 'deleted'])
     .optional()
     .describe('Filter by lifecycle status. Use deleted to list the trash.'),
+  kind: z
+    .enum(['page', 'template', 'all'])
+    .optional()
+    .describe('Pages (default), synced templates, or both.'),
   ...folderFilterQuery,
   folder_id: folderFilterQuery.folder_id.describe('Folder ID, or none for unfiled pages.'),
 });
@@ -221,6 +238,44 @@ export const createPageSchema = z.strictObject({
     .describe('Destination folder ID. Omit or send null for an unfiled page.'),
 });
 export type CreatePageInput = z.infer<typeof createPageSchema>;
+
+export const createTemplateSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  /** Omitted: an empty document with one container. */
+  document: builderDocumentJsonSchema
+    .optional()
+    .describe('Canvas widget document of the block. It cannot contain popups or other templates.'),
+  folder_id: idSchema.nullable().optional().describe('Destination folder ID. Omit or send null for unfiled.'),
+});
+export type CreateTemplateInput = z.infer<typeof createTemplateSchema>;
+
+export const templateUsageSchema = z.object({
+  data: z.array(
+    z.object({
+      id: idSchema,
+      title: z.string(),
+      path: z.string(),
+      host: z.string().nullable(),
+      status: pageStatusSchema,
+      live: z.boolean().describe('The published version shows the template: "Update pages" reaches it.'),
+    }),
+  ),
+});
+
+export const templateContentsQuerySchema = z.object({
+  ids: z
+    .string()
+    .trim()
+    .min(1)
+    .max(2000)
+    .describe('Comma-separated template IDs (at most 50).'),
+});
+export const templateContentsSchema = z.object({
+  data: z.record(
+    z.string(),
+    z.object({ name: z.string(), body: z.array(z.unknown()) }),
+  ).describe('Published body of each template by ID; missing, archived or unpublished ones are absent.'),
+});
 
 export const pageHostsSchema = z.object({
   default_base_url: z.string(),

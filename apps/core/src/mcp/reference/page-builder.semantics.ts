@@ -185,6 +185,16 @@ export const WIDGET_SEMANTICS = {
     { address: 'Rome, Italy' },
     ['The map loads from an external provider.'],
   ),
+  templateRef: entry(
+    'templateRef',
+    'Shows a synced template: a block (header, footer, CTA) shared by many pages.',
+    '<body>',
+    { templateId: 'template_fixture' },
+    [
+      'templateId is the page ID of a template (POST /pageTemplates, then publish it). Pages show its published version; edit the template, never the block.',
+      'A template cannot contain another template or popups.',
+    ],
+  ),
   form: entry(
     'form',
     'Embeds a workspace form.',

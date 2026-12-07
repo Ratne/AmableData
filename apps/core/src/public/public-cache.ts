@@ -45,6 +45,8 @@ function publicCacheChange(
       // A stale draft is answered without publishing.
       if (!('page' in (value as object))) return null;
       const { page } = value as Extract<CrmOpOutput<'pages.publish'>, { page: unknown }>;
+      // A template is never served: its pages are renewed by `refreshTemplatePages`.
+      if (page.kind === 'template') return null;
       return { purge: pageTags(), warm: [pagePublicUrl(edge, slug, page)] };
     }
     case 'pages.update': {
@@ -87,6 +89,45 @@ export function notifyPublicCache(c: Context<AppEnv>, change: PublicCacheChange 
     c.executionCtx.waitUntil(task);
   } catch {
     // No ExecutionContext (tests): the notice still goes out.
+  }
+}
+
+/** Tries of "Update pages"; past them the copies still renew themselves at the next visits, within minutes. */
+const TEMPLATE_RETRY_MS = [0, 5_000, 20_000];
+
+/**
+ * After a template is published: renews, in the background, the copies of the
+ * pages that show it (tagged `tpl:<id>`), then records the outcome on the
+ * template (`template_sync`, shown in its editor) and in the audit log.
+ */
+export function refreshTemplatePages(
+  c: Context<AppEnv>,
+  template: { id: string; pages: number },
+  done: (outcome: { ok: true } | { ok: false; error: string }) => Promise<void>,
+): void {
+  const analytics: Env['ANALYTICS'] = c.env.ANALYTICS;
+  const tenantId = getTenant(c).tenant.id;
+  const change: PublicCacheChange = { purge: [`tpl:${template.id}`], warm: [] };
+  const task = (async () => {
+    let error = 'the public cache could not be renewed';
+    for (const wait of TEMPLATE_RETRY_MS) {
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      try {
+        // No edge binding (local tests): nothing holds a copy.
+        if (analytics === undefined || (await tenantSitesStub(analytics, tenantId).refreshPublicCache(change)) !== false) {
+          return done({ ok: true });
+        }
+      } catch (cause) {
+        error = cause instanceof Error ? cause.message : String(cause);
+        console.error('[public cache] template pages not renewed', cause);
+      }
+    }
+    return done({ ok: false, error: error.slice(0, 300) });
+  })().catch((cause: unknown) => console.error('[public cache] template outcome not recorded', cause));
+  try {
+    c.executionCtx.waitUntil(task);
+  } catch {
+    // No ExecutionContext (tests): the task still runs.
   }
 }
 

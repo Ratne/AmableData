@@ -2,6 +2,7 @@ import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   createPageResponseSchema,
   createPageSchema,
+  createTemplateSchema,
   deletedResponseSchema,
   duplicatePageSchema,
   errorResponseSchema,
@@ -12,6 +13,9 @@ import {
   listPagesQuerySchema,
   pageHostsSchema,
   pageOf,
+  templateContentsQuerySchema,
+  templateContentsSchema,
+  templateUsageSchema,
   updatePageSchema,
 } from '@amable/api-types';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
@@ -131,7 +135,11 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       tags: pagesTag,
       summary: 'Soft-delete a page (it stops being served; restorable)',
       request: { params: pageIdParam },
-      responses: { 200: json(deletedResponseSchema, 'Deleted'), ...LOCKED_RESPONSE },
+      responses: {
+        200: json(deletedResponseSchema, 'Deleted'),
+        409: errorJson('A synced template still used by pages'),
+        ...LOCKED_RESPONSE,
+      },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
@@ -187,5 +195,49 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       });
       return c.json(withUrl(c, page) as never, 201);
     },
+  );
+  router.openapi(
+    crmRoute('pages:write', {
+      method: 'post',
+      path: '/pageTemplates',
+      tags: pagesTag,
+      summary: 'Create a synced template (a block pages show by reference). It reaches pages once published',
+      request: { body: jsonBody(createTemplateSchema) },
+      responses: { 201: json(createPageResponseSchema, 'The template, as a page of kind template, with any authoring diagnostics') },
+    }),
+    async (c) => {
+      const template = await callCrm(c, 'pages.createTemplate', {
+        ...c.req.valid('json'),
+        workspaceMediaBase: workspaceMediaBase(c),
+        restrictPreviewAssets: restrictPreviewAssets(c),
+      });
+      await audit(c, 'pages.template_created', { target: template.id });
+      return c.json(withUrl(c, template) as never, 201);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:read', {
+      method: 'get',
+      path: '/pageTemplates/contents',
+      tags: pagesTag,
+      summary: 'Published content of synced templates, as the pages show it',
+      request: { query: templateContentsQuerySchema },
+      responses: { 200: json(templateContentsSchema, 'Body of each published template') },
+    }),
+    async (c) => {
+      const ids = c.req.valid('query').ids.split(',').map((id) => id.trim()).filter((id) => id !== '');
+      return c.json({ data: await callCrm(c, 'pages.templateContents', { ids }) }, 200);
+    },
+  );
+  router.openapi(
+    crmRoute('pages:read', {
+      method: 'get',
+      path: '/pages/{id}/usage',
+      tags: pagesTag,
+      summary: 'Pages whose draft or published version uses this synced template',
+      request: { params: pageIdParam },
+      responses: { 200: json(templateUsageSchema, 'Pages using the template') },
+    }),
+    async (c) => c.json(await callCrm(c, 'pages.templateUsage', { id: c.req.valid('param').id }), 200),
   );
 }

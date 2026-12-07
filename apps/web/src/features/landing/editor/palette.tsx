@@ -63,10 +63,13 @@ function PaletteItem({
 /** Widget palette grouped by category: click to add, drag onto the canvas to place. */
 export function Palette({
   disabled,
+  hidden = [],
   onAdd,
   onStartDrag,
 }: {
   disabled?: boolean;
+  /** Widget types not offered here (e.g. a template inside a template). */
+  hidden?: readonly string[];
   onAdd: (type: string) => void;
   onStartDrag: (type: string) => void;
 }) {
@@ -77,7 +80,7 @@ export function Palette({
   const byCat = new Map<Category, WidgetDef[]>();
   for (const w of WIDGET_LIST) {
     // Popups are created from the popups manager, never dropped inline.
-    if (w.type === 'popup') continue;
+    if (w.type === 'popup' || hidden.includes(w.type)) continue;
     if (needle && !label(w.title).toLowerCase().includes(needle) && !w.title.toLowerCase().includes(needle)) continue;
     const list = byCat.get(w.category) ?? [];
     list.push(w);

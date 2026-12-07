@@ -4,6 +4,7 @@ import {
   ListTable,
   PageBody,
   PageToolbar,
+  toast,
   usePageChrome,
   type ListTableColumn,
   type ListTableRowAction,
@@ -44,6 +45,7 @@ import { FolderPanel } from '../../folders/components/folder-panel';
 import { codeChanges, createTarget, draggedIds, folderQuery, indexFolders } from '../../folders/lib/tree';
 import { useFolderSelection } from '../../folders/use-folder-selection';
 import {
+  errorMessage,
   landingKeys,
   useDates,
   useLanding,
@@ -56,6 +58,7 @@ import { useDebounced } from '../../../components/feature-kit';
 import { useCursorQuery } from '../../../lib/feature-hooks';
 
 type StatusFilter = 'all' | PageStatus;
+type KindFilter = 'page' | 'template';
 
 export function PagesListPage() {
   const { t } = useI18n();
@@ -66,6 +69,7 @@ export function PagesListPage() {
   const { dateTime } = useDates();
   usePageChrome({ title: t('nav.landingPages') });
   const [filter, setFilter] = useState<StatusFilter>('all');
+  const [kind, setKind] = useState<KindFilter>('page');
   const [search, setSearch] = useState('');
   const q = useDebounced(search.trim(), 250);
   const [creating, setCreating] = useState(false);
@@ -79,9 +83,10 @@ export function PagesListPage() {
   const folderFilter = folderQuery(folders.selection, folders.includeSubfolders);
 
   const pages = useCursorQuery({
-    queryKey: [...landingKeys.list(slug, filter, q), folderFilter],
+    queryKey: [...landingKeys.list(slug, filter, q), kind, folderFilter],
     queryFn: ({ pageParam }) =>
       api.pages.list({
+        kind,
         ...(filter === 'all' ? {} : { status: filter }),
         ...(q ? { q } : {}),
         ...folderFilter,
@@ -131,6 +136,11 @@ export function PagesListPage() {
       cell: (p) => (
         <DraggableItem enabled={writable} ids={() => draggedIds(p.id, selectedIds)}>
           <span className="truncate font-medium">{p.title || t('landing.untitled')}</span>
+          {p.kind === 'template' ? (
+            <span className="ml-2" title={t('landing.templates.hint')}>
+              <Pill tone="info">{t('landing.templates.kind')}</Pill>
+            </span>
+          ) : null}
           {p.editor_kind === 'html' ? (
             <span className="ml-2" title={t('landing.kind.htmlHint')}>
               <Pill tone="neutral">{t('landing.kind.html')}</Pill>
@@ -144,14 +154,15 @@ export function PagesListPage() {
     {
       id: 'path',
       header: t('landing.field.path'),
-      cell: (p) => <code className="truncate text-xs text-muted-foreground">{p.path}</code>,
+      cell: (p) =>
+        p.kind === 'template' ? '—' : <code className="truncate text-xs text-muted-foreground">{p.path}</code>,
       sortable: true,
       sortValue: (p) => p.path,
     },
     {
       id: 'host',
       header: t('landing.field.host'),
-      cell: (p) => <span className="truncate text-sm">{p.host ?? t('landing.host.default')}</span>,
+      cell: (p) => (p.kind === 'template' ? '—' : <span className="truncate text-sm">{p.host ?? t('landing.host.default')}</span>),
       hideBelow: 'lg',
     },
     {
@@ -191,6 +202,18 @@ export function PagesListPage() {
         icon: PenTool,
         onSelect: () => openEditor(page),
       },
+    ];
+    // A template has no address, SEO or export of its own: pages carry it.
+    if (page.kind === 'template') {
+      if (writable) {
+        actions.push(
+          { id: 'duplicate', label: t('landing.action.duplicate'), icon: Copy, separatorBefore: true, onSelect: () => duplicate.mutate(page.id) },
+          { id: 'move', label: t('folders.moveTo'), icon: FolderInput, onSelect: () => moveTo.open([page], page.title) },
+        );
+      }
+      return actions;
+    }
+    actions.push(
       {
         id: 'settings',
         label: t('landing.action.settings'),
@@ -203,7 +226,7 @@ export function PagesListPage() {
         icon: Download,
         onSelect: () => exportZip.mutate(page.id),
       },
-    ];
+    );
     if (page.status === 'published' && page.public_url) {
       const url = page.public_url;
       actions.push({
@@ -280,6 +303,18 @@ export function PagesListPage() {
                 onChange={(e) => setSearch(e.target.value)}
               />
               <DashboardFilterMenu
+                label={t('landing.templates.kindFilter')}
+                value={kind}
+                onValueChange={(value) => {
+                  setSelectedIds([]);
+                  setKind(value as KindFilter);
+                }}
+                options={[
+                  { value: 'page', label: t('landing.templates.filterPages') },
+                  { value: 'template', label: t('landing.templates.filterTemplates') },
+                ]}
+              />
+              <DashboardFilterMenu
                 label={t('landing.field.status')}
                 value={filter}
                 onValueChange={(value) => setFilter(value as StatusFilter)}
@@ -313,7 +348,7 @@ export function PagesListPage() {
                   {importZip.isPending ? t('landing.transfer.importing') : t('landing.transfer.import')}
                 </DashboardButton>
                 <DashboardButton variant="primary" onClick={() => setCreating(true)}>
-                  <Plus aria-hidden /> {t('landing.list.new')}
+                  <Plus aria-hidden /> {t(kind === 'template' ? 'landing.templates.new' : 'landing.list.new')}
                 </DashboardButton>
               </>
             ) : null
@@ -365,8 +400,14 @@ export function PagesListPage() {
               writable
                 ? {
                     onDelete: async (selected) => {
-                      await Promise.all(selected.map((p) => api.pages.remove(p.id)));
+                      const results = await Promise.allSettled(selected.map((p) => api.pages.remove(p.id)));
                       await refresh();
+                      const failed = results.find((r) => r.status === 'rejected');
+                      if (failed) {
+                        // E.g. a template still used by pages: say why, not only that it failed.
+                        toast.error(errorMessage(t, failed.reason));
+                        throw failed.reason;
+                      }
                     },
                     onUndo: async (selected) => {
                       await Promise.all(selected.map((p) => api.pages.restore(p.id)));
@@ -378,7 +419,7 @@ export function PagesListPage() {
             }
             emptyState={
               <p className="py-10 text-center text-sm text-muted-foreground">
-                {t('landing.list.empty')}
+                {t(kind === 'template' ? 'landing.templates.empty' : 'landing.list.empty')}
               </p>
             }
             footer={
@@ -412,6 +453,7 @@ export function PagesListPage() {
       ) : null}
       {creating ? (
         <CreatePageDialog
+          template={kind === 'template'}
           folderId={createTarget(folders.selection)}
           onClose={() => setCreating(false)}
           onCreated={(page) => {
@@ -483,10 +525,13 @@ function ImportReportDialog({
 }
 
 function CreatePageDialog({
+  template,
   folderId,
   onClose,
   onCreated,
 }: {
+  /** A synced template: a name is enough, it has no address. */
+  template: boolean;
   folderId: string | null;
   onClose: () => void;
   onCreated: (page: LandingPage) => void;
@@ -499,11 +544,13 @@ function CreatePageDialog({
   const effectivePath = pathTouched ? normalizePath(path) : slugifyTitle(title);
   const create = useLandingMutation({
     mutationFn: () =>
-      api.pages.create({ title: title.trim(), path: effectivePath, folder_id: folderId }),
-    success: t('landing.list.created'),
+      template
+        ? api.templates.create({ title: title.trim(), folder_id: folderId })
+        : api.pages.create({ title: title.trim(), path: effectivePath, folder_id: folderId }),
+    success: t(template ? 'landing.templates.createdEmpty' : 'landing.list.created'),
     onSuccess: (page) => onCreated(page),
   });
-  const valid = title.trim() !== '' && effectivePath.length > 0;
+  const valid = title.trim() !== '' && (template || effectivePath.length > 0);
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (valid) create.mutate(undefined);
@@ -513,9 +560,12 @@ function CreatePageDialog({
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>{t('landing.list.new')}</DialogTitle>
+            <DialogTitle>{t(template ? 'landing.templates.new' : 'landing.list.new')}</DialogTitle>
           </DialogHeader>
-          <FormField label={t('landing.field.title')} hint={t('landing.list.titleHint')}>
+          <FormField
+            label={t(template ? 'landing.templates.name' : 'landing.field.title')}
+            hint={t(template ? 'landing.templates.hint' : 'landing.list.titleHint')}
+          >
             {(id) => (
               <Input
                 id={id}
@@ -526,20 +576,22 @@ function CreatePageDialog({
               />
             )}
           </FormField>
-          <FormField label={t('landing.field.path')} hint={t('landing.list.pathHint')}>
-            {(id) => (
-              <Input
-                id={id}
-                value={pathTouched ? path : effectivePath}
-                maxLength={300}
-                className="font-mono"
-                onChange={(e) => {
-                  setPathTouched(true);
-                  setPath(e.target.value);
-                }}
-              />
-            )}
-          </FormField>
+          {template ? null : (
+            <FormField label={t('landing.field.path')} hint={t('landing.list.pathHint')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  value={pathTouched ? path : effectivePath}
+                  maxLength={300}
+                  className="font-mono"
+                  onChange={(e) => {
+                    setPathTouched(true);
+                    setPath(e.target.value);
+                  }}
+                />
+              )}
+            </FormField>
+          )}
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               {t('common.cancel')}

@@ -1179,6 +1179,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         "422 validation_failed": [
           "crm.get_conversations_channels_channel_templates",
           "analytics.get_analytics_funnels_v2_id_links",
+          "publishing.get_page_templates_contents",
           "publishing.get_esign_templates_template_id_pages_page_image",
           "reports.get_custom_reports_id",
           "reports.get_dashboards_id",

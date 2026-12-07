@@ -13,7 +13,7 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { getTenant, type AppEnv } from '../../middleware';
 import { edgeOrigin } from '../../env';
-import { errorJson, pageMetadataWarnings, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, workspaceMediaBase, type Ctx } from './shared';
+import { errorJson, pageMetadataWarnings, pagesTag, pageIdParam, renderDraft, restrictPreviewAssets, withTemplates, workspaceMediaBase, type Ctx } from './shared';
 
 const staleDraftSchema = errorResponseSchema.extend({ draft_revision: z.number().int() });
 
@@ -140,8 +140,9 @@ export function registerDraftRoutes(router: OpenAPIHono<AppEnv>): void {
       const page = await callCrm(c, 'pages.get', { id: c.req.valid('param').id });
       const slug = getTenant(c).tenant.slug;
       const folderCode = await callCrm(c, 'pages.folders.effectiveCode', { id: page.folder_id });
+      const draft = await withTemplates(c, page.draft);
       return c.json(
-        { html: renderDraft(page, slug, edgeOrigin(c.env), folderCode, restrictPreviewAssets(c)) },
+        { html: renderDraft({ ...page, draft }, slug, edgeOrigin(c.env), folderCode, restrictPreviewAssets(c)) },
         200,
       );
     },

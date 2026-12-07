@@ -23,6 +23,8 @@ export interface PublishedPage {
   folder_code: FolderCode[];
   /** Library images of the page that have lighter versions; absent when they are not to be used. */
   media?: PageImages;
+  /** Synced templates the page shows (already inside `document`); absent from older cores. */
+  templates?: string[];
 }
 
 /**

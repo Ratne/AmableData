@@ -45,6 +45,8 @@ export function useBuilderDocument(options: {
   page: CanvasPageWithDraft;
   editable: boolean;
   onLocked: () => void;
+  /** Says no to an edit (and tells the user why): e.g. a template inside a template. */
+  refuse?: (op: CanvasOp) => boolean;
 }) {
   const { api, page, editable } = options;
   const [doc, setDoc] = useState<BuilderDocument>(() => parseDraft(page));
@@ -140,7 +142,7 @@ export function useBuilderDocument(options: {
 
   const applyLocal = useCallback(
     (op: CanvasOp) => {
-      if (!editable) return;
+      if (!editable || callbacks.current.refuse?.(op) === true) return;
       const prev = docRef.current;
       const inverse = invertCanvasOp(prev, op);
       const next = applyCanvasOp(prev, op);

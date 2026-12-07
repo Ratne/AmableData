@@ -1,5 +1,5 @@
-import type { MediaPart, MediaUpload } from '@amable/api-types';
-import { elementNodeSchema, type ElementNode, type PageDocument } from '@amable/builder';
+import type { MediaPart, MediaUpload, TemplateSync } from '@amable/api-types';
+import { elementNodeSchema, type ElementNode, type PageDocument, type TemplateContent } from '@amable/builder';
 import { stepUpFetch } from '../../../lib/step-up';
 import { parseClipEntries, parseClipEntry, type ClipEntry } from '../hooks/use-block-clipboard';
 import { TenantApiError, tenantRest } from '../../../lib/tenant-api';
@@ -30,6 +30,7 @@ import { downloadResponse } from '../../../lib/download';
 export interface ListPagesParams {
   readonly q?: string;
   readonly status?: PageStatus;
+  readonly kind?: 'page' | 'template' | 'all';
   readonly folder_id?: string;
   readonly include_subfolders?: 'true';
   readonly cursor?: string;
@@ -78,6 +79,8 @@ export function landingClient(slug: string) {
       list: (params: ListPagesParams = {}) =>
         get<CursorPage<LandingPage>>('/pages', { limit: 100, ...params }),
       get: (pageId: string) => get<LandingPageWithDraft>(page(pageId)),
+      /** Metadata only (no draft): cheap to poll. */
+      meta: (pageId: string) => get<LandingPage>(page(pageId), { draft: 'none' }),
       create: (input: CreatePageInput) => post<LandingPage>('/pages', input),
       update: (pageId: string, input: UpdatePageInput) => patch<LandingPageWithDraft>(page(pageId), input),
       remove: (pageId: string) => del<unknown>(page(pageId)),
@@ -115,6 +118,28 @@ export function landingClient(slug: string) {
       restoreVersion: (pageId: string, versionId: string) =>
         post<unknown>(`${page(pageId)}/versions/${id(versionId)}/restore`),
       preview: (pageId: string) => get<{ html: string }>(`${page(pageId)}/preview`),
+    },
+    templates: {
+      create: (input: { title: string; document?: PageDocument; folder_id?: string | null }) =>
+        post<LandingPage>('/pageTemplates', input),
+      /** Published body of each template (missing, archived or unpublished ones are absent). */
+      contents: async (ids: readonly string[]): Promise<Record<string, TemplateContent>> => {
+        const { data } = await get<{ data: Record<string, { name: string; body: unknown[] }> }>(
+          '/pageTemplates/contents',
+          { ids: ids.join(',') },
+        );
+        const out: Record<string, TemplateContent> = {};
+        for (const [key, value] of Object.entries(data)) {
+          const body = value.body.map((n) => elementNodeSchema.safeParse(n));
+          if (body.every((n) => n.success)) out[key] = { name: value.name, body: body.map((n) => n.data!) };
+        }
+        return out;
+      },
+      usage: (templateId: string) =>
+        get<{ data: Array<{ id: string; title: string; path: string; host: string | null; status: PageStatus; live: boolean }> }>(
+          `${page(templateId)}/usage`,
+        ),
+      updatePages: (templateId: string) => post<TemplateSync>(`${page(templateId)}/updatePages`),
     },
     savedSections: {
       list: async (): Promise<SavedSection[]> => {

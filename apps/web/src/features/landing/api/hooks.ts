@@ -22,6 +22,9 @@ export const landingKeys = {
   page: (slug: string, id: string) => ['landing', slug, 'page', id] as const,
   versions: (slug: string, id: string) => ['landing', slug, 'page', id, 'versions'] as const,
   savedSections: (slug: string) => ['landing', slug, 'savedSections'] as const,
+  templates: (slug: string) => ['landing', slug, 'templates'] as const,
+  templateContents: (slug: string, ids: string) => ['landing', slug, 'templates', 'contents', ids] as const,
+  templateUsage: (slug: string, id: string) => ['landing', slug, 'templates', 'usage', id] as const,
   clipboard: (slug: string) => ['landing', slug, 'clipboard'] as const,
   media: (slug: string) => ['landing', slug, 'media'] as const,
   lookup: (slug: string, what: string) => ['landing', slug, 'lookup', what] as const,
@@ -49,6 +52,38 @@ export function usePage(pageId: string) {
   return useQuery({
     queryKey: landingKeys.page(slug, pageId),
     queryFn: () => api.pages.get(pageId),
+  });
+}
+
+/** Published content of the templates a page uses (empty list: nothing asked). */
+export function useTemplateContents(ids: readonly string[]) {
+  const { slug, api } = useLanding();
+  const key = [...ids].sort().join(',');
+  return useQuery({
+    queryKey: landingKeys.templateContents(slug, key),
+    queryFn: () => api.templates.contents(key.split(',')),
+    enabled: key !== '',
+    staleTime: 30_000,
+  });
+}
+
+/** Templates of the workspace, for the picker of the synced template block. */
+export function useTemplates() {
+  const { slug, api } = useLanding();
+  return useQuery({
+    queryKey: landingKeys.templates(slug),
+    queryFn: async () => (await api.pages.list({ kind: 'template', limit: 100 })).data,
+    staleTime: 30_000,
+  });
+}
+
+/** Pages that use a template (draft or published). */
+export function useTemplateUsage(templateId: string | null) {
+  const { slug, api } = useLanding();
+  return useQuery({
+    queryKey: landingKeys.templateUsage(slug, templateId ?? ''),
+    queryFn: () => api.templates.usage(templateId ?? ''),
+    enabled: templateId !== null,
   });
 }
 
@@ -120,6 +155,7 @@ export function errorMessage(t: Translate, error: unknown): string {
   return apiErrorMessage(t, error, LANDING_ERRORS, (e) => {
     if (e.status === 409 && e.code === 'stale_draft') return t('landing.error.staleDraft');
     if (e.status === 409 && e.details[0]?.path === 'path') return t('landing.error.conflict');
+    if (e.status === 409 && e.details[0]?.path === 'id') return t('landing.templates.inUse');
     if (e.status === 423) return t('landing.error.locked');
     if (e.code === 'invalid_archive') return t('landing.transfer.invalidArchive');
     return null;

@@ -1,6 +1,8 @@
 import {
   wwwTwin,
   type CreatePageInput,
+  type CreateTemplateInput,
+  type TemplateSync,
   type GetPageQuery,
   type LandingPage,
   type ListPagesQuery,
@@ -13,7 +15,9 @@ import {
 import { sanitizeHtml } from '@amable/auth/security';
 import {
   emptyBuilderDocument,
+  expandTemplates,
   findNode,
+  findTemplateForbidden,
   isHtmlDocument,
   lintBuilderDocument,
   outlineDocument,
@@ -24,6 +28,8 @@ import {
   type BuilderWarning,
   type FolderCode,
   type PageDocument,
+  templateRefIds,
+  type TemplateContent,
 } from '@amable/builder';
 import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
@@ -44,6 +50,9 @@ import { pageReferenceWarnings } from './references';
  */
 const MAX_DOCUMENT_BYTES = 1_800_000;
 
+/** Distinct templates read for one page (one `IN (...)`, under the 100 bound parameters). */
+const MAX_TEMPLATE_IDS = 50;
+
 /**
  * Paths the edge serves itself on every host (other edge routes win over the
  * page catch-all), so pages cannot claim them.
@@ -52,6 +61,10 @@ export const RESERVED_PREFIXES = ['/_edge', '/f', '/b', '/p', '/m', '/e', '/s.js
 
 interface PageRow {
   id: string;
+  /** Added by tenant migration 37: a `template` is a block pages show by reference, never served alone. */
+  kind: 'page' | 'template';
+  /** Outcome of the last "Update pages" of a template (JSON `TemplateSync`). */
+  template_sync: string | null;
   title: string;
   path: string;
   host: string | null;
@@ -360,9 +373,19 @@ function draftKind(draft: string): 'canvas' | 'html' {
   return draft.startsWith('{"editorKind":"html"') ? 'html' : 'canvas';
 }
 
+const SYNC_STALE_MS = 3 * 60_000;
+
 function serializePage(row: PageRow): PageRecord {
+  const stored = row.kind === 'template' ? parseJson<TemplateSync | null>(row.template_sync ?? '', null) : null;
+  // The background update ends within a minute; one still running after that was stopped by the runtime.
+  const sync =
+    stored?.state === 'running' && Date.now() - Date.parse(stored.at) > SYNC_STALE_MS
+      ? { ...stored, state: 'failed' as const, error: 'The update stopped before finishing.' }
+      : stored;
   return {
     id: row.id,
+    kind: row.kind,
+    ...(sync === null ? {} : { template_sync: sync }),
     title: row.title,
     path: row.path,
     host: row.host,
@@ -405,6 +428,10 @@ function serializeVersion(row: Pick<VersionRow, 'id' | 'version' | 'note' | 'pub
 export function listPages(ctx: CrmContext, input: ListPagesQuery): { data: PageRecord[]; next_cursor: string | null } {
   const where: string[] = [input.status === 'deleted' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'];
   const params: SqlValue[] = [];
+  if (input.kind !== 'all') {
+    where.push('kind = ?');
+    params.push(input.kind ?? 'page');
+  }
   if (input.status === 'draft' || input.status === 'published') {
     where.push('status = ?');
     params.push(input.status);
@@ -538,6 +565,120 @@ export function createPage(
   return { ...getPage(ctx, { id }), ...report };
 }
 
+/** A template's own path: unique, never served (`resolvePage` reads pages only). */
+const templatePath = (id: string) => `/_template/${id.toLowerCase()}`;
+
+/** A template holds neither another template nor a popup (rendered page-wide by id). */
+function assertTemplateDocument(document: PageDocument, path = 'document'): void {
+  if (isHtmlDocument(document)) throw invalid(`${path}.editorKind`, 'A template is a canvas document.');
+  const forbidden = findTemplateForbidden(document.body);
+  if (forbidden !== null) {
+    throw invalid(
+      `${path}.body`,
+      forbidden.type === 'popup' ? 'A template cannot contain popups.' : 'A template cannot contain another template.',
+    );
+  }
+}
+
+/** Template from a block or empty; it is used by pages once published. */
+export function createTemplate(
+  ctx: CrmContext,
+  input: CreateTemplateInput & DraftAuthoring & { workspaceMediaBase?: string },
+): PageDetailRecord & SaveDiagnostics {
+  const { document, report } =
+    input.document !== undefined && input.workspaceMediaBase !== undefined
+      ? prepareDraft(input.document, input.workspaceMediaBase)
+      : { document: input.document === undefined ? emptyBuilderDocument() : parseDocument(input.document), report: {} };
+  assertTemplateDocument(document);
+  const folderId = pageFolders(ctx).assertTarget(input.folder_id);
+  const id = ctx.newId();
+  const now = ctx.now();
+  ctx.db.run(
+    `INSERT INTO page_pages (id, kind, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets, seo, settings)
+     VALUES (?, 'template', ?, ?, NULL, 'draft', ?, 1, ?, ?, ?, ?, ?, '{}', '{}')`,
+    id,
+    input.title.trim(),
+    templatePath(id),
+    JSON.stringify(document),
+    ctx.actor.id,
+    now,
+    now,
+    folderId,
+    input.restrictPreviewAssets === true ? 1 : 0,
+  );
+  return { ...getPage(ctx, { id }), ...report };
+}
+
+/** Text a reference to the template has in a stored document (`JSON.stringify` writes no spaces). */
+const templateNeedle = (id: string) => `"templateId":${JSON.stringify(id)}`;
+
+export interface TemplateUse {
+  id: string;
+  title: string;
+  path: string;
+  host: string | null;
+  status: 'draft' | 'published';
+  /** The published version shows the template (an update reaches it). */
+  live: boolean;
+}
+
+/**
+ * Pages (not in the trash) whose draft or published version uses the template.
+ * `instr`, not LIKE: SQLite of D1 and Durable Objects rejects LIKE patterns over 50 bytes.
+ */
+export function templateUsage(ctx: CrmContext, input: { id: string }): { data: TemplateUse[] } {
+  const needle = templateNeedle(input.id);
+  const rows = ctx.db.all<Omit<TemplateUse, 'live'> & { live: number }>(
+    `SELECT p.id, p.title, p.path, p.host, p.status,
+            (p.status = 'published' AND v.document IS NOT NULL AND instr(v.document, ?) > 0) AS live
+     FROM page_pages p LEFT JOIN page_versions v ON v.id = p.published_version_id
+     WHERE p.kind = 'page' AND p.deleted_at IS NULL
+       AND (instr(p.draft, ?) > 0 OR (v.document IS NOT NULL AND instr(v.document, ?) > 0))
+     ORDER BY p.title COLLATE NOCASE, p.id LIMIT 1000`,
+    needle,
+    needle,
+    needle,
+  );
+  return { data: rows.map((r) => ({ ...r, live: r.live === 1 })) };
+}
+
+/** Published content of the templates (missing, archived or never published ones are left out). */
+export function templateContents(
+  ctx: CrmContext,
+  input: { ids: readonly string[] },
+): Record<string, TemplateContent> {
+  const ids = [...new Set(input.ids)].slice(0, MAX_TEMPLATE_IDS);
+  if (ids.length === 0) return {};
+  const rows = ctx.db.all<{ id: string; title: string; document: string }>(
+    `SELECT p.id, p.title, v.document FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
+     WHERE p.kind = 'template' AND p.deleted_at IS NULL AND p.id IN (${ids.map(() => '?').join(', ')})`,
+    ...ids,
+  );
+  const out: Record<string, TemplateContent> = {};
+  for (const row of rows) {
+    const document = storedDocument(row.document);
+    if (!isHtmlDocument(document)) out[row.id] = { name: row.title, body: document.body };
+  }
+  return out;
+}
+
+/** A canvas document with its templates' published content inside the references. */
+export function withTemplates(ctx: CrmContext, document: PageDocument): PageDocument {
+  if (isHtmlDocument(document)) return document;
+  const ids = templateRefIds(document.body);
+  return ids.length === 0 ? document : expandTemplates(document, templateContents(ctx, { ids }));
+}
+
+/** Outcome of the pages update after a template was published. */
+export function setTemplateSync(ctx: CrmContext, input: { id: string; sync: TemplateSync }): { ok: true } {
+  ctx.db.run(
+    `UPDATE page_pages SET template_sync = ? WHERE id = ? AND kind = 'template'`,
+    JSON.stringify(input.sync),
+    input.id,
+  );
+  return { ok: true };
+}
+
 function mergeJson(current: string, patch: Record<string, unknown>): string {
   const merged: Record<string, unknown> = { ...parseJson<Record<string, unknown>>(current, {}) };
   for (const [key, value] of Object.entries(patch)) {
@@ -573,6 +714,9 @@ export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePag
   }
   if (sets.length > 0) sets.push('draft_revision = draft_revision + 1');
 
+  if (row.kind === 'template' && (data.path !== undefined || data.host !== undefined)) {
+    throw invalid(data.path === undefined ? 'host' : 'path', 'A template has no address: pages show it.');
+  }
   const path = data.path === undefined ? row.path : normalizePath(data.path);
   const host = data.host === undefined ? row.host : normalizeHost(data.host);
   if (path !== row.path || host !== row.host) {
@@ -592,9 +736,20 @@ export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePag
 /** Soft delete: a published page stops being served (and `page.unpublished` is emitted). */
 export function deletePage(ctx: CrmContext, input: { id: string }): { id: string; deleted: true } {
   const row = getPageRow(ctx, input.id);
+  if (row.kind === 'template') {
+    const { data } = templateUsage(ctx, { id: row.id });
+    if (data.length > 0) {
+      const names = data.slice(0, 5).map((p) => p.title).join(', ');
+      throw new CrmError(
+        'conflict',
+        `the template is used by ${data.length} page(s): ${names}${data.length > 5 ? ', …' : ''}. Remove it from those pages first.`,
+        [{ path: 'id', message: `used by ${data.length} page(s)` }],
+      );
+    }
+  }
   const now = ctx.now();
   ctx.db.run(`UPDATE page_pages SET deleted_at = ?, updated_at = ? WHERE id = ?`, now, now, row.id);
-  if (row.status === 'published') {
+  if (row.status === 'published' && row.kind === 'page') {
     emit(ctx, 'page.unpublished', { pageId: row.id, path: row.path, host: row.host });
   }
   return { id: row.id, deleted: true };
@@ -632,14 +787,21 @@ export function duplicatePage(
   input: { id: string; title?: string | undefined; path?: string | undefined } & DraftAuthoring,
 ): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
-  const path = input.path === undefined ? freePath(ctx, row.host, row.path) : normalizePath(input.path);
-  assertRouteFree(ctx, row.host, path, null);
   const id = ctx.newId();
+  const template = row.kind === 'template';
+  if (template && input.path !== undefined) throw invalid('path', 'A template has no address: pages show it.');
+  const path = template
+    ? templatePath(id)
+    : input.path === undefined
+      ? freePath(ctx, row.host, row.path)
+      : normalizePath(input.path);
+  if (!template) assertRouteFree(ctx, row.host, path, null);
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
-     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, kind, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
+     VALUES (?, ?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     id,
+    row.kind,
     (input.title ?? `${row.title} (copy)`).slice(0, 200),
     path,
     row.host,
@@ -744,6 +906,7 @@ export function saveDraft(
     input.workspaceMediaBase === undefined
       ? { document: parseDocument(input.document), report: {} }
       : prepareDraft(input.document, input.workspaceMediaBase);
+  if (row.kind === 'template') assertTemplateDocument(document);
   return {
     ok: true,
     draft_revision: writeDraft(ctx, row, document, input.restrictPreviewAssets),
@@ -779,6 +942,7 @@ export function applyDraftOps(
     input.workspaceMediaBase,
     'ops.' + (input.ops.length - 1),
   );
+  if (row.kind === 'template') assertTemplateDocument(document, 'ops.' + (input.ops.length - 1));
   return {
     ok: true as const,
     draft_revision: writeDraft(ctx, row, document, input.restrictPreviewAssets),
@@ -799,6 +963,7 @@ export function publishPage(
     return staleDraft(row.draft_revision);
   }
   const document = parseDocument(parseJson<unknown>(row.draft, {}), 'draft');
+  if (row.kind === 'template') assertTemplateDocument(document, 'draft');
   if (
     input.workspaceOnlyMediaBase !== undefined &&
     publicationNeedsOutbound(document, input.workspaceOnlyMediaBase, [
@@ -809,6 +974,17 @@ export function publishPage(
     throw new CrmError('forbidden', 'Publishing external browser resources or native Form, Booking, or Checkout widgets requires outbound.');
   }
   const warnings = pageReferenceWarnings(ctx, document);
+  if (row.kind === 'page' && !isHtmlDocument(document)) {
+    const ids = templateRefIds(document.body);
+    const found = templateContents(ctx, { ids });
+    for (const id of ids.filter((id) => !Object.hasOwn(found, id))) {
+      warnings.push({
+        path: 'draft.body',
+        message: `The synced template ${id} is missing, archived or not published: its block is empty on the live page.`,
+        hint: 'Publish the template, or pick another one in the block.',
+      });
+    }
+  }
   const last = ctx.db.all<{ v: number | null }>(
     `SELECT MAX(version) AS v FROM page_versions WHERE page_id = ?`,
     row.id,
@@ -838,7 +1014,10 @@ export function publishPage(
     now,
     row.id,
   );
-  emit(ctx, 'page.published', { pageId: row.id, versionId: id, version, path: row.path, host: row.host });
+  // A template is not a page of the site: its pages are refreshed by the publish route.
+  if (row.kind === 'page') {
+    emit(ctx, 'page.published', { pageId: row.id, versionId: id, version, path: row.path, host: row.host });
+  }
   return {
     page: serializePage(getPageRow(ctx, row.id)),
     version: serializeVersion({ id, version, note, published_at: now, published_by: ctx.actor.id }),
@@ -848,6 +1027,7 @@ export function publishPage(
 
 export function unpublishPage(ctx: CrmContext, input: { id: string }): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
+  if (row.kind === 'template') throw invalid('id', 'A template stays published while pages use it: remove it from the pages or archive it.');
   if (row.status === 'published') {
     ctx.db.run(`UPDATE page_pages SET status = 'draft', updated_at = ? WHERE id = ?`, ctx.now(), row.id);
     emit(ctx, 'page.unpublished', { pageId: row.id, path: row.path, host: row.host });
@@ -895,10 +1075,13 @@ export function restoreVersion(
 export interface ResolvedPage {
   page: { id: string; title: string; path: string; host: string | null; updated_at: number };
   version: { id: string; version: number; published_at: number };
+  /** With the published content of its templates inside the references. */
   document: PageDocument;
   seo: StoredSeo;
   settings: StoredSettings;
   folder_code: FolderCode[];
+  /** Templates the page uses: the copies are tagged with them, so "Update pages" finds them. */
+  templates: string[];
 }
 
 /**
@@ -918,7 +1101,7 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
     `SELECT p.*, v.id AS v_id, v.version AS v_version, v.document AS v_document, v.title AS v_title,
             v.seo AS v_seo, v.settings AS v_settings, v.published_at AS v_published_at
      FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
-     WHERE p.path = ? AND p.status = 'published' AND p.deleted_at IS NULL
+     WHERE p.path = ? AND p.status = 'published' AND p.deleted_at IS NULL AND p.kind = 'page'
        AND (${host === null ? '1 = 1' : 'p.host IN (?, ?)'})
      ORDER BY ${host === null ? 'CASE WHEN p.host IS NULL THEN 0 ELSE 1 END' : 'CASE WHEN p.host = ? THEN 0 ELSE 1 END'}
      LIMIT 1`,
@@ -926,10 +1109,12 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
   );
   const row = rows[0];
   if (row === undefined) return null;
+  const document = storedDocument(row.v_document);
   return {
     page: { id: row.id, title: row.v_title, path: row.path, host: row.host, updated_at: row.updated_at },
     version: { id: row.v_id, version: row.v_version, published_at: row.v_published_at },
-    document: storedDocument(row.v_document),
+    document: withTemplates(ctx, document),
+    templates: isHtmlDocument(document) ? [] : templateRefIds(document.body),
     seo: readSeo(row.v_seo),
     settings: readSettings(row.v_settings),
     folder_code: effectiveFolderCode(ctx, row.folder_id),
@@ -944,7 +1129,7 @@ export function sitemapPages(
   const host = normalizeHost(input.host);
   const rows = ctx.db.all<{ host: string | null; path: string; published_at: number; seo: string }>(
     `SELECT p.host, p.path, p.published_at, v.seo FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
-     WHERE p.status = 'published' AND p.deleted_at IS NULL AND COALESCE(p.host, '') IN (?, ?)
+     WHERE p.status = 'published' AND p.deleted_at IS NULL AND p.kind = 'page' AND COALESCE(p.host, '') IN (?, ?)
      ORDER BY p.path LIMIT 5000`,
     ...sharedHosts(host),
   );
