@@ -12,6 +12,7 @@ const EXTENSION: Record<MediaContentType | MediaVideoType, string> = {
   'image/gif': 'gif',
   'image/webp': 'webp',
   'image/avif': 'avif',
+  'image/svg+xml': 'svg',
   'video/mp4': 'mp4',
   'video/webm': 'webm',
 };
@@ -21,8 +22,8 @@ const ascii = (bytes: Uint8Array, from: number, to: number): string =>
 
 /**
  * Real type of an uploaded image from its magic bytes (the declared
- * Content-Type and file name are never trusted). SVG is refused: it can carry
- * script and the public media URLs are same-origin with the pages.
+ * Content-Type and file name are never trusted). SVG is not detected here: it
+ * can carry script, so it is accepted only rebuilt by `sanitizeSvg`.
  */
 export function sniffImageType(bytes: Uint8Array): MediaContentType | null {
   if (
@@ -150,7 +151,7 @@ export function resolveFileType(head: Uint8Array, extension: string): string {
 }
 
 const inline = (type: string): boolean =>
-  /^(?:image\/(?:png|jpeg|gif|webp|avif)|video\/(?:mp4|webm)|audio\/|application\/pdf$|text\/plain\b)/.test(
+  /^(?:image\/(?:png|jpeg|gif|webp|avif|svg\+xml)|video\/(?:mp4|webm)|audio\/|application\/pdf$|text\/plain\b)/.test(
     type,
   );
 
@@ -170,9 +171,15 @@ export function fileHeaders(type: string, filename: string): Record<string, stri
     'x-content-type-options': 'nosniff',
     'content-disposition': `${inline(type) ? 'inline' : 'attachment'}; filename="${name}"${name === filename ? '' : `; filename*=UTF-8''${encoded}`}`,
     // Browsers do not open PDFs, videos and audio from a direct link under this CSP; they cannot carry script.
+    // An SVG opened on its own draws with its styles and inline images, and runs nothing.
     ...(/^(?:video|audio)\/|^application\/pdf$/.test(type)
       ? {}
-      : { 'content-security-policy': "default-src 'none'; sandbox" }),
+      : {
+          'content-security-policy':
+            type === 'image/svg+xml'
+              ? "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox"
+              : "default-src 'none'; sandbox",
+        }),
   };
 }
 

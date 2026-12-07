@@ -871,7 +871,18 @@ describe('pages REST v2', () => {
     const svg = await raw(clients.owner, 'PUT', `${BASE}/media?filename=x.png`, '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>', {
       'content-type': 'image/png',
     });
-    expect(svg.status).toBe(415);
+    // An SVG is kept without its script, and opened on its own it runs nothing.
+    expect(svg.status).toBe(201);
+    const drawing = (await svg.json()) as { content_type: string; url: string; preview_url: string; size: number };
+    expect(drawing).toMatchObject({ content_type: 'image/svg+xml' });
+    expect(drawing.url).toMatch(/\.svg$/);
+    const served = await raw(clients.viewer, 'GET', drawing.preview_url);
+    expect(served.headers.get('content-type')).toBe('image/svg+xml');
+    expect(served.headers.get('content-disposition')).toBe('inline; filename="x.png"');
+    expect(served.headers.get('content-security-policy')).toMatch(/^default-src 'none'/);
+    expect(await served.text()).toBe('<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"></svg>');
+    const fake = await raw(clients.owner, 'PUT', `${BASE}/media?filename=x.svg`, '<html><svg/></html>', { 'content-type': 'image/svg+xml' });
+    expect(fake.status).toBe(415);
     const html = await raw(clients.owner, 'PUT', `${BASE}/media?filename=x.gif`, '<html>GIF89a</html>', { 'content-type': 'image/gif' });
     expect(html.status).toBe(415);
     const big = new Uint8Array(10 * 1024 * 1024 + 1);

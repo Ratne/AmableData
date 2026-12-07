@@ -1028,7 +1028,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.put_media': {
     class: 'write',
     reason:
-      'Upload an image (raw body, max 10 MB; PNG, JPEG, GIF, WebP, AVIF) or a video (max 50 MB; MP4, WebM, streamed to storage, Content-Length required); the type is detected from the content.',
+      'Upload an image (raw body, max 10 MB; PNG, JPEG, GIF, WebP, AVIF, SVG without scripts or outside references) or a video (max 50 MB; MP4, WebM, streamed to storage, Content-Length required); the type is detected from the content.',
   },
   'publishing.post_media_import': {
     class: 'outbound',

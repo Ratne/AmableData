@@ -4,7 +4,8 @@ import { ulid } from 'ulid';
 import { callCrm, crmRoute, json } from '../../crm/api/core';
 import { audit, getTenant, type AppEnv } from '../../middleware';
 import type { MediaRow } from '../library';
-import { cleanFilename, mediaExtension, sniffImageType } from '../media';
+import { cleanFilename, mediaExtension, sniffImageType, type MediaContentType } from '../media';
+import { cleanSvgType } from '../svg';
 import {
   collectMediaFiles,
   countRelinkEmbeds,
@@ -117,7 +118,8 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
         for (const entry of manifest.media) {
           if (files.has(entry.file)) continue;
           const bytes = readArchiveEntry(archive, `media/${entry.file}`, MEDIA_MAX_BYTES);
-          const type = bytes === null ? null : sniffImageType(bytes);
+          const type: MediaContentType | null =
+            bytes === null ? null : (sniffImageType(bytes) ?? cleanSvgType(bytes));
           if (bytes === null || type === null || (await sha256Hex(bytes)) !== entry.sha256) {
             missing.push(entry.filename);
             continue;

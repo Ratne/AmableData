@@ -98,6 +98,16 @@ beforeAll(async () => {
     sha256: 'deadbeef',
   });
   await files.put('tenants/acme/media/01HXMEDIA00000000000000000.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47]));
+  db.op('pages.createMedia', {
+    id: '01HXSVG0000000000000000000',
+    r2_key: 'tenants/acme/media/01HXSVG0000000000000000000.svg',
+    file: '01HXSVG0000000000000000000.svg',
+    filename: 'logo.svg',
+    content_type: 'image/svg+xml',
+    size: 11,
+    sha256: 'feedface',
+  });
+  await files.put('tenants/acme/media/01HXSVG0000000000000000000.svg', new TextEncoder().encode('<svg></svg>'));
 
   edgeEnv = {
     EDGE_GATEWAY_SECRET: SECRET,
@@ -233,6 +243,10 @@ describe('publish → edge SSR', () => {
     expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     expect(res.headers.get('cache-control')).toContain('immutable');
     expect(new Uint8Array(await res.arrayBuffer())[1]).toBe(0x50);
+    const svg = await edge('https://shop.example/m/acme/01HXSVG0000000000000000000.svg');
+    expect(svg.headers.get('content-type')).toBe('image/svg+xml');
+    expect(svg.headers.get('content-disposition')).toBe('inline; filename="logo.svg"');
+    expect(svg.headers.get('content-security-policy')).toBe("default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox");
     expect((await edge('https://shop.example/m/acme/01HXMISSING000000000000000.png')).status).toBe(404);
     expect((await edge('https://shop.example/m/acme/..%2Fsecret')).status).toBe(404);
   });

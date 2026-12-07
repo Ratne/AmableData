@@ -143,7 +143,7 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.media.empty': 'Todavía no hay archivos. Sube una imagen para empezar.',
   'landing.media.delete': 'Eliminar archivo',
   'landing.media.deleted': 'Archivo eliminado',
-  'landing.media.onlyImages': 'Solo se pueden subir imágenes PNG, JPEG, GIF, WebP o AVIF.',
+  'landing.media.onlyImages': 'Solo se pueden subir imágenes PNG, JPEG, GIF, WebP, AVIF o SVG.',
   'landing.media.tooLarge': 'Las imágenes pueden pesar hasta 10 MB.',
   'landing.media.onlyVideos': 'Aquí solo se pueden subir videos MP4 o WebM.',
   'landing.media.videoTooLarge': 'Los videos pueden pesar hasta 50 MB.',

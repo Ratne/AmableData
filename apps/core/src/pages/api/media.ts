@@ -27,6 +27,7 @@ import {
   type MediaContentType,
   type MediaVideoType,
 } from '../media';
+import { looksLikeSvg, sanitizeSvg, SvgError } from '../svg';
 import { mediaTag, pageIdParam, serializeMedia, errorJson } from './shared';
 
 /**
@@ -139,7 +140,7 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/media',
       tags: mediaTag,
       summary:
-        'Upload an image (raw body, max 10 MB; PNG, JPEG, GIF, WebP, AVIF) or a video (max 50 MB; MP4, WebM, streamed to storage, Content-Length required); the type is detected from the content',
+        'Upload an image (raw body, max 10 MB; PNG, JPEG, GIF, WebP, AVIF, SVG without scripts or outside references) or a video (max 50 MB; MP4, WebM, streamed to storage, Content-Length required); the type is detected from the content',
       request: {
         query: uploadMediaQuerySchema,
         body: {
@@ -177,19 +178,28 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
       const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
       if (bytes.byteLength > MEDIA_MAX_BYTES)
         return c.json({ error: 'payload_too_large', message: 'max 10 MB' }, 413);
-      const type = sniffImageType(bytes);
+      let type = sniffImageType(bytes);
+      let stored = bytes;
+      if (type === null && looksLikeSvg(bytes)) {
+        try {
+          stored = sanitizeSvg(bytes);
+          type = 'image/svg+xml';
+        } catch (error) {
+          if (!(error instanceof SvgError)) throw error;
+        }
+      }
       if (type === null) {
         return c.json(
           {
             error: 'unsupported_media_type',
-            message: 'only PNG, JPEG, GIF, WebP and AVIF images, MP4 and WebM videos',
+            message: 'only PNG, JPEG, GIF, WebP, AVIF and SVG images, MP4 and WebM videos',
           },
           415,
         );
       }
-      const row = await storeImage(c, bytes, {
+      const row = await storeImage(c, stored, {
         type,
-        sha256: await sha256Hex(bytes),
+        sha256: await sha256Hex(stored),
         filename: c.req.valid('query').filename,
       });
       return c.json(serializeMedia(c, row), 201);

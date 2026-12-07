@@ -85,7 +85,10 @@ export function MediaLibraryDialog({
     queryKey: [...landingKeys.media(slug), { type: kind, q }],
     queryFn: ({ pageParam }) => api.media.list({ type: kind, ...(q === '' ? {} : { q }), cursor: pageParam }),
   });
-  const items = media.data?.pages.flatMap((p) => p.data) ?? [];
+  // Mail clients do not show SVG: an email picks among the other images.
+  const items = (media.data?.pages.flatMap((p) => p.data) ?? []).filter(
+    (file) => !forEmail || file.content_type !== 'image/svg+xml',
+  );
   const writable = can('pages:write');
 
   const remove = async (file: MediaFile) => {

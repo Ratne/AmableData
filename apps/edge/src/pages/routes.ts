@@ -24,7 +24,7 @@ const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/i;
 const FILE_RE = /^[A-Za-z0-9]{10,40}\.[a-z0-9]{2,5}$/;
 const LIGHTER_RE = new RegExp(`\\.(?:${LIGHTER_IMAGE})$`);
 const WIDTHS: readonly string[] = [...IMAGE_WIDTHS.map(String), 'full'];
-const IMAGE_RE = /\.(?:png|jpe?g|gif|webp|avif)$/;
+const IMAGE_RE = /\.(?:png|jpe?g|gif|webp|avif|svg)$/;
 const BROWSER_CACHE = 'public, max-age=60';
 
 async function servePage(c: Ctx): Promise<Response> {

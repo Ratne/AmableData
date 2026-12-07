@@ -133,7 +133,7 @@ export const landingEn = {
   'landing.media.empty': 'No media yet. Upload an image to get started.',
   'landing.media.delete': 'Delete file',
   'landing.media.deleted': 'File deleted',
-  'landing.media.onlyImages': 'Only PNG, JPEG, GIF, WebP or AVIF images can be uploaded.',
+  'landing.media.onlyImages': 'Only PNG, JPEG, GIF, WebP, AVIF or SVG images can be uploaded.',
   'landing.media.tooLarge': 'Images can be up to 10 MB.',
   'landing.media.onlyVideos': 'Only MP4 or WebM videos can be uploaded here.',
   'landing.media.videoTooLarge': 'Videos can be up to 50 MB.',
