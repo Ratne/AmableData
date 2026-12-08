@@ -59,6 +59,7 @@ import {
   priceCart,
   recurringOf,
   resolveCatalog,
+  withoutTaxes,
   type Cart,
   type PricedCart,
 } from './pricing';
@@ -275,6 +276,11 @@ export function cartOf(
   return { d, catalog, cart: buildCart(d, catalog, selection, locale) };
 }
 
+/** Card payments of a Managed Payments account: Stripe is the seller and charges the taxes. */
+function paidWithManagedPayments(ctx: CrmContext, method: 'card' | 'bank_transfer'): boolean {
+  return method === 'card' && readStripeAccount(ctx)?.managed === true;
+}
+
 export function checkoutQuote(
   ctx: CrmContext,
   input: {
@@ -282,6 +288,7 @@ export function checkoutQuote(
     selection: SelectionInput;
     promoCode: string;
     locale: string | null;
+    paymentMethod?: 'card' | 'bank_transfer';
   },
 ): Quote {
   const row = activeCheckoutRow(ctx, input.checkoutId);
@@ -289,8 +296,12 @@ export function checkoutQuote(
   const d = storedCheckoutDefinition(row);
   const locale = localeOf(d, input.locale);
   const { catalog, cart } = cartOf(ctx, row, selection, locale);
+  // No card on this checkout: bank transfer whatever the (older) widget sends.
+  const method = d.payments.card ? (input.paymentMethod ?? 'card') : 'bank_transfer';
   return priceCart(ctx, {
-    cart,
+    cart: paidWithManagedPayments(ctx, method)
+      ? { ...cart, lines: withoutTaxes(cart.lines) }
+      : cart,
     currency: catalog.currency,
     contactId: '',
     promoCode: d.settings.promo_codes ? input.promoCode : '',
@@ -473,7 +484,7 @@ export function prepareCheckoutSession(
   const stripe = readStripeAccount(ctx);
   if (chosen === 'card' && stripe === null)
     throw new CrmError('conflict', 'payments are not configured');
-  const managed = chosen === 'card' && stripe?.managed === true;
+  const managed = paidWithManagedPayments(ctx, chosen);
   const locale = localeOf(d, payload.meta.locale);
   const now = ctx.now();
 
@@ -525,7 +536,9 @@ export function prepareCheckoutSession(
   if (!checked.ok || issues.length > 0) throw invalidMany(issues);
 
   const tracking = trackingFrom(payload.tracking);
-  const { catalog, cart } = cartOf(ctx, row, payload.selection, locale);
+  const built = cartOf(ctx, row, payload.selection, locale);
+  const catalog = built.catalog;
+  const cart = managed ? { ...built.cart, lines: withoutTaxes(built.cart.lines) } : built.cart;
   const recurring = cart.plan !== null && cart.plan.plan !== null;
   if (recurring && chosen === 'bank_transfer') {
     throw invalidMany([

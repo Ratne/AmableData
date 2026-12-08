@@ -26,9 +26,17 @@ export type CheckoutGatewayOps = {
     input: { checkoutId: string };
     output: { config: PublicCheckoutConfig; tenantName: string };
   };
-  /** Prices of a selection (taxes, promo code, recurring terms). */
+  /**
+   * Prices of a selection (taxes, promo code, recurring terms). Card payments
+   * of a Managed Payments account leave the CRM taxes out (Stripe adds its own).
+   */
   'checkout.quote': {
-    input: { checkoutId: string; selection: SelectionInput; promoCode: string };
+    input: {
+      checkoutId: string;
+      selection: SelectionInput;
+      promoCode: string;
+      paymentMethod?: 'card' | 'bank_transfer';
+    };
     output: Quote;
   };
   /** Validates the buyer, upserts the contact, drafts the order and opens the Stripe intent. */

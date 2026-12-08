@@ -9,7 +9,7 @@ import { startCheckoutSubscription } from '../commerce/subscriptions';
 import { getCheckoutRow, storedCheckoutDefinition } from './checkouts';
 import type { CheckoutLine } from '../commerce/stripe/client';
 import { scheduleSummary } from './bank-transfer';
-import { entryLines, recurringOf, resolveOffer, type ResolvedEntry } from './pricing';
+import { entryLines, recurringOf, resolveOffer, withoutTaxes, type ResolvedEntry } from './pricing';
 import {
   checkoutLinesOf,
   nextOfferKey,
@@ -149,7 +149,13 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
   if (session.offer_attempts >= MAX_OFFER_ATTEMPTS) {
     throw new CrmError('conflict', 'too many attempts on this offer');
   }
-  const lines = entryLines(entry, entry.quantity, localeOf(session), 'item');
+  const charged = entryLines(entry, entry.quantity, localeOf(session), 'item');
+  // Paid by card with Managed Payments like the purchase: Stripe adds its own taxes.
+  // A bank transfer (even after going to Stripe Checkout first) keeps the CRM taxes.
+  const lines =
+    session.payment_method === 'card' && session.intent_kind === 'checkout'
+      ? withoutTaxes(charged)
+      : charged;
   let orderId: string | null = null;
   let amount = 0;
   let number = '';

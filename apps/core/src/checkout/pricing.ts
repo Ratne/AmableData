@@ -243,6 +243,11 @@ export function buildCart(
   return { lines, plan, planQuantity };
 }
 
+/** Paid with Stripe Managed Payments: Stripe adds its own taxes, the CRM rates stay out. */
+export function withoutTaxes(lines: readonly CartLine[]): CartLine[] {
+  return lines.map((l) => ({ ...l, taxRateBps: 0 }));
+}
+
 export interface AppliedAutoDiscount {
   id: string;
   label: string;

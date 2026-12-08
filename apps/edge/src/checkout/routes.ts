@@ -355,6 +355,7 @@ checkoutEdgeRoutes.post('/c/:slug/:checkoutId/quote', async (c) => {
         checkoutId: ref.checkoutId,
         selection: (body.value['selection'] ?? {}) as SelectionInput,
         promoCode: text(body.value['promo_code'], 64),
+        paymentMethod: body.value['payment_method'] === 'bank_transfer' ? 'bank_transfer' : 'card',
       },
     );
     return okJson(value);

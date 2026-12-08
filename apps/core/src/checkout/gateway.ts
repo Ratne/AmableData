@@ -44,6 +44,7 @@ const quoteSchema = z.strictObject({
   checkoutId: id,
   selection: selectionSchema,
   promoCode: z.string().max(64).default(''),
+  paymentMethod: z.enum(['card', 'bank_transfer']).default('card'),
 });
 const sessionSchema = z.strictObject({ checkoutId: id, payload: z.unknown() });
 const tokenSchema = z.strictObject({ token });
@@ -187,12 +188,13 @@ async function hosted(ctx: GatewayContext, input: unknown): Promise<Output<'chec
 }
 
 async function quote(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.quote'>> {
-  const { checkoutId, selection, promoCode } = parse(quoteSchema, input);
+  const { checkoutId, selection, promoCode, paymentMethod } = parse(quoteSchema, input);
   await limit(ctx, QUOTE_RATE);
   return ctx.crm('checkout.quote', {
     checkoutId,
     selection,
     promoCode,
+    paymentMethod,
     locale: ctx.client.acceptLanguage?.split(',')[0]?.trim() ?? null,
   });
 }

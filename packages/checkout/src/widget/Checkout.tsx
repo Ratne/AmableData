@@ -313,11 +313,11 @@ export function Checkout({
     }
     const timer = window.setTimeout(() => {
       void api
-        .quote(config.id, selection, promoCode)
+        .quote(config.id, selection, promoCode, method)
         .then((result) => setQuote(result.ok ? result.value : local));
     }, 200);
     return () => window.clearTimeout(timer);
-  }, [selectionKey, promoCode]);
+  }, [selectionKey, promoCode, method]);
 
   // Abandoned cart: the email (with name, phone and cart) is saved once typed, before paying.
   const appliedPromo = quote.promo?.applied === true ? quote.promo.code : '';

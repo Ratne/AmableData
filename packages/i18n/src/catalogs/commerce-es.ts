@@ -374,13 +374,13 @@ export const commerceEs: Readonly<Record<CommerceMessageKey, string>> = {
   'commerce.stripe.disconnected': 'Stripe desconectado',
   'commerce.managed.toggle': 'Stripe Managed Payments',
   'commerce.managed.intro':
-    'Con Managed Payments, Stripe pasa a ser el vendedor legal (merchant of record): calcula, cobra y paga los impuestos sobre las ventas (IVA, GST…) de cada pago de los checkouts, y los clientes pagan en la página de Stripe Checkout.',
+    'Con Managed Payments, Stripe pasa a ser el vendedor legal (merchant of record): calcula, cobra y paga los impuestos sobre las ventas (IVA, GST…) de cada pago con tarjeta de los checkouts, y los clientes pagan en la página de Stripe Checkout.',
   'commerce.managed.connectFirst':
     'Primero guarda las claves de Stripe más arriba; después podrás activar Managed Payments.',
   'commerce.managed.enableInStripe':
     'Managed Payments también debe estar activado en tu Dashboard de Stripe; si no, Stripe rechaza los pagos.',
   'commerce.managed.taxes':
-    'Stripe añade y gestiona los impuestos: las tasas del CRM no se cobran en los pagos de los checkouts. En su lugar, configura los códigos de impuesto de los productos.',
+    'Stripe añade y gestiona los impuestos de los pagos con tarjeta: las tasas del CRM no se cobran en ellos. En su lugar, configura los códigos de impuesto de los productos. Las transferencias bancarias mantienen las tasas del CRM.',
   'commerce.managed.upsells':
     'Las ofertas poscompra siguen funcionando, pero cada oferta aceptada vuelve a abrir Stripe Checkout (sin cobro con un clic en la tarjeta guardada).',
   'commerce.managed.noSubscriptions':

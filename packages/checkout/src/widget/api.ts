@@ -69,8 +69,17 @@ export class CheckoutApi {
     return call(this.checkoutUrl(id, 'config'));
   }
 
-  quote(id: string, selection: SelectionInput, promoCode: string): Promise<ApiResult<Quote>> {
-    return call(this.checkoutUrl(id, 'quote'), { selection, promo_code: promoCode });
+  quote(
+    id: string,
+    selection: SelectionInput,
+    promoCode: string,
+    paymentMethod: 'card' | 'bank_transfer',
+  ): Promise<ApiResult<Quote>> {
+    return call(this.checkoutUrl(id, 'quote'), {
+      selection,
+      promo_code: promoCode,
+      payment_method: paymentMethod,
+    });
   }
 
   session(id: string, payload: SessionPayloadInput): Promise<ApiResult<SessionResult>> {

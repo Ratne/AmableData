@@ -45,6 +45,43 @@ describe('edge checkout routes', () => {
     expect(hook.status).toBe(503);
   });
 
+  it('passes the payment method to the quote (Managed Payments taxes depend on it)', async () => {
+    const inputs: unknown[] = [];
+    const withCore = {
+      ENVIRONMENT: 'dev',
+      CORE: {
+        fetch: async (_url: RequestInfo | URL, init?: RequestInit) => {
+          inputs.push((JSON.parse(String(init?.body)) as { input: unknown }).input);
+          return new Response(
+            JSON.stringify({
+              ok: true,
+              tenant: { id: 't_1', slug: 'acme', name: 'Acme' },
+              value: {},
+            }),
+          );
+        },
+      } as unknown as Fetcher,
+    } as unknown as Env;
+    const quote = (body: unknown) =>
+      checkoutEdgeRoutes.request(
+        '/c/acme/co_1/quote',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        },
+        withCore,
+      );
+    expect((await quote({ selection: {}, payment_method: 'bank_transfer' })).status).toBe(200);
+    expect((await quote({ selection: {}, payment_method: 'cash' })).status).toBe(200);
+    expect((await quote({ selection: {} })).status).toBe(200);
+    expect(inputs.map((i) => (i as { paymentMethod: string }).paymentMethod)).toEqual([
+      'bank_transfer',
+      'card',
+      'card',
+    ]);
+  });
+
   it('serves the hosted pages with the Stripe CSP and noindex', async () => {
     const offer = await checkoutEdgeRoutes.request(`/c/acme/offer?amb_cs=${TOKEN}`, {}, env);
     expect(offer.status).toBe(200);

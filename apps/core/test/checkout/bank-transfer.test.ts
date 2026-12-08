@@ -427,6 +427,8 @@ describe('Stripe Managed Payments checkout', () => {
     );
     expect(created?.body.get('customer_email')).toBe('buyer@example.com');
     expect(created?.body.has('automatic_tax[enabled]')).toBe(false);
+    // The course's 22% CRM rate stays out: Stripe adds its own taxes.
+    expect(created?.body.get('line_items[0][price_data][unit_amount]')).toBe('19900');
     expect(new URL(created?.body.get('success_url') ?? '').searchParams.get('amb_cs')).toBe(
       session.session_token,
     );
@@ -472,6 +474,7 @@ describe('Stripe Managed Payments checkout', () => {
       (r) => r.method === 'POST' && r.path === '/v1/checkout/sessions',
     )[1];
     expect(upsell?.body.get('metadata[amable_kind]')).toBe('offer');
+    expect(upsell?.body.get('line_items[0][price_data][unit_amount]')).toBe('1250');
     expect(new URL(upsell?.body.get('success_url') ?? '').searchParams.get('amb_offer')).toBe('up');
 
     // Back from Stripe before paying: sent to the same page again.
@@ -492,6 +495,115 @@ describe('Stripe Managed Payments checkout', () => {
     const orders = w.t.op('orders.list', { limit: 10 }).data;
     expect(orders).toHaveLength(2);
     expect(orders.every((o) => o.status === 'paid')).toBe(true);
+  });
+
+  it('keeps the CRM taxes on the offers of a bank transfer chosen after going to Stripe Checkout', async () => {
+    const w = commerceWorld();
+    w.t.clock.now = Date.now();
+    const { call } = gateway(w, { stripe: 'managed' });
+    const accountId = bankAccount(w);
+    const c = w.t.op('checkouts.create', {
+      name: 'Launch',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+        offers: [{ key: 'up', ref_id: w.mug, title: 'Mug' }],
+        settings: { first_offer: 'up' },
+        payments: { card: true, bank_transfer: { enabled: true, account_id: accountId } },
+      },
+    });
+    const card = (await call('checkout.session', {
+      checkoutId: c.id,
+      payload: { buyer: BUYER, return_url: PAGE },
+    })) as { session_token: string; intent: { kind: string } };
+    expect(card.intent.kind).toBe('redirect');
+    // Back from Stripe Checkout without paying: the same purchase, now by bank transfer.
+    const bank = (await call('checkout.session', {
+      checkoutId: c.id,
+      payload: { buyer: BUYER, payment_method: 'bank_transfer', session_token: card.session_token },
+    })) as { session_token: string; intent: { kind: string } };
+    expect(bank).toMatchObject({
+      session_token: card.session_token,
+      intent: { kind: 'bank_transfer' },
+    });
+    expect(await call('checkout.complete', { token: bank.session_token })).toMatchObject({
+      status: 'pending',
+      next: { kind: 'offer' },
+    });
+    expect(
+      await call('checkout.offerAccept', { token: bank.session_token, offerKey: 'up' }),
+    ).toMatchObject({ status: 'paid' });
+    const totals = w.t
+      .op('orders.list', { limit: 10 })
+      .data.map((o) => o.total_minor)
+      .sort((a, b) => a - b);
+    // The workspace sells it: the mug keeps its 10% CRM rate (1250 + 125).
+    expect(totals).toEqual([1_375, 24_278]);
+  });
+
+  it('leaves the CRM taxes out of card payments only: Stripe adds its own, bank transfers keep them', async () => {
+    const w = commerceWorld();
+    w.t.clock.now = Date.now();
+    const { stripe, call } = gateway(w, { stripe: 'managed' });
+    const accountId = bankAccount(w);
+    const c = w.t.op('checkouts.create', {
+      name: 'Launch',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+        payments: { card: true, bank_transfer: { enabled: true, account_id: accountId } },
+      },
+    });
+    const quote = (paymentMethod?: string) =>
+      call('checkout.quote', {
+        checkoutId: c.id,
+        selection: { items: ['i1'] },
+        ...(paymentMethod === undefined ? {} : { paymentMethod }),
+      });
+    expect(await quote()).toMatchObject({ tax_minor: 0, total_minor: 19_900 });
+    expect(await quote('card')).toMatchObject({ tax_minor: 0, total_minor: 19_900 });
+    expect(await quote('bank_transfer')).toMatchObject({ tax_minor: 4_378, total_minor: 24_278 });
+
+    await call('checkout.session', {
+      checkoutId: c.id,
+      payload: { buyer: BUYER, return_url: PAGE },
+    });
+    const created = stripe.requests.find(
+      (r) => r.method === 'POST' && r.path === '/v1/checkout/sessions',
+    );
+    expect(created?.body.get('line_items[0][price_data][unit_amount]')).toBe('19900');
+    // The workspace sells bank transfer purchases itself: its tax rates apply.
+    await call('checkout.session', {
+      checkoutId: c.id,
+      payload: {
+        buyer: { ...BUYER, email: 'other@example.com' },
+        payment_method: 'bank_transfer',
+      },
+    });
+    const totals = w.t
+      .op('orders.list', { limit: 10 })
+      .data.map((o) => o.total_minor)
+      .sort();
+    expect(totals).toEqual([19_900, 24_278]);
+
+    // No card on the checkout: taxed even for widgets that do not send the method.
+    const bankOnly = w.t.op('checkouts.create', {
+      name: 'Bank only',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+        payments: { card: false, bank_transfer: { enabled: true, account_id: accountId } },
+      },
+    });
+    for (const paymentMethod of [undefined, 'card'] as const) {
+      expect(
+        await call('checkout.quote', {
+          checkoutId: bankOnly.id,
+          selection: { items: ['i1'] },
+          ...(paymentMethod === undefined ? {} : { paymentMethod }),
+        }),
+      ).toMatchObject({ tax_minor: 4_378, total_minor: 24_278 });
+    }
   });
 
   it('refuses subscriptions under Managed Payments', async () => {
