@@ -6,7 +6,7 @@ import type { StripeCheckoutSession } from '../../src/commerce/stripe/client';
 import { overrideCommerceRuntime } from '../../src/commerce/stripe/runtime';
 import { signStripePayload } from '../../src/commerce/stripe/webhook';
 import type { Env } from '../../src/env';
-import type { GatewayContext } from '../../src/public/context';
+import { GatewayError, type GatewayContext } from '../../src/public/context';
 import { commerceWorld, type CommerceWorld } from '../commerce/helpers';
 
 const WEBHOOK_SECRET = 'whsec_bank_test';
@@ -23,13 +23,15 @@ interface Request {
 interface FakeStripe {
   requests: Request[];
   sessions: Map<string, StripeCheckoutSession>;
+  /** Stripe cannot be reached to expire a Checkout Session. */
+  failExpire: boolean;
 }
 
 function fakeStripe(): {
   stripe: FakeStripe;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
 } {
-  const stripe: FakeStripe = { requests: [], sessions: new Map() };
+  const stripe: FakeStripe = { requests: [], sessions: new Map(), failExpire: false };
   let seq = 0;
   const fetch = async (url: string, init: RequestInit = {}): Promise<Response> => {
     const path = new URL(url).pathname;
@@ -70,6 +72,15 @@ function fakeStripe(): {
     if (one?.[1] !== undefined) {
       const current = stripe.sessions.get(one[1]);
       if (current === undefined) return new Response('{}', { status: 404 });
+      if (one[2] !== undefined && stripe.failExpire) return new Response('{}', { status: 500 });
+      if (one[2] !== undefined && current.status !== 'open') {
+        return new Response(
+          JSON.stringify({
+            error: { type: 'invalid_request_error', message: 'only open sessions can be expired' },
+          }),
+          { status: 400 },
+        );
+      }
       if (one[2] !== undefined) stripe.sessions.set(current.id, { ...current, status: 'expired' });
       return json(stripe.sessions.get(current.id));
     }
@@ -134,8 +145,17 @@ function gateway(w: CommerceWorld, options: { stripe: 'none' | 'managed' }) {
     tenantDb: () => {
       throw new Error('not used');
     },
-    crm: async (op: string, input: unknown) =>
-      (w.t.op as (op: string, input: unknown) => unknown)(op, input),
+    // Like the real context: core errors come back as GatewayError (`shape` kept for the tests).
+    crm: async (op: string, input: unknown) => {
+      try {
+        return (w.t.op as (op: string, input: unknown) => unknown)(op, input);
+      } catch (error) {
+        const shape = (error as { shape?: { status: number; code: string; message: string } })
+          .shape;
+        if (shape === undefined) throw error;
+        throw Object.assign(new GatewayError(shape.status, shape.code, shape.message), { shape });
+      }
+    },
   } as unknown as GatewayContext;
   const call = (op: string, input: unknown): Promise<unknown> => {
     const handler = checkoutGatewayHandlers[op];
@@ -495,6 +515,144 @@ describe('Stripe Managed Payments checkout', () => {
     const orders = w.t.op('orders.list', { limit: 10 }).data;
     expect(orders).toHaveLength(2);
     expect(orders.every((o) => o.status === 'paid')).toBe(true);
+  });
+
+  describe('purchase sent again after going to Stripe Checkout', () => {
+    const setup = () => {
+      const w = commerceWorld();
+      w.t.clock.now = Date.now();
+      const { stripe, call } = gateway(w, { stripe: 'managed' });
+      const accountId = bankAccount(w);
+      const c = w.t.op('checkouts.create', {
+        name: 'Launch',
+        status: 'active',
+        definition: {
+          items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+          payments: { card: true, bank_transfer: { enabled: true, account_id: accountId } },
+        },
+      });
+      const byCard = async () =>
+        (await call('checkout.session', {
+          checkoutId: c.id,
+          payload: { buyer: BUYER, return_url: PAGE },
+        })) as { session_token: string };
+      const byBank = (token: string) =>
+        call('checkout.session', {
+          checkoutId: c.id,
+          payload: { buyer: BUYER, payment_method: 'bank_transfer', session_token: token },
+        });
+      const orders = () => w.t.op('orders.list', { limit: 10 }).data;
+      return { w, stripe, call, byCard, byBank, orders };
+    };
+
+    it('closes the Stripe Checkout page when the buyer switches to bank transfer', async () => {
+      const { stripe, byCard, byBank, orders } = setup();
+      const card = await byCard();
+      expect(stripe.sessions.get('cs_1')?.status).toBe('open');
+      expect(await byBank(card.session_token)).toMatchObject({ intent: { kind: 'bank_transfer' } });
+      // Nobody can pay the card attempt any more.
+      expect(stripe.sessions.get('cs_1')?.status).toBe('expired');
+      expect(orders()).toMatchObject([
+        { status: 'unpaid', payment_method: 'bank_transfer', total_minor: 24_278 },
+      ]);
+    });
+
+    it('records the card payment made meanwhile instead of placing a bank transfer', async () => {
+      const { w, stripe, byCard, byBank, orders } = setup();
+      const card = await byCard();
+      // Paid on the Stripe page in another tab, the webhook has not arrived yet.
+      pay(stripe, 'cs_1');
+      await expect(byBank(card.session_token)).rejects.toMatchObject({
+        status: 409,
+        code: 'conflict',
+      });
+      const [order] = orders();
+      expect(orders()).toHaveLength(1);
+      expect(order).toMatchObject({ status: 'paid', payment_method: 'card', total_minor: 19_900 });
+      expect(order?.paid_minor).toBe(19_900);
+      expect(
+        w.t.op('payments.list', { order_id: order?.id ?? '', limit: 10 }).data[0],
+      ).toMatchObject({ transaction_id: 'pi_cs_1' });
+      expect(summaries(w)).toHaveLength(0);
+    });
+
+    it('changes nothing while Stripe cannot close the previous page', async () => {
+      const { stripe, byCard, byBank, orders } = setup();
+      const card = await byCard();
+      stripe.failExpire = true;
+      await expect(byBank(card.session_token)).rejects.toMatchObject({ status: 503 });
+      expect(stripe.sessions.get('cs_1')?.status).toBe('open');
+      expect(orders()).toMatchObject([{ status: 'draft', total_minor: 19_900 }]);
+      // Once Stripe answers again the switch goes through.
+      stripe.failExpire = false;
+      expect(await byBank(card.session_token)).toMatchObject({ intent: { kind: 'bank_transfer' } });
+      expect(stripe.sessions.get('cs_1')?.status).toBe('expired');
+    });
+
+    it('replaces the Stripe Checkout page when the card purchase is sent again', async () => {
+      const { stripe, byCard, call, w } = setup();
+      const card = await byCard();
+      const again = (await call('checkout.session', {
+        checkoutId: w.t.op('checkouts.list', { limit: 1 }).data[0]?.id,
+        payload: { buyer: BUYER, return_url: PAGE, session_token: card.session_token },
+      })) as { intent: { redirect_url: string } };
+      expect(again.intent.redirect_url).toBe('https://checkout.stripe.com/c/pay/cs_2');
+      expect(stripe.sessions.get('cs_1')?.status).toBe('expired');
+      expect(stripe.sessions.get('cs_2')?.status).toBe('open');
+    });
+
+    it('goes on when the delayed payment of the Stripe page failed, and waits while it is processing', async () => {
+      const { stripe, call, byCard, byBank, orders } = setup();
+      const card = await byCard();
+      const cs = stripe.sessions.get('cs_1');
+      if (cs === undefined) throw new Error('no cs_1');
+      const pending = {
+        ...cs,
+        status: 'complete' as const,
+        payment_status: 'unpaid' as const,
+        payment_intent: 'pi_cs_1',
+      };
+      stripe.sessions.set('cs_1', pending);
+      // Still processing, the webhook has not arrived: the bank transfer has to wait.
+      await expect(byBank(card.session_token)).rejects.toMatchObject({
+        status: 409,
+        message: 'the payment of this purchase is being processed',
+      });
+      expect(await call('checkout.complete', { token: card.session_token })).toMatchObject({
+        status: 'processing',
+      });
+      // Then the delayed payment fails: the purchase can be paid another way.
+      await webhook(call, {
+        id: 'evt_failed',
+        type: 'checkout.session.async_payment_failed',
+        data: { object: pending },
+      });
+      expect(await byBank(card.session_token)).toMatchObject({ intent: { kind: 'bank_transfer' } });
+      expect(orders()).toMatchObject([{ status: 'unpaid', payment_method: 'bank_transfer' }]);
+    });
+
+    it('lets a bank transfer through when Stripe was disconnected or changed meanwhile', async () => {
+      const first = setup();
+      const card = await first.byCard();
+      first.w.t.op('stripe.clearAccount', {});
+      expect(await first.byBank(card.session_token)).toMatchObject({
+        intent: { kind: 'bank_transfer' },
+      });
+
+      // Another Stripe account: the previous page is unknown to it.
+      const second = setup();
+      const other = await second.byCard();
+      second.stripe.sessions.delete('cs_1');
+      expect(await second.byBank(other.session_token)).toMatchObject({
+        intent: { kind: 'bank_transfer' },
+      });
+    });
+
+    it('keeps working with a token the workspace no longer knows', async () => {
+      const { byBank, orders } = setup();
+      expect(await byBank('x'.repeat(43))).toMatchObject({ intent: { kind: 'bank_transfer' } });
+      expect(orders()).toHaveLength(1);
+    });
   });
 
   it('keeps the CRM taxes on the offers of a bank transfer chosen after going to Stripe Checkout', async () => {

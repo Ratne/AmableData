@@ -237,7 +237,63 @@ function intentMetadata(
 
 type Prepared = Awaited<CrmOpOutput<'checkout.prepare'>>;
 
-/** Stripe-hosted page (managed accounts), replacing the session's previous one; returns its URL. */
+/**
+ * The buyer sends the purchase again (back from Stripe Checkout, maybe to pay
+ * by bank transfer now): the Stripe Checkout page of the previous attempt is
+ * closed before anything is written, so it can never be paid on the side.
+ * Paid (or a delayed payment still processing) meanwhile: that payment is
+ * recorded and the new attempt refused. Stripe not answering: nothing
+ * changes, the buyer tries again. A page this account cannot see (Stripe
+ * disconnected or changed) cannot be closed or recorded here: it goes on.
+ */
+async function closePreviousCheckout(
+  ctx: GatewayContext,
+  account: Awaited<CrmOpOutput<'stripe.account'>>,
+  tokenHash: string,
+): Promise<void> {
+  if (account === null) return;
+  let state: Awaited<CrmOpOutput<'checkout.completion'>>;
+  try {
+    state = await ctx.crm('checkout.completion', { tokenHash });
+  } catch (error) {
+    // Unknown token: `checkout.prepare` opens a new purchase.
+    if (error instanceof GatewayError && error.code === 'not_found') return;
+    throw error;
+  }
+  // `failed`: not paid (still open, or ended unpaid).
+  if (state.intentKind !== 'checkout' || state.intentId === null || state.status !== 'failed')
+    return;
+  const stripe = await openStripe(await commerceRuntime(ctx.env), account);
+  let current: StripeCheckoutSession;
+  try {
+    const expired = await stripe.client.expireCheckoutSession(state.intentId).catch(() => null);
+    if (expired?.status === 'expired') return;
+    current = await stripe.client.retrieveCheckoutSession(state.intentId);
+  } catch (error) {
+    if (error instanceof StripeApiError && error.status === 404) return;
+    throw stripeFailure(error);
+  }
+  if (current.status === 'expired') return;
+  if (current.status === 'complete') {
+    const paid =
+      current.payment_status === 'paid' || current.payment_status === 'no_payment_required';
+    // A delayed payment whose failure is recorded already: the purchase can be paid again.
+    if (!paid && state.message !== null) return;
+    await ctx.crm('checkout.settleIntent', checkoutFacts(current));
+    throw new GatewayError(
+      409,
+      'conflict',
+      paid ? 'this purchase is already paid' : 'the payment of this purchase is being processed',
+    );
+  }
+  throw new GatewayError(
+    503,
+    'stripe_unreachable',
+    'the payment provider is not answering, try again',
+  );
+}
+
+/** Stripe-hosted page (managed accounts); the previous one is closed already. Returns its URL. */
 async function openHostedCheckout(
   ctx: GatewayContext,
   stripe: OpenStripe,
@@ -246,9 +302,6 @@ async function openHostedCheckout(
   back: string,
   activeToken: string,
 ): Promise<string | null> {
-  if (prepared.previousIntentKind === 'checkout' && prepared.intentId !== null) {
-    await stripe.client.expireCheckoutSession(prepared.intentId).catch(() => undefined);
-  }
   const hosted = await stripe.client.createManagedCheckoutSession(
     {
       lines: prepared.lines,
@@ -401,6 +454,7 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
       ? returnUrlOf(payload.return_url, payload.meta.page_url)
       : null;
   const reuse = payload.session_token === '' ? null : await sha256Hex(payload.session_token);
+  if (reuse !== null) await closePreviousCheckout(ctx, account, reuse);
   const freshToken = randomToken(32);
   const prepared = await ctx.crm('checkout.prepare', {
     checkoutId,
