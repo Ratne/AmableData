@@ -31,9 +31,15 @@ export async function uploadFile(
     'startUpload' | 'sendPart' | 'completeUpload' | 'cancelUpload'
   >,
   file: File,
-  options: { signal: AbortSignal; onProgress: (fraction: number) => void; retryWaitMs?: number },
+  options: {
+    signal: AbortSignal;
+    onProgress: (fraction: number) => void;
+    retryWaitMs?: number;
+    /** Folder of the Files section (null: unfiled). */
+    folderId?: string | null;
+  },
 ): Promise<MediaFile> {
-  const { signal, onProgress, retryWaitMs = 1000 } = options;
+  const { signal, onProgress, retryWaitMs = 1000, folderId = null } = options;
   signal.throwIfAborted();
   const upload = await media.startUpload({ filename: file.name, size: file.size });
   try {
@@ -50,7 +56,7 @@ export async function uploadFile(
       );
       onProgress(Math.min(1, (at + chunk.size) / file.size));
     }
-    return await attempt(() => media.completeUpload(upload, file.name, parts), signal, retryWaitMs);
+    return await attempt(() => media.completeUpload(upload, file.name, parts, folderId), signal, retryWaitMs);
   } catch (error) {
     void media.cancelUpload(upload).catch(() => undefined);
     throw error;

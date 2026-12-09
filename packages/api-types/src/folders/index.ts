@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { idSchema, timestampSchema } from '../crm/common';
 
 /**
- * Folders used to archive automations, landing pages and email templates (one tree per kind).
+ * Folders used to archive automations, landing pages, email templates and files (one tree per kind).
  * A folder lives in the Durable Object that owns its items; items carry a
  * nullable `folder_id` (null = unfiled).
  */
@@ -13,7 +13,7 @@ export const FOLDER_MAX_DEPTH = 5;
 export const FOLDER_MOVE_MAX_ITEMS = 500;
 export const FOLDER_NAME_MAX = 120;
 
-export const FOLDER_KINDS = ['automation', 'page', 'email_template'] as const;
+export const FOLDER_KINDS = ['automation', 'page', 'email_template', 'media'] as const;
 export const folderKindSchema = z.enum(FOLDER_KINDS);
 export type FolderKind = z.infer<typeof folderKindSchema>;
 

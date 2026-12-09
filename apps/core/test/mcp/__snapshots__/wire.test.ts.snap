@@ -736,7 +736,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "List library files",
     },
-    "inputSchemaSha256": "810b5bd75a35ad069cf0d463dbf4bee224eac94e670449bd79a0719bd20885c1",
+    "inputSchemaSha256": "ed7fe307153c7b4fcd3079e6152d849cac96c18fd28992c849a4d4ded30ffade",
     "name": "list_media",
   },
   {
@@ -747,7 +747,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Upload an image for the pages",
     },
-    "inputSchemaSha256": "44aebbeb33659ae6066ad5cfabf70328d45f8ec8e261e37852437a26d08e6d6d",
+    "inputSchemaSha256": "af0b8e8aae6883247d1680b09f42eb55459436f735879b70a2bd97192b4869b4",
     "name": "upload_media",
   },
   {

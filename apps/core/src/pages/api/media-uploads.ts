@@ -109,7 +109,10 @@ export function registerMediaUploadRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const { file } = c.req.valid('param');
-      const { upload_id, parts, filename } = c.req.valid('json');
+      const { upload_id, parts, filename, folder_id: asked } = c.req.valid('json');
+      // A folder deleted while a long upload was running: the file goes unfiled rather than being lost.
+      const folder_id =
+        asked === undefined ? undefined : await callCrm(c, 'pages.mediaFolders.get', { id: asked }).then((f) => f.id, () => undefined);
       // A retry after a lost response finds the file already there.
       const existing = await callCrm(c, 'pages.mediaByFile', { file });
       if (existing !== null) return c.json(serializeMedia(c, existing), 201);
@@ -137,6 +140,7 @@ export function registerMediaUploadRoutes(router: OpenAPIHono<AppEnv>): void {
           content_type: resolveFileType(head, fileExtension(file)),
           size: object.size,
           sha256: null,
+          folder_id,
         });
         await audit(c, 'pages.media_uploaded', {
           target: row.id,

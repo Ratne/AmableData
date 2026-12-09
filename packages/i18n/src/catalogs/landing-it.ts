@@ -129,6 +129,7 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.files.empty':
     'Ancora nessun file. Carica o trascina qui immagini, video, PDF e qualsiasi altro file (fino a 500 MB l’uno).',
   'landing.files.emptyFiltered': 'Nessun file corrisponde ai filtri.',
+  'landing.files.emptyFolder': 'Questa cartella è vuota. Carica qui i file o trascinali dall’elenco.',
   'landing.files.emptyTrash': 'Il cestino è vuoto. I file eliminati restano qui per 30 giorni.',
   'landing.media.title': 'Libreria media',
   'landing.media.description': 'Immagini condivise da landing page ed email (fino a 10 MB l’una).',
@@ -136,6 +137,9 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.media.upload': 'Carica',
   'landing.media.library': 'Libreria',
   'landing.media.empty': 'Nessun file. Carica un’immagine per iniziare.',
+  'landing.media.root': 'File',
+  'landing.media.emptyFolder': 'Questa cartella è vuota. Carica qui un’immagine.',
+  'landing.media.openFolder': 'Apri la cartella {name}',
   'landing.media.delete': 'Elimina file',
   'landing.media.deleted': 'File eliminato',
   'landing.media.onlyImages': 'Puoi caricare solo immagini PNG, JPEG, GIF, WebP, AVIF o SVG.',

@@ -504,6 +504,8 @@ export const mediaFileSchema = z.object({
   created_at: timestampSchema,
   /** Set in the trash: the file is no longer served and is removed for good after 30 days. */
   deleted_at: timestampSchema.nullable(),
+  /** Folder in the Files section (null = unfiled). Moving a file never changes its URL. */
+  folder_id: idSchema.nullable(),
 });
 export type MediaFile = z.infer<typeof mediaFileSchema>;
 
@@ -512,11 +514,16 @@ export const listMediaQuerySchema = z.object({
   q: z.string().trim().max(200).optional().describe('Part of the file name.'),
   type: z.enum(['image', 'video', 'audio', 'document']).optional().describe('`document`: everything else.'),
   status: z.enum(['active', 'deleted']).optional(),
+  ...folderFilterQuery,
+  folder_id: folderFilterQuery.folder_id.describe('Folder ID, or none for unfiled files.'),
 });
 export type ListMediaQuery = z.infer<typeof listMediaQuerySchema>;
 
+const mediaFolderIdSchema = idSchema.optional().describe('Folder of the Files section to put the file in. Omit for unfiled.');
+
 export const importMediaSchema = z.object({
   url: z.url().max(2048).describe('Public address of the image to copy.'),
+  folder_id: mediaFolderIdSchema,
 });
 export type ImportMediaInput = z.infer<typeof importMediaSchema>;
 
@@ -527,7 +534,7 @@ const mediaFilenameSchema = z
   .max(255)
   .describe('File name to display in the workspace media library.');
 
-export const uploadMediaQuerySchema = z.object({ filename: mediaFilenameSchema });
+export const uploadMediaQuerySchema = z.object({ filename: mediaFilenameSchema, folder_id: mediaFolderIdSchema });
 
 export const updateMediaSchema = z.strictObject({ filename: mediaFilenameSchema });
 export type UpdateMediaInput = z.infer<typeof updateMediaSchema>;
@@ -564,4 +571,7 @@ export const completeMediaUploadSchema = z.strictObject({
   upload_id: uploadIdSchema,
   filename: mediaFilenameSchema,
   parts: z.array(mediaPartSchema).min(1).max(Math.ceil(MEDIA_FILE_MAX_BYTES / MEDIA_PART_BYTES)),
+  folder_id: idSchema
+    .optional()
+    .describe('Folder of the Files section to put the file in. Omit for unfiled; a folder deleted during the upload leaves the file unfiled.'),
 });

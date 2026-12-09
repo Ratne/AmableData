@@ -22,6 +22,7 @@ const PATHS: Record<FolderKind, string> = {
   automation: 'automationFolders',
   page: 'pageFolders',
   email_template: 'emailTemplateFolders',
+  media: 'mediaFolders',
 };
 
 export const folderKeys = {

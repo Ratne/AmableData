@@ -122,6 +122,7 @@ export function serializeMedia(c: Ctx, row: MediaRow): MediaFile {
     preview_url: `/api/v2/t/${slug}/media/${row.id}/content`,
     created_at: new Date(row.created_at).toISOString(),
     deleted_at: row.deleted_at === null ? null : new Date(row.deleted_at).toISOString(),
+    folder_id: row.folder_id,
   };
 }
 

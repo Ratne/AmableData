@@ -124,6 +124,7 @@ export const landingEn = {
   'landing.files.empty':
     'No files yet. Upload or drop images, videos, PDFs and any other file here (up to 500 MB each).',
   'landing.files.emptyFiltered': 'No files match the filters.',
+  'landing.files.emptyFolder': 'This folder is empty. Upload files here or drag them in from the list.',
   'landing.files.emptyTrash': 'The trash is empty. Deleted files stay here for 30 days.',
   'landing.media.title': 'Media library',
   'landing.media.description': 'Images shared by landing pages and emails (up to 10 MB each).',
@@ -131,6 +132,9 @@ export const landingEn = {
   'landing.media.upload': 'Upload',
   'landing.media.library': 'Library',
   'landing.media.empty': 'No media yet. Upload an image to get started.',
+  'landing.media.root': 'Files',
+  'landing.media.emptyFolder': 'This folder is empty. Upload an image here.',
+  'landing.media.openFolder': 'Open the folder {name}',
   'landing.media.delete': 'Delete file',
   'landing.media.deleted': 'File deleted',
   'landing.media.onlyImages': 'Only PNG, JPEG, GIF, WebP, AVIF or SVG images can be uploaded.',

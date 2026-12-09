@@ -36,6 +36,7 @@ import { t0034HoldLegacyRenewals } from './0034_hold_legacy_renewals';
 import { t0035FolderCode } from './0035_folder_code';
 import { t0036MediaSize } from './0036_media_size';
 import { t0037PageTemplates } from './0037_page_templates';
+import { t0038MediaFolders } from './0038_media_folders';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -79,4 +80,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0035FolderCode,
   t0036MediaSize,
   t0037PageTemplates,
+  t0038MediaFolders,
 ];

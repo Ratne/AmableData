@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from '@amable/ui/ui/input';
 import { Spinner } from '@amable/ui/ui/spinner';
 import { useQueryClient } from '@tanstack/react-query';
-import { ImageIcon, Trash2, Upload } from 'lucide-react';
-import { useContext, useRef, useState } from 'react';
+import { ChevronRight, Folder as FolderIcon, ImageIcon, Trash2, Upload } from 'lucide-react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { useDebounced } from '../../../components/feature-kit';
 import { useI18n } from '../../../i18n';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
@@ -15,6 +15,8 @@ import type { MediaFile } from '../api/types';
 import { emailImageFile } from '../lib/email-image';
 import { PreviewMediaBase } from '../lib/preview-policy';
 import { useCursorQuery } from '../../../lib/feature-hooks';
+import { folderKeys, useFolderTree } from '../../folders/api';
+import { ancestorsOf, indexFolders } from '../../folders/lib/tree';
 
 const ACCEPT = MEDIA_CONTENT_TYPES.join(',');
 const ACCEPT_VIDEO = MEDIA_VIDEO_TYPES.join(',');
@@ -24,12 +26,12 @@ const isVideo = (type: string) => (MEDIA_VIDEO_TYPES as readonly string[]).inclu
  * Upload shared by the library dialog and the inline "upload" buttons.
  * `kind`: what the field takes (videos never land in image fields and vice versa).
  */
-function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (file: File) => Promise<MediaFile | null>; uploading: boolean } {
+function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (file: File, folderId?: string | null) => Promise<MediaFile | null>; uploading: boolean } {
   const { t } = useI18n();
   const { slug, api } = useLanding();
   const queryClient = useQueryClient();
   const [uploading, setUploading] = useState(false);
-  const upload = async (file: File): Promise<MediaFile | null> => {
+  const upload = async (file: File, folderId: string | null = null): Promise<MediaFile | null> => {
     const video = isVideo(file.type);
     if (kind === 'video' ? !video : !(MEDIA_CONTENT_TYPES as readonly string[]).includes(file.type)) {
       toast.error(t(kind === 'video' ? 'landing.media.onlyVideos' : 'landing.media.onlyImages'));
@@ -41,8 +43,11 @@ function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (f
     }
     setUploading(true);
     try {
-      const created = await api.media.upload(forEmail ? await emailImageFile(file) : file);
-      await queryClient.invalidateQueries({ queryKey: landingKeys.media(slug) });
+      const created = await api.media.upload(forEmail ? await emailImageFile(file) : file, folderId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: landingKeys.media(slug) }),
+        queryClient.invalidateQueries({ queryKey: folderKeys.tree(slug, 'media') }),
+      ]);
       return created;
     } catch (error) {
       toast.error(errorMessage(t, error));
@@ -53,6 +58,9 @@ function useMediaUpload(kind: 'image' | 'video', forEmail = false): { upload: (f
   };
   return { upload, uploading };
 }
+
+/** Folder the library was last open on: the next pick starts there (this tab only). */
+let lastFolder: string | null = null;
 
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${String(bytes)} B`;
@@ -81,10 +89,25 @@ export function MediaLibraryDialog({
   const { upload, uploading } = useMediaUpload(kind, forEmail);
   const [filter, setFilter] = useState('');
   const q = useDebounced(filter.trim(), 250);
+  const { tree } = useFolderTree('media');
+  const index = useMemo(() => indexFolders(tree.data?.data ?? []), [tree.data]);
+  const [opened, setOpened] = useState<string | null>(lastFolder);
+  // A folder deleted meanwhile: back to the top level.
+  const folder = opened !== null && index.byId.has(opened) ? opened : null;
+  const open = (id: string | null) => {
+    lastFolder = id;
+    setOpened(id);
+  };
+  const hasFolders = (tree.data?.data.length ?? 0) > 0;
+  // A search looks in every folder; without folders the list is the whole library, as before.
+  const scope = q !== '' || !tree.isSuccess || !hasFolders ? {} : { folder_id: folder ?? 'none' };
   const media = useCursorQuery({
-    queryKey: [...landingKeys.media(slug), { type: kind, q }],
-    queryFn: ({ pageParam }) => api.media.list({ type: kind, ...(q === '' ? {} : { q }), cursor: pageParam }),
+    queryKey: [...landingKeys.media(slug), { type: kind, q, ...scope }],
+    queryFn: ({ pageParam }) => api.media.list({ type: kind, ...(q === '' ? {} : { q }), ...scope, cursor: pageParam }),
+    enabled: !tree.isPending,
   });
+  const subfolders = q === '' ? (index.children.get(folder) ?? []) : [];
+  const trail = folder === null ? [] : ancestorsOf(index, folder);
   // Mail clients do not show SVG: an email picks among the other images.
   const items = (media.data?.pages.flatMap((p) => p.data) ?? []).filter(
     (file) => !forEmail || file.content_type !== 'image/svg+xml',
@@ -132,7 +155,7 @@ export function MediaLibraryDialog({
                   e.target.value = '';
                   void (async () => {
                     let last: MediaFile | null = null;
-                    for (const file of files) last = (await upload(file)) ?? last;
+                    for (const file of files) last = (await upload(file, folder)) ?? last;
                     if (last !== null && files.length === 1) onSelect(last);
                   })();
                 }}
@@ -140,7 +163,49 @@ export function MediaLibraryDialog({
             </>
           ) : null}
         </div>
+        {hasFolders ? (
+          <nav aria-label={t('folders.breadcrumb')} className="min-w-0">
+            <ol className="flex flex-wrap items-center gap-1 text-sm">
+              {[{ id: null, name: t('landing.media.root') }, ...trail].map((step, i, all) => (
+                <li key={step.id ?? 'root'} className="flex min-w-0 items-center gap-1">
+                  {i > 0 ? <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground" /> : null}
+                  {i === all.length - 1 ? (
+                    <span className="truncate font-medium" aria-current="page">
+                      {step.name}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="cursor-pointer truncate text-muted-foreground hover:text-foreground hover:underline"
+                      onClick={() => open(step.id)}
+                    >
+                      {step.name}
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </nav>
+        ) : null}
         <div className="max-h-[60vh] min-h-48 overflow-y-auto">
+          {subfolders.length > 0 ? (
+            <ul className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
+              {subfolders.map((sub) => (
+                <li key={sub.id}>
+                  <button
+                    type="button"
+                    className="flex w-full cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={t('landing.media.openFolder', { name: sub.name })}
+                    onClick={() => open(sub.id)}
+                  >
+                    <FolderIcon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                    <span className="min-w-0 flex-1 truncate">{sub.name}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">{sub.total_count}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {media.isPending ? (
             <div className="flex justify-center py-10">
               <Spinner />
@@ -148,10 +213,12 @@ export function MediaLibraryDialog({
           ) : media.error ? (
             <p className="py-10 text-center text-sm text-destructive">{errorMessage(t, media.error)}</p>
           ) : items.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
-              <ImageIcon aria-hidden className="size-8" />
-              {t('landing.media.empty')}
-            </div>
+            subfolders.length > 0 ? null : (
+              <div className="flex flex-col items-center gap-2 py-10 text-sm text-muted-foreground">
+                <ImageIcon aria-hidden className="size-8" />
+                {t(folder === null ? 'landing.media.empty' : 'landing.media.emptyFolder')}
+              </div>
+            )
           ) : (
             <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4">
               {items.map((file) => (

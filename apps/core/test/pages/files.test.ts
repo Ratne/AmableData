@@ -81,7 +81,7 @@ async function sendPart(
   );
 }
 
-async function upload(filename: string, chunks: Uint8Array[], client = clients.owner) {
+async function upload(filename: string, chunks: Uint8Array[], client = clients.owner, folderId?: string) {
   const size = chunks.reduce((n, chunk) => n + chunk.byteLength, 0);
   const started = (await client.post(`${base()}/uploads`, { filename, size }))
     .body as unknown as MediaUpload;
@@ -91,7 +91,7 @@ async function upload(filename: string, chunks: Uint8Array[], client = clients.o
     expect(res.status).toBe(200);
     parts.push(await res.json());
   }
-  const body = { upload_id: started.upload_id, filename, parts };
+  const body = { upload_id: started.upload_id, filename, parts, ...(folderId === undefined ? {} : { folder_id: folderId }) };
   const done = await client.post(`${base()}/uploads/${started.file}/complete`, body);
   return { started, body, status: done.status, file: done.body as unknown as MediaFile };
 }
@@ -283,6 +283,63 @@ describe('library list and trash', () => {
     await wait(31);
     expect(await names('q=contratto&status=deleted')).toEqual([]);
     expect((await clients.owner.post(`${base()}/${file.id}/restore`)).status).toBe(404);
+  });
+
+  it('files land in the open folder, move between folders and keep their link', async () => {
+    const folders = `/api/v2/t/acme/mediaFolders`;
+    const owner = clients.owner;
+    const client = String((await owner.post(folders, { name: 'Cliente Rossi' })).body['id']);
+    const logos = String((await owner.post(folders, { name: 'Loghi', parent_id: client })).body['id']);
+
+    const { file, status } = await upload('logo_rossi.txt', [text('R')], owner, logos);
+    expect(status).toBe(201);
+    expect(file.folder_id).toBe(logos);
+    await upload('sciolto.txt', [text('S')]);
+
+    expect(await names(`folder_id=${logos}`)).toEqual(['logo_rossi.txt']);
+    expect(await names(`folder_id=${client}`)).toEqual([]);
+    expect(await names(`folder_id=${client}&include_subfolders=true`)).toEqual(['logo_rossi.txt']);
+    expect(await names('folder_id=none&q=.txt')).not.toContain('logo_rossi.txt');
+    expect(await names('folder_id=none&q=sciolto')).toEqual(['sciolto.txt']);
+    // The other trees never see these folders, and a page folder is not a file folder.
+    expect(((await owner.get('/api/v2/t/acme/pageFolders')).body['data'] as unknown[]).length).toBe(0);
+    const pageFolder = String((await owner.post('/api/v2/t/acme/pageFolders', { name: 'Pagine' })).body['id']);
+    expect((await owner.post(`${folders}/moveItems`, { ids: [file.id], folder_id: pageFolder })).status).toBe(404);
+
+    const moved = await owner.post(`${folders}/moveItems`, { ids: [file.id], folder_id: client });
+    expect(moved.body).toMatchObject({ moved: 1 });
+    const after = (await owner.get(`${base()}?folder_id=${client}`)).body['data'] as MediaFile[];
+    expect(after.map((f) => [f.filename, f.url])).toEqual([['logo_rossi.txt', file.url]]);
+    expect((await open(file.url)).status).toBe(200);
+
+    // A folder deleted while a file was on its way: the file arrives unfiled, not lost.
+    const gone = String((await owner.post(folders, { name: 'Temporanea' })).body['id']);
+    expect((await owner.delete(`${folders}/${gone}`)).status).toBe(200);
+    const late = await upload('in_ritardo.txt', [text('L')], owner, gone);
+    expect([late.status, late.file.folder_id]).toEqual([201, null]);
+
+    // Anywhere else a wrong folder is refused, and nothing is stored.
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+    const objects = files.objects.size;
+    const refused = await app.request(
+      `${ORIGIN}${base()}?filename=x.png&folder_id=${pageFolder}`,
+      { method: 'PUT', headers: { cookie: cookies(owner), origin: ORIGIN, 'x-amable-csrf': '1' }, body: png as BodyInit },
+      h.env,
+    );
+    expect([refused.status, files.objects.size]).toEqual([404, objects]);
+
+    // A file in the trash follows its folder when the folder goes, so a restore never points at a missing one.
+    const trash = String((await owner.post(folders, { name: 'Cestinata' })).body['id']);
+    const binned = await upload('nel_cestino.txt', [text('B')], owner, trash);
+    expect((await owner.delete(`${base()}/${binned.file.id}`)).status).toBe(200);
+    expect((await owner.delete(`${folders}/${trash}`)).status).toBe(200);
+    const restored = await owner.post(`${base()}/${binned.file.id}/restore`);
+    expect(restored.body['folder_id']).toBeNull();
+
+    // Deleting a folder puts its files one level up.
+    expect((await owner.delete(`${folders}/${client}?mode=move_to_parent`)).status).toBe(200);
+    expect(await names('folder_id=none&q=logo_rossi')).toEqual(['logo_rossi.txt']);
+    expect((await clients.viewer.post(folders, { name: 'No' })).status).toBe(403);
   });
 
   it('does not restore a file whose object is gone', async () => {

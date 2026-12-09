@@ -1,13 +1,16 @@
 import { ROLES, type Role } from '@amable/core';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { app } from '../../src/app';
 import { mergedOpenApiDocument } from '../../src/developers/openapi';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import { fakeEngineNamespace } from '../automation/helpers';
 import { fakeMailDbNamespace } from '../email/helpers';
+import { fakeR2 } from '../pages/helpers';
 import {
   addMember,
   createHarness,
   login,
+  ORIGIN,
   seedTenant,
   seedUser,
   type Harness,
@@ -25,6 +28,7 @@ beforeAll(async () => {
   h.env.TENANT_DB = fakeTenantDbNamespace();
   h.env.ENGINE = fakeEngineNamespace(h.env.TENANT_DB, h.clock);
   h.env.MAIL_DB = fakeMailDbNamespace().namespace;
+  h.env.FILES = fakeR2();
   const acme = await seedTenant(h, 'acme');
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
@@ -68,6 +72,28 @@ const KINDS = [
           .body['id'],
       ),
     list: (query: string) => `${BASE}/emailTemplates?${query}`,
+  },
+  {
+    path: 'mediaFolders',
+    readers: ['owner', 'admin', 'marketer', 'analyst', 'viewer'] as readonly Role[],
+    // A one-byte text file of the Files section, sent in one part.
+    item: async (client: TestClient, name: string) => {
+      const started = await client.post(`${BASE}/media/uploads`, { filename: `${name}.txt`, size: 1 });
+      const upload = started.body as { file: string; upload_id: string };
+      const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
+      const part = await app.request(
+        `${ORIGIN}${BASE}/media/uploads/${upload.file}/parts/1?upload_id=${upload.upload_id}`,
+        { method: 'PUT', headers: { cookie, origin: ORIGIN, 'x-amable-csrf': '1' }, body: 'x' },
+        h.env,
+      );
+      const done = await client.post(`${BASE}/media/uploads/${upload.file}/complete`, {
+        upload_id: upload.upload_id,
+        filename: `${name}.txt`,
+        parts: [await part.json()],
+      });
+      return String(done.body['id']);
+    },
+    list: (query: string) => `${BASE}/media?${query}`,
   },
 ] as const;
 
@@ -208,7 +234,7 @@ describe('folder routes in the OpenAPI document', () => {
       paths: Record<string, Record<string, Record<string, unknown>>>;
     };
     const folderPaths = Object.entries(doc.paths).filter(([p]) =>
-      /\/(automation|page|emailTemplate)Folders/.test(p),
+      /\/(automation|page|emailTemplate|media)Folders/.test(p),
     );
     expect(folderPaths.map(([p]) => p).sort()).toEqual([
       '/automationFolders',
@@ -217,6 +243,9 @@ describe('folder routes in the OpenAPI document', () => {
       '/emailTemplateFolders',
       '/emailTemplateFolders/moveItems',
       '/emailTemplateFolders/{id}',
+      '/mediaFolders',
+      '/mediaFolders/moveItems',
+      '/mediaFolders/{id}',
       '/pageFolders',
       '/pageFolders/moveItems',
       '/pageFolders/{id}',

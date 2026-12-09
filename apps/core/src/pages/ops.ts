@@ -74,4 +74,14 @@ export const pagesOps = {
     pages.pageFolders(ctx).delete(input),
   'pages.folders.moveItems': (ctx: CrmContext, input: MoveFolderItemsInput) =>
     pages.pageFolders(ctx).moveItems(input),
+  // Folders of the Files section.
+  'pages.mediaFolders.list': (ctx: CrmContext, _input: Record<string, never>) => library.mediaFolders(ctx).tree(),
+  'pages.mediaFolders.get': (ctx: CrmContext, input: { id: string }) => library.mediaFolders(ctx).get(input),
+  'pages.mediaFolders.create': (ctx: CrmContext, input: CreateFolderInput) => library.mediaFolders(ctx).create(input),
+  'pages.mediaFolders.update': (ctx: CrmContext, input: { id: string; data: UpdateFolderInput }) =>
+    library.mediaFolders(ctx).update(input),
+  'pages.mediaFolders.delete': (ctx: CrmContext, input: { id: string; mode: 'empty' | 'move_to_parent' }) =>
+    library.mediaFolders(ctx).delete(input),
+  'pages.mediaFolders.moveItems': (ctx: CrmContext, input: MoveFolderItemsInput) =>
+    library.mediaFolders(ctx).moveItems(input),
 } satisfies Record<string, (ctx: CrmContext, input: never) => unknown>;

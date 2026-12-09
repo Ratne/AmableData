@@ -944,6 +944,19 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'write',
     reason: 'Rename, move (reparent) or reorder a folder.',
   },
+  'publishing.post_media_folders': {
+    class: 'write',
+    reason: 'Create a folder of the Files section (root or inside a parent).',
+  },
+  'publishing.post_media_folders_move_items': {
+    class: 'write',
+    reason: 'Move files into a folder (or unfile them with folder_id null). Their URLs do not change.',
+  },
+  'publishing.delete_media_folders_id': { class: 'irreversible', reason: 'Delete a folder of files.' },
+  'publishing.patch_media_folders_id': {
+    class: 'write',
+    reason: 'Rename, move (reparent) or reorder a folder of files.',
+  },
   'publishing.patch_page_folders_id_code': {
     class: 'publish',
     reason:

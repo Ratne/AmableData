@@ -75,6 +75,7 @@ async function uploadVideo(
       content_type: type,
       size,
       sha256: null,
+      folder_id: c.req.query('folder_id'),
     });
     await audit(c, 'pages.media_uploaded', { target: id });
     return c.json(serializeMedia(c, row), 201);
@@ -92,7 +93,7 @@ async function sha256Hex(bytes: Uint8Array): Promise<string> {
 async function storeImage(
   c: Context<AppEnv>,
   bytes: Uint8Array,
-  image: { type: MediaContentType; sha256: string; filename: string },
+  image: { type: MediaContentType; sha256: string; filename: string; folder_id?: string | undefined },
 ) {
   const id = ulid();
   const file = `${id}.${mediaExtension(image.type)}`;
@@ -107,6 +108,7 @@ async function storeImage(
       content_type: image.type,
       size: bytes.byteLength,
       sha256: image.sha256,
+      folder_id: image.folder_id,
     });
     await audit(c, 'pages.media_uploaded', { target: id });
     return row;
@@ -201,6 +203,7 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
         type,
         sha256: await sha256Hex(stored),
         filename: c.req.valid('query').filename,
+        folder_id: c.req.valid('query').folder_id,
       });
       return c.json(serializeMedia(c, row), 201);
     },
@@ -231,7 +234,7 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
         RATE_RULES.mediaImport,
         `${tenant.tenant.id}:${getAuth(c).user.id}`,
       );
-      const { url } = c.req.valid('json');
+      const { url, folder_id } = c.req.valid('json');
       let bytes: Uint8Array;
       try {
         const response = await safeFetch(
@@ -268,7 +271,7 @@ export function registerMediaRoutes(router: OpenAPIHono<AppEnv>): void {
       const sha256 = await sha256Hex(bytes);
       const existing = await callCrm(c, 'pages.mediaBySha', { sha256 });
       if (existing !== null) return c.json(serializeMedia(c, existing), 200);
-      const row = await storeImage(c, bytes, { type, sha256, filename: new URL(url).pathname });
+      const row = await storeImage(c, bytes, { type, sha256, filename: new URL(url).pathname, folder_id });
       return c.json(serializeMedia(c, row), 201);
     },
   );

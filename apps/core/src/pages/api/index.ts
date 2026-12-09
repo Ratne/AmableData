@@ -31,6 +31,22 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
     },
   });
 
+  registerFolderRoutes(router, {
+    path: '/mediaFolders',
+    tag: 'Media folders',
+    items: 'files',
+    read: 'pages:read',
+    write: 'pages:write',
+    backend: {
+      list: (c) => callCrm(c, 'pages.mediaFolders.list', {}),
+      get: (c, input) => callCrm(c, 'pages.mediaFolders.get', input),
+      create: (c, input) => callCrm(c, 'pages.mediaFolders.create', input),
+      update: (c, input) => callCrm(c, 'pages.mediaFolders.update', input),
+      delete: (c, input) => callCrm(c, 'pages.mediaFolders.delete', input),
+      moveItems: (c, input) => callCrm(c, 'pages.mediaFolders.moveItems', input),
+    },
+  });
+
   registerFolderCodeRoutes(router);
   registerPageRecordRoutes(router);
   registerExportImportRoutes(router);

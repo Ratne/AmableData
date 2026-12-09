@@ -38,9 +38,15 @@ describe('uploadFile', () => {
       { part: 1, etag: 'e1' },
       { part: 2, etag: 'e2' },
       { part: 3, etag: 'e3' },
-    ]);
+    ], null);
     expect(opts.onProgress.mock.calls.map(([p]) => p)).toEqual([0.4, 0.8, 1]);
     expect(media.cancelUpload).not.toHaveBeenCalled();
+  });
+
+  it('puts the file in the folder it was sent to', async () => {
+    const media = fakeMedia();
+    await uploadFile(media, file(), { ...options(), folderId: 'F1' });
+    expect(media.completeUpload).toHaveBeenCalledWith(upload, 'a.zip', expect.any(Array), 'F1');
   });
 
   it('repeats only the part that failed on a dropped connection or a busy server', async () => {

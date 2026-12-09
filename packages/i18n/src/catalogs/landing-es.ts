@@ -132,6 +132,7 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.files.empty':
     'Todavía no hay archivos. Sube o arrastra aquí imágenes, videos, PDF y cualquier otro archivo (hasta 500 MB cada uno).',
   'landing.files.emptyFiltered': 'Ningún archivo coincide con los filtros.',
+  'landing.files.emptyFolder': 'Esta carpeta está vacía. Sube archivos aquí o arrástralos desde la lista.',
   'landing.files.emptyTrash':
     'La papelera está vacía. Los archivos eliminados se quedan aquí 30 días.',
   'landing.media.title': 'Biblioteca multimedia',
@@ -141,6 +142,9 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.media.upload': 'Subir',
   'landing.media.library': 'Biblioteca',
   'landing.media.empty': 'Todavía no hay archivos. Sube una imagen para empezar.',
+  'landing.media.root': 'Archivos',
+  'landing.media.emptyFolder': 'Esta carpeta está vacía. Sube una imagen aquí.',
+  'landing.media.openFolder': 'Abrir la carpeta {name}',
   'landing.media.delete': 'Eliminar archivo',
   'landing.media.deleted': 'Archivo eliminado',
   'landing.media.onlyImages': 'Solo se pueden subir imágenes PNG, JPEG, GIF, WebP, AVIF o SVG.',

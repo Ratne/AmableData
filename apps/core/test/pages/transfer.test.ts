@@ -244,6 +244,7 @@ describe('transfer helpers', () => {
       sha256: null, width: null, height: null,
       created_at: 0,
       deleted_at: null,
+      folder_id: null,
     });
     const stream = streamPageExport({
       bucket,

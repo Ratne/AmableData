@@ -9,6 +9,7 @@ import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { decodeCursor, paginate, parseJson, toIso } from '../crm/util';
+import { createFolderStore, type FolderStore } from '../folders/store';
 import { trashCutoff } from './media';
 import { parseDocument } from './pages';
 
@@ -124,6 +125,16 @@ export interface MediaRow {
   height: number | null;
   created_at: number;
   deleted_at: number | null;
+  folder_id: string | null;
+}
+
+/** Folders of the Files section (`media_folders`, kind `media`), apart from the page folders. */
+export function mediaFolders(ctx: CrmContext): FolderStore {
+  return createFolderStore(
+    ctx.db,
+    { kind: 'media', foldersTable: 'media_folders', itemsTable: 'media_files', liveItems: 'deleted_at IS NULL' },
+    ctx,
+  );
 }
 
 export function listMedia(ctx: CrmContext, input: ListMediaQuery): { rows: MediaRow[]; next_cursor: string | null } {
@@ -144,6 +155,11 @@ export function listMedia(ctx: CrmContext, input: ListMediaQuery): { rows: Media
     where.push('instr(lower(filename), lower(?)) > 0');
     params.push(input.q);
   }
+  const folder = mediaFolders(ctx).filter(input);
+  if (folder !== null) {
+    where.push(folder.sql);
+    params.push(...folder.params);
+  }
   if (input.cursor !== undefined) {
     const cursor = decodeCursor(input.cursor);
     where.push('(created_at < ? OR (created_at = ? AND id < ?))');
@@ -161,11 +177,21 @@ export function listMedia(ctx: CrmContext, input: ListMediaQuery): { rows: Media
 /** Metadata of a file the worker already wrote to R2. */
 export function createMedia(
   ctx: CrmContext,
-  input: { id: string; r2_key: string; file: string; filename: string; content_type: string; size: number; sha256: string | null },
+  input: {
+    id: string;
+    r2_key: string;
+    file: string;
+    filename: string;
+    content_type: string;
+    size: number;
+    sha256: string | null;
+    folder_id?: string | null | undefined;
+  },
 ): MediaRow {
+  const folderId = mediaFolders(ctx).assertTarget(input.folder_id);
   ctx.db.run(
-    `INSERT INTO media_files (id, r2_key, file, filename, content_type, size, sha256, created_by, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO media_files (id, r2_key, file, filename, content_type, size, sha256, created_by, created_at, folder_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     input.id,
     input.r2_key,
     input.file,
@@ -175,6 +201,7 @@ export function createMedia(
     input.sha256,
     ctx.actor.id,
     ctx.now(),
+    folderId,
   );
   return getMedia(ctx, { id: input.id });
 }

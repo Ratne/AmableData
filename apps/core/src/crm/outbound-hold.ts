@@ -66,6 +66,11 @@ const UNPUBLISHED_WORK = new Set<string>([
   // A new template reaches visitors only when published; the update outcome is bookkeeping.
   'pages.createTemplate',
   'pages.setTemplateSync',
+  // Files keep their URL in any folder: filing them changes nothing visitors see.
+  'pages.mediaFolders.create',
+  'pages.mediaFolders.update',
+  'pages.mediaFolders.delete',
+  'pages.mediaFolders.moveItems',
 ] satisfies (keyof typeof pagesOps)[]);
 
 /** Whether a write by an agent key without `outbound` has to pause scheduled sends. */

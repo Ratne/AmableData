@@ -41,6 +41,9 @@ export interface ListMediaParams {
   readonly q?: string;
   readonly type?: 'image' | 'video' | 'audio' | 'document';
   readonly status?: 'active' | 'deleted';
+  /** A folder of the Files section, or `none` for unfiled files. */
+  readonly folder_id?: string;
+  readonly include_subfolders?: 'true';
   readonly cursor?: string | undefined;
 }
 
@@ -176,10 +179,11 @@ export function landingClient(slug: string) {
     media: {
       list: (params: ListMediaParams = {}) =>
         get<CursorPage<MediaFile>>('/media', { limit: 60, ...params }),
-      upload: (file: File) =>
+      /** `folderId`: folder of the Files section (omitted: unfiled). */
+      upload: (file: File, folderId?: string | null) =>
         call<MediaFile>('/media', {
           method: 'PUT',
-          query: { filename: file.name },
+          query: { filename: file.name, ...(folderId == null ? {} : { folder_id: folderId }) },
           raw: file,
           contentType: file.type || 'application/octet-stream',
         }),
@@ -201,11 +205,12 @@ export function landingClient(slug: string) {
           contentType: 'application/octet-stream',
           signal,
         }),
-      completeUpload: (upload: MediaUpload, filename: string, parts: readonly MediaPart[]) =>
+      completeUpload: (upload: MediaUpload, filename: string, parts: readonly MediaPart[], folderId?: string | null) =>
         post<MediaFile>(`/media/uploads/${upload.file}/complete`, {
           upload_id: upload.upload_id,
           filename,
           parts,
+          ...(folderId == null ? {} : { folder_id: folderId }),
         }),
       cancelUpload: (upload: MediaUpload) =>
         call<unknown>(`/media/uploads/${upload.file}`, {
