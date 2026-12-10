@@ -2,7 +2,15 @@ import type { CustomField } from '@amable/api-types';
 import {
   CONDITION_OPS,
   CONTACT_MAP_TARGETS,
+  FILE_DEFAULT_COUNT,
+  FILE_DEFAULT_MB,
+  FILE_FORMAT_GROUPS,
+  FILE_FORMAT_IDS,
+  FILE_FORMATS,
+  FILE_MAX_COUNT,
+  FILE_MAX_MB,
   type ConditionOp,
+  type FileFormatId,
   type FieldKind,
   type FormDefinition,
   type FormField,
@@ -11,14 +19,16 @@ import { cn } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import {
   DropdownMenu,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@amable/ui/ui/dropdown-menu';
 import { Input } from '@amable/ui/ui/input';
 import { Switch } from '@amable/ui/ui/switch';
 import { Textarea } from '@amable/ui/ui/textarea';
-import { ArrowDown, ArrowUp, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Plus, Trash2, X } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import { ADDABLE_KINDS, collectsValue, newAddressFields, newField, OPTION_KINDS } from '../lib/fields';
 import { Choice, FormField as Field, Pill } from './common';
@@ -32,12 +42,15 @@ export function FieldList({
   onSelect,
   onChange,
   disabled,
+  kinds = ADDABLE_KINDS,
 }: {
   definition: FormDefinition;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onChange: (fields: FormField[]) => void;
   disabled: boolean;
+  /** Kinds the "add field" menu offers. */
+  kinds?: readonly FieldKind[];
 }) {
   const { t } = useI18n();
   const fields = definition.fields;
@@ -124,7 +137,7 @@ export function FieldList({
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="max-h-80 overflow-y-auto">
-          {ADDABLE_KINDS.flatMap((kind) => [
+          {kinds.flatMap((kind) => [
             <DropdownMenuItem key={kind} onSelect={() => add(kind)}>
               {t(`forms.kind.${kind}`)}
             </DropdownMenuItem>,
@@ -329,6 +342,7 @@ export function FieldProperties({
           )}
         </Field>
       ) : null}
+      {field.kind === 'file' ? <FileSettings field={field} onPatch={onPatch} disabled={disabled} /> : null}
       {field.kind === 'consent' ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={t('forms.builder.linkUrl')}>
@@ -343,7 +357,7 @@ export function FieldProperties({
           </label>
         </div>
       ) : null}
-      {valueKind ? (
+      {valueKind && field.kind !== 'file' ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={field.kind === 'hidden' ? t('forms.builder.urlParam') : t('forms.builder.prefillParam')} hint={t('forms.builder.prefillHint')}>
             {(id) => <Input id={id} className="font-mono" value={field.prefill_param} disabled={disabled} onChange={(e) => onPatch({ prefill_param: e.target.value.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) })} />}
@@ -353,7 +367,7 @@ export function FieldProperties({
           </Field>
         </div>
       ) : null}
-      {valueKind ? (
+      {valueKind && field.kind !== 'file' ? (
         <Field label={t('forms.builder.mapTo')} hint={t('forms.builder.mapToHint')}>
           {(id) => (
             <Choice
@@ -392,6 +406,110 @@ export function FieldProperties({
           {() => <ConditionsEditor field={field} fields={fields} onPatch={onPatch} disabled={disabled} />}
         </Field>
       ) : null}
+    </div>
+  );
+}
+
+/** File field: accepted formats (whole groups or single ones), one or several files, size limit. */
+function FileSettings({ field, onPatch, disabled }: { field: FormField; onPatch: Patch; disabled: boolean }) {
+  const { t } = useI18n();
+  const chosen = new Set(field.accept);
+  const setAccept = (next: ReadonlySet<FileFormatId>) => onPatch({ accept: FILE_FORMAT_IDS.filter((format) => next.has(format)) });
+  const toggle = (formats: readonly FileFormatId[], on: boolean) => {
+    const next = new Set(chosen);
+    for (const format of formats) {
+      if (on) next.add(format);
+      else next.delete(format);
+    }
+    setAccept(next);
+  };
+  const summary =
+    field.accept.length === 0 ? t('forms.builder.allFormats') : field.accept.map((format) => FILE_FORMATS[format].label).join(', ');
+  const clamp = (value: string, max: number, fallback: number) => Math.min(max, Math.max(1, Math.round(num(value) ?? fallback)));
+  return (
+    <div className="grid gap-3">
+      <Field label={t('forms.builder.fileFormats')} hint={t('forms.builder.fileFormatsHint')}>
+        {(id) => (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild disabled={disabled}>
+              <Button id={id} variant="outline" className="w-full min-w-0 justify-between font-normal">
+                <span className="truncate">{summary}</span>
+                <ChevronDown aria-hidden className="opacity-60" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="max-h-80 w-64 overflow-y-auto">
+              {FILE_FORMAT_GROUPS.map((group, index) => {
+                const formats = FILE_FORMAT_IDS.filter((format) => FILE_FORMATS[format].group === group);
+                const picked = formats.filter((format) => chosen.has(format)).length;
+                return (
+                  <div key={group}>
+                    {index > 0 ? <DropdownMenuSeparator /> : null}
+                    <DropdownMenuCheckboxItem
+                      className="cursor-pointer font-medium"
+                      checked={picked === formats.length}
+                      onSelect={(e) => e.preventDefault()}
+                      onCheckedChange={(on) => toggle(formats, on)}
+                    >
+                      {t(`forms.fileGroup.${group}`)}
+                      {picked > 0 && picked < formats.length ? (
+                        <span className="ml-auto text-xs text-muted-foreground">{`${String(picked)}/${String(formats.length)}`}</span>
+                      ) : null}
+                    </DropdownMenuCheckboxItem>
+                    {formats.map((format) => (
+                      <DropdownMenuCheckboxItem
+                        key={format}
+                        className="cursor-pointer pl-12"
+                        checked={chosen.has(format)}
+                        onSelect={(e) => e.preventDefault()}
+                        onCheckedChange={(on) => toggle([format], on)}
+                      >
+                        {FILE_FORMATS[format].label}
+                        <span className="ml-auto truncate text-xs text-muted-foreground">
+                          {FILE_FORMATS[format].extensions.map((ext) => `.${ext}`).join(' ')}
+                        </span>
+                      </DropdownMenuCheckboxItem>
+                    ))}
+                  </div>
+                );
+              })}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </Field>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Field label={t('forms.builder.maxFileMb')}>
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={1}
+              max={FILE_MAX_MB}
+              value={field.max_file_mb}
+              disabled={disabled}
+              onChange={(e) => onPatch({ max_file_mb: clamp(e.target.value, FILE_MAX_MB, FILE_DEFAULT_MB) })}
+            />
+          )}
+        </Field>
+        {field.multiple ? (
+          <Field label={t('forms.builder.maxFiles')}>
+            {(id) => (
+              <Input
+                id={id}
+                type="number"
+                min={1}
+                max={FILE_MAX_COUNT}
+                value={field.max_files}
+                disabled={disabled}
+                onChange={(e) => onPatch({ max_files: clamp(e.target.value, FILE_MAX_COUNT, FILE_DEFAULT_COUNT) })}
+              />
+            )}
+          </Field>
+        ) : null}
+      </div>
+      <label className="flex items-center gap-2 text-sm">
+        <Switch checked={field.multiple} disabled={disabled} onCheckedChange={(multiple) => onPatch({ multiple })} />
+        {t('forms.builder.multipleFiles')}
+      </label>
     </div>
   );
 }

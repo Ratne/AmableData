@@ -1,15 +1,18 @@
 import {
   acceptLanguageTags,
+  FORM_FILES_CONTENT_TYPE,
   resolveWidgetLocale,
+  SUBMISSION_FILES_MAX_BYTES,
   WIDGET_STRINGS,
   type FormsGatewayOps,
   type PublicFormConfig,
   type SubmitPayloadInput,
+  type SubmitResult,
 } from '@amable/forms';
 import { FORMS_WIDGET_BUNDLE, FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
-import { callCore, clientInfo, GatewayCallError, tenantRef } from '../gateway';
+import { callCore, callCoreStream, clientInfo, GatewayCallError, tenantRef } from '../gateway';
 import { fromPublicCache } from '../public/cached';
 import {
   CROSS_ORIGIN_BUNDLE,
@@ -27,8 +30,8 @@ import {
  * - `GET /f/:slug/:formId`: hosted page (noindex) mounting the widget;
  * - `GET /f/:slug/:formId/config`: public JSON configuration;
  * - `POST /f/:slug/:formId/address`: address autocomplete of the widget;
- * - `POST /f/:slug/:formId`: submit (JSON from the widget, or a plain
- *   urlencoded HTML form post). CORS is open: embeds live on any site and no
+ * - `POST /f/:slug/:formId`: submit (JSON from the widget, the widget's
+ *   files body, or a plain urlencoded HTML form post). CORS is open: embeds live on any site and no
  *   cookie is involved.
  */
 export const formsEdgeRoutes = new Hono<{ Bindings: Env }>();
@@ -36,6 +39,8 @@ export const formsEdgeRoutes = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
 
 const MAX_SUBMIT_BYTES = 64 * 1024;
+/** A submit with files: the files plus their length-prefixed JSON header. */
+const MAX_FILES_SUBMIT_BYTES = SUBMISSION_FILES_MAX_BYTES + MAX_SUBMIT_BYTES + 4;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/i;
 
@@ -208,6 +213,9 @@ export function payloadFromForm(params: URLSearchParams, referer: string | null)
 formsEdgeRoutes.post('/f/:slug/:formId', async (c) => {
   const ref = validRef(c);
   if (ref === null) return errorJson(404, 'not_found', 'form not found');
+  if ((c.req.header('content-type') ?? '').toLowerCase().startsWith(FORM_FILES_CONTENT_TYPE)) {
+    return submitFiles(c, ref);
+  }
   const raw = await readBoundedText(c, MAX_SUBMIT_BYTES);
   if (raw === null) return errorJson(413, 'payload_too_large', 'submission too large');
   const contentType = (c.req.header('content-type') ?? '').toLowerCase();
@@ -257,3 +265,27 @@ formsEdgeRoutes.post('/f/:slug/:formId', async (c) => {
     return c.body(page(locale, message, `<p>${escapeHtml(message)}</p>`), status as 400, htmlHeaders('no-store'));
   }
 });
+
+/** The widget's submit with files: streamed to the core worker, which stores nothing unless all is valid. */
+async function submitFiles(c: Ctx, ref: { slug: string; formId: string }): Promise<Response> {
+  const header = c.req.header('content-length');
+  if (header === undefined || !/^\d+$/.test(header)) {
+    return errorJson(411, 'length_required', 'content-length required');
+  }
+  if (Number(header) > MAX_FILES_SUBMIT_BYTES) return errorJson(413, 'payload_too_large', 'submission too large');
+  const body = c.req.raw.body;
+  if (body === null) return errorJson(400, 'bad_request', 'missing body');
+  try {
+    const { value } = await callCoreStream<SubmitResult>(
+      c.env,
+      'forms.submitFiles',
+      tenantRef(c, ref.slug),
+      clientInfo(c),
+      { formId: ref.formId },
+      body,
+    );
+    return okJson(value);
+  } catch (error) {
+    return fromGatewayError(error);
+  }
+}

@@ -1,5 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import type { MiddlewareHandler } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
+import { decodeTime } from 'ulid';
 import {
   archivedMonthsSchema,
   archivedSubmissionsParamSchema,
@@ -15,11 +16,16 @@ import {
   listContactSubmissionsQuerySchema,
   listSubmissionsQuerySchema,
   pageOf,
+  submissionFileParamSchema,
   submissionParamSchema,
 } from '@amable/api-types';
+import { isFileList } from '@amable/forms';
+import { monthKey } from '../../archive/model';
 import { archiveCatalog, archiveMonths, readArchiveObject } from '../../archive/read';
-import { callCrm, crmRoute, json } from '../../crm/api/core';
+import { callCrm, CrmHttpError, crmRoute, json } from '../../crm/api/core';
 import { audit, getTenant, type AppEnv } from '../../middleware';
+import { fileHeaders } from '../../pages/media';
+import { deleteSubmissionFiles, formFileKey } from '../files';
 import { processSubmission } from '../process';
 import type { DeliveryRow, SubmissionRow } from '../submissions';
 import {
@@ -47,6 +53,31 @@ export const protectSubmissionReprocess: MiddlewareHandler<AppEnv> = async (c, n
   headers.delete('content-length');
   c.res = Response.json(body, { status: c.res.status, headers });
 };
+
+/** A live submission, or one moved to the archive (under the month of its id) past the retention window. */
+async function findSubmission(c: Context<AppEnv>, formId: string, submissionId: string): Promise<SubmissionRow | null> {
+  try {
+    return (await callCrm(c, 'forms.getSubmission', { formId, id: submissionId })).submission;
+  } catch (error) {
+    if (!(error instanceof CrmHttpError && error.shape.status === 404)) throw error;
+  }
+  let time: number;
+  try {
+    time = decodeTime(submissionId);
+  } catch {
+    return null;
+  }
+  // The row's created_at follows its id by moments: a submission at the turn of a month may sit in the next one.
+  const months = [...new Set([time, time + 60_000].map(monthKey))];
+  for (const month of months) {
+    for (const entry of await archiveCatalog(c, 'form_submissions', formId, { month })) {
+      for await (const row of readArchiveObject(c, entry)) {
+        if (row['id'] === submissionId) return row as unknown as SubmissionRow;
+      }
+    }
+  }
+  return null;
+}
 
 export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -151,6 +182,45 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
     },
   );
   router.openapi(
+    crmRoute('forms:submissions_read', {
+      method: 'get',
+      path: '/forms/{formId}/submissions/{submissionId}/files/{fileId}',
+      tags: submissionsTag,
+      summary: 'A file uploaded with a submission (private: only through this authenticated route)',
+      request: { params: submissionFileParamSchema },
+      responses: { 200: { description: 'File bytes' } },
+    }),
+    async (c) => {
+      const { formId, submissionId, fileId } = c.req.valid('param');
+      const submission = await findSubmission(c, formId, submissionId);
+      if (submission === null) return c.json({ error: 'not_found', message: 'file not found' }, 404) as never;
+      // The same values the caller can read in the submission.
+      const policy = await readSubmissionPolicy(c, formId);
+      const { values } = await serializeSubmission(c, submission, [], policy);
+      const file = Object.values(values)
+        .flatMap((value) => (isFileList(value) ? value : []))
+        .find((candidate) => candidate.id === fileId);
+      const object =
+        file === undefined
+          ? null
+          : await c.env.FILES.get(formFileKey(getTenant(c).tenant.id, submissionId, file));
+      if (file === undefined || object === null) {
+        return c.json({ error: 'not_found', message: 'file not found' }, 404) as never;
+      }
+      await audit(c, 'forms.submission_file_downloaded', {
+        target: submissionId,
+        details: { form_id: formId, file_id: file.id },
+      });
+      return new Response(object.body, {
+        headers: {
+          ...fileHeaders(file.type, file.name),
+          'content-length': String(object.size),
+          'cache-control': 'private, no-store',
+        },
+      }) as never;
+    },
+  );
+  router.openapi(
     crmRoute('forms:read', {
       method: 'get',
       path: '/contacts/{id}/submissions',
@@ -204,6 +274,7 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { formId, submissionId } = c.req.valid('param');
       const result = await callCrm(c, 'forms.deleteSubmission', { formId, id: submissionId });
+      await deleteSubmissionFiles(c.env.FILES, getTenant(c).tenant.id, submissionId);
       await audit(c, 'forms.submission_deleted', {
         target: submissionId,
         details: { form_id: formId },

@@ -8,7 +8,7 @@ import type {
   FormDelivery,
   FormSubmission,
 } from '@amable/api-types';
-import { displayValue, type SubmissionValue } from '@amable/forms';
+import { displayValue, isFileList, type SubmissionValue } from '@amable/forms';
 import type { Context } from 'hono';
 import { callCrm, CrmHttpError } from '../../crm/api/core';
 import type { CrmOpOutput } from '../../crm/ops';
@@ -255,7 +255,8 @@ function isSubmissionValue(value: unknown): value is SubmissionValue {
     typeof value === 'string' ||
     typeof value === 'number' ||
     typeof value === 'boolean' ||
-    (Array.isArray(value) && value.every((v) => typeof v === 'string'))
+    (Array.isArray(value) && value.every((v) => typeof v === 'string')) ||
+    isFileList(value)
   );
 }
 
@@ -289,7 +290,7 @@ export async function serializeContactSubmissionDetail(
       label: field?.label || key,
       value: masked
         ? visible === undefined
-          ? (maskValue(value) ?? '')
+          ? (maskValue(isFileList(value) ? displayValue(field, value) : value) ?? '')
           : ''
         : typeof value === 'boolean'
           ? value

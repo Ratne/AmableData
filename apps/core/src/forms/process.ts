@@ -1,5 +1,5 @@
 import type { ConnectionTestResult } from '@amable/api-types';
-import type { FormField } from '@amable/forms';
+import type { FormField, SubmissionValue } from '@amable/forms';
 import { SYSTEM_ACTOR } from '../crm/context';
 import { CrmError } from '../crm/errors';
 import { parseJson } from '../crm/util';
@@ -200,7 +200,7 @@ export async function processSubmission(
 
 /** Sample submission used by "test connection". */
 function sampleSubmission(fields: readonly FormField[], now: number): ConnectorSubmission {
-  const values: Record<string, string | number | boolean | string[]> = {};
+  const values: Record<string, SubmissionValue> = {};
   for (const field of fields) {
     switch (field.kind) {
       case 'email':
@@ -226,6 +226,9 @@ function sampleSubmission(fields: readonly FormField[], now: number): ConnectorS
         break;
       case 'multicheck':
         values[field.key] = field.options.slice(0, 1).map((o) => o.value);
+        break;
+      case 'file':
+        values[field.key] = [{ id: 'test', name: 'test.pdf', size: 1024, type: 'application/pdf' }];
         break;
       case 'heading':
       case 'html':

@@ -35,6 +35,8 @@ export function webhookPayload(ctx: ConnectorContext<WebhookConfig>): Record<str
       id: submission.id,
       submitted_at: submission.submittedAt,
       contact_id: submission.contactId,
+      // Uploaded files are listed in values ({ id, name, size, type }) and open only from the CRM.
+      url: ctx.submissionUrl,
       values: submission.values,
       fields,
       tracking: submission.tracking,

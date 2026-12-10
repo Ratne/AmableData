@@ -9,6 +9,7 @@ import type {
 } from '@amable/api-types';
 import {
   CUSTOM_MAP_PREFIX,
+  isFileList,
   PHONE_RE,
   type FormCrmSettings,
   type FormDefinition,
@@ -95,7 +96,7 @@ function collect(
         : undefined;
       if (!isSensitiveValue(field, ordinaryValueKeys) && !target?.sensitive) mapped.marketingConsent = true;
     }
-    if (value === undefined || field.map_to === null) continue;
+    if (value === undefined || field.map_to === null || isFileList(value)) continue;
     const target = field.map_to;
     if (unsafe.includes(field)) {
       warnings.push(

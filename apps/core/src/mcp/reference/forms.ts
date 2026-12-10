@@ -137,6 +137,14 @@ const fieldRegistry: Record<FieldKind, FieldReference> = {
     example: { html: '<p>Thank you for visiting.</p>' },
   },
   page_break: { keys: ['label'], format: 'Starts a new step with this label. Collects no value.' },
+  file: {
+    keys: ['multiple', 'max_files', 'max_file_mb', 'accept'],
+    format:
+      'Files uploaded by the visitor with the hosted or embedded form (not through the API). accept lists format ids (pdf, word, excel, powerpoint, opendocument, rtf, txt, csv, jpg, png, gif, webp, heic, mp3, wav, m4a, mp4, mov, webm, zip); empty accepts all. One file unless multiple is true (then up to max_files, at most 10). max_file_mb is 1 to 25; one submission takes at most 50 MB. The value lists { id, name, size, type }; files are private and download only from the CRM. Cannot have map_to.',
+    errors: ['too_many_files', 'file_too_large', 'invalid_file_type'],
+    example: { multiple: true, max_files: 3, accept: ['pdf', 'word'] },
+    sample: [{ id: '01J0000000000000000000FILE', name: 'cv.pdf', size: 182_000, type: 'application/pdf' }],
+  },
 };
 
 export function formFieldReference(kind: FieldKind) {
@@ -157,6 +165,8 @@ export function formFieldReference(kind: FieldKind) {
     ? []
     : kind === 'hidden'
       ? (['visible_if', 'map_to', 'sensitive'] as const)
+      : kind === 'file'
+        ? (['label', 'description', 'required', 'width', 'visible_if', 'sensitive'] as const)
       : common.filter(
           (key) => key !== 'default_value' || (kind !== 'checkbox' && kind !== 'consent'),
         );
@@ -276,7 +286,7 @@ function overview() {
     topics: FORM_TOPICS,
     workflow:
       'Create inactive, validate the full definition with sample values, activate when approved and then get the embed. Send all four sections when replacing a saved definition.',
-    unavailable_kinds: ['file', 'signature', 'payment', 'time', 'url', 'matrix'],
+    unavailable_kinds: ['signature', 'payment', 'time', 'url', 'matrix'],
     example: recipes.contact.definition,
   };
 }

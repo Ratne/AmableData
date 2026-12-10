@@ -557,7 +557,8 @@ export function Checkout({
             country: buyer.address_country,
           },
         },
-        values: custom.ok ? custom.values : {},
+        // Checkout fields are never file fields (schema), so no value is a file list.
+        values: custom.ok ? (custom.values as Record<string, string | number | boolean | string[]>) : {},
         tracking: collectTracking(),
         meta: collectMeta(host),
         terms_accepted: terms,

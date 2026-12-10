@@ -1162,6 +1162,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "analytics.get_analytics_funnels_id",
           "analytics.get_analytics_funnels_id_results",
           "analytics.get_analytics_tracking_domains_id",
+          "publishing.get_forms_form_id_submissions_submission_id_files_file_id",
           "publishing.get_booking_calendars_calendar_id",
           "publishing.get_booking_calendars_calendar_id_availability",
           "publishing.get_booking_event_types_event_type_id",

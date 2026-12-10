@@ -47,7 +47,8 @@ export interface GatewayContext {
 /** Ops validate their own input (Zod) — the gateway only authenticates the edge and resolves the tenant. */
 type GatewayHandler = (ctx: GatewayContext, input: unknown) => Promise<unknown>;
 export type GatewayHandlers = Record<string, GatewayHandler>;
-type GatewayRawHandler = (ctx: GatewayContext, input: unknown) => Promise<Response>;
+/** `request` carries the body of a streamed call (envelope in a header), unread. */
+type GatewayRawHandler = (ctx: GatewayContext, input: unknown, request: Request) => Promise<Response>;
 export type GatewayRawHandlers = Record<string, GatewayRawHandler>;
 
 export function createGatewayContext(input: {

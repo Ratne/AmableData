@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { FORM_FILES_CONTENT_TYPE, isFileList } from '../constants';
 import type { PublicFormConfig, SubmitPayloadInput, SubmitResult } from '../schema';
 import type { WidgetStrings } from '../strings';
 import { splitSteps, validateSubmission, visibleFieldKeys, type FieldErrorCode } from '../validate';
 import { collectMeta, collectTracking, initialValues } from './capture';
 import { FieldRow, type FieldFormContext } from './fields';
+import { FileControl } from './file-control';
 import { mountTurnstile, type TurnstileHandle } from './turnstile';
 
 export interface FormProps {
@@ -22,6 +24,44 @@ interface ErrorBody {
   details?: Array<{ path?: string; message?: string }>;
 }
 
+/** Submit with files and upload progress (fetch cannot report it). */
+function sendWithFiles(
+  url: string,
+  body: Blob,
+  onProgress: (percent: number) => void,
+): Promise<{ status: number; body: unknown }> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.setRequestHeader('content-type', FORM_FILES_CONTENT_TYPE);
+    xhr.setRequestHeader('accept', 'application/json');
+    xhr.upload.onprogress = (e) => {
+      if (e.lengthComputable) onProgress(Math.min(99, Math.round((e.loaded * 100) / e.total)));
+    };
+    xhr.onload = () => {
+      let parsed: unknown = {};
+      try {
+        parsed = JSON.parse(xhr.responseText);
+      } catch {
+        // Non-JSON answer: handled as a generic error by the caller.
+      }
+      resolve({ status: xhr.status, body: parsed });
+    };
+    xhr.onerror = () => reject(new Error('network'));
+    xhr.send(body);
+  });
+}
+
+/** Body of a submit with files (see `FORM_FILES_CONTENT_TYPE`); the browser reads the files lazily. */
+function filesBody(payload: SubmitPayloadInput, files: ReadonlyArray<readonly [string, File]>): Blob {
+  const header = new TextEncoder().encode(
+    JSON.stringify({ payload, files: files.map(([field, file]) => ({ field, name: file.name, size: file.size })) }),
+  );
+  const length = new Uint8Array(4);
+  new DataView(length.buffer).setUint32(0, header.length);
+  return new Blob([length, header, ...files.map(([, file]) => file)]);
+}
+
 function isFieldErrorCode(code: string, strings: WidgetStrings): code is FieldErrorCode {
   return Object.hasOwn(strings.fieldErrors, code);
 }
@@ -35,6 +75,7 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
   const [alert, setAlert] = useState('');
   const [stepIndex, setStepIndex] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const [progress, setProgress] = useState<number | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const mountedAt = useRef(Date.now());
   const hpRef = useRef<HTMLInputElement>(null);
@@ -82,7 +123,7 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
     });
   };
 
-  const fieldForm: FieldFormContext = { config, apiBase, preview, values, patch: patchValues };
+  const fieldForm: FieldFormContext = { config, apiBase, preview, values, patch: patchValues, FileControl };
 
   const localizedErrors = (codes: Record<string, string>, keys?: Set<string>) => {
     const out: Record<string, string> = {};
@@ -141,8 +182,19 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
       setDone(config.settings.success_message || strings.success);
       return;
     }
+    // Files travel after the JSON payload in one body; the server rebuilds their values.
+    const jsonValues: SubmitPayloadInput['values'] = {};
+    const files: Array<[string, File]> = [];
+    for (const [key, value] of Object.entries(result.values)) {
+      if (!isFileList(value)) {
+        jsonValues[key] = value;
+        continue;
+      }
+      const raw = values[key];
+      if (Array.isArray(raw)) for (const file of raw) if (file instanceof File) files.push([key, file]);
+    }
     const payload: SubmitPayloadInput = {
-      values: result.values,
+      values: jsonValues,
       tracking: collectTracking(),
       meta: collectMeta(host),
       hp: hpRef.current?.value ?? '',
@@ -151,17 +203,25 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
     };
     setSubmitting(true);
     try {
-      const response = await fetch(
-        `${apiBase}/f/${encodeURIComponent(config.tenant)}/${encodeURIComponent(config.id)}`,
-        {
+      const url = `${apiBase}/f/${encodeURIComponent(config.tenant)}/${encodeURIComponent(config.id)}`;
+      let status: number;
+      let body: Partial<SubmitResult> & ErrorBody;
+      if (files.length === 0) {
+        const response = await fetch(url, {
           method: 'POST',
           headers: { 'content-type': 'application/json', accept: 'application/json' },
           body: JSON.stringify(payload),
           credentials: 'omit',
-        },
-      );
-      const body = (await response.json().catch(() => ({}))) as Partial<SubmitResult> & ErrorBody;
-      if (!response.ok || body.ok !== true) {
+        });
+        status = response.status;
+        body = (await response.json().catch(() => ({}))) as Partial<SubmitResult> & ErrorBody;
+      } else {
+        setProgress(0);
+        const answer = await sendWithFiles(url, filesBody(payload, files), setProgress);
+        status = answer.status;
+        body = (answer.body ?? {}) as Partial<SubmitResult> & ErrorBody;
+      }
+      if (status < 200 || status >= 300 || body.ok !== true) {
         turnstile.current?.reset();
         if (body.error === 'validation_failed' && body.details !== undefined) {
           const codes: Record<string, string> = {};
@@ -174,7 +234,7 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
           setAlert(strings.turnstileFailed);
         } else if (body.error === 'domain_not_allowed') {
           setAlert(strings.domainNotAllowed);
-        } else if (response.status === 404) {
+        } else if (status === 404) {
           setAlert(strings.notFound);
         } else {
           setAlert(strings.genericError);
@@ -199,6 +259,7 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
       setAlert(strings.networkError);
     } finally {
       setSubmitting(false);
+      setProgress(null);
     }
   };
 
@@ -265,7 +326,9 @@ export function Form({ config, strings, apiBase, host, preview }: FormProps) {
           ) : null}
           <button type="submit" class="af-button" disabled={submitting}>
             {submitting
-              ? strings.submitting
+              ? progress !== null
+                ? strings.uploading.replace('{percent}', String(progress))
+                : strings.submitting
               : lastStep
                 ? config.settings.submit_label || strings.submit
                 : config.settings.next_label || strings.next}

@@ -22,6 +22,7 @@ export const ADDABLE_KINDS: readonly FieldKind[] = [
   'multicheck',
   'rating',
   'consent',
+  'file',
   'hidden',
   'heading',
   'html',

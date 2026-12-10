@@ -1,5 +1,5 @@
 import type { FormSubmission, SubmissionStatus } from '@amable/api-types';
-import { displayValue, type FormField, type SubmissionValue } from '@amable/forms';
+import { displayValue, isFileList, type FormField, type SubmissionValue } from '@amable/forms';
 import {
   DashboardButton,
   DashboardFilterMenu,
@@ -8,12 +8,13 @@ import {
   PageToolbar,
   type ListTableColumn,
   type ListTableRowAction,
+  toast,
 } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@amable/ui/ui/sheet';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { RefreshCw, Trash2, UserRound } from 'lucide-react';
+import { Download, RefreshCw, Trash2, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { listTableLabels } from '../../../lib/labels';
@@ -29,9 +30,13 @@ function isValue(value: unknown): value is SubmissionValue {
     typeof value === 'string' ||
     typeof value === 'number' ||
     typeof value === 'boolean' ||
-    (Array.isArray(value) && value.every((v) => typeof v === 'string'))
+    (Array.isArray(value) && value.every((v) => typeof v === 'string')) ||
+    isFileList(value)
   );
 }
+
+const fileSize = (bytes: number): string =>
+  bytes < 1024 * 1024 ? `${String(Math.max(1, Math.round(bytes / 1024)))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 
 function valueText(fields: Map<string, FormField>, key: string, value: unknown, yes: string, no: string): string {
   if (!isValue(value)) return '';
@@ -262,9 +267,32 @@ export function SubmissionsPage() {
                     {Object.entries(open.values).map(([key, value]) => (
                       <div key={key} className="grid gap-0.5">
                         <dt className="text-xs text-muted-foreground">{fields.get(key)?.label || key}</dt>
-                        <dd className="whitespace-pre-wrap break-words">
-                          {valueText(fields, key, value, t('forms.common.yes'), t('forms.common.no'))}
-                        </dd>
+                        {isFileList(value) ? (
+                          <dd className="grid gap-1">
+                            {value.map((file) => (
+                              <Button
+                                key={file.id}
+                                variant="outline"
+                                size="sm"
+                                className="h-auto min-w-0 justify-start py-1.5"
+                                disabled={file.id === ''}
+                                onClick={() => {
+                                  api.submissions
+                                    .downloadFile(formId, open.id, file.id, file.name)
+                                    .catch(() => toast.error(t('forms.submissions.downloadFailed')));
+                                }}
+                              >
+                                <Download aria-hidden />
+                                <span className="truncate">{file.name}</span>
+                                <span className="ml-auto shrink-0 text-xs text-muted-foreground">{fileSize(file.size)}</span>
+                              </Button>
+                            ))}
+                          </dd>
+                        ) : (
+                          <dd className="whitespace-pre-wrap break-words">
+                            {valueText(fields, key, value, t('forms.common.yes'), t('forms.common.no'))}
+                          </dd>
+                        )}
                       </div>
                     ))}
                   </dl>

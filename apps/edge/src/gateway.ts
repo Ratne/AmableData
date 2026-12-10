@@ -117,10 +117,13 @@ export async function callCore<M extends GatewayOpMap, K extends keyof M & strin
   client: GatewayClientInfo,
   input: M[K]['input'],
 ): Promise<GatewayResult<M[K]['output']>> {
-  const response = await post(env, EDGE_GATEWAY_PATH, { op, tenant, client, input });
-  let parsed: GatewayResponse<M[K]['output']>;
+  return answerOf<M[K]['output']>(await post(env, EDGE_GATEWAY_PATH, { op, tenant, client, input }));
+}
+
+async function answerOf<T>(response: Response): Promise<GatewayResult<T>> {
+  let parsed: GatewayResponse<T>;
   try {
-    parsed = (await response.json()) as GatewayResponse<M[K]['output']>;
+    parsed = (await response.json()) as GatewayResponse<T>;
   } catch {
     throw new GatewayCallError({
       code: 'gateway_error',
@@ -158,6 +161,32 @@ export async function callCoreRaw(
       [EDGE_GATEWAY_ENVELOPE_HEADER]: base64Url(body),
     },
   });
+}
+
+/**
+ * Calls a raw op that reads a request body as a stream (file uploads): the
+ * signed envelope travels in a header, the body is passed through unread.
+ */
+export async function callCoreStream<T>(
+  env: Env,
+  op: string,
+  tenant: GatewayTenantRef,
+  client: GatewayClientInfo,
+  input: unknown,
+  body: ReadableStream<Uint8Array>,
+): Promise<GatewayResult<T>> {
+  const envelope = JSON.stringify({ nonce: nonce(), op, tenant, client, input } satisfies GatewayRequest);
+  const signature = await signWebhook(gatewaySecret(env), envelope);
+  const response = await coreBinding(env).fetch(`https://core.internal${EDGE_GATEWAY_RAW_PATH}`, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/octet-stream',
+      [EDGE_GATEWAY_SIGNATURE_HEADER]: signature,
+      [EDGE_GATEWAY_ENVELOPE_HEADER]: base64Url(envelope),
+    },
+    body,
+  });
+  return answerOf<T>(response);
 }
 
 /** Tenant of a request: `{ slug }` from the URL when present, else the request hostname. */

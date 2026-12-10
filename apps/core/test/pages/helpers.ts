@@ -102,3 +102,24 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
     gets: RangeCall[];
   };
 }
+
+// Workers-only API used by the video upload: a faithful stand-in that fails when
+// the streamed byte count differs from the declared length, like the runtime.
+export function installFixedLengthStream(): void {
+  if ('FixedLengthStream' in globalThis) return;
+  (globalThis as Record<string, unknown>)['FixedLengthStream'] = class extends TransformStream<Uint8Array, Uint8Array> {
+    constructor(expected: number) {
+      let seen = 0;
+      super({
+        transform(chunk, ctrl) {
+          seen += chunk.byteLength;
+          if (seen > expected) throw new Error('more bytes than declared');
+          ctrl.enqueue(chunk);
+        },
+        flush() {
+          if (seen !== expected) throw new Error('fewer bytes than declared');
+        },
+      });
+    }
+  };
+}

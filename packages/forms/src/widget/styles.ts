@@ -75,6 +75,23 @@ export function buildStyles(s: FormStyle): string {
   padding: 24px; text-align: center; border-radius: ${s.radius};
   background: color-mix(in srgb, ${s.primary_color} 10%, transparent);
 }
+:where(.af-file-drop) {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 14px;
+  border: 1px dashed ${s.border_color}; border-radius: ${s.radius};
+}
+:where(.af-file-over) { border-color: ${s.primary_color}; background: color-mix(in srgb, ${s.primary_color} 6%, transparent); }
+:where(.af-file-input) { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; }
+:where(.af-file-button) { display: inline-block; padding: 9px 14px; font-weight: 600; }
+:where(.af-file-input:focus-visible + .af-file-button) { outline: 2px solid ${s.primary_color}; outline-offset: 2px; }
+:where(.af-file-hint) { font-size: .85em; opacity: .7; min-width: 0; }
+:where(.af-files) { list-style: none; margin: 0; padding: 0; flex: 1 1 100%; display: grid; gap: 6px; }
+:where(.af-file-item) { display: flex; align-items: center; gap: 8px; font-size: .9em; min-width: 0; }
+:where(.af-file-name) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:where(.af-file-size) { opacity: .6; white-space: nowrap; }
+:where(.af-file-remove) {
+  border: 0; background: transparent; color: inherit; cursor: pointer; font-size: 1.2em; line-height: 1;
+  padding: 4px 8px; border-radius: ${s.radius};
+}
 :where(.af-hp) { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
 :where(.af-turnstile) { flex: 1 1 100%; }
 ${s.custom_css}

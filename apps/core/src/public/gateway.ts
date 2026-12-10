@@ -240,9 +240,12 @@ export async function handleEdgeGateway(
   if (secret === null) {
     return failure(new GatewayError(503, 'gateway_not_configured', 'EDGE_GATEWAY_SECRET missing'));
   }
-  const body = upgrade
-    ? decodeEnvelopeHeader(request.headers.get(EDGE_GATEWAY_ENVELOPE_HEADER))
-    : await request.text();
+  // A streamed raw call (file uploads) signs the envelope in a header and leaves the body to its op.
+  const streamed = raw && request.method === 'POST' && request.headers.has(EDGE_GATEWAY_ENVELOPE_HEADER);
+  const body =
+    upgrade || streamed
+      ? decodeEnvelopeHeader(request.headers.get(EDGE_GATEWAY_ENVELOPE_HEADER))
+      : await request.text();
   if (body.length > MAX_BODY_BYTES) {
     return failure(new GatewayError(413, 'payload_too_large', 'request too large'));
   }
@@ -283,7 +286,7 @@ export async function handleEdgeGateway(
     await ensureInstallationMigrated(env.DB);
     const tenant = await resolveTenant(env, ref);
     const ctx = createGatewayContext({ env, executionCtx, tenant, client });
-    if (raw) return await (handler as GatewayRawHandlers[string])(ctx, input);
+    if (raw) return await (handler as GatewayRawHandlers[string])(ctx, input, request);
     const value = await (handler as GatewayHandlers[string])(ctx, input);
     return reply({ ok: true, tenant, value });
   } catch (error) {

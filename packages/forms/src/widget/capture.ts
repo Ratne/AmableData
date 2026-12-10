@@ -146,6 +146,7 @@ export function initialValues(
       case 'heading':
       case 'html':
       case 'page_break':
+      case 'file':
         break;
       default:
         values[field.key] = raw.slice(0, 1000);

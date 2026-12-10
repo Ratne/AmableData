@@ -18,31 +18,13 @@ import {
   type TestClient,
 } from '../helpers/harness';
 import { mcpClient } from '../mcp/helpers';
-import { fakeR2 } from './helpers';
+import { fakeR2, installFixedLengthStream } from './helpers';
 
 const BASE = '/api/v2/t/acme';
 const READERS: readonly Role[] = ['owner', 'admin', 'marketer', 'analyst', 'viewer'];
 const WRITERS: readonly Role[] = ['owner', 'admin', 'marketer'];
 
-// Workers-only API used by the video upload: a faithful stand-in that fails when
-// the streamed byte count differs from the declared length, like the runtime.
-if (!('FixedLengthStream' in globalThis)) {
-  (globalThis as Record<string, unknown>)['FixedLengthStream'] = class extends TransformStream<Uint8Array, Uint8Array> {
-    constructor(expected: number) {
-      let seen = 0;
-      super({
-        transform(chunk, ctrl) {
-          seen += chunk.byteLength;
-          if (seen > expected) throw new Error('more bytes than declared');
-          ctrl.enqueue(chunk);
-        },
-        flush() {
-          if (seen !== expected) throw new Error('fewer bytes than declared');
-        },
-      });
-    }
-  };
-}
+installFixedLengthStream();
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
 
 let h: Harness;

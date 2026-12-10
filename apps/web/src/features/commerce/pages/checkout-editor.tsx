@@ -42,6 +42,7 @@ import { editLockPath, useEditLock } from '../../../lib/edit-lock/use-edit-lock'
 import { TagPicker } from '../../crm/components/tag-picker';
 import { useCrmReferences } from '../../forms/api/hooks';
 import { FieldList, FieldProperties } from '../../forms/components/field-editor';
+import { ADDABLE_KINDS } from '../../forms/lib/fields';
 import {
   commerceKeys,
   useCatalog,
@@ -59,6 +60,9 @@ import {
   OffersSection,
 } from '../components/checkout-sections';
 import { ChoiceSelect, ErrorNotice, FormField, PageState, SectionCard } from '../components/common';
+
+/** Checkouts take no file uploads. */
+const CHECKOUT_FIELD_KINDS = ADDABLE_KINDS.filter((kind) => kind !== 'file');
 
 type EditorTab = 'products' | 'fields' | 'bumps' | 'offers' | 'design' | 'settings' | 'integrations';
 
@@ -444,6 +448,7 @@ function Editor({ checkout }: { checkout: Checkout }) {
                     onSelect={setSelectedField}
                     onChange={(fields) => edit({ ...definition, fields })}
                     disabled={!writable}
+                    kinds={CHECKOUT_FIELD_KINDS}
                   />
                 </SectionCard>
                 <SectionCard

@@ -166,6 +166,47 @@ describe('validateSubmission', () => {
     expect(validateSubmission(def, { stato: 'XX' })).toEqual({ ok: false, errors: { stato: 'invalid_option' } });
     expect(validateSubmission(def, {})).toEqual({ ok: false, errors: { stato: 'required' } });
   });
+
+  it('checks file fields: count, accepted formats, size per file and per submission', () => {
+    const def = definition({
+      fields: [
+        { id: 'a', kind: 'file', key: 'cv', required: true, accept: ['pdf', 'word'], max_file_mb: 2 },
+        { id: 'b', kind: 'file', key: 'photos', multiple: true, max_files: 2, max_file_mb: 25 },
+      ],
+    });
+    const MB = 1024 * 1024;
+    const cv = { name: 'CV.DOCX', size: MB };
+    expect(validateSubmission(def, { cv: [cv] })).toEqual({
+      ok: true,
+      values: {
+        cv: [{ id: '', name: 'CV.DOCX', size: MB, type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }],
+      },
+    });
+    expect(validateSubmission(def, {})).toEqual({ ok: false, errors: { cv: 'required' } });
+    expect(validateSubmission(def, { cv: [cv, cv] })).toEqual({ ok: false, errors: { cv: 'too_many_files' } });
+    expect(validateSubmission(def, { cv: [{ name: 'cv.png', size: 10 }] })).toEqual({ ok: false, errors: { cv: 'invalid_file_type' } });
+    expect(validateSubmission(def, { cv: [{ name: 'cv', size: 10 }] })).toEqual({ ok: false, errors: { cv: 'invalid_file_type' } });
+    expect(validateSubmission(def, { cv: [{ name: 'cv.pdf', size: 2 * MB + 1 }] })).toEqual({ ok: false, errors: { cv: 'file_too_large' } });
+    expect(validateSubmission(def, { cv: ['cv.pdf'] })).toEqual({ ok: false, errors: { cv: 'invalid_value' } });
+    // Every format is accepted when none is chosen, but never a program.
+    expect(validateSubmission(def, { cv: [cv], photos: [{ name: 'a.exe', size: 10 }] })).toEqual({
+      ok: false,
+      errors: { photos: 'invalid_file_type' },
+    });
+    // 2 MB + 2 × 25 MB is over the 50 MB of one submission.
+    const big = { name: 'v.mp4', size: 25 * MB };
+    expect(validateSubmission(def, { cv: [{ name: 'cv.pdf', size: 2 * MB }], photos: [big, big] })).toEqual({
+      ok: false,
+      errors: { photos: 'file_too_large' },
+    });
+    expect(displayValue(def.fields[0], [{ id: '1', name: 'a.pdf', size: 1, type: 'application/pdf' }, { id: '2', name: 'b.pdf', size: 1, type: 'application/pdf' }])).toBe('a.pdf, b.pdf');
+  });
+
+  it('keeps files off the contact', () => {
+    expect(() =>
+      definition({ fields: [{ id: 'a', kind: 'file', key: 'cv', map_to: 'company_name' }] }),
+    ).toThrow(/files cannot be written to the contact/);
+  });
 });
 
 describe('countries', () => {

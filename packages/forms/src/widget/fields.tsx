@@ -1,3 +1,4 @@
+import type { ComponentType } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import {
   countryForNumber,
@@ -20,9 +21,11 @@ export interface FieldFormContext {
   values: Readonly<Record<string, unknown>>;
   /** Sets several values at once (an address suggestion fills its sibling fields). */
   patch: (next: Record<string, unknown>) => void;
+  /** File field control: passed in so bundles without file fields (checkout) leave it out. */
+  FileControl?: ComponentType<FieldProps>;
 }
 
-interface FieldProps {
+export interface FieldProps {
   field: FormField;
   value: unknown;
   error: string | undefined;
@@ -306,6 +309,8 @@ function Control(props: FieldProps) {
       );
     case 'phone':
       return <PhoneControl {...props} />;
+    case 'file':
+      return form?.FileControl === undefined ? null : <form.FileControl {...props} />;
     case 'country':
       return <CountryControl {...props} />;
     case 'select':

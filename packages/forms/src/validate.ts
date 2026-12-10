@@ -1,4 +1,12 @@
-import { collectsValue, OPTION_KINDS } from './constants';
+import {
+  collectsValue,
+  fileFormatOf,
+  fileTypeOf,
+  isFileList,
+  OPTION_KINDS,
+  SUBMISSION_FILES_MAX_BYTES,
+  type SubmissionFile,
+} from './constants';
 import { isCountryCode } from './countries';
 import type { FormField, SubmissionValue, SubmissionValues, VisibilityRule } from './schema';
 
@@ -23,7 +31,10 @@ export type FieldErrorCode =
   | 'too_long'
   | 'invalid_date'
   | 'invalid_option'
-  | 'invalid_value';
+  | 'invalid_value'
+  | 'too_many_files'
+  | 'file_too_large'
+  | 'invalid_file_type';
 
 export type FieldErrors = Record<string, FieldErrorCode>;
 
@@ -35,6 +46,7 @@ type RawValues = Readonly<Record<string, unknown>>;
 
 function asText(value: unknown): string {
   if (value === null || value === undefined) return '';
+  if (isFileList(value)) return value.map((file) => file.name).join(',');
   if (Array.isArray(value)) return value.map(String).join(',');
   if (typeof value === 'boolean') return value ? 'true' : 'false';
   return String(value);
@@ -125,6 +137,23 @@ function checkValue(
       if (picked.some((v) => !allowed.has(v))) return { error: 'invalid_option' };
       return { value: picked.length === 0 ? null : picked };
     }
+    case 'file': {
+      if (raw === null || raw === undefined || raw === '' || (Array.isArray(raw) && raw.length === 0)) {
+        return { value: null };
+      }
+      if (!isFileList(raw)) return { error: 'invalid_value' };
+      if (raw.length > (field.multiple ? field.max_files : 1)) return { error: 'too_many_files' };
+      const files: SubmissionFile[] = [];
+      for (const file of raw) {
+        const format = fileFormatOf(file.name, field.accept);
+        if (format === null) return { error: 'invalid_file_type' };
+        if (!Number.isInteger(file.size) || file.size <= 0) return { error: 'invalid_value' };
+        if (file.size > field.max_file_mb * 1024 * 1024) return { error: 'file_too_large' };
+        const id = (file as { id?: unknown }).id;
+        files.push({ id: typeof id === 'string' ? id : '', name: file.name.slice(0, 255), size: file.size, type: fileTypeOf(format, file.name) });
+      }
+      return { value: files };
+    }
     case 'number':
     case 'rating': {
       if (!isFilled(raw)) return { value: null };
@@ -181,12 +210,21 @@ export function validateSubmission(
   const visible = visibleFieldKeys(form.fields, values);
   const errors: FieldErrors = {};
   const clean: SubmissionValues = {};
+  let fileBytes = 0;
   for (const field of form.fields) {
     if (!collectsValue(field.kind) || !visible.has(field.key)) continue;
     const result = checkValue(field, values[field.key]);
     if ('error' in result) {
       errors[field.key] = result.error;
       continue;
+    }
+    if (isFileList(result.value)) {
+      fileBytes += result.value.reduce((sum, file) => sum + file.size, 0);
+      // All the files of a submission travel in one request.
+      if (fileBytes > SUBMISSION_FILES_MAX_BYTES) {
+        errors[field.key] = 'file_too_large';
+        continue;
+      }
     }
     if (result.value === null) {
       if (field.required && field.kind !== 'hidden') errors[field.key] = 'required';
@@ -199,6 +237,7 @@ export function validateSubmission(
 
 /** Human readable value for notifications, sheets and event payloads. */
 export function displayValue(field: FormField | undefined, value: SubmissionValue): string {
+  if (isFileList(value)) return value.map((file) => file.name).join(', ');
   if (Array.isArray(value)) {
     return value
       .map((v) => field?.options.find((o) => o.value === v)?.label ?? v)

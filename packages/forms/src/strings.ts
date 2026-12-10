@@ -16,6 +16,13 @@ export interface WidgetStrings {
   phoneNoPrefix: string;
   /** aria-label of the address suggestions listbox. */
   addressSuggestions: string;
+  /** File field: button, hint under it (`{formats}`, `{mb}`, `{count}`), remove button and upload progress. */
+  chooseFile: string;
+  chooseFiles: string;
+  fileHint: string;
+  fileHintMany: string;
+  removeFile: string;
+  uploading: string;
   fixErrors: string;
   genericError: string;
   networkError: string;
@@ -38,6 +45,12 @@ const en: WidgetStrings = {
   phoneCountry: 'Country code',
   phoneNoPrefix: 'No prefix',
   addressSuggestions: 'Address suggestions',
+  chooseFile: 'Choose a file',
+  chooseFiles: 'Choose files',
+  fileHint: '{formats} · up to {mb} MB',
+  fileHintMany: '{formats} · up to {count} files, {mb} MB each',
+  removeFile: 'Remove {name}',
+  uploading: 'Uploading… {percent}%',
   fixErrors: 'Please check the highlighted fields.',
   genericError: 'Something went wrong. Please try again.',
   networkError: 'Network error. Please check your connection and try again.',
@@ -57,6 +70,9 @@ const en: WidgetStrings = {
     invalid_date: 'Enter a valid date.',
     invalid_option: 'Choose one of the options.',
     invalid_value: 'The value is not valid.',
+    too_many_files: 'Too many files.',
+    file_too_large: 'A file is too large.',
+    invalid_file_type: 'This file type is not accepted.',
   },
 };
 
@@ -71,6 +87,12 @@ const it: WidgetStrings = {
   phoneCountry: 'Prefisso internazionale',
   phoneNoPrefix: 'Senza prefisso',
   addressSuggestions: 'Suggerimenti di indirizzo',
+  chooseFile: 'Scegli un file',
+  chooseFiles: 'Scegli i file',
+  fileHint: '{formats} · fino a {mb} MB',
+  fileHintMany: '{formats} · fino a {count} file da {mb} MB',
+  removeFile: 'Rimuovi {name}',
+  uploading: 'Caricamento… {percent}%',
   fixErrors: 'Controlla i campi evidenziati.',
   genericError: 'Si è verificato un errore. Riprova.',
   networkError: 'Errore di rete. Controlla la connessione e riprova.',
@@ -90,6 +112,9 @@ const it: WidgetStrings = {
     invalid_date: 'Inserisci una data valida.',
     invalid_option: 'Scegli una delle opzioni.',
     invalid_value: 'Il valore non è valido.',
+    too_many_files: 'Troppi file.',
+    file_too_large: 'Un file è troppo grande.',
+    invalid_file_type: 'Questo tipo di file non è accettato.',
   },
 };
 
@@ -104,6 +129,12 @@ const es: WidgetStrings = {
   phoneCountry: 'Código de país',
   phoneNoPrefix: 'Sin código de país',
   addressSuggestions: 'Sugerencias de direcciones',
+  chooseFile: 'Elige un archivo',
+  chooseFiles: 'Elige los archivos',
+  fileHint: '{formats} · hasta {mb} MB',
+  fileHintMany: '{formats} · hasta {count} archivos de {mb} MB',
+  removeFile: 'Quitar {name}',
+  uploading: 'Subiendo… {percent}%',
   fixErrors: 'Revisa los campos marcados.',
   genericError: 'Algo salió mal. Inténtalo de nuevo.',
   networkError: 'Error de red. Revisa tu conexión e inténtalo de nuevo.',
@@ -123,6 +154,9 @@ const es: WidgetStrings = {
     invalid_date: 'Escribe una fecha válida.',
     invalid_option: 'Elige una de las opciones.',
     invalid_value: 'El valor no es válido.',
+    too_many_files: 'Demasiados archivos.',
+    file_too_large: 'Un archivo es demasiado grande.',
+    invalid_file_type: 'Este tipo de archivo no se acepta.',
   },
 };
 

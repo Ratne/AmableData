@@ -191,6 +191,7 @@ export const listSubmissionsQuerySchema = z.object({
 export type ListSubmissionsQuery = z.infer<typeof listSubmissionsQuerySchema>;
 
 export const submissionParamSchema = z.object({ formId: idSchema, submissionId: idSchema });
+export const submissionFileParamSchema = submissionParamSchema.extend({ fileId: idSchema });
 
 /** A submission of the contact, metadata only (values stay encrypted). */
 export const contactSubmissionSchema = z.object({

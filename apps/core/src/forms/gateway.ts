@@ -1,12 +1,16 @@
 import { hostMatches } from '@amable/api-types';
 import { sanitizeHtml } from '@amable/auth/security';
 import {
+  FILE_MAX_MB,
+  isFileList,
+  SUBMISSION_FILES_MAX_BYTES,
   submitPayloadSchema,
   TRACKING_PARAMS,
   validateSubmission,
   type FormDefinition,
   type FormsGatewayOps,
   type PublicFormConfig,
+  type SubmissionValues,
   type SubmitResult,
 } from '@amable/forms';
 import { ulid } from 'ulid';
@@ -15,6 +19,7 @@ import { addressLookupAvailable, suggestAddresses } from '../crm/api/address-loo
 import { GatewayError, type GatewayContext, type GatewayHandlers, type GatewayRawHandlers } from '../public/context';
 import { blockingValidationErrors } from './app-validation';
 import { encryptSubmission } from './crypto';
+import { ExactReader, FileUploadError, formFileKey, writeFormFile } from './files';
 import { enqueueSubmission } from './queue';
 import { formsRuntime, type FormsRuntime } from './runtime';
 
@@ -31,6 +36,33 @@ const addressInputSchema = z.strictObject({
 });
 
 const SUBMIT_RATE = { name: 'forms:submit:ip', limit: 30, windowMs: 10 * 60_000 } as const;
+/** Submits whose files get stored cost storage: a tighter budget on top of `SUBMIT_RATE`. */
+const FILES_RATE = { name: 'forms:files:ip', limit: 20, windowMs: 60 * 60_000 } as const;
+/** JSON header of a submit with files (same bound as a JSON submit on the edge). */
+const MAX_FILES_HEADER_BYTES = 64 * 1024;
+
+const fileEntrySchema = z.strictObject({
+  field: z.string().min(1).max(64),
+  name: z.string().min(1).max(255),
+  size: z
+    .number()
+    .int()
+    .min(1)
+    .max(FILE_MAX_MB * 1024 * 1024),
+});
+const filesHeaderSchema = z.strictObject({
+  payload: z.unknown(),
+  files: z
+    .array(fileEntrySchema)
+    .min(1)
+    .max(100)
+    .refine((files) => files.reduce((sum, file) => sum + file.size, 0) <= SUBMISSION_FILES_MAX_BYTES, 'files too large'),
+});
+type FileEntry = z.infer<typeof fileEntrySchema>;
+interface Upload {
+  readonly files: readonly FileEntry[];
+  readonly reader: ExactReader;
+}
 const ADDRESS_RATE = { name: 'forms:address:ip', limit: 60, windowMs: 5 * 60_000 } as const;
 
 type Output<K extends keyof FormsGatewayOps> = FormsGatewayOps[K]['output'];
@@ -169,7 +201,94 @@ function successOf(definition: FormDefinition, submissionId: string): SubmitResu
  * never reach the TenantDb.
  */
 async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'forms.submit'>> {
-  const { formId, payload: rawPayload } = parse(submitInputSchema, input);
+  const { formId, payload } = parse(submitInputSchema, input);
+  return submitForm(ctx, formId, payload, null);
+}
+
+/**
+ * Public submit with files, streamed from the edge (see `FORM_FILES_CONTENT_TYPE`):
+ * the header is read and the whole submission validated before any file is stored.
+ */
+async function submitFiles(ctx: GatewayContext, input: unknown, request: Request): Promise<Response> {
+  const { formId } = parse(formRefSchema, input);
+  if (request.body === null) throw new GatewayError(400, 'bad_request', 'missing body');
+  const reader = new ExactReader(request.body.getReader());
+  try {
+    const size = await reader.take(4);
+    const length = size.length === 4 ? new DataView(size.buffer, size.byteOffset, 4).getUint32(0) : 0;
+    if (length === 0 || length > MAX_FILES_HEADER_BYTES) throw new GatewayError(400, 'bad_request', 'invalid body');
+    const head = await reader.take(length);
+    let json: unknown;
+    try {
+      json = JSON.parse(new TextDecoder().decode(head));
+    } catch {
+      throw new GatewayError(400, 'bad_request', 'invalid body');
+    }
+    const header = parse(filesHeaderSchema, json);
+    const value = await submitForm(ctx, formId, header.payload, { files: header.files, reader });
+    return new Response(JSON.stringify({ ok: true, tenant: ctx.tenant, value }), {
+      headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    });
+  } catch (error) {
+    // A browser still sending its files reads an early answer as a network error:
+    // take the rest of the body (bounded by the edge) so it gets the real one.
+    await reader.drain();
+    throw error;
+  } finally {
+    await reader.cancel();
+  }
+}
+
+/** File values of the visible fields come back with their ids; nothing stays stored when a file fails. */
+async function storeFiles(
+  ctx: GatewayContext,
+  submissionId: string,
+  values: Record<string, unknown>,
+  upload: Upload,
+  suspect: boolean,
+): Promise<string[]> {
+  const keys: string[] = [];
+  const seen = new Map<string, number>();
+  let current: FileEntry | undefined;
+  try {
+    for (const entry of upload.files) {
+      current = entry;
+      const index = seen.get(entry.field) ?? 0;
+      seen.set(entry.field, index + 1);
+      const list = values[entry.field];
+      const file = isFileList(list) ? list[index] : undefined;
+      if (file === undefined || suspect) {
+        // A field hidden by its rules, or a suspected bot: the files are not kept (names only).
+        await upload.reader.pipe(entry.size, async () => undefined);
+        continue;
+      }
+      const stored = { ...file, id: ulid() };
+      const key = formFileKey(ctx.tenant.id, submissionId, stored);
+      await writeFormFile(ctx.env.FILES, key, stored, upload.reader);
+      keys.push(key);
+      (list as unknown[])[index] = stored;
+    }
+    if (!(await upload.reader.ended())) throw new FileUploadError('truncated');
+    return keys;
+  } catch (error) {
+    if (keys.length > 0) await ctx.env.FILES.delete(keys);
+    if (error instanceof FileUploadError) {
+      throw error.reason === 'content' && current !== undefined
+        ? new GatewayError(422, 'validation_failed', 'some fields are not valid', [
+            { path: current.field, message: 'invalid_file_type' },
+          ])
+        : new GatewayError(400, 'bad_request', error.message);
+    }
+    throw error;
+  }
+}
+
+async function submitForm(
+  ctx: GatewayContext,
+  formId: string,
+  rawPayload: unknown,
+  upload: Upload | null,
+): Promise<Output<'forms.submit'>> {
   const payload = parse(submitPayloadSchema, rawPayload);
   const runtime = await formsRuntime(ctx.env);
   const form = await loadPublic(ctx, formId, true);
@@ -193,7 +312,16 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   if (!domainAllowed(definition.settings.allowed_domains, payload.meta.page_url, ctx.client.referer, hostedPath)) {
     throw new GatewayError(403, 'domain_not_allowed', 'this form cannot be submitted from this website');
   }
-  const validation = validateSubmission(definition, payload.values);
+  // File values come only from the uploaded files, never from the JSON values.
+  const values: Record<string, unknown> = { ...payload.values };
+  const fileFields = new Set(definition.fields.filter((field) => field.kind === 'file').map((field) => field.key));
+  for (const key of fileFields) delete values[key];
+  for (const entry of upload?.files ?? []) {
+    if (!fileFields.has(entry.field)) throw new GatewayError(400, 'bad_request', `${entry.field} is not a file field`);
+    const list = (values[entry.field] ??= []) as unknown[];
+    list.push({ name: entry.name, size: entry.size });
+  }
+  const validation = validateSubmission(definition, values);
   if (!validation.ok) {
     throw new GatewayError(
       422,
@@ -205,6 +333,25 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
   const appErrors = suspect ? [] : await blockingValidationErrors(ctx.env, ctx.tenant.id, definition, validation.values);
   if (appErrors.length > 0) throw new GatewayError(422, 'validation_failed', 'some fields are not valid', appErrors);
 
+  if (upload !== null && !suspect && ctx.client.ip !== null) {
+    const limit = await runtime.limiter.consume(FILES_RATE, `${ctx.tenant.id}:${ctx.client.ip}`);
+    if (!limit.allowed) throw new GatewayError(429, 'rate_limited', 'too many submissions, retry later');
+  }
+  const storedFiles = upload === null ? [] : await storeFiles(ctx, submissionId, validation.values, upload, suspect);
+  return keepSubmission(ctx, form, submissionId, payload, validation.values, suspect, runtime, storedFiles);
+}
+
+async function keepSubmission(
+  ctx: GatewayContext,
+  form: Awaited<ReturnType<typeof loadPublic>>,
+  submissionId: string,
+  payload: z.infer<typeof submitPayloadSchema>,
+  values: SubmissionValues,
+  suspect: boolean,
+  runtime: FormsRuntime,
+  storedFiles: readonly string[],
+): Promise<Output<'forms.submit'>> {
+  const definition = form.definition;
   const tracking: Record<string, string> = {};
   for (const key of TRACKING_PARAMS) {
     const value = payload.tracking[key];
@@ -217,32 +364,38 @@ async function submit(ctx: GatewayContext, input: unknown): Promise<Output<'form
     ip: (ctx.client.ip ?? '').slice(0, 64),
     user_agent: (ctx.client.userAgent ?? '').slice(0, 1024),
   };
-  const ciphertext = await encryptSubmission(runtime.secretBox, ctx.tenant.id, submissionId, {
-    values: validation.values,
-    // No policy from the tenant database (older version mid-deploy) is an unknown
-    // classification, not "everything is sensitive".
-    ...(form.ordinaryValueKeys === undefined ? {} : { ordinaryValueKeys: form.ordinaryValueKeys }),
-    tracking,
-    meta,
-  });
   const nullable = (value: string | undefined): string | null => (value === undefined || value === '' ? null : value);
-  await ctx.crm('forms.storeSubmission', {
-    id: submissionId,
-    formId: form.id,
-    ciphertext,
-    visitorId: nullable(meta.visitor_id),
-    country: ctx.client.country,
-    source: {
-      utm_source: nullable(tracking['utm_source']),
-      utm_medium: nullable(tracking['utm_medium']),
-      utm_campaign: nullable(tracking['utm_campaign']),
-      utm_term: nullable(tracking['utm_term']),
-      utm_content: nullable(tracking['utm_content']),
-      referrer: nullable(meta.first_referrer !== '' ? meta.first_referrer : meta.referrer),
-      page_url: nullable(meta.page_url),
-      page_id: nullable(meta.page_id),
-    },
-  });
+  try {
+    const ciphertext = await encryptSubmission(runtime.secretBox, ctx.tenant.id, submissionId, {
+      values,
+      // No policy from the tenant database (older version mid-deploy) is an unknown
+      // classification, not "everything is sensitive".
+      ...(form.ordinaryValueKeys === undefined ? {} : { ordinaryValueKeys: form.ordinaryValueKeys }),
+      tracking,
+      meta,
+    });
+    await ctx.crm('forms.storeSubmission', {
+      id: submissionId,
+      formId: form.id,
+      ciphertext,
+      visitorId: nullable(meta.visitor_id),
+      country: ctx.client.country,
+      source: {
+        utm_source: nullable(tracking['utm_source']),
+        utm_medium: nullable(tracking['utm_medium']),
+        utm_campaign: nullable(tracking['utm_campaign']),
+        utm_term: nullable(tracking['utm_term']),
+        utm_content: nullable(tracking['utm_content']),
+        referrer: nullable(meta.first_referrer !== '' ? meta.first_referrer : meta.referrer),
+        page_url: nullable(meta.page_url),
+        page_id: nullable(meta.page_id),
+      },
+    });
+  } catch (error) {
+    // Only an unsaved submission drops its files: once stored, the row lists them.
+    if (storedFiles.length > 0) await ctx.env.FILES.delete([...storedFiles]);
+    throw error;
+  }
   if (suspect) {
     await ctx.crm('forms.failSubmission', { id: submissionId, error: SUSPECT_ERROR });
     return successOf(definition, submissionId);
@@ -258,4 +411,6 @@ export const formsGatewayHandlers: GatewayHandlers = {
   'forms.submit': submit,
   'forms.address': address,
 };
-export const formsGatewayRawHandlers: GatewayRawHandlers = {};
+export const formsGatewayRawHandlers: GatewayRawHandlers = {
+  'forms.submitFiles': submitFiles,
+};

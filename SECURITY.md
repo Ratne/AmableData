@@ -58,6 +58,17 @@ its value. Submissions without a saved classification use the current one.
 
 Values written to ordinary CRM fields before this rule are not changed.
 
+## Files uploaded with forms
+
+Files sent through a form's file field are stored privately in R2 under the
+submission and are never served by public routes. They download only through
+the authenticated submissions API, with the same visibility as the submission
+values. The whole submission is validated (rate limits, Turnstile, allowed
+domains, fields, sizes, formats) before any file is stored, and each file's first
+bytes must match its extension. Notifications, webhooks and automations carry
+file names and the link to the submission, never the files. Erasing a submission
+deletes its files. File fields cannot be written to the contact.
+
 ## Sensitive checkout values in the CRM
 
 Checkout configuration uses the same sensitive mapping rule as forms. New or

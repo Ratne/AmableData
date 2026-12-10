@@ -13,6 +13,7 @@ import {
   type TestClient,
 } from '../helpers/harness';
 import { fakeEditSessions } from '../helpers/edit-lock';
+import { fakeR2 } from '../pages/helpers';
 import { collectWaits, gatewayCtx, inspectableTenantDb, leadDefinition, serviceAccountKey, useFormsFakes } from './helpers';
 
 const BASE = '/api/v2/t/acme';
@@ -51,6 +52,7 @@ beforeAll(async () => {
     clients[role] = await login(h, user.email);
   }
   useFormsFakes();
+  h.env.FILES = fakeR2();
   const created = await clients.owner.post(`${BASE}/forms`, { name: 'Contact us', definition: leadDefinition() });
   expect(created.status).toBe(201);
   formId = String(created.body['id']);

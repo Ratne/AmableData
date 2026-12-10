@@ -19,7 +19,9 @@ import type {
   UpdateFormInput,
 } from '@amable/api-types';
 import type { FormDefinition } from '@amable/forms';
-import { type Deleted, tenantRest } from '../../../lib/tenant-api';
+import { downloadBlob } from '../../../lib/download';
+import { stepUpFetch } from '../../../lib/step-up';
+import { type Deleted, responseError, tenantRest } from '../../../lib/tenant-api';
 
 export { TenantApiError as FormsApiError } from '../../../lib/tenant-api';
 
@@ -32,7 +34,7 @@ export { TenantApiError as FormsApiError } from '../../../lib/tenant-api';
 export type TypedForm = Omit<Form, 'definition'> & { definition: FormDefinition };
 
 export function formsClient(slug: string) {
-  const { get, post, patch, del, me, directory } = tenantRest(slug, { idempotent: false });
+  const { base, get, post, patch, del, me, directory } = tenantRest(slug, { idempotent: false });
   const id = encodeURIComponent;
   const form = (formId: string) => `/forms/${id(formId)}`;
 
@@ -64,6 +66,15 @@ export function formsClient(slug: string) {
         get<FormSubmission>(`${form(formId)}/submissions/${id(submissionId)}`),
       remove: (formId: string, submissionId: string) =>
         del<Deleted>(`${form(formId)}/submissions/${id(submissionId)}`),
+      /** Saves a file uploaded with the submission to the user's disk. */
+      downloadFile: async (formId: string, submissionId: string, fileId: string, name: string): Promise<void> => {
+        const response = await stepUpFetch(
+          `${base}${form(formId)}/submissions/${id(submissionId)}/files/${id(fileId)}`,
+          { credentials: 'same-origin' },
+        );
+        if (!response.ok) throw await responseError(response);
+        downloadBlob(await response.blob(), name);
+      },
       reprocess: (formId: string, submissionId: string) =>
         post<FormSubmission>(`${form(formId)}/submissions/${id(submissionId)}/reprocess`),
       archivedMonths: (formId: string) => get<ArchivedMonths>(`${form(formId)}/archivedSubmissions`),

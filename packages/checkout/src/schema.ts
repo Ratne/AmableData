@@ -273,8 +273,11 @@ export const checkoutDefinitionSchema = z
     bumps: z.array(bumpSchema).max(5).default([]),
     offers: z.array(offerSchema).max(10).default([]),
     discounts: z.array(autoDiscountSchema).max(10).default([]),
-    /** Extra fields (same builder as forms); `prefill_param` reads them from the URL. */
-    fields: z.array(formFieldSchema).max(50).default([]),
+    /** Extra fields (same builder as forms, without file uploads); `prefill_param` reads them from the URL. */
+    fields: z
+      .array(formFieldSchema.refine((field) => field.kind !== 'file', { message: 'checkouts take no file uploads', path: ['kind'] }))
+      .max(50)
+      .default([]),
     contact: checkoutContactSchema.default(() => checkoutContactSchema.parse({})),
     settings: checkoutSettingsSchema.default(() => checkoutSettingsSchema.parse({})),
     style: checkoutStyleSchema.default(() => checkoutStyleSchema.parse({})),

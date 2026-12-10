@@ -1,6 +1,18 @@
 import { LOCALE_SETTINGS, withKnownLocale, type Locale } from '@amable/i18n/locale';
 import { z } from 'zod';
-import { CONTACT_MAP_TARGETS, FIELD_KINDS, OPTION_KINDS, collectsValue } from './constants';
+import {
+  CONTACT_MAP_TARGETS,
+  FIELD_KINDS,
+  FILE_DEFAULT_COUNT,
+  FILE_DEFAULT_MB,
+  FILE_FORMAT_IDS,
+  FILE_MAX_COUNT,
+  FILE_MAX_MB,
+  OPTION_KINDS,
+  collectsValue,
+  type FileFormatId,
+  type SubmissionFile,
+} from './constants';
 
 export * from './constants';
 
@@ -69,6 +81,13 @@ export const formFieldSchema = z.object({
   link_text: z.string().max(200).default(''),
   /** consent: a checked box grants email marketing consent (contact becomes single opt-in). */
   marketing: z.boolean().default(false),
+  /** file: several files instead of one, up to `max_files`. */
+  multiple: z.boolean().default(false),
+  max_files: z.number().int().min(1).max(FILE_MAX_COUNT).default(FILE_DEFAULT_COUNT),
+  /** file: size limit of each file, in MB. */
+  max_file_mb: z.number().int().min(1).max(FILE_MAX_MB).default(FILE_DEFAULT_MB),
+  /** file: accepted formats; empty = every supported format. */
+  accept: z.array(z.enum(FILE_FORMAT_IDS as [FileFormatId, ...FileFormatId[]])).max(FILE_FORMAT_IDS.length).default([]),
   /** Omitted from event payloads, notifications and the submissions list preview. */
   sensitive: z.boolean().default(false),
   width: z.enum(['full', 'half']).default('full'),
@@ -184,7 +203,9 @@ export const formDefinitionSchema = z
         ctx.addIssue({ code: 'custom', path: ['fields', index, 'options'], message: 'add at least one option' });
       }
       if (field.map_to !== null) {
-        if (!collectsValue(field.kind)) {
+        if (field.kind === 'file') {
+          ctx.addIssue({ code: 'custom', path: ['fields', index, 'map_to'], message: 'files cannot be written to the contact' });
+        } else if (!collectsValue(field.kind)) {
           ctx.addIssue({ code: 'custom', path: ['fields', index, 'map_to'], message: 'this field collects no value' });
         } else if (targets.has(field.map_to)) {
           ctx.addIssue({ code: 'custom', path: ['fields', index, 'map_to'], message: 'another field already maps to this attribute' });
@@ -302,7 +323,7 @@ export const submitPayloadSchema = z.object({
 export type SubmitPayload = z.infer<typeof submitPayloadSchema>;
 export type SubmitPayloadInput = z.input<typeof submitPayloadSchema>;
 
-export type SubmissionValue = string | number | boolean | string[];
+export type SubmissionValue = string | number | boolean | string[] | SubmissionFile[];
 export type SubmissionValues = Record<string, SubmissionValue>;
 
 /** Successful submit answer, shared by the edge and the widget. */

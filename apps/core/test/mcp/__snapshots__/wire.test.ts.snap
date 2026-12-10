@@ -934,7 +934,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Form builder reference",
     },
-    "inputSchemaSha256": "250805d04b01ec1e5231e10038e5d3705ba6baf25aff00cc29b81dfe535739db",
+    "inputSchemaSha256": "9c7d11fb7065cb7edd449fa4125b868ee4facece7703f8186d25d4fecb167eaa",
     "name": "describe_form_builder",
   },
   {
