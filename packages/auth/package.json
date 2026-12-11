@@ -12,12 +12,12 @@
     "typecheck": "tsc -p . && tsc -p test"
   },
   "devDependencies": {
-    "@phi-ag/argon2": "^0.6.2",
-    "@types/node": "^26.6.5",
+    "@phi-ag/argon2": "^0.6.4",
+    "@types/node": "^26.6.11",
     "typescript": "~7.0.2"
   },
   "dependencies": {
     "htmlparser2": "^12.0.0",
-    "liquidjs": "^10.30.1"
+    "liquidjs": "^10.31.0"
   }
 }
