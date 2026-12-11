@@ -14,6 +14,8 @@ import {
   type FieldKind,
   type FormDefinition,
   type FormField,
+  type RedirectRule,
+  type VisibilityRule,
 } from '@amable/forms';
 import { cn } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
@@ -194,20 +196,19 @@ function OptionsEditor({ field, onPatch, disabled }: { field: FormField; onPatch
   );
 }
 
-function ConditionsEditor({
-  field,
-  fields,
-  onPatch,
+/** Condition rows (field, operator, value), all required (AND): visibility and redirect rules. */
+export function ConditionsEditor({
+  rules,
+  sources,
+  onChange,
   disabled,
 }: {
-  field: FormField;
-  fields: readonly FormField[];
-  onPatch: Patch;
+  rules: readonly VisibilityRule[];
+  sources: readonly FormField[];
+  onChange: (rules: VisibilityRule[]) => void;
   disabled: boolean;
 }) {
   const { t } = useI18n();
-  const sources = fields.filter((f) => f.id !== field.id && collectsValue(f.kind));
-  const rules = field.visible_if;
   return (
     <div className="grid gap-1.5">
       {rules.map((rule, index) => (
@@ -216,19 +217,19 @@ function ConditionsEditor({
             value={rule.field_key}
             options={sources.map((f) => ({ value: f.key, label: f.label || f.key }))}
             disabled={disabled}
-            onChange={(value) => onPatch({ visible_if: rules.map((r, i) => (i === index ? { ...r, field_key: value ?? r.field_key } : r)) })}
+            onChange={(value) => onChange(rules.map((r, i) => (i === index ? { ...r, field_key: value ?? r.field_key } : r)))}
           />
           <Choice
             value={rule.op}
             options={CONDITION_OPS.map((op) => ({ value: op, label: t(`forms.op.${op}`) }))}
             disabled={disabled}
-            onChange={(value) => onPatch({ visible_if: rules.map((r, i) => (i === index ? { ...r, op: (value ?? r.op) as ConditionOp } : r)) })}
+            onChange={(value) => onChange(rules.map((r, i) => (i === index ? { ...r, op: (value ?? r.op) as ConditionOp } : r)))}
           />
           <Input
             aria-label={t('forms.builder.conditionValue')}
             value={rule.value}
             disabled={disabled || rule.op === 'filled' || rule.op === 'empty'}
-            onChange={(e) => onPatch({ visible_if: rules.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)) })}
+            onChange={(e) => onChange(rules.map((r, i) => (i === index ? { ...r, value: e.target.value } : r)))}
           />
           <Button
             type="button"
@@ -236,7 +237,7 @@ function ConditionsEditor({
             variant="ghost"
             aria-label={t('forms.builder.removeCondition')}
             disabled={disabled}
-            onClick={() => onPatch({ visible_if: rules.filter((_, i) => i !== index) })}
+            onClick={() => onChange(rules.filter((_, i) => i !== index))}
           >
             <X aria-hidden />
           </Button>
@@ -250,7 +251,7 @@ function ConditionsEditor({
         disabled={disabled || sources.length === 0}
         onClick={() => {
           const first = sources[0];
-          if (first !== undefined) onPatch({ visible_if: [...rules, { field_key: first.key, op: 'filled', value: '' }] });
+          if (first !== undefined) onChange([...rules, { field_key: first.key, op: 'filled', value: '' }]);
         }}
       >
         <Plus aria-hidden /> {t('forms.builder.addCondition')}
@@ -265,7 +266,81 @@ const num = (text: string): number | undefined => {
   return Number.isFinite(n) ? n : undefined;
 };
 
-/** Properties of the selected field, including its CRM mapping. */
+const SAFE_URL_RE = /^https?:\/\/[^/\s]/i;
+
+/** Redirect mode: ordered rules, the first one whose conditions all hold picks the URL. */
+export function RedirectRulesEditor({
+  rules,
+  fields,
+  onChange,
+  disabled,
+}: {
+  rules: readonly RedirectRule[];
+  fields: readonly FormField[];
+  onChange: (rules: RedirectRule[]) => void;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const sources = fields.filter((f) => collectsValue(f.kind));
+  const patch = (index: number, next: Partial<RedirectRule>) => onChange(rules.map((r, i) => (i === index ? { ...r, ...next } : r)));
+  const move = (index: number, by: -1 | 1) => {
+    const next = [...rules];
+    const [rule] = next.splice(index, 1);
+    if (rule !== undefined) next.splice(index + by, 0, rule);
+    onChange(next);
+  };
+  return (
+    <div className="grid gap-2">
+      {rules.map((rule, index) => {
+        const badUrl = rule.url !== '' && (!SAFE_URL_RE.test(rule.url) || !URL.canParse(rule.url));
+        return (
+          <div key={index} className="grid gap-2 rounded-md border p-3" data-redirect-rule={index}>
+            <div className="flex items-center gap-1">
+              <span className="me-auto text-sm font-medium">{t('forms.settings.redirectRule', { n: index + 1 })}</span>
+              <Button type="button" size="icon" variant="ghost" aria-label={t('forms.builder.moveUp')} disabled={disabled || index === 0} onClick={() => move(index, -1)}>
+                <ArrowUp aria-hidden />
+              </Button>
+              <Button type="button" size="icon" variant="ghost" aria-label={t('forms.builder.moveDown')} disabled={disabled || index === rules.length - 1} onClick={() => move(index, 1)}>
+                <ArrowDown aria-hidden />
+              </Button>
+              <Button type="button" size="icon" variant="ghost" aria-label={t('forms.settings.removeRedirectRule')} disabled={disabled} onClick={() => onChange(rules.filter((_, i) => i !== index))}>
+                <Trash2 aria-hidden />
+              </Button>
+            </div>
+            <ConditionsEditor rules={rule.when} sources={sources} onChange={(when) => patch(index, { when })} disabled={disabled} />
+            {rule.when.length === 0 ? <p className="text-xs text-muted-foreground">{t('forms.settings.redirectRuleNoConditions')}</p> : null}
+            <Field label={t('forms.settings.redirectRuleGoTo')}>
+              {(id) => (
+                <Input
+                  id={id}
+                  type="url"
+                  placeholder="https://"
+                  maxLength={2048}
+                  value={rule.url}
+                  disabled={disabled}
+                  aria-invalid={badUrl || undefined}
+                  onChange={(e) => patch(index, { url: e.target.value.trim() })}
+                />
+              )}
+            </Field>
+            {badUrl ? <p className="text-xs text-destructive">{t('forms.settings.redirectRuleInvalidUrl')}</p> : null}
+          </div>
+        );
+      })}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="justify-self-start"
+        disabled={disabled || rules.length >= 20}
+        onClick={() => onChange([...rules, { when: [], url: '' }])}
+      >
+        <Plus aria-hidden /> {t('forms.settings.addRedirectRule')}
+      </Button>
+    </div>
+  );
+}
+
 export function FieldProperties({
   field,
   fields,
@@ -403,7 +478,14 @@ export function FieldProperties({
       </div>
       {field.kind !== 'page_break' ? (
         <Field label={t('forms.builder.visibleIf')} hint={t('forms.builder.visibleIfHint')}>
-          {() => <ConditionsEditor field={field} fields={fields} onPatch={onPatch} disabled={disabled} />}
+          {() => (
+            <ConditionsEditor
+              rules={field.visible_if}
+              sources={fields.filter((f) => f.id !== field.id && collectsValue(f.kind))}
+              onChange={(visible_if) => onPatch({ visible_if })}
+              disabled={disabled}
+            />
+          )}
         </Field>
       ) : null}
     </div>

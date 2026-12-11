@@ -328,6 +328,8 @@ const topicReference = {
     defaults: formSettingsSchema.parse({}),
     redirect:
       'Set redirect_url when using redirect mode. Use only a destination approved by the user.',
+    redirect_rules:
+      'Redirect mode only: ordered { when: visibility rules (AND), url }. The first rule whose conditions all hold sends the visitor to its url; otherwise redirect_url. Rules without conditions or url are ignored. A settings object sent without redirect_rules keeps the saved rules; send [] to remove them. Omitting settings resets every setting, rules included.',
     spam: 'Turnstile requires an installation with Turnstile configured. Set allowed_domains to hostnames, without a scheme or path.',
   }),
   style: () => ({

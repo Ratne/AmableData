@@ -48,6 +48,15 @@ export const visibilityRuleSchema = z.object({
 });
 export type VisibilityRule = z.infer<typeof visibilityRuleSchema>;
 
+const httpUrl = z.union([z.literal(''), z.url({ protocol: /^https?$/ })]);
+
+/** Redirect mode: the first rule whose conditions all hold (AND) picks the URL; none: `redirect_url`. */
+export const redirectRuleSchema = z.object({
+  when: z.array(visibilityRuleSchema).max(10).default([]),
+  url: httpUrl.default(''),
+});
+export type RedirectRule = z.infer<typeof redirectRuleSchema>;
+
 export const fieldOptionSchema = z.object({
   label: z.string().trim().min(1).max(200),
   value: z.string().trim().min(1).max(200),
@@ -137,7 +146,9 @@ export const formSettingsSchema = z.object({
   back_label: z.string().max(100).default(''),
   success_mode: z.enum(['message', 'redirect']).default('message'),
   success_message: z.string().max(2000).default(''),
-  redirect_url: z.union([z.literal(''), z.url({ protocol: /^https?$/ })]).default(''),
+  redirect_url: httpUrl.default(''),
+  /** Never sent to the widget: the server answers with the chosen URL. */
+  redirect_rules: z.array(redirectRuleSchema).max(20).default([]),
   turnstile_enabled: z.boolean().default(false),
   /** Hostnames allowed to embed the form (empty: any). Subdomains match. */
   allowed_domains: z
@@ -224,6 +235,17 @@ export const formDefinitionSchema = z
         }
       });
     });
+    definition.settings.redirect_rules.forEach((redirect, index) => {
+      redirect.when.forEach((rule, ruleIndex) => {
+        if (!keys.has(rule.field_key)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['settings', 'redirect_rules', index, 'when', ruleIndex, 'field_key'],
+            message: 'unknown field',
+          });
+        }
+      });
+    });
   });
 export type FormDefinition = z.infer<typeof formDefinitionSchema>;
 export type FormDefinitionInput = z.input<typeof formDefinitionSchema>;
@@ -267,7 +289,7 @@ export interface PublicFormConfig {
   readonly name: string;
   readonly tenant: string;
   readonly fields: readonly FormField[];
-  readonly settings: Omit<FormSettings, 'allowed_domains'>;
+  readonly settings: Omit<FormSettings, 'allowed_domains' | 'redirect_rules'>;
   readonly style: FormStyle;
   /** Turnstile site key when the form requires the challenge and the installation has one. */
   readonly turnstile_site_key: string | null;

@@ -72,6 +72,16 @@ function definitionWarnings(
       'settings.redirect_url',
       'Redirect has no destination; the widget shows a message instead.',
     );
+  const byKey = new Map(fields.map((field) => [field.key, field]));
+  settings.redirect_rules.forEach((rule, index) => {
+    const path = `settings.redirect_rules.${index}`;
+    if (settings.success_mode !== 'redirect')
+      warn(path, 'Redirect rules apply only when success_mode is redirect.');
+    if (rule.when.length === 0) warn(`${path}.when`, 'A rule without conditions is ignored.');
+    if (rule.url === '') warn(`${path}.url`, 'A rule without a URL is ignored.');
+    if (rule.when.some(({ field_key }) => !collectsValue(byKey.get(field_key)!.kind)))
+      warn(`${path}.when`, 'Display fields never provide a value to conditions.');
+  });
   if (
     crm.create_contacts &&
     !fields.some(({ map_to }) => map_to === 'email' || map_to === 'phone')
@@ -79,7 +89,6 @@ function definitionWarnings(
     warn('crm.create_contacts', 'Map an email or phone field to create or match a contact.');
   }
 
-  const byKey = new Map(fields.map((field) => [field.key, field]));
   const custom = new Set(loadFieldDefs(ctx, 'contact').map((field) => `custom.${field.key}`));
   const visiting = new Set<string>();
   const visited = new Set<string>();

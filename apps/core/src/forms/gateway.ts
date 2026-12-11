@@ -3,6 +3,7 @@ import { sanitizeHtml } from '@amable/auth/security';
 import {
   FILE_MAX_MB,
   isFileList,
+  pickRedirectUrl,
   SUBMISSION_FILES_MAX_BYTES,
   submitPayloadSchema,
   TRACKING_PARAMS,
@@ -101,8 +102,9 @@ async function publicConfig(
   form: { id: string; name: string; definition: FormDefinition },
   runtime: FormsRuntime,
 ): Promise<PublicFormConfig> {
-  const { allowed_domains: _allowed, ...settings } = form.definition.settings;
+  const { allowed_domains: _allowed, redirect_rules: _rules, ...settings } = form.definition.settings;
   void _allowed;
+  void _rules;
   return {
     id: form.id,
     name: form.name,
@@ -185,13 +187,14 @@ async function address(ctx: GatewayContext, input: unknown): Promise<Output<'for
 const SUSPECT_ERROR =
   'Suspected bot: the hidden anti-spam field was filled (often by browser autofill). Reprocess it if this is a real person.';
 
-function successOf(definition: FormDefinition, submissionId: string): SubmitResult {
+function successOf(definition: FormDefinition, submissionId: string, values: SubmissionValues): SubmitResult {
+  const { success_mode, success_message, redirect_url, redirect_rules } = definition.settings;
   return {
     ok: true,
     submission_id: submissionId,
-    success_mode: definition.settings.success_mode,
-    success_message: definition.settings.success_message,
-    redirect_url: definition.settings.success_mode === 'redirect' ? definition.settings.redirect_url : '',
+    success_mode,
+    success_message,
+    redirect_url: success_mode === 'redirect' ? pickRedirectUrl(redirect_rules, redirect_url, values) : '',
   };
 }
 
@@ -398,10 +401,10 @@ async function keepSubmission(
   }
   if (suspect) {
     await ctx.crm('forms.failSubmission', { id: submissionId, error: SUSPECT_ERROR });
-    return successOf(definition, submissionId);
+    return successOf(definition, submissionId, values);
   }
   await enqueueSubmission(ctx.env, ctx.executionCtx, { tenantId: ctx.tenant.id, submissionId });
-  return successOf(definition, submissionId);
+  return successOf(definition, submissionId, values);
 }
 
 /** Public ops reachable from the edge worker (see `FormsGatewayOps` in @amable/forms). */

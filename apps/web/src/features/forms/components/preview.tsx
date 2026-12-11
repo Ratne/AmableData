@@ -58,8 +58,9 @@ export function sanitizePreviewHtml(html: string): string {
 }
 
 export function previewConfig(id: string, name: string, tenant: string, definition: FormDefinition): PublicFormConfig {
-  const { allowed_domains: _allowed, ...settings } = definition.settings;
+  const { allowed_domains: _allowed, redirect_rules: _rules, ...settings } = definition.settings;
   void _allowed;
+  void _rules;
   return {
     id,
     name,

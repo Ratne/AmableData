@@ -181,6 +181,16 @@ export const formsIt: Readonly<Record<FormsMessageKey, string>> = {
   'forms.settings.showMessage': 'Mostra un messaggio',
   'forms.settings.redirect': 'Vai a una pagina',
   'forms.settings.redirectUrl': 'URL di destinazione',
+  'forms.settings.redirectRules': 'Redirect condizionali',
+  'forms.settings.redirectRulesHint':
+    'Le regole sono controllate in ordine: vince la prima con tutte le condizioni vere. Se nessuna lo è, si usa l’URL di destinazione.',
+  'forms.settings.redirectRule': 'Regola {n}',
+  'forms.settings.redirectRuleGoTo': 'Vai a',
+  'forms.settings.addRedirectRule': 'Aggiungi regola',
+  'forms.settings.removeRedirectRule': 'Rimuovi regola',
+  'forms.settings.redirectRuleNoConditions': 'Senza condizioni la regola viene ignorata.',
+  'forms.settings.redirectRuleInvalidUrl':
+    'URL non valido: usa un indirizzo completo che inizia con https://',
   'forms.settings.successMessage': 'Messaggio di ringraziamento',
   'forms.settings.locale': 'Lingua',
   'forms.settings.locale.auto': 'Browser del visitatore',

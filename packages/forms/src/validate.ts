@@ -8,7 +8,7 @@ import {
   type SubmissionFile,
 } from './constants';
 import { isCountryCode } from './countries';
-import type { FormField, SubmissionValue, SubmissionValues, VisibilityRule } from './schema';
+import type { FormField, RedirectRule, SubmissionValue, SubmissionValues, VisibilityRule } from './schema';
 
 /**
  * Validation shared by the widget (inline errors) and the server (source of
@@ -59,7 +59,7 @@ export function isFilled(value: unknown): boolean {
   return true;
 }
 
-function ruleHolds(rule: VisibilityRule, value: unknown): boolean {
+export function ruleHolds(rule: VisibilityRule, value: unknown): boolean {
   switch (rule.op) {
     case 'filled':
       return isFilled(value);
@@ -83,6 +83,23 @@ function ruleHolds(rule: VisibilityRule, value: unknown): boolean {
         : options.includes(asText(value));
     }
   }
+}
+
+/** Only absolute http(s) URLs: never `javascript:` nor a protocol-relative `//host`. */
+const SAFE_REDIRECT_RE = /^https?:\/\/[^/\s]/i;
+
+/**
+ * Redirect URL of a submission: the first rule with conditions, a safe URL and
+ * every condition true on the validated values wins; otherwise `fallback`.
+ */
+export function pickRedirectUrl(rules: readonly RedirectRule[], fallback: string, values: RawValues): string {
+  const hit = rules.find(
+    (rule) =>
+      rule.when.length > 0 &&
+      SAFE_REDIRECT_RE.test(rule.url) &&
+      rule.when.every((condition) => ruleHolds(condition, values[condition.field_key])),
+  );
+  return hit?.url ?? fallback;
 }
 
 /**

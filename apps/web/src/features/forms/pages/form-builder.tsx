@@ -15,7 +15,7 @@ import { editLockPath, useEditLock } from '../../../lib/edit-lock/use-edit-lock'
 import type { TypedForm } from '../api/client';
 import { formsKeys, useCrmReferences, useForm, useForms, useFormsMutation, usePermissions } from '../api/hooks';
 import { Choice, ErrorNotice, FormField as Field, PageState, SectionCard } from '../components/common';
-import { FieldList, FieldProperties } from '../components/field-editor';
+import { FieldList, FieldProperties, RedirectRulesEditor } from '../components/field-editor';
 import { useFormChrome } from '../components/form-chrome';
 import { FormPreview, previewConfig } from '../components/preview';
 import { useInstalledExtensions } from '../../apps/api';
@@ -294,9 +294,21 @@ function Builder({ form }: { form: TypedForm }) {
                     )}
                   </Field>
                   {settings.success_mode === 'redirect' ? (
-                    <Field label={t('forms.settings.redirectUrl')} className="sm:col-span-2">
-                      {(id) => <Input id={id} type="url" value={settings.redirect_url} disabled={!writable} onChange={(e) => setSettings({ redirect_url: e.target.value.trim() })} />}
-                    </Field>
+                    <>
+                      <Field label={t('forms.settings.redirectUrl')} className="sm:col-span-2">
+                        {(id) => <Input id={id} type="url" value={settings.redirect_url} disabled={!writable} onChange={(e) => setSettings({ redirect_url: e.target.value.trim() })} />}
+                      </Field>
+                      <Field label={t('forms.settings.redirectRules')} hint={t('forms.settings.redirectRulesHint')} className="sm:col-span-3">
+                        {() => (
+                          <RedirectRulesEditor
+                            rules={settings.redirect_rules}
+                            fields={definition.fields}
+                            onChange={(redirect_rules) => setSettings({ redirect_rules })}
+                            disabled={!writable}
+                          />
+                        )}
+                      </Field>
+                    </>
                   ) : (
                     <Field label={t('forms.settings.successMessage')} hint={t('forms.settings.defaultHint')} className="sm:col-span-2">
                       {(id) => <Textarea id={id} rows={2} value={settings.success_message} disabled={!writable} onChange={(e) => setSettings({ success_message: e.target.value })} />}

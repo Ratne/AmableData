@@ -51,6 +51,18 @@ function parseDefinition(input: unknown): FormDefinition {
   return result.data;
 }
 
+/**
+ * Settings sent without `redirect_rules` (clients and agents that predate them)
+ * keep the saved rules; an explicit `redirect_rules: []` removes them.
+ */
+function keepRedirectRules(input: unknown, current: FormDefinition): unknown {
+  const rules = current.settings.redirect_rules;
+  if (rules.length === 0 || typeof input !== 'object' || input === null) return input;
+  const settings: unknown = (input as { settings?: unknown }).settings;
+  if (typeof settings !== 'object' || settings === null || Object.hasOwn(settings, 'redirect_rules')) return input;
+  return { ...input, settings: { ...settings, redirect_rules: rules } };
+}
+
 /** Stored definitions were validated on write; a corrupt row falls back to an empty form. */
 export function storedDefinition(row: Pick<FormRow, 'definition'>): FormDefinition {
   const result = formDefinitionSchema.safeParse(readableDefinition(parseJson<unknown>(row.definition, {})));
@@ -230,9 +242,10 @@ export function updateForm(ctx: CrmContext, input: { id: string; data: UpdateFor
     values.push(input.data.status);
   }
   if (input.data.definition !== undefined) {
-    const definition = parseDefinition(input.data.definition);
+    const current = storedDefinition(row);
+    const definition = parseDefinition(keepRedirectRules(input.data.definition, current));
     assertCrmRefs(ctx, definition);
-    assertSafeMappings(ctx, definition.fields, storedDefinition(row).fields);
+    assertSafeMappings(ctx, definition.fields, current.fields);
     sets.push('definition = ?');
     values.push(JSON.stringify(definition));
   }
