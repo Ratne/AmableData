@@ -37,6 +37,7 @@ import { t0035FolderCode } from './0035_folder_code';
 import { t0036MediaSize } from './0036_media_size';
 import { t0037PageTemplates } from './0037_page_templates';
 import { t0038MediaFolders } from './0038_media_folders';
+import { t0039ConnectionConditions } from './0039_connection_conditions';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -81,4 +82,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0036MediaSize,
   t0037PageTemplates,
   t0038MediaFolders,
+  t0039ConnectionConditions,
 ];

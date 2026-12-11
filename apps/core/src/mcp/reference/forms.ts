@@ -341,6 +341,8 @@ const topicReference = {
     credentials:
       'Configure connection credentials in the web app. Webhook signing secrets are generated. Google Sheets, DocuSeal and ad conversions require supplied credentials.',
     test: 'The REST connection test delivers a real request and requires outbound. Use validate_form for a simulation that only computes the CRM mapping.',
+    conditions:
+      'Optional conditions: { match: "all" | "any", rules: [{ field_key, op, value }] } with the field visibility operators, on value fields of the form. Null or no rules: runs for every submission. When they do not hold the delivery is recorded as skipped ("connection conditions not met") and never retried automatically. Reprocess takes conditions "respect" (default, evaluates them again) or "ignore" (sends to every connection); successful deliveries are never repeated.',
   }),
   embed: () => ({
     operation:

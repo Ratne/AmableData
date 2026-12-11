@@ -212,7 +212,7 @@ export function ConditionsEditor({
   return (
     <div className="grid gap-1.5">
       {rules.map((rule, index) => (
-        <div key={index} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-1.5">
+        <div key={index} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5">
           <Choice
             value={rule.field_key}
             options={sources.map((f) => ({ value: f.key, label: f.label || f.key }))}

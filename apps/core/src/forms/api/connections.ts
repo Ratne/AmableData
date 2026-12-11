@@ -8,6 +8,7 @@ import {
   formConnectionWithSecretSchema,
   formIdParamSchema,
   updateConnectionSchema,
+  type FormConnection,
   type FormConnectionWithSecret,
 } from '@amable/api-types';
 import { randomToken } from '@amable/auth';
@@ -25,6 +26,10 @@ import {
   configIssues,
   checkedSecretHint,
 } from './shared';
+
+/** Audit details are scalars: the conditions as JSON, null when the connection always runs. */
+const conditionsAudit = (conditions: FormConnection['conditions']): string | null =>
+  conditions === null ? null : JSON.stringify(conditions);
 
 export function registerConnectionsRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -75,13 +80,18 @@ export function registerConnectionsRoutes(router: OpenAPIHono<AppEnv>): void {
         type: body.type,
         name: body.name,
         enabled: body.enabled ?? true,
+        conditions: body.conditions ?? null,
         config: await configIssues(c.env, tenantId, body.type, body.config),
         secretCiphertext: secret === null ? null : await encryptSecret(box, tenantId, id, secret),
         secretHint: hint,
       });
       await audit(c, 'forms.connection_created', {
         target: id,
-        details: { form_id: formId, type: body.type },
+        details: {
+          form_id: formId,
+          type: body.type,
+          conditions: conditionsAudit(connection.conditions),
+        },
       });
       const response: FormConnectionWithSecret = {
         ...connection,
@@ -119,6 +129,7 @@ export function registerConnectionsRoutes(router: OpenAPIHono<AppEnv>): void {
         id: connectionId,
         ...(body.name === undefined ? {} : { name: body.name }),
         ...(body.enabled === undefined ? {} : { enabled: body.enabled }),
+        ...(body.conditions === undefined ? {} : { conditions: body.conditions }),
         ...(body.config === undefined
           ? {}
           : { config: await configIssues(c.env, tenantId, current.type, body.config) }),
@@ -136,7 +147,13 @@ export function registerConnectionsRoutes(router: OpenAPIHono<AppEnv>): void {
       });
       await audit(c, 'forms.connection_updated', {
         target: connectionId,
-        details: { form_id: formId, secret_changed: body.secret !== undefined },
+        details: {
+          form_id: formId,
+          secret_changed: body.secret !== undefined,
+          ...(body.conditions === undefined
+            ? {}
+            : { conditions: conditionsAudit(connection.conditions) }),
+        },
       });
       return c.json(connection, 200);
     },

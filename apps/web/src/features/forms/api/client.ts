@@ -75,8 +75,8 @@ export function formsClient(slug: string) {
         if (!response.ok) throw await responseError(response);
         downloadBlob(await response.blob(), name);
       },
-      reprocess: (formId: string, submissionId: string) =>
-        post<FormSubmission>(`${form(formId)}/submissions/${id(submissionId)}/reprocess`),
+      reprocess: (formId: string, submissionId: string, conditions: 'respect' | 'ignore' = 'respect') =>
+        post<FormSubmission>(`${form(formId)}/submissions/${id(submissionId)}/reprocess`, { conditions }),
       archivedMonths: (formId: string) => get<ArchivedMonths>(`${form(formId)}/archivedSubmissions`),
       archived: (formId: string, month: string, offset = 0) =>
         get<ArchivedSubmissions>(`${form(formId)}/archivedSubmissions/${id(month)}`, { offset, limit: 50 }),

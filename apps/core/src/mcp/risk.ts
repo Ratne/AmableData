@@ -818,7 +818,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_forms_form_id_submissions_submission_id_reprocess': {
     class: 'outbound',
-    reason: 'Process again: apply to the CRM if it failed, retry deliveries that did not succeed.',
+    reason:
+      'Process again: apply to the CRM if it failed, retry deliveries that did not succeed. conditions "ignore" also sends to connections whose conditions do not hold.',
   },
   'publishing.get_forms_form_id_connections': {
     class: 'read',

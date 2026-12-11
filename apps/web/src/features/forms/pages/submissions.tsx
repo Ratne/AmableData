@@ -1,4 +1,4 @@
-import type { FormSubmission, SubmissionStatus } from '@amable/api-types';
+import { DELIVERY_CONDITIONS_NOT_MET, type FormSubmission, type SubmissionStatus } from '@amable/api-types';
 import { displayValue, isFileList, type FormField, type SubmissionValue } from '@amable/forms';
 import {
   DashboardButton,
@@ -11,6 +11,7 @@ import {
   toast,
 } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@amable/ui/ui/dialog';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@amable/ui/ui/sheet';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
@@ -88,10 +89,20 @@ export function SubmissionsPage() {
   const months = archivedMonths.data?.data ?? [];
 
   const reprocess = useFormsMutation({
-    mutationFn: (id: string) => api.submissions.reprocess(formId, id),
+    mutationFn: ({ id, conditions }: { id: string; conditions: 'respect' | 'ignore' }) => api.submissions.reprocess(formId, id, conditions),
     invalidate: [formsKeys.submissions(slug, formId)],
     success: t('forms.submissions.reprocessed'),
+    onSuccess: () => setReprocessId(null),
   });
+  // The respect / send-to-all choice only matters when some connection has conditions.
+  const connections = useQuery({
+    queryKey: formsKeys.connections(slug, formId),
+    queryFn: async () => (await api.connections.list(formId)).data,
+    enabled: writable,
+  });
+  const conditional = (connections.data ?? []).some((c) => c.enabled && c.conditions !== null);
+  const [reprocessId, setReprocessId] = useState<string | null>(null);
+  const askReprocess = (id: string) => (conditional ? setReprocessId(id) : reprocess.mutate({ id, conditions: 'respect' }));
   const remove = useFormsMutation({
     mutationFn: (id: string) => api.submissions.remove(formId, id),
     invalidate: [formsKeys.submissions(slug, formId), formsKeys.root(slug)],
@@ -152,7 +163,7 @@ export function SubmissionsPage() {
   const rowActions = (s: FormSubmission): ListTableRowAction<FormSubmission>[] =>
     writable
       ? [
-          { id: 'reprocess', label: t('forms.submissions.reprocess'), icon: RefreshCw, onSelect: () => reprocess.mutate(s.id) },
+          { id: 'reprocess', label: t('forms.submissions.reprocess'), icon: RefreshCw, onSelect: () => askReprocess(s.id) },
           { id: 'delete', label: t('forms.submissions.delete'), icon: Trash2, tone: 'danger', separatorBefore: true, onSelect: () => remove.mutate(s.id) },
         ]
       : [];
@@ -245,7 +256,7 @@ export function SubmissionsPage() {
                   ) : null}
                   {writable ? (
                     <>
-                      <Button variant="outline" size="sm" disabled={reprocess.isPending} onClick={() => reprocess.mutate(open.id)}>
+                      <Button variant="outline" size="sm" disabled={reprocess.isPending} onClick={() => askReprocess(open.id)}>
                         <RefreshCw aria-hidden /> {t('forms.submissions.reprocess')}
                       </Button>
                       <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(open.id)}>
@@ -323,7 +334,11 @@ export function SubmissionsPage() {
                               {t('forms.submissions.attempts', { count: d.attempts })} · {dateTime(d.updated_at)}
                             </span>
                           </span>
-                          {d.response ? <code className="block truncate text-xs text-muted-foreground">{d.response}</code> : null}
+                          {d.response === DELIVERY_CONDITIONS_NOT_MET ? (
+                            <span className="text-xs text-muted-foreground">{t('forms.delivery.conditionsNotMet')}</span>
+                          ) : d.response ? (
+                            <code className="block truncate text-xs text-muted-foreground">{d.response}</code>
+                          ) : null}
                         </li>
                       ))}
                     </ul>
@@ -334,6 +349,35 @@ export function SubmissionsPage() {
           ) : null}
         </SheetContent>
       </Sheet>
+      <Dialog open={reprocessId !== null} onOpenChange={(open) => (open ? undefined : setReprocessId(null))}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t('forms.submissions.reprocessTitle')}</DialogTitle>
+            <DialogDescription>{t('forms.submissions.reprocessBody')}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={() => setReprocessId(null)}>
+              {t('common.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={reprocess.isPending}
+              onClick={() => reprocessId !== null && reprocess.mutate({ id: reprocessId, conditions: 'ignore' })}
+            >
+              {t('forms.submissions.reprocessAll')}
+            </Button>
+            <Button
+              type="button"
+              autoFocus
+              disabled={reprocess.isPending}
+              onClick={() => reprocessId !== null && reprocess.mutate({ id: reprocessId, conditions: 'respect' })}
+            >
+              {t('forms.submissions.reprocessRespect')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

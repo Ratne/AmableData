@@ -17,12 +17,13 @@ import {
   listSubmissionsQuerySchema,
   pageOf,
   submissionFileParamSchema,
+  reprocessSubmissionSchema,
   submissionParamSchema,
 } from '@amable/api-types';
 import { isFileList } from '@amable/forms';
 import { monthKey } from '../../archive/model';
 import { archiveCatalog, archiveMonths, readArchiveObject } from '../../archive/read';
-import { callCrm, CrmHttpError, crmRoute, json } from '../../crm/api/core';
+import { callCrm, CrmHttpError, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { audit, getTenant, type AppEnv } from '../../middleware';
 import { fileHeaders } from '../../pages/media';
 import { deleteSubmissionFiles, formFileKey } from '../files';
@@ -289,19 +290,26 @@ export function registerSubmissionsRoutes(router: OpenAPIHono<AppEnv>): void {
       tags: submissionsTag,
       summary:
         'Process again: apply to the CRM if it failed, retry deliveries that did not succeed',
-      request: { params: submissionParamSchema },
+      description:
+        'Successful deliveries are never repeated. Skipped ones run again: with conditions "respect" (default) only if the connection conditions now hold, with "ignore" always.',
+      request: {
+        params: submissionParamSchema,
+        body: { ...jsonBody(reprocessSubmissionSchema), required: false },
+      },
       responses: { 200: json(formSubmissionSchema, 'The submission') },
     }),
     async (c) => {
       const { formId, submissionId } = c.req.valid('param');
+      const conditions = c.req.valid('json')?.conditions ?? 'respect';
       await callCrm(c, 'forms.getSubmission', { formId, id: submissionId });
       await processSubmission(c.env, getTenant(c).tenant.id, submissionId, {
         attempt: 1,
         final: true,
+        manual: { conditions },
       });
       await audit(c, 'forms.submission_reprocessed', {
         target: submissionId,
-        details: { form_id: formId },
+        details: { form_id: formId, conditions },
       });
       const found = await callCrm(c, 'forms.getSubmission', { formId, id: submissionId });
       return c.json(

@@ -193,6 +193,12 @@ export type ListSubmissionsQuery = z.infer<typeof listSubmissionsQuerySchema>;
 export const submissionParamSchema = z.object({ formId: idSchema, submissionId: idSchema });
 export const submissionFileParamSchema = submissionParamSchema.extend({ fileId: idSchema });
 
+/** Manual reprocess: `respect` evaluates the connection conditions again, `ignore` sends to every connection. */
+export const reprocessSubmissionSchema = z.strictObject({
+  conditions: z.enum(['respect', 'ignore']).default('respect'),
+});
+export type ReprocessSubmissionInput = z.input<typeof reprocessSubmissionSchema>;
+
 /** A submission of the contact, metadata only (values stay encrypted). */
 export const contactSubmissionSchema = z.object({
   id: idSchema,
@@ -383,9 +389,38 @@ export const tiktokEventsConfigSchema = z.strictObject({
 });
 export type TiktokEventsConfig = z.infer<typeof tiktokEventsConfigSchema>;
 
+/** Same operators as the field visibility rules of @amable/forms (`CONDITION_OPS`). */
+export const CONNECTION_CONDITION_OPS = ['equals', 'not_equals', 'contains', 'any_of', 'filled', 'empty'] as const;
+
+/**
+ * When a connection runs: `all` rules true, or `any` of them. Null (or no rules)
+ * means always. Rules read the submitted values of the form fields.
+ */
+export const connectionConditionsSchema = z
+  .strictObject({
+    match: z.enum(['all', 'any']).default('all'),
+    rules: z
+      .array(
+        z.strictObject({
+          field_key: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/, 'field key'),
+          op: z.enum(CONNECTION_CONDITION_OPS),
+          /** Ignored by `filled` / `empty`; comma-separated list for `any_of`. */
+          value: z.string().max(500).default(''),
+        }),
+      )
+      .max(10),
+  })
+  .describe('Run only when the submitted values match: { match: "all" | "any", rules: [{ field_key, op, value }] }');
+export type ConnectionConditions = z.infer<typeof connectionConditionsSchema>;
+
+/** Response of a delivery skipped because the connection conditions did not hold. */
+export const DELIVERY_CONDITIONS_NOT_MET = 'connection conditions not met';
+
 const connectionCommon = {
   name: z.string().trim().min(1).max(100),
   enabled: z.boolean().optional(),
+  /** Null or omitted: the connection runs for every submission. */
+  conditions: connectionConditionsSchema.nullable().optional(),
 };
 
 export const createConnectionSchema = z.discriminatedUnion('type', [
@@ -430,6 +465,8 @@ export type CreateConnectionInput = z.infer<typeof createConnectionSchema>;
 export const updateConnectionSchema = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),
   enabled: z.boolean().optional(),
+  /** Replaces the conditions; null removes them (runs for every submission). */
+  conditions: connectionConditionsSchema.nullable().optional(),
   /** Full replacement, validated against the connection type. */
   config: z.record(z.string(), z.unknown()).optional(),
   /** New API key (DocuSeal) or service account key (Google Sheets). */
@@ -444,6 +481,7 @@ export const formConnectionSchema = z.object({
   name: z.string(),
   enabled: z.boolean(),
   config: z.record(z.string(), z.unknown()),
+  conditions: connectionConditionsSchema.nullable(),
   has_secret: z.boolean(),
   /** Last characters of the secret, to recognize it; the service account email for Google Sheets. */
   secret_hint: z.string().nullable(),

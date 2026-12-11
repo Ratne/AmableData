@@ -160,6 +160,8 @@ export interface ConnectionRow {
   name: string;
   enabled: number;
   config: string;
+  /** `ConnectionConditions` JSON; null = runs for every submission. */
+  conditions: string | null;
   secret_ciphertext: string | null;
   secret_hint: string | null;
   created_by: string | null;

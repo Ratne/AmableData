@@ -1,4 +1,5 @@
 import type {
+  ConnectionConditions,
   ConnectionTestResult,
   ConnectorInfo,
   ConnectorType,
@@ -23,6 +24,7 @@ import { useStepUp } from '../../developers/components';
 import { formsKeys, useDates, useForm, useForms, useFormsMutation, usePermissions } from '../api/hooks';
 import { AdConversionFields, buildConversionConfig } from '../components/ad-conversion-fields';
 import { Choice, ErrorNotice, FormField as Field, Pill, SectionCard } from '../components/common';
+import { ConditionsEditor } from '../components/field-editor';
 import { useFormChrome } from '../components/form-chrome';
 import { applyWebhookBody, buildWebhookBody, parseBodyTemplate } from '../lib/webhook-body';
 
@@ -155,6 +157,7 @@ export function ConnectionsPage() {
                     ? t('forms.connector.appMissing', { app: str(c.config['app_id']) })
                     : connectorLabel(c.type, appOfConnection(catalog.data, c))}
                 </Pill>
+                {c.conditions !== null ? <Pill tone="neutral">{t('forms.connections.conditional')}</Pill> : null}
                 {c.last_delivery ? (
                   <Pill tone={c.last_delivery.status === 'success' ? 'success' : c.last_delivery.status === 'skipped' ? 'neutral' : 'danger'}>
                     {t(`forms.delivery.${c.last_delivery.status}`)} · {dateTime(c.last_delivery.at)}
@@ -311,6 +314,8 @@ function ConnectionDialog({
   const initial = connection?.config ?? {};
   const title = app === null ? t(`forms.connector.${type}`) : text(app.name, locale);
   const [name, setName] = useState(connection?.name ?? title);
+  const [conditions, setConditions] = useState<ConnectionConditions>(connection?.conditions ?? { match: 'all', rules: [] });
+  const savedConditions = conditions.rules.length === 0 ? null : conditions;
   const [settings, setSettings] = useState<Record<string, unknown>>(
     (initial['settings'] as Record<string, unknown> | undefined) ?? {},
   );
@@ -411,10 +416,11 @@ function ConnectionDialog({
         return api.connections.update(formId, connection.id, {
           name: name.trim(),
           config: built,
+          conditions: savedConditions,
           ...(apiKey.trim() === '' ? {} : { secret: apiKey.trim() }),
         });
       }
-      const input = { type, name: name.trim(), config: built, ...(type === 'docuseal' || type === 'google_sheets' || type === 'facebook_capi' || type === 'tiktok_events' ? { secret: apiKey.trim() } : {}) } as CreateConnectionInput;
+      const input = { type, name: name.trim(), config: built, conditions: savedConditions, ...(type === 'docuseal' || type === 'google_sheets' || type === 'facebook_capi' || type === 'tiktok_events' ? { secret: apiKey.trim() } : {}) } as CreateConnectionInput;
       const created = await api.connections.create(formId, input);
       if (created.signing_secret !== null) onSecret(created.signing_secret);
       return created;
@@ -647,6 +653,26 @@ function ConnectionDialog({
               onChange={setSettings}
             />
           ) : null}
+          <fieldset className="grid min-w-0 gap-2 rounded-md border p-3" data-connection-conditions>
+            <legend className="px-1 text-sm font-medium">{t('forms.connections.runIf')}</legend>
+            <p className="text-xs text-muted-foreground">{t('forms.connections.runIfHint')}</p>
+            {conditions.rules.length > 1 ? (
+              <Choice
+                value={conditions.match}
+                options={[
+                  { value: 'all', label: t('forms.connections.matchAll') },
+                  { value: 'any', label: t('forms.connections.matchAny') },
+                ]}
+                onChange={(value) => setConditions({ ...conditions, match: value === 'any' ? 'any' : 'all' })}
+              />
+            ) : null}
+            <ConditionsEditor
+              rules={conditions.rules}
+              sources={fields.filter((f) => collectsValue(f.kind))}
+              onChange={(rules) => setConditions({ ...conditions, rules })}
+              disabled={false}
+            />
+          </fieldset>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               {t('common.cancel')}

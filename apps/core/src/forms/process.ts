@@ -1,10 +1,11 @@
-import type { ConnectionTestResult } from '@amable/api-types';
-import type { FormField, SubmissionValue } from '@amable/forms';
+import { DELIVERY_CONDITIONS_NOT_MET, type ConnectionConditions, type ConnectionTestResult } from '@amable/api-types';
+import { ruleHolds, type FormField, type SubmissionValue, type SubmissionValues } from '@amable/forms';
 import { SYSTEM_ACTOR } from '../crm/context';
 import { CrmError } from '../crm/errors';
 import { parseJson } from '../crm/util';
 import type { Env } from '../env';
 import { applyFormValidation } from './app-validation';
+import { storedConditions } from './connections';
 import { connectorOf } from './connectors/registry';
 import type { ConnectorContext, ConnectorResult, ConnectorSubmission } from './connectors/types';
 import { decryptSecret, decryptSubmission } from './crypto';
@@ -26,6 +27,22 @@ export interface ProcessOptions {
   /** Last attempt: failures are final (`failed`), not `retrying`. */
   final: boolean;
   runtime?: FormsRuntime;
+  /**
+   * Manual reprocess: skipped deliveries run again too; `respect` evaluates the
+   * connection conditions again, `ignore` sends to every connection.
+   */
+  manual?: { conditions: 'respect' | 'ignore' };
+}
+
+/** Whether a connection runs for these submitted values (no conditions: always). */
+export function connectionShouldRun(connection: Pick<ConnectionRow, 'conditions'>, values: SubmissionValues): boolean {
+  const conditions = storedConditions(connection);
+  if (conditions === null) return true;
+  // Unreadable conditions never send: the user restricted this connection.
+  if (conditions === 'invalid') return false;
+  if (conditions.rules.length === 0) return true;
+  const holds = (rule: ConnectionConditions['rules'][number]) => ruleHolds(rule, values[rule.field_key]);
+  return conditions.match === 'any' ? conditions.rules.some(holds) : conditions.rules.every(holds);
 }
 
 export interface ProcessOutcome {
@@ -156,8 +173,11 @@ export async function processSubmission(
     }
   }
 
+  // Automatic runs treat skipped as final; a manual reprocess retries them.
   const done = new Set(
-    loaded.deliveries.filter((d) => d.status === 'success' || d.status === 'skipped').map((d) => d.connection_id),
+    loaded.deliveries
+      .filter((d) => d.status === 'success' || (d.status === 'skipped' && options.manual === undefined))
+      .map((d) => d.connection_id),
   );
   const attemptsOf = new Map(loaded.deliveries.map((d) => [d.connection_id, d.attempts]));
   const pending = loaded.connections.filter((c) => c.enabled === 1 && !done.has(c.id));
@@ -172,6 +192,17 @@ export async function processSubmission(
   };
   let retry = false;
   for (const connection of pending) {
+    if (options.manual?.conditions !== 'ignore' && !connectionShouldRun(connection, content.values)) {
+      await tenantOp(env, tenantId, SYSTEM_ACTOR, 'forms.recordDelivery', {
+        submissionId: submission.id,
+        connectionId: connection.id,
+        status: 'skipped',
+        statusCode: null,
+        request: null,
+        response: DELIVERY_CONDITIONS_NOT_MET,
+      });
+      continue;
+    }
     const attempt = (attemptsOf.get(connection.id) ?? 0) + 1;
     const result = await deliver({
       env,
