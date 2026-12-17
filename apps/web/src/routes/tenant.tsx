@@ -17,6 +17,7 @@ import {
   DEV_MODULES,
   NAV_GROUPS,
   SECONDARY_MODULES,
+  sortNavigation,
   type ModuleDef,
 } from '../navigation';
 import { TenantSwitcher, UserMenu } from '../shell/header-actions';
@@ -86,7 +87,7 @@ function TenantLayout() {
   const groupedApps = appPages.filter(({ ui }) => ui.nav_group !== undefined && groupIds.has(ui.nav_group));
   const ungroupedApps = appPages.filter((page) => !groupedApps.includes(page));
 
-  const navigation: DashboardShellNavSection[] = [
+  const navigation: DashboardShellNavSection[] = sortNavigation([
     ...NAV_GROUPS.map((group) => ({
       id: group.id,
       title: t(group.titleKey),
@@ -98,8 +99,8 @@ function TenantLayout() {
     ...(ungroupedApps.length === 0
       ? []
       : [{ id: 'apps', title: t('nav.group.apps'), items: ungroupedApps.map(toAppItem) }]),
-    ...(import.meta.env.DEV ? [{ id: 'dev', title: 'Dev', items: DEV_MODULES.map(toItem) }] : []),
-  ];
+  ], locale);
+  if (import.meta.env.DEV) navigation.push({ id: 'dev', title: 'Dev', items: DEV_MODULES.map(toItem) });
 
   if (immersive) {
     return (

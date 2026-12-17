@@ -525,6 +525,38 @@ export const DEV_MODULES: readonly ModuleDef[] = [
   { id: 'dev-ui-kit', path: 'dev/ui-kit', labelKey: 'nav.devUiKit', icon: Code2 },
 ];
 
+/** Always first in its section, whatever the alphabet says. */
+const PINNED_FIRST_ITEM = 'dashboard';
+/** Always the last section. */
+const PINNED_LAST_SECTION = 'settings';
+
+/**
+ * Sidebar sections and the items of each section in alphabetical order of their
+ * translated labels, as the user reads them (accents, case and numbers compared
+ * like words). Dashboard stays first in its section and Settings the last section.
+ */
+export function sortNavigation<
+  S extends { readonly id: string; readonly title?: string; readonly items: readonly I[] },
+  I extends { readonly id: string; readonly label: string },
+>(sections: readonly S[], locale: string): S[] {
+  const collator = new Intl.Collator(locale, { sensitivity: 'base', numeric: true });
+  const rank = (pinned: boolean) => (pinned ? 1 : 0);
+  return sections
+    .map((section) => ({
+      ...section,
+      items: [...section.items].sort(
+        (a, b) =>
+          rank(b.id === PINNED_FIRST_ITEM) - rank(a.id === PINNED_FIRST_ITEM) ||
+          collator.compare(a.label, b.label),
+      ),
+    }))
+    .sort(
+      (a, b) =>
+        rank(a.id === PINNED_LAST_SECTION) - rank(b.id === PINNED_LAST_SECTION) ||
+        collator.compare(a.title ?? '', b.title ?? ''),
+    );
+}
+
 export const ALL_MODULES: readonly ModuleDef[] = [
   ...NAV_GROUPS.flatMap((group) => group.modules),
   ...SECONDARY_MODULES,
