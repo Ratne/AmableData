@@ -26,7 +26,10 @@ export const WIDGET_SEMANTICS = {
       'Groups widgets into a flex or grid section.',
       'flex-direction:row',
       { _containerType: 'flex' },
-      ['Use _direction in styles[].props.'],
+      [
+        'Use _direction in styles[].props.',
+        'Set link, or action open_popup with popupId, to make the whole container clickable; add linkLabel for screen readers. Inner buttons and links keep working.',
+      ],
     ),
     example: {
       id: 'example-container',
@@ -233,7 +236,7 @@ export function widgetSemantics(type: string) {
 
 /** JSON shape of the value each control type stores. */
 export const VALUE_FORMATS: Readonly<Record<ControlType, string>> = {
-  text: 'String. Headings and buttons allow inline span, strong, b, em, i, u, s, small, mark, sub, sup and br tags.',
+  text: 'String. Headings and buttons allow inline span, strong, b, em, i, u, s, del, ins, small, mark, sub, sup, code, kbd, samp, var, q, cite, abbr, dfn, time, br and wbr tags, with class, style and title attributes.',
   textarea: 'string',
   richtext: 'HTML string (sanitized on save: no scripts)',
   number: 'number',

@@ -18,7 +18,7 @@ import {
 import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, mediaUrl, safeUrl } from "./css";
 import { lighterBackground, lighterImages, type ImageSizes, type PageImages } from "./images";
 import { googleFontUrl, type PageFonts } from "./web-fonts";
-import { renderWidgetInner, type EmbedKind, type WidgetContext } from "./widgets";
+import { containerLinkHtml, renderWidgetInner, type EmbedKind, type WidgetContext } from "./widgets";
 import { TEMPLATE_REF_TYPE, templateIdOf } from "./templates";
 
 /** "Hamburger" rules of the nav menu below the chosen collapse breakpoint. */
@@ -33,6 +33,14 @@ ${n} .b-nav__item:hover{background:var(--b-color-muted,#f1f5f9)}
 ${n} .b-nav__cta{margin:8px 14px 6px;justify-content:center}
 }`;
 }
+
+/**
+ * What stays clickable above the link of a linked container: interactive
+ * elements, a nested linked card, and the hosts of the shadow-DOM embeds
+ * (form, booking, checkout, offer), whose fields page CSS cannot reach.
+ */
+const LINK_LIFT =
+  "a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer]";
 
 export const BASE_CSS = `
 *{box-sizing:border-box}
@@ -65,6 +73,24 @@ h1,h2,h3,h4,h5,h6{font-family:var(--b-font-heading,Poppins),system-ui,sans-serif
    stays possible. :where() = zero specificity, per-node styles win. */
 .b-has-overlay::before{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;border-radius:inherit}
 :where(.b-has-overlay)>*{position:relative}
+/* Clickable container ("stretched link"): the empty <a> is the LAST child,
+   absolute and without z-index, so by tree order it covers the content
+   without escaping above nearby sections. Inner buttons, links, form fields
+   and video go above it (z-index:1) and stay clickable. isolation keeps that
+   z-index inside the card. A linked card inside another linked card goes
+   above the outer link. :where() = zero specificity, per-node positions and
+   widget classes win. */
+.b-container__link{position:absolute;inset:0;z-index:auto;border-radius:inherit}
+.b-has-link{isolation:isolate}
+:where(.b-has-link) :where(${LINK_LIFT}){position:relative;z-index:1}
+/* A wrapper holding one of them can trap it below the link in its own
+   stacking context (opacity of the rich-text descriptions, isolation of
+   shape-divider and video sections, per-node z-index, sticky, custom CSS):
+   the wrapper goes above the link too, and its other parts let the click
+   through to the link. A background video never takes the click. */
+:where(.b-has-link) :where(:has(${LINK_LIFT})){position:relative;z-index:1;pointer-events:none}
+:where(.b-has-link) :where(${LINK_LIFT}){pointer-events:auto}
+.b-has-link .b-bgvideo video{pointer-events:none}
 /* background video: below the overlay (::before z-index 0) and the content,
    above the section background colour/image (isolation keeps z-index -1
    inside the section). Specificity 0,1,0 beats :where(.b-has-overlay)>*. */
@@ -1279,6 +1305,9 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
 
   let inner: string;
   let tag = "div";
+  // No container link in the editor: it would cover the children and block
+  // selecting them.
+  const linkHtml = node.type === "container" && !editable ? containerLinkHtml(node.settings) : "";
   if (node.type === "container") {
     const t = String(node.settings.htmlTag ?? "div");
     tag = /^(div|section|header|footer|main|article)$/.test(t) ? t : "div";
@@ -1286,7 +1315,8 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
       bgVideoHtml(node.settings, pass.widgets.media) +
       shapeDividerHtml(node.settings, "Top") +
       node.children.map((c) => renderNode(c, pass)).join("") +
-      shapeDividerHtml(node.settings, "Bottom");
+      shapeDividerHtml(node.settings, "Bottom") +
+      linkHtml;
   } else {
     if (node.type === "html") pass.hasRawHtml = true;
     inner =
@@ -1302,7 +1332,7 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
       ? ` data-b-embed="${embedSignature(inner)}"`
       : "";
   const stickyAttr = stickyPageAttr(node);
-  return `<${tag} class="${nodeClasses(node)}"${idAttr}${dataAttrs}${emptyAttr}${embedAttr}${stickyAttr}>${inner}</${tag}>`;
+  return `<${tag} class="${nodeClasses(node)}${linkHtml ? " b-has-link" : ""}"${idAttr}${dataAttrs}${emptyAttr}${embedAttr}${stickyAttr}>${inner}</${tag}>`;
 }
 
 /** Head metadata of a published page (SEO + social cards). */

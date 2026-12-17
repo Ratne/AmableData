@@ -289,7 +289,7 @@ export async function builderTopic(
     case 'popups_menus':
       return {
         popup:
-          'Use a popup root node; see that widget for triggers and frequency. A button or icon with action "open_popup" uses popupId to target it.',
+          'Use a popup root node; see that widget for triggers and frequency. A button, image or container with action "open_popup" uses popupId to target it.',
         nav_menu: 'Set items[].label and items[].link. Use #anchor for a same-page section.',
         page_menu:
           'Builds navigation from containers with a section menu label. Give the section a stable _cssId if its label may change.',

@@ -110,6 +110,24 @@ function opensPopup(s: S): boolean {
   return str(s.action) === "open_popup" && !!str(s.popupId);
 }
 
+/**
+ * Link of a whole container (public page): an empty <a> stretched over the
+ * content ("stretched link"), not an <a> wrapping the children, so inner
+ * buttons and links stay valid HTML and clickable (see .b-container__link).
+ * Empty string when the container has neither a link nor a popup.
+ */
+export function containerLinkHtml(s: S): string {
+  const label = str(s.linkLabel).trim();
+  if (opensPopup(s)) {
+    return `<a class="b-container__link" href="#"${openPopupAttr(s)} aria-label="${esc(label || "Open")}"></a>`;
+  }
+  // linkAttrs is empty for a missing or unsafe URL (e.g. javascript:): no overlay.
+  const attrs = hasLink(s.link) ? linkAttrs(s.link) : "";
+  if (!attrs) return "";
+  const url = typeof s.link === "string" ? s.link : str((s.link as S).url);
+  return `<a class="b-container__link" ${attrs} aria-label="${esc(label || url)}"></a>`;
+}
+
 const ASPECT: Record<string, string> = {
   "169": "16/9",
   "43": "4/3",

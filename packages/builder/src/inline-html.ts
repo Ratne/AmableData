@@ -8,7 +8,7 @@
  * browser), output always balanced.
  */
 
-/** Tag inline consentiti; `br` e' void. */
+/** Tag inline consentiti; `br` e `wbr` sono void. */
 const ALLOWED_TAGS = new Set([
   "span",
   "strong",
@@ -21,10 +21,22 @@ const ALLOWED_TAGS = new Set([
   "mark",
   "sub",
   "sup",
+  "del",
+  "ins",
+  "code",
+  "kbd",
+  "samp",
+  "var",
+  "q",
+  "cite",
+  "abbr",
+  "dfn",
+  "time",
   "br",
+  "wbr",
 ]);
 
-const VOID_TAGS = new Set(["br"]);
+const VOID_TAGS = new Set(["br", "wbr"]);
 
 /** A valid HTML entity reference, passed through untouched. */
 const ENTITY_RE = /^&(#\d{1,7}|#x[0-9a-fA-F]{1,6}|[a-zA-Z][a-zA-Z0-9]{1,31});/;
@@ -114,7 +126,7 @@ function parseTag(src: string, start: number): { tag: ParsedTag; end: number } |
 
 /**
  * Safe markup for a text field: allowlisted inline tags are kept (with only
- * filtered class/style), everything else becomes visible text.
+ * filtered class/style and an escaped title), everything else becomes visible text.
  */
 export function sanitizeInlineHtml(raw: unknown): string {
   const src = String(raw ?? "");
@@ -162,6 +174,13 @@ export function sanitizeInlineHtml(raw: unknown): string {
     if (cls) kept.push(`class="${escAttrValue(cls)}"`);
     const style = attrs["style"] ? safeStyle(attrs["style"]) : "";
     if (style) kept.push(`style="${escAttrValue(style)}"`);
+    // title: the expanded text of <abbr>/<dfn>, a tooltip on any tag. Escaped
+    // like the text (the author's entities stay) plus the quote; capped at 200
+    // characters, not UTF-16 units, so an emoji is never cut in half.
+    if (attrs["title"]) {
+      const title = Array.from(attrs["title"]).slice(0, 200).join("");
+      kept.push(`title="${escText(title).replace(/"/g, "&quot;")}"`);
+    }
     out += `<${name}${kept.length ? " " + kept.join(" ") : ""}>`;
     open.push(name);
   }

@@ -371,6 +371,21 @@ const container: WidgetDef = {
       shapeDivider("_shapeTop", "Top"),
       shapeDivider("_shapeBottom", "Bottom"),
     ]),
+    content("container_link", "Link", [
+      select("action", "Click action", [
+        { value: "link", label: "Open a link" },
+        { value: "open_popup", label: "Open a popup" },
+      ], { default: "link" }),
+      url("link", "Link", {
+        condition: { "action!": "open_popup" },
+        description: "The whole container becomes clickable. Buttons and links inside keep working.",
+      }),
+      popupSelect("popupId", "Popup to open", { condition: { action: "open_popup" } }),
+      text("linkLabel", "Accessible label", {
+        placeholder: "e.g. Discover the course",
+        description: "Read by screen readers instead of the link.",
+      }),
+    ]),
     content("container_pagemenu", "Page menu", [
       switcher("_menuShow", "Show in the page menu", {
         description: "The section becomes an item of the \"Page menu\" widget, which updates by itself.",
@@ -668,7 +683,7 @@ const heading: WidgetDef = {
     content("heading_content", "Heading", [
       textarea("title", "Text", {
         description:
-          "Inline HTML allowed: <br> for a line break, <strong>/<em> for bold and italic, <span>word</span> for the part to highlight (set its color in Style → <span> parts color).",
+          "Inline HTML allowed: <br> for a line break, <strong>/<em> for bold and italic, <u>, <s>/<del> strikethrough, <ins>, <mark>, <small>, <sup>/<sub>, <code>, <kbd>, <q>, <abbr title=\"...\">, <span>word</span> for the part to highlight (set its color in Style → <span> parts color).",
       }),
       select("htmlTag", "HTML tag", H_TAGS),
       url("link", "Link"),
@@ -727,7 +742,7 @@ const button: WidgetDef = {
     content("button_content", "Button", [
       text("text", "Text", {
         description:
-          "Inline HTML allowed: <b>/<strong> bold, <i>/<em> italic, <u> underline, <s> strikethrough, <small> smaller, <mark> highlight, <sup>/<sub> superscript and subscript, <br> for a line break, <span>word</span> for the part to color (set its color in Style → <span> parts color). Every tag also takes style=\"...\" and class=\"...\".",
+          "Inline HTML allowed: <b>/<strong> bold, <i>/<em> italic, <u> underline, <s> strikethrough, <small> smaller, <mark> highlight, <sup>/<sub> superscript and subscript, <del>/<ins> old and new price, <code>, <kbd>, <q>, <abbr title=\"...\">, <br> for a line break, <span>word</span> for the part to color (set its color in Style → <span> parts color). Every tag also takes style=\"...\" and class=\"...\".",
       }),
       select("action", "Click action", [
         { value: "link", label: "Open a link" },
