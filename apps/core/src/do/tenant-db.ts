@@ -25,6 +25,10 @@ import { nextSummaryDue } from '../checkout/bank-transfer';
 import { affectsBillingSchedule } from '../commerce/ops';
 import { seedCommerce, type CommerceSeedSummary } from '../commerce/seed';
 import { nextBillingDue, nextChargeDue } from '../commerce/subscriptions';
+import { queuesCourseRecalc } from '../courses/ops';
+import { PORTAL_SECRET_TABLES } from '../courses/portal/gdpr';
+import { hasCourseRecalc, queueAllCourseRecalcs } from '../courses/progress';
+import { pendingVideoIds } from '../courses/videos';
 import { createCrmContext, SYSTEM_ACTOR, type CrmActor, type SearchMode } from '../crm/context';
 import { createDoSqlDb } from '../crm/db/do-sql';
 import type { SqlDb } from '../crm/db/sql';
@@ -81,6 +85,10 @@ function affectsEsignSchedule(op: string, input: unknown): boolean {
 
 const ESIGN_RETRY_MS = 60_000;
 const JOB_WAKE_KEY = 'tenant-alarm.jobs-at';
+/** Course enrollments rebuilt per transaction and batches per alarm (L5): the next wake follows at once. */
+const COURSE_RECALC_BATCH = 1000;
+const COURSE_RECALC_BATCHES_PER_WAKE = 5;
+const COURSE_RECALC_RETRY_MS = 60_000;
 
 export class TenantDb extends DurableObject<Env> {
   private schemaVersion = 0;
@@ -88,6 +96,7 @@ export class TenantDb extends DurableObject<Env> {
   private searchMode: SearchMode = 'fts5';
   private initialization?: Promise<void>;
   private auditRetryAt = 0;
+  private recalcRetryAt = 0;
   private readonly bookingEffects = new Map<string, Promise<void>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -134,7 +143,7 @@ export class TenantDb extends DurableObject<Env> {
       this.scheduleAlarm();
     } else if (
       result.ok &&
-      (op === 'workspace.outboundHold.approve' ||
+      (op === 'workspace.outboundHold.approve' || queuesCourseRecalc(op) ||
         affectsBillingSchedule(op) || affectsEsignSchedule(op, input) || affectsChargeSchedule(op))
     ) {
       this.armAlarm();
@@ -208,6 +217,26 @@ export class TenantDb extends DurableObject<Env> {
       {},
     );
     if (!cleanup.ok) console.error('[checkout] session cleanup failed:', cleanup.error);
+    // One transaction per batch of enrollments, a bounded number of batches per wake.
+    for (let batch = 0; batch < COURSE_RECALC_BATCHES_PER_WAKE && hasCourseRecalc(this.crmDb); batch += 1) {
+      const recalc = runCrmOp(
+        { db: this.crmDb, searchMode: this.searchMode },
+        SYSTEM_ACTOR,
+        'courses.recalc.run',
+        { limit: COURSE_RECALC_BATCH },
+      );
+      if (!recalc.ok) {
+        this.recalcRetryAt = Date.now() + COURSE_RECALC_RETRY_MS;
+        console.error('[courses] counters rebuild failed:', recalc.error);
+        await reportAlarmFailure(
+          this.env,
+          'courses-recalc',
+          this.ctx,
+          new AlarmStepError(`courses.recalc.run ${recalc.error.code}: ${recalc.error.message}`),
+        );
+        break;
+      }
+    }
     await this.abandonCheckoutLeads();
     await this.sendCheckoutSummaries();
     try {
@@ -334,7 +363,10 @@ export class TenantDb extends DurableObject<Env> {
     const esign = nextEsignDue(this.crmDb, now);
     const summaries = nextSummaryDue(this.crmDb, now);
     const leads = nextLeadDue(this.crmDb);
+    // A rebuild of course counters goes on at once (after a failure: a minute later).
+    const recalc = hasCourseRecalc(this.crmDb) ? Math.max(now, this.recalcRetryAt) : null;
     const candidates = [
+      recalc,
       billing,
       charge,
       sessions,
@@ -390,6 +422,7 @@ export class TenantDb extends DurableObject<Env> {
     preservedMetaKeys: [OUTBOUND_HOLD_META_KEY, BOOKING_RESTORE_EPOCH],
     preservedMetaPrefixes: [PENDING_WRITE_AUDIT_PREFIX, BOOKING_EFFECT_PREFIX],
     exclude: ['do_migrations', 'mcp_outbound_hold_periods', 'stripe_renewal_attempts'],
+    cleared: PORTAL_SECRET_TABLES,
   });
 
   /** Backup RPCs (apps/core/src/backup), reached only by the owner-guarded backup routes and the cron. */
@@ -459,7 +492,16 @@ export class TenantDb extends DurableObject<Env> {
   async backupRestored(restore: number): Promise<void> {
     await this.initialize();
     this.requireBackupRestore(restore);
+    // Course counters and report aggregates are rebuilt from the restored rows, in batches.
+    this.crmDb.transaction(() => queueAllCourseRecalcs(this.crmDb, Date.now()));
     this.armAlarm();
+  }
+
+  /** Lesson videos left queued or processing by a restore: the caller queues their jobs again. */
+  async backupPendingVideos(restore: number): Promise<string[]> {
+    await this.initialize();
+    this.requireBackupRestore(restore);
+    return pendingVideoIds(createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode));
   }
 
   /** Dev-only: fills the tenant with fake CRM data (idempotent). */

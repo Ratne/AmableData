@@ -184,6 +184,12 @@ export const crmEn = {
 
   'crm.contact.details': 'Details',
   'crm.contact.primary': 'primary',
+  'crm.contact.makePrimary': 'Make primary',
+  'crm.contact.newPrimary.title': 'Choose the new primary email',
+  'crm.contact.newPrimary.body':
+    'You removed the primary email. Which of the other addresses takes its place?',
+  'crm.contact.newPrimary.none': 'None',
+  'crm.contact.newPrimary.confirm': 'Confirm',
   'crm.contact.emailStatus.deliverable': 'Verified email: receives mail',
   'crm.contact.emailStatus.risky': 'Risky email: it may not receive mail',
   'crm.contact.emailStatus.unknown': 'Verification gave no clear answer',
@@ -303,6 +309,9 @@ export const crmEn = {
   'crm.activity.esignSigned': 'Document signed',
   'crm.activity.esignCompleted': 'Document signed by every party',
   'crm.activity.esignDeclined': 'Signature declined',
+  'crm.activity.courseStarted': 'Course started',
+  'crm.activity.lessonCompleted': 'Lesson completed',
+  'crm.activity.courseCompleted': 'Course completed',
   'crm.activity.appointmentBooked': 'Appointment booked',
   'crm.activity.appointmentRescheduled': 'Appointment rescheduled',
   'crm.activity.pagePublished': 'Page published',
@@ -452,6 +461,7 @@ export const crmEn = {
 
   'crm.contact.tab.orders': 'Orders',
   'crm.contact.tab.signatures': 'Signatures',
+  'crm.contact.tab.courses': 'Courses',
   'crm.contact.tab.journey': 'Journey',
   'crm.contact.tab.tags': 'Tags',
   'crm.contact.tab.emails': 'Emails',

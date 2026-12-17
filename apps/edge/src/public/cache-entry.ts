@@ -34,10 +34,17 @@ export class PublicCache extends WorkerEntrypoint<Env> {
    * what its own entrypoint stored, so it runs here. False when either failed.
    */
   async refresh({ purge, warm }: PublicCacheChange): Promise<boolean> {
+    // The host answer of a published page is made with it: the request of a
+    // visitor needs both, and a failed host lookup is a 503 (dedicated hosts
+    // fail closed), so a page must not stay online without its host answer.
+    const hosts = [...new Set(warm.map((url) => new URL(url).origin))];
     const copies = await remakeCopies(
       this.env,
       purge,
-      warm.map((url) => cacheKey('page', url)),
+      [
+        ...warm.map((url) => cacheKey('page', url)),
+        ...hosts.map((origin) => cacheKey('host', `${origin}/`)),
+      ],
       (request) => makeAnswer(request, this.env),
       purge.every((tag) => tag.startsWith('pages:')),
     ).then(

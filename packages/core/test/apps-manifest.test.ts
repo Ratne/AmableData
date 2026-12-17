@@ -4,6 +4,7 @@ import {
   appCustomFieldKey,
   appDatabaseName,
   appWorkerName,
+  eventReadPermission,
   isDeployableManifest,
   localized,
   parseAppManifest,
@@ -68,6 +69,15 @@ describe('app manifest', () => {
     expect(issuesOf(manifest({ webhooks: { endpoint: '/webhooks', events: ['order.paid'] } })).join()).toMatch(
       /order.paid/,
     );
+  });
+
+  it('lets an app with courses:read receive the course events', () => {
+    expect(eventReadPermission('course.lesson_completed')).toBe('courses:read');
+    const events = ['course.started', 'course.lesson_completed', 'course.completed', 'course.lesson_published'];
+    expect(issuesOf(manifest({ webhooks: { endpoint: '/webhooks', events } })).join()).toMatch(/course\.started/);
+    expect(
+      issuesOf(manifest({ scopes: ['contacts:read', 'contacts:write', 'courses:read'], webhooks: { endpoint: '/webhooks', events } })),
+    ).toEqual([]);
   });
 
   it('requires GDPR endpoints whenever personal data is in scope', () => {

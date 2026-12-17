@@ -119,6 +119,9 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
     'Landing page e pagine di prenotazione sul tuo hostname, o su alcuni percorsi del tuo sito.',
   'dev.domains.kindHelp.shortlink':
     'Hostname dedicato ai link brevi (go.example.com/promo) con QR code e statistiche dei click.',
+  'dev.domains.kind.portal': 'Portale dei corsi',
+  'dev.domains.kindHelp.portal':
+    'Hostname dedicato al portale degli studenti (corsi.example.com): accesso, corsi e lezioni. Uno per workspace. Se attivi Turnstile nelle impostazioni del portale, aggiungi questo hostname al widget Turnstile.',
   'dev.domains.hostname': 'Hostname',
   'dev.domains.paths': 'Percorsi (facoltativi)',
   'dev.domains.pathsHelp':
@@ -133,6 +136,8 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
     '{host} non è stato collegato: riprova da "Aggiungi www" sul dominio',
   'dev.domains.hostnameTaken':
     'Questo hostname è già collegato per una funzione non compatibile, oppure da un altro workspace',
+  'dev.domains.portalExists':
+    'Questo workspace ha già un dominio per il portale dei corsi: rimuovilo prima di aggiungerne un altro.',
   'dev.domains.empty': 'Nessun dominio collegato.',
   'dev.domains.apply': 'Crea su Cloudflare',
   'dev.domains.reapply': 'Applica di nuovo',
@@ -168,6 +173,8 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
     "Punta l'hostname al worker edge; le landing pubblicate rispondono sul loro percorso.",
   'dev.domains.help.shortlink':
     "Punta l'hostname al worker edge (CNAME, o dominio personalizzato Workers se automatico), poi verifica: ogni percorso risponde con i tuoi short link. Scollegandolo i suoi link vengono eliminati.",
+  'dev.domains.help.portal':
+    "Punta l'hostname al worker edge (CNAME, o dominio personalizzato Workers se automatico), poi verifica: ogni percorso risponde con il portale degli studenti e i link di accesso nelle email puntano qui. Scollegandolo tutte le sessioni degli studenti vengono chiuse.",
   'dev.domains.help.paths':
     'Queste Workers Routes mandano i percorsi indicati del tuo sito al worker edge.',
   'dev.domains.type': 'Tipo',

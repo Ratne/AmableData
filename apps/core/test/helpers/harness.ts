@@ -66,6 +66,7 @@ export async function createHarness(options: { turnstile?: TurnstileVerifier } =
     limiter: createD1RateLimiter(db, now),
     ipLimiter: createD1RateLimiter(db, now),
     apiLimiter: createD1RateLimiter(db, now),
+    portalLimiter: createD1RateLimiter(db, now),
     email: {
       send(email) {
         emails.push(email);

@@ -10,6 +10,7 @@ import {
   type BackupSqlRow,
   type BackupSqlValue,
 } from '../../src/backup/sql-dump';
+import { pendingVideoIds } from '../../src/courses/videos';
 import { mailMigrations } from '../../src/email/db/migrations';
 import type { CrmActor } from '../../src/crm/context';
 import { runCrmOp } from '../../src/crm/ops';
@@ -129,6 +130,10 @@ export class FakeDos {
               rpc(dos.crm.db.transaction(() => beginOutboundHoldRestore(dos.crm.ctx(), previous))),
             backupEndRestore: (restore: number) =>
               rpc(dos.crm.db.transaction(() => finishOutboundHoldRestore(dos.crm.ctx(), restore))),
+            backupPendingVideos: (restore: number) => {
+              requireRestore(restore);
+              return rpc(pendingVideoIds(dos.crm.ctx()));
+            },
           }
         : { backupFenceRestore: (restore: number) => rpc(backup.fenceRestore(restore)) }),
       backupInfo: (restore) => {
@@ -283,12 +288,35 @@ export class FakeR2 {
     return Promise.resolve(object === undefined ? null : this.view(object));
   }
 
-  list(options: { prefix?: string } = {}) {
-    const objects = [...this.objects.values()]
-      .filter((o) => o.key.startsWith(options.prefix ?? ''))
-      .sort((a, b) => (a.key < b.key ? -1 : 1))
-      .map((o) => this.view(o));
-    return Promise.resolve({ objects, truncated: false, delimitedPrefixes: [] });
+  /** Like R2: `limit` (default 1000) with `truncated` + `cursor`, and `delimiter` grouping into `delimitedPrefixes`. */
+  list(options: { prefix?: string; limit?: number; cursor?: string; delimiter?: string } = {}) {
+    const prefix = options.prefix ?? '';
+    const entries: Array<{ prefix: string } | { object: StoredObject }> = [];
+    const seen = new Set<string>();
+    for (const o of [...this.objects.values()].sort((a, b) => (a.key < b.key ? -1 : 1))) {
+      if (!o.key.startsWith(prefix)) continue;
+      const at =
+        options.delimiter === undefined ? -1 : o.key.indexOf(options.delimiter, prefix.length);
+      if (at < 0) {
+        entries.push({ object: o });
+        continue;
+      }
+      const group = o.key.slice(0, at + (options.delimiter?.length ?? 0));
+      if (!seen.has(group)) {
+        seen.add(group);
+        entries.push({ prefix: group });
+      }
+    }
+    const start = options.cursor === undefined ? 0 : Number(options.cursor);
+    const limit = options.limit ?? 1000;
+    const page = entries.slice(start, start + limit);
+    const truncated = start + limit < entries.length;
+    return Promise.resolve({
+      objects: page.flatMap((e) => ('object' in e ? [this.view(e.object)] : [])),
+      delimitedPrefixes: page.flatMap((e) => ('prefix' in e ? [e.prefix] : [])),
+      truncated,
+      ...(truncated ? { cursor: String(start + limit) } : {}),
+    });
   }
 
   delete(keys: string | string[]) {

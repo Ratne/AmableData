@@ -38,6 +38,13 @@ import { t0036MediaSize } from './0036_media_size';
 import { t0037PageTemplates } from './0037_page_templates';
 import { t0038MediaFolders } from './0038_media_folders';
 import { t0039ConnectionConditions } from './0039_connection_conditions';
+import { t0040Courses } from './0040_courses';
+import { t0041CoursesPublishedAt } from './0041_courses_published_at';
+import { t0042CoursesParentIndexes } from './0042_courses_parent_indexes';
+import { t0043CourseVideos } from './0043_course_videos';
+import { t0044Portal } from './0044_portal';
+import { t0045CourseProgress } from './0045_course_progress';
+import { t0046CourseStats } from './0046_course_stats';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -83,4 +90,11 @@ export const tenantMigrations: readonly Migration[] = [
   t0037PageTemplates,
   t0038MediaFolders,
   t0039ConnectionConditions,
+  t0040Courses,
+  t0041CoursesPublishedAt,
+  t0042CoursesParentIndexes,
+  t0043CourseVideos,
+  t0044Portal,
+  t0045CourseProgress,
+  t0046CourseStats,
 ];

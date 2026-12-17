@@ -1,0 +1,37 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "mjpeg",
+      "codec_type": "video",
+      "width": 600,
+      "height": 600,
+      "pix_fmt": "yuvj420p",
+      "r_frame_rate": "90000/1",
+      "avg_frame_rate": "0/0",
+      "disposition": { "attached_pic": 1 }
+    },
+    {
+      "index": 1,
+      "codec_name": "h264",
+      "codec_type": "video",
+      "width": 3840,
+      "height": 2160,
+      "pix_fmt": "yuv420p",
+      "color_transfer": "bt709",
+      "r_frame_rate": "60000/1001",
+      "avg_frame_rate": "60000/1001",
+      "duration": "95.095000",
+      "disposition": { "attached_pic": 0 }
+    },
+    {
+      "index": 2,
+      "codec_name": "opus",
+      "codec_type": "audio",
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "disposition": { "attached_pic": 0 }
+    }
+  ],
+  "format": { "format_name": "matroska,webm", "duration": "95.095000", "size": "250000000" }
+}

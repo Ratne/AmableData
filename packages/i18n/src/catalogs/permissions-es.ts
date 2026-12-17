@@ -74,6 +74,14 @@ export const permissionsEs: Readonly<Record<keyof typeof permissionsEn, string>>
   'perm.esign:read.desc': 'Consultar las solicitudes y su estado.',
   'perm.esign:write.label': 'Gestionar solicitudes de firma',
   'perm.esign:write.desc': 'Crear, enviar y gestionar solicitudes.',
+  'perm.courses:read.label': 'Ver cursos',
+  'perm.courses:read.desc':
+    'Consultar el contenido de los cursos y el progreso de los estudiantes.',
+  'perm.courses:write.label': 'Editar cursos',
+  'perm.courses:write.desc': 'Crear y editar contenidos, adjuntos y accesos de los cursos.',
+  'perm.courses:publish.label': 'Publicar cursos',
+  'perm.courses:publish.desc':
+    'Hacer visibles cursos y lecciones para los estudiantes en el portal.',
   'perm.emails:send_single.label': 'Enviar correos individuales',
   'perm.emails:send_single.desc': 'Enviar un correo directamente a un destinatario.',
   'perm.conversations:read.label': 'Ver conversaciones',
@@ -190,6 +198,7 @@ export const permissionsEs: Readonly<Record<keyof typeof permissionsEn, string>>
   'perm.group.shortlinks': 'Enlaces cortos',
   'perm.group.booking': 'Reservas',
   'perm.group.esign': 'Firmas',
+  'perm.group.courses': 'Cursos',
   'perm.group.email': 'Correo',
   'perm.group.commerce': 'Comercio',
   'perm.group.analytics': 'Analítica',

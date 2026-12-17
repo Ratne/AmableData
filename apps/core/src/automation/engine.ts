@@ -93,6 +93,9 @@ import {
   CONCURRENCY,
   JOBS_PER_ROUND,
   LEASE_MS,
+  LESSON_AUDIENCE_PAGE,
+  LESSON_AUDIENCE_PAGES_PER_RUN,
+  LESSON_AUDIENCE_PAUSE_MS,
   MAX_ATTEMPTS,
   OUTBOX_BATCH,
   POLL_INTERVAL_MS,
@@ -114,6 +117,33 @@ import {
 import { randomHex } from '@amable/auth';
 
 const OUTBOUND_HOLD_RECHECK_MS = 60_000;
+
+/** `engine_meta` key prefix of a `lesson_audience` job's state (the job ref follows). */
+const AUDIENCE_META = 'lesson_audience:';
+
+/** A lesson publication being fanned out, and the last contact id handed out. */
+interface AudienceState {
+  courseId: string;
+  moduleId: string;
+  lessonId: string;
+  publishedAt: string;
+  after: string;
+}
+
+function audienceState(value: unknown): AudienceState | null {
+  if (value === null || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const state = {
+    courseId: v['courseId'],
+    moduleId: v['moduleId'],
+    lessonId: v['lessonId'],
+    publishedAt: v['publishedAt'],
+    after: v['after'] ?? '',
+  };
+  return Object.values(state).every((s) => typeof s === 'string') && state.lessonId !== ''
+    ? (state as AudienceState)
+    : null;
+}
 
 /** Local timers and cleanup may advance without re-reading CRM data or generating new work. */
 function needsOutboundGeneration(step: Step, state: StepState): boolean {
@@ -1067,7 +1097,13 @@ export class AutomationEngine implements StepHost {
     }
 
     const contactId = eventContactId(event);
-    if (contactId === null) return { duplicate: false, matched: [] };
+    if (contactId === null) {
+      // No contact: a job hands the event to every contact who can see the lesson.
+      if (event.type === 'course.lesson_published' && !suppressOutbound) {
+        this.queueLessonAudience(event);
+      }
+      return { duplicate: false, matched: [] };
+    }
     const targetAutomation =
       typeof event.payload['automationId'] === 'string' ? event.payload['automationId'] : null;
     const targetNode = typeof event.payload['nodeId'] === 'string' ? event.payload['nodeId'] : null;
@@ -1105,6 +1141,38 @@ export class AutomationEngine implements StepHost {
     return { duplicate: false, matched };
   }
 
+  /** A published automation has a goal matching this lesson publication (course filter). */
+  private listensToLesson(state: AudienceState): boolean {
+    const event: EngineEvent = {
+      id: '',
+      type: 'course.lesson_published',
+      occurredAt: '',
+      payload: { courseId: state.courseId, lessonId: state.lessonId },
+    };
+    return this.activeAutomations().some((automation) => {
+      const version =
+        automation.published_version_id === null
+          ? null
+          : this.versionOrNull(automation.published_version_id);
+      return (version?.compiled.goalsByEvent.get(event.type) ?? []).some((ref) =>
+        triggerMatches(ref.trigger, event),
+      );
+    });
+  }
+
+  /**
+   * `course.lesson_published` (outbox, no contact): when a published automation
+   * listens to it, a `lesson_audience` job walks the contacts who can see the
+   * lesson. Runs inside the transaction of the outbox event.
+   */
+  private queueLessonAudience(event: EngineEvent): void {
+    const state = audienceState(event.payload);
+    if (state === null || !this.listensToLesson(state)) return;
+    const ref = `${state.lessonId}:${state.publishedAt}`;
+    setMeta(this.db, AUDIENCE_META + ref, JSON.stringify({ ...state, after: '' }));
+    scheduleNoLaterThan(this.db, this.ports.newId(), 'lesson_audience', ref, this.now());
+  }
+
   /**
    * A contact reached a goal: pulls it out of every node upstream of the goal
    * and continues from the goal; contacts outside the automation enter here
@@ -1133,9 +1201,11 @@ export class AutomationEngine implements StepHost {
       const goal = version.compiled.nodes.get(nodeId);
       if (goal?.type !== 'goal' || goal.accept === 'enrolled_only') return false;
       if (version.settings.reentry !== 'multiple') {
+        // `+` keeps the planner on the contact index: the automation one would scan
+        // every enrollment of the automation for each contact entering it.
         const before = first(
           this.db,
-          `SELECT 1 AS x FROM eng_enrollments WHERE automation_id = ? AND contact_id = ?`,
+          `SELECT 1 AS x FROM eng_enrollments WHERE +automation_id = ? AND contact_id = ?`,
           automation.id,
           contactId,
         );
@@ -1475,6 +1545,8 @@ export class AutomationEngine implements StepHost {
             }
           } else if (job.kind === 'anniversary') {
             await this.anniversaryScan();
+          } else if (job.kind === 'lesson_audience') {
+            await this.lessonAudienceRun(job.ref);
           } else if (job.kind === 'prune') {
             const at = this.now();
             const moreLogs = pruneEngineTables(this.db, at);
@@ -1634,6 +1706,70 @@ export class AutomationEngine implements StepHost {
     if (this.activeAutomations().length > 0) {
       scheduleNoLaterThan(this.db, this.ports.newId(), 'anniversary', '', next);
     }
+    return fired;
+  }
+
+  /**
+   * One run of a `lesson_audience` job: up to LESSON_AUDIENCE_PAGES_PER_RUN
+   * pages of the contacts who can see the lesson (keyset on the contact id),
+   * each contact with its own `course.lesson_published` event. The event id
+   * carries the publication, so a contact achieves the goals once per
+   * publication, and every automation sees the same event. The cursor moves in
+   * the transaction of its page; the job holds a lease while it runs, so a run
+   * cut short resumes from the cursor. Waits while outbound work is on hold,
+   * like the anniversary scan, and stops when no automation listens anymore.
+   */
+  async lessonAudienceRun(ref: string): Promise<number> {
+    const key = AUDIENCE_META + ref;
+    const state = audienceState(parseJson<unknown>(getMeta(this.db, key) ?? 'null', null));
+    if (state === null) return 0;
+    const finish = (): void => {
+      deleteJob(this.db, 'lesson_audience', ref);
+      this.db.run(`DELETE FROM engine_meta WHERE key = ?`, key);
+    };
+    if (!this.listensToLesson(state)) {
+      this.db.transaction(finish);
+      return 0;
+    }
+    setJob(this.db, this.ports.newId(), 'lesson_audience', ref, this.now() + LEASE_MS);
+    const generation = await this.approvedOutboundGeneration();
+    let held = generation === null;
+    let fired = 0;
+    let after = state.after;
+    for (let page = 0; !held && page < LESSON_AUDIENCE_PAGES_PER_RUN; page += 1) {
+      // The publication too: a round of a withdrawn one ends even if the lesson is published again.
+      const { contactIds, next } = await crmCall(this.ports.crm, 'courses.lessonAudience', {
+        lessonId: state.lessonId,
+        after,
+        limit: LESSON_AUDIENCE_PAGE,
+        publishedAt: state.publishedAt,
+      });
+      held = (await this.approvedOutboundGeneration()) !== generation;
+      if (held) break;
+      const occurredAt = toIso(this.now());
+      this.db.transaction(() => {
+        for (const contactId of contactIds) {
+          fired += this.handleEvent({
+            id: `lesson_published:${state.lessonId}:${state.publishedAt}:${contactId}`,
+            type: 'course.lesson_published',
+            occurredAt,
+            payload: {
+              contactId,
+              courseId: state.courseId,
+              moduleId: state.moduleId,
+              lessonId: state.lessonId,
+              publishedAt: state.publishedAt,
+            },
+          }).matched.length;
+        }
+        if (next === null) finish();
+        else setMeta(this.db, key, JSON.stringify({ ...state, after: next }));
+      });
+      if (next === null) return fired;
+      after = next;
+    }
+    const wait = held ? OUTBOUND_HOLD_RECHECK_MS : LESSON_AUDIENCE_PAUSE_MS;
+    setJob(this.db, this.ports.newId(), 'lesson_audience', ref, this.now() + wait);
     return fired;
   }
 

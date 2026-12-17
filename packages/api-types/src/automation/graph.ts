@@ -95,6 +95,10 @@ export const GOAL_TRIGGER_TYPES = [
   'app_event',
   'document_completed',
   'document_declined',
+  'course_started',
+  'lesson_completed',
+  'course_completed',
+  'lesson_published',
 ] as const;
 
 /** Marketplace app id (same rule as the manifest `id`). */
@@ -173,6 +177,18 @@ export const goalTriggerSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('document_completed'), template_ids: idList.optional() }),
   /** The contact declined to sign (any template when omitted). */
   z.strictObject({ type: z.literal('document_declined'), template_ids: idList.optional() }),
+  /** First activity of the contact in a course (any course when omitted). */
+  z.strictObject({ type: z.literal('course_started'), course_ids: idList.optional() }),
+  /** First completion of a lesson; with both lists, the lesson must match both. */
+  z.strictObject({
+    type: z.literal('lesson_completed'),
+    course_ids: idList.optional(),
+    lesson_ids: idList.optional(),
+  }),
+  /** Every published lesson of the course completed, once per enrollment. */
+  z.strictObject({ type: z.literal('course_completed'), course_ids: idList.optional() }),
+  /** A lesson published in a course already live: fires for every contact who can see it. */
+  z.strictObject({ type: z.literal('lesson_published'), course_ids: idList.optional() }),
 ]);
 export type GoalTrigger = z.infer<typeof goalTriggerSchema>;
 export type GoalTriggerType = GoalTrigger['type'];

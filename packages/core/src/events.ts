@@ -9,6 +9,7 @@
  */
 
 import { CONVERSATION_EVENT_TYPES, type ConversationEventPayloads } from './conversation-events';
+import { COURSES_OUTBOX_EVENT_TYPES, type CoursesEventPayloads } from './courses-events';
 import { ESIGN_OUTBOX_EVENT_TYPES, type EsignEventPayloads } from './esign-events';
 import { PUBLISHING_EVENT_TYPES, type PublishingEventPayloads } from './publishing-events';
 
@@ -241,12 +242,13 @@ type MissingCommerceEvent = Exclude<CommerceEventType, (typeof COMMERCE_EVENT_TY
 const commerceEventListIsComplete: MissingCommerceEvent extends never ? true : never = true;
 void commerceEventListIsComplete;
 
-/** Every event the tenant outbox can hold (CRM + e-commerce + forms, bookings, pages + conversations + signatures). */
+/** Every event the tenant outbox can hold (CRM + e-commerce + forms, bookings, pages + conversations + signatures + courses). */
 export type OutboxEventPayloads = CrmEventPayloads &
   CommerceEventPayloads &
   PublishingEventPayloads &
   ConversationEventPayloads &
-  EsignEventPayloads;
+  EsignEventPayloads &
+  CoursesEventPayloads;
 export type OutboxEventType = keyof OutboxEventPayloads;
 
 /** Events emitted by later modules (forms, email, booking). */
@@ -268,6 +270,7 @@ export const EVENT_TYPES = [
   ...PUBLISHING_EVENT_TYPES,
   ...CONVERSATION_EVENT_TYPES,
   ...ESIGN_OUTBOX_EVENT_TYPES,
+  ...COURSES_OUTBOX_EVENT_TYPES,
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

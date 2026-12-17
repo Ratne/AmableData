@@ -39,6 +39,8 @@ export interface AuthServices {
   ipLimiter: RateLimiter;
   /** Per-key limits for API key traffic (Workers binding when configured, else D1). */
   apiLimiter: RateLimiter;
+  /** Per-session limits on the reads of the student portal (Workers binding when configured, else D1). */
+  portalLimiter: RateLimiter;
   email: SystemEmailProvider;
   turnstileSiteKey: string | null;
   /** Absolute URL of the logo shown in system emails. */
@@ -102,6 +104,8 @@ const defaultFactory: Factory = async (env) => {
     env.RL_AUTH !== undefined ? createBindingRateLimiter(env.RL_AUTH, limiter) : limiter;
   const apiLimiter =
     env.RL_API !== undefined ? createBindingRateLimiter(env.RL_API, limiter) : limiter;
+  const portalLimiter =
+    env.RL_PORTAL !== undefined ? createBindingRateLimiter(env.RL_PORTAL, limiter) : limiter;
 
   return {
     now: Date.now,
@@ -113,6 +117,7 @@ const defaultFactory: Factory = async (env) => {
     limiter,
     ipLimiter,
     apiLimiter,
+    portalLimiter,
     // Console only in dev (it prints codes and links); elsewhere the own
     // `send_email` binding or the licensed notify service (providers/select.ts).
     email: systemEmailProvider(env),

@@ -1,5 +1,6 @@
 import type { Hono } from 'hono';
 import { registerBookingRoutes } from '../booking/api';
+import { registerCoursesRoutes } from '../courses/api';
 import { createCrmRouter } from '../crm/api/core';
 import { registerFormsRoutes } from '../forms/api';
 import { registerEsignRoutes } from '../esign/api';
@@ -7,13 +8,14 @@ import { requireAuth, requireTenant, type AppEnv } from '../middleware';
 import { registerPagesRoutes } from '../pages/api';
 import { registerShortlinksRoutes } from '../shortlinks/api';
 
-/** Forms, calendars & bookings, landing pages, e-signatures and short links REST v2, relative to `/api/v2/t/{slug}`. */
+/** Forms, calendars & bookings, landing pages, e-signatures, short links and courses REST v2, relative to `/api/v2/t/{slug}`. */
 const publishingApi = createCrmRouter();
 registerFormsRoutes(publishingApi);
 registerBookingRoutes(publishingApi);
 registerPagesRoutes(publishingApi);
 registerEsignRoutes(publishingApi);
 registerShortlinksRoutes(publishingApi);
+registerCoursesRoutes(publishingApi);
 
 publishingApi.openAPIRegistry.registerComponent('securitySchemes', 'apiKey', {
   type: 'http',
@@ -31,10 +33,10 @@ export function publishingOpenApiDocument(): ReturnType<typeof publishingApi.get
   return publishingApi.getOpenAPI31Document({
     openapi: '3.1.0',
     info: {
-      title: 'amabledata forms, bookings, landing pages, signatures & short links API',
+      title: 'amabledata forms, bookings, landing pages, signatures, short links & courses API',
       version: '2.0.0',
       description:
-        'Forms (submissions, connections), calendars and bookings, landing pages (versions, publish, saved sections, media), e-signature templates and requests, short links (folders, click statistics). Same authentication, permissions (`x-amable-permission`), pagination and idempotency rules as the CRM API.',
+        'Forms (submissions, connections), calendars and bookings, landing pages (versions, publish, saved sections, media), e-signature templates and requests, short links (folders, click statistics), courses (events, courses, modules, lessons, translations, access rules on tags, preview as a contact, student portal settings and sign-in identity of a contact, students, progress and per-lesson report). Same authentication, permissions (`x-amable-permission`), pagination and idempotency rules as the CRM API.',
     },
     servers: [{ url: '/api/v2/t/{slug}', variables: { slug: { default: 'demo' } } }],
   });

@@ -116,6 +116,9 @@ export const developersEn = {
     'Landing pages and booking pages on your hostname, or on some paths of your site.',
   'dev.domains.kindHelp.shortlink':
     'Dedicated hostname for short links (go.example.com/promo) with QR codes and click stats.',
+  'dev.domains.kind.portal': 'Course portal',
+  'dev.domains.kindHelp.portal':
+    'Dedicated hostname of the student portal (learn.example.com): sign-in, courses and lessons. One per workspace. With Turnstile on in the portal settings, add this hostname to the Turnstile widget.',
   'dev.domains.hostname': 'Hostname',
   'dev.domains.paths': 'Paths (optional)',
   'dev.domains.pathsHelp':
@@ -130,6 +133,8 @@ export const developersEn = {
     '{host} was not connected: try again with "Add www" on the domain',
   'dev.domains.hostnameTaken':
     'This hostname is already connected for a function that cannot share it, or by another workspace',
+  'dev.domains.portalExists':
+    'This workspace already has a course portal domain: remove it before adding another.',
   'dev.domains.empty': 'No domains connected yet.',
   'dev.domains.apply': 'Create on Cloudflare',
   'dev.domains.reapply': 'Apply again',
@@ -165,6 +170,8 @@ export const developersEn = {
     'Point the hostname at the edge worker; published landing pages answer on their path.',
   'dev.domains.help.shortlink':
     'Point the hostname at the edge worker (CNAME, or a Workers custom domain when automated), then verify: every path answers with your short links. Disconnecting it deletes its links.',
+  'dev.domains.help.portal':
+    'Point the hostname at the edge worker (CNAME, or a Workers custom domain when automated), then verify: every path answers with the student portal, and the sign-in links in the emails point here. Disconnecting it ends every student session.',
   'dev.domains.help.paths':
     'These Workers Routes send the listed paths of your site to the edge worker.',
   'dev.domains.type': 'Type',

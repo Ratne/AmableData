@@ -4,7 +4,8 @@
   "ignoreWorkspaces": ["examples/apps/*"],
   "workspaces": {
     ".": {
-      "entry": ["scripts/*.mjs", "scripts/test/**/*.mjs"]
+      "entry": ["scripts/*.mjs", "scripts/test/**/*.mjs", "containers/*/server.mjs"],
+      "ignore": ["containers/*/*.d.mts"]
     },
     "apps/core": {
       "entry": ["test/**/*.ts"],
@@ -37,6 +38,10 @@
     },
     "packages/forms": {
       "entry": ["src/widget/main.tsx", "test/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
+    "packages/portal": {
+      "entry": ["src/app/main.tsx", "test/**/*.ts"],
       "project": ["src/**/*.{ts,tsx}"]
     },
     "packages/tracker": {

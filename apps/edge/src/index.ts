@@ -13,7 +13,7 @@ import { esignEdgeRoutes } from './esign/routes';
 import type { Env } from './env';
 import { reportEdgeError, withEdgeErrorReporting } from './errors';
 import { httpsRedirect } from './https';
-import { shortlinkHostMiddleware } from './shortlinks/redirect';
+import { dedicatedHostMiddleware } from './public/dedicated';
 
 export type { Env } from './env';
 export { AnalyticsDO } from './analytics/do';
@@ -55,8 +55,12 @@ app.use('*', async (c, next) => {
   }
 });
 
-/** Dedicated shortlink hostnames: `/<key>` redirects, everything else 404 (`/health` passes). */
-app.use('*', shortlinkHostMiddleware);
+/**
+ * Dedicated hostnames, before every other route, on every method: the student
+ * portal answers its whole host alone; shortlink hosts answer `/` and `/<key>`.
+ * One host lookup per request; a failed lookup is a 503 (`/health` passes).
+ */
+app.use('*', dedicatedHostMiddleware);
 
 /** Web analytics: `POST /e` (or the neutral `/<dir>/<name>`), `POST /e/server`, tracker scripts. */
 app.use('/e', directLinkViews);

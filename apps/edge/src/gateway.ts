@@ -38,7 +38,8 @@ export interface GatewayResult<T> {
   readonly value: T;
 }
 
-function gatewaySecret(env: Env): string {
+/** Gateway secret (shared with the core); the public dev constant only in dev. */
+export function gatewaySecret(env: Env): string {
   const configured = env.EDGE_GATEWAY_SECRET;
   if (configured !== undefined && configured !== '') return configured;
   if (env.ENVIRONMENT === 'dev') return EDGE_GATEWAY_DEV_SECRET;

@@ -42,6 +42,7 @@ export const CONTACT_TABS = [
   'deals',
   'orders',
   'signatures',
+  'courses',
   'submissions',
   'emails',
   'automations',

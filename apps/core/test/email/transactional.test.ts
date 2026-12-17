@@ -6,6 +6,7 @@ import { createCrmContext, SYSTEM_ACTOR } from '../../src/crm/context';
 import { holdOutbound } from '../../src/crm/outbound-hold';
 import { parseEmailSendRequest } from '../../src/email/consumer';
 import { resumeParkedSends } from '../../src/email/scheduled-send-hold';
+import { suppress } from '../../src/email/suppressions';
 import { setSetting, WARMUP_CAPS } from '../../src/email/settings';
 import { nextMonday, seedBooking, SOURCE } from '../booking/helpers';
 import { configureSender, createMailWorld, sendRequest, TENANT_ID } from './helpers';
@@ -151,6 +152,40 @@ describe('transactional sends', () => {
     expect(row(world, 'c')?.status_reason).toBe('unmarketable: complained');
     expect(row(world, 'm')).toMatchObject({ status: 'skipped', status_reason: 'suppressed' });
     expect(world.provider.sent).toHaveLength(0);
+  });
+
+  it('keep the strongest suppression reason, so a marketing opt-out never lifts a block', async () => {
+    const world = createMailWorld();
+    // [first reason, later reason, kept]: bounce/complaint > manual > unsubscribe; equal rank keeps the first.
+    const cases = [
+      ['unsubscribe', 'bounce', 'bounce'],
+      ['unsubscribe', 'complaint', 'complaint'],
+      ['unsubscribe', 'manual', 'manual'],
+      ['manual', 'bounce', 'bounce'],
+      ['manual', 'complaint', 'complaint'],
+      ['manual', 'unsubscribe', 'manual'],
+      ['bounce', 'unsubscribe', 'bounce'],
+      ['bounce', 'manual', 'bounce'],
+      ['bounce', 'complaint', 'bounce'],
+      ['complaint', 'bounce', 'complaint'],
+      ['complaint', 'unsubscribe', 'complaint'],
+    ] as const;
+    for (const [i, [first, later, kept]] of cases.entries()) {
+      const email = `p${String(i)}@example.com`;
+      suppress(world.deps, { email, reason: first, source: 'api', contactId: null });
+      suppress(world.deps, {
+        email: email.toUpperCase(),
+        reason: later,
+        source: 'webhook',
+        contactId: 'c1',
+      });
+      expect(
+        world.deps.db.all(
+          `SELECT reason, source, contact_id FROM mail_suppressions WHERE email = ?`,
+          email,
+        ),
+      ).toEqual([{ reason: kept, source: 'api', contact_id: 'c1' }]);
+    }
   });
 
   it('are blocked on an unverified sending domain', async () => {

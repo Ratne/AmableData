@@ -71,6 +71,9 @@ importers:
       '@amable/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@amable/portal':
+        specifier: workspace:*
+        version: link:../../packages/portal
       '@hono/zod-openapi':
         specifier: ^1.6.3
         version: 1.6.3(hono@4.13.16)(zod@4.6.7)
@@ -150,6 +153,9 @@ importers:
       '@amable/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
+      '@amable/portal':
+        specifier: workspace:*
+        version: link:../../packages/portal
       '@amable/tracker':
         specifier: workspace:*
         version: link:../../packages/tracker
@@ -217,6 +223,9 @@ importers:
       '@xyflow/react':
         specifier: ^12.12.1
         version: 12.12.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(immer@11.1.21)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      hls.js:
+        specifier: ^1.7.5
+        version: 1.7.5
       lucide-react:
         specifier: ^1.66.0
         version: 1.69.0(@types/react@19.3.0)(react@19.3.1)
@@ -721,6 +730,37 @@ importers:
 
   packages/i18n:
     devDependencies:
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+
+  packages/portal:
+    dependencies:
+      '@amable/api-types':
+        specifier: workspace:*
+        version: link:../api-types
+      '@amable/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@amable/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      hls.js:
+        specifier: ^1.7.5
+        version: 1.7.5
+      preact:
+        specifier: ^11.0.1
+        version: 11.1.1
+    devDependencies:
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.6
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      jsdom:
+        specifier: ^31.0.0
+        version: 31.0.1(@napi-rs/canvas@1.1.0)
       typescript:
         specifier: ~7.0.2
         version: 7.0.2
@@ -3492,6 +3532,9 @@ packages:
   has-flag@4.0.0:
     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
     engines: {node: '>=8'}
+
+  hls.js@1.7.5:
+    resolution: {integrity: sha512-QeE7+eC4fQ5LoeUbfg86tf6M5Nr9LMPMtRCRN42SsKM7AAKGjNULFFlWfKlNZDtBbFBmwQ8VM/pKIcx7TvNE5g==}
 
   hono@4.13.16:
     resolution: {integrity: sha512-AOLOEhvrV+iH92xXCnFr/5+3KjPKcI3xP63XJtX5spAnkznPdHijlIsUTpi7/9EhWqrTCekw5c5zh1K+YsVw7A==}
@@ -6546,6 +6589,8 @@ snapshots:
   graceful-fs@4.2.11: {}
 
   has-flag@4.0.0: {}
+
+  hls.js@1.7.5: {}
 
   hono@4.13.16: {}
 

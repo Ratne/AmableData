@@ -181,6 +181,47 @@ describe('tenant backups', () => {
     expect(list.map((b) => b.id)).toContain(summary.safetyBackupId);
   });
 
+  it('queues again the lesson videos a restore leaves queued or processing without a job', async () => {
+    seedDos(acme.id, 1);
+    const t = dos.get(acme.id);
+    const course = t.crm.op('courses.create', { title: 'Course' });
+    const module = t.crm.op('courses.modules.create', { course_id: course.id, title: 'M' });
+    const lesson = t.crm.op('courses.lessons.create', { module_id: module.id, title: 'L' });
+    const video = (id: string, status: string, deleted: number | null = null) =>
+      t.crm.db.run(
+        `INSERT INTO course_videos (id, lesson_id, locale, status, source_key, source_filename, source_size,
+           source_container, deleted_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'src', 'a.mp4', 10, 'mp4', ?, 1, 1)`,
+        id,
+        lesson.id,
+        id,
+        status,
+        deleted,
+      );
+    // One slot per language: the id doubles as the locale to keep them apart.
+    video('it', 'queued');
+    video('en', 'processing');
+    video('es', 'ready');
+    video('de', 'queued', 5);
+    const backup = await createTenantBackup(deps, acme, 'manual');
+    // The jobs are gone since (done, dropped), and one video still has its running job.
+    await h.env.DB.prepare(
+      `INSERT INTO video_jobs (video_id, tenant_id, status, job_id, attempts, enqueued_at, started_at, lease_until)
+       VALUES ('en', ?, 'running', 'job_1', 1, 1, 1, ?)`,
+    )
+      .bind(acme.id, T0 + 600_000)
+      .run();
+    clock.now += 60_000;
+    await restoreTenantBackup(deps, acme, backup.id);
+    const jobs = await h.env.DB.prepare(
+      `SELECT video_id, tenant_id, status, job_id FROM video_jobs ORDER BY video_id`,
+    ).all();
+    expect(jobs.results).toEqual([
+      { video_id: 'en', tenant_id: acme.id, status: 'running', job_id: 'job_1' },
+      { video_id: 'it', tenant_id: acme.id, status: 'queued', job_id: null },
+    ]);
+  });
+
   it('holds scheduled effects through JSON restore and ignores an older snapshot hold', async () => {
     seedDos(acme.id, 2);
     const original = await createTenantBackup(deps, acme, 'manual');

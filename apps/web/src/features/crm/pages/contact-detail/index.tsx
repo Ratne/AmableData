@@ -13,6 +13,7 @@ import { GitMerge, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { ContactOrdersPanel } from '../../../commerce';
 import { ContactSignaturesPanel } from '../../../esign';
+import { ContactCoursesPanel } from '../../../courses';
 import { LanguageSelect } from '../../../../components/locale/language-select';
 import { TimeZoneSelect } from '../../../../components/locale/timezone-select';
 import { timeZoneLabel } from '../../../../components/locale/timezones';
@@ -125,7 +126,8 @@ function ContactView({ contact }: { contact: Contact }) {
   );
 
   return (
-    <PageBody className="grid gap-4 pt-4">
+    // One shrinkable column: a tab whose content is wider than a phone screen wraps instead.
+    <PageBody className="grid grid-cols-1 gap-4 pt-4">
       <header className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4">
         <Avatar className="size-14 text-lg">
           <AvatarFallback>{initials(name)}</AvatarFallback>
@@ -329,6 +331,7 @@ function ContactView({ contact }: { contact: Contact }) {
               }}
             />
           ),
+          courses: <ContactCoursesPanel contactId={contact.id} />,
           submissions: <ContactSubmissionsPanel contactId={contact.id} />,
           emails: <ContactEmailsPanel contactId={contact.id} />,
           automations: <ContactAutomationsPanel contactId={contact.id} />,

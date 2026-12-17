@@ -26,6 +26,7 @@
     "@amable/db": "workspace:*",
     "@amable/forms": "workspace:*",
     "@amable/i18n": "workspace:*",
+    "@amable/portal": "workspace:*",
     "@amable/tracker": "workspace:*",
     "hono": "^4.13.16",
     "zod": "^4.6.7"

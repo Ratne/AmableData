@@ -10,10 +10,15 @@ const { MAX_FORWARDS_PER_MINUTE, reportEdgeError, resetEdgeErrorBudget, withEdge
 
 const SECRET = 'edge-secret';
 
+const notDedicated = () =>
+  new Response(JSON.stringify({ ok: false, error: { code: 'not_found', status: 404, message: 'not found' } }), { status: 404 });
+
 function fakeCore() {
   const calls: { body: string; signature: string | null }[] = [];
   const core = {
     fetch: async (_url: string, init?: RequestInit) => {
+      // Every request first looks its hostname up (dedicated hosts): not one of them.
+      if (String(init?.body).includes('"op":"shortlinks.host"')) return notDedicated();
       calls.push({ body: String(init?.body), signature: new Headers(init?.headers).get('x-amable-edge-signature') });
       return new Response('{"ok":true}');
     },

@@ -1,6 +1,14 @@
 import type { Activity } from '@amable/api-types/crm';
 import { t } from '@amable/i18n';
-import { Activity as ActivityIcon, CalendarCheck, Mail, MousePointerClick } from 'lucide-react';
+import {
+  Activity as ActivityIcon,
+  Award,
+  BookCheck,
+  CalendarCheck,
+  GraduationCap,
+  Mail,
+  MousePointerClick,
+} from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import {
   activityDetail,
@@ -62,6 +70,22 @@ describe('activity types', () => {
     expect(activityIcon('appointment.booked')).toBe(CalendarCheck);
     expect(activityIcon('email.link_clicked')).toBe(MousePointerClick);
     expect(activityIcon('email.delivered')).toBe(Mail);
+  });
+
+  it('labels the course events of the student in every catalog, with the course or lesson title', () => {
+    for (const type of ['course.started', 'course.lesson_completed', 'course.completed']) {
+      const key = activityLabelKey(type);
+      expect(key, type).not.toBeNull();
+      if (key === null) continue;
+      expect(new Set([t('en', key), t('it', key), t('es', key)]).size, type).toBe(3);
+    }
+    expect(t('it', activityLabelKey('course.lesson_completed') ?? 'crm.activity.imported')).toBe('Lezione completata');
+    expect(activityIcon('course.started')).toBe(GraduationCap);
+    expect(activityIcon('course.lesson_completed')).toBe(BookCheck);
+    expect(activityIcon('course.completed')).toBe(Award);
+    expect(activityDetail(activity('course.lesson_completed', { lessonId: 'l1', title: 'Camera' }), ctx)).toBe(
+      'Camera',
+    );
   });
 
   it('renders details for the new types', () => {

@@ -17,6 +17,8 @@ export interface DomainDeps {
   /** Probe used in manual mode (no zone automation) to verify tracking / site hostnames. */
   readonly probeEdge: (hostname: string) => Promise<boolean>;
   readonly edgeHostname: string;
+  /** Other hostnames of the installation itself (edge and app origins): never a workspace's web function. */
+  readonly reservedHostnames?: readonly string[];
   readonly edgeScript: string;
   readonly now: () => number;
   readonly newId: () => string;
@@ -88,12 +90,17 @@ export function siteRoutes(hostname: string, paths: readonly string[]): string[]
   return [...new Set([...own, ...edge])];
 }
 
+/** Functions that take every path of their hostname (the edge answers them alone). */
+const WHOLE_HOST_KINDS: readonly DomainKind[] = ['shortlink', 'portal'];
+
 /** Functions of one hostname that cannot live together; email sending never touches the web side. */
 function functionsConflict(a: { kind: DomainKind; paths: readonly string[] }, b: { kind: DomainKind; paths: readonly string[] }): boolean {
   if (a.kind === b.kind) return true;
   if (a.kind === 'sending' || b.kind === 'sending') return false;
-  // Short links answer every path; a site on some paths leaves the rest of the host to the customer's own site.
-  return a.kind === 'shortlink' || b.kind === 'shortlink' || a.paths.length > 0 || b.paths.length > 0;
+  // Short links and the student portal answer every path (the portal origin holds the students'
+  // session cookie: nothing else may run there); a site on some paths leaves the rest of the
+  // host to the customer's own site.
+  return WHOLE_HOST_KINDS.includes(a.kind) || WHOLE_HOST_KINDS.includes(b.kind) || a.paths.length > 0 || b.paths.length > 0;
 }
 
 export class DomainService {
@@ -184,6 +191,18 @@ export class DomainService {
       if (paths.length > MAX_SITE_PATHS) throw new DomainError(422, 'invalid_path', 'too many paths');
     }
     const taken = new DomainError(409, 'hostname_taken', 'hostname already connected');
+    // The installation's own hosts serve every workspace (email links, webhooks, the edge origin).
+    const reserved = [this.deps.edgeHostname, ...(this.deps.reservedHostnames ?? [])];
+    if (input.kind !== 'sending' && reserved.includes(hostname)) throw taken;
+    // One student portal per workspace: its hostname is where the magic links point.
+    const portalExists = new DomainError(409, 'portal_exists', 'the workspace already has a portal domain');
+    const hasPortal = async () =>
+      input.kind === 'portal' &&
+      (await this.deps.db
+        .prepare(`SELECT 1 AS found FROM domains WHERE tenant_id = ? AND kind = 'portal' LIMIT 1`)
+        .bind(tenantId)
+        .first()) !== null;
+    if (await hasPortal()) throw portalExists;
     const { results: connected } = await this.deps.db
       .prepare(
         `SELECT tenant_id, kind, paths FROM domains WHERE hostname = ?
@@ -211,17 +230,19 @@ export class DomainService {
     }
     const id = this.deps.newId();
     const now = this.deps.now();
-    // A hostname belongs to one workspace: checked again in the insert, two workspaces may add it at once.
+    // A hostname belongs to one workspace, a workspace has one portal: checked again in the
+    // insert, two requests may add them at once.
     const inserted = await this.deps.db
       .prepare(
         `INSERT INTO domains (id, tenant_id, hostname, kind, status, records, paths, verified_at, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
-          WHERE NOT EXISTS (SELECT 1 FROM domains WHERE hostname = ?3 AND tenant_id <> ?2)`,
+          WHERE NOT EXISTS (SELECT 1 FROM domains WHERE hostname = ?3 AND tenant_id <> ?2)
+            AND NOT (?4 = 'portal' AND EXISTS (SELECT 1 FROM domains WHERE tenant_id = ?2 AND kind = 'portal'))`,
       )
       .bind(id, tenantId, hostname, input.kind, status, JSON.stringify(records), JSON.stringify(paths),
         status === 'verified' ? now : null, now)
       .run();
-    if (inserted.meta.changes === 0) throw taken;
+    if (inserted.meta.changes === 0) throw (await hasPortal()) ? portalExists : taken;
     return this.toDomain(await this.row(tenantId, id));
   }
 
@@ -259,7 +280,7 @@ export class DomainService {
     return this.toDomain(await this.row(tenantId, id));
   }
 
-  /** Checks a domain: provider verification (sending) or an edge probe (tracking / site / shortlink). */
+  /** Checks a domain: provider verification (sending) or an edge probe of `/health` (tracking / site / shortlink / portal). */
   async verify(tenantId: string, id: string): Promise<TenantDomain> {
     const row = await this.row(tenantId, id);
     const now = this.deps.now();
@@ -288,7 +309,7 @@ export class DomainService {
     return this.toDomain(await this.row(tenantId, id));
   }
 
-  /** Returns the removed domain (callers cascade per kind, e.g. the short links of a shortlink domain). */
+  /** Returns the removed domain (callers cascade per kind: the short links of a shortlink domain, the portal sessions of a portal domain). */
   async remove(tenantId: string, id: string): Promise<TenantDomain> {
     const row = await this.row(tenantId, id);
     const removeDomain = this.deps.provider.removeDomain?.bind(this.deps.provider);

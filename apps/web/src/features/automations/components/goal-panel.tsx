@@ -1,9 +1,11 @@
 import type { GoalNode, GoalTrigger, GoalTriggerType } from '@amable/api-types';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
+import { useQueries } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import { useMemo } from 'react';
 import { useI18n } from '../../../i18n';
+import { courseKeys, useCourses } from '../../courses/api/hooks';
 import { useCustomFields, usePipelines } from '../../crm/api/hooks';
 import { ChoiceSelect, MultiChoice, TagMultiSelect } from '../../crm/components/inputs';
 import { clean } from '../lib/clean';
@@ -55,6 +57,63 @@ function StageMulti({
       values={values}
       choices={choices}
       placeholder={placeholder}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
+/** Lessons of the chosen courses (their outlines), labelled "module · lesson". */
+function LessonMulti({
+  courseIds,
+  values,
+  onChange,
+  disabled,
+}: {
+  courseIds: readonly string[];
+  values: readonly string[];
+  onChange: (values: string[]) => void;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const { slug, api } = useCourses();
+  const outlines = useQueries({
+    queries: courseIds.map((id) => ({
+      queryKey: courseKeys.outline(slug, id),
+      queryFn: () => api.courses.outline(id),
+      retry: false,
+    })),
+  });
+  if (courseIds.length === 0 && values.length === 0) {
+    return <p className="text-xs text-muted-foreground">{t('auto.goal.lessonsPickCourse')}</p>;
+  }
+  if (courseIds.length === 0 || outlines.some((q) => q.isError)) {
+    // No readable outline (unknown course or no courses:read): the ids as text.
+    return (
+      <Input
+        value={values.join(', ')}
+        placeholder={t('auto.goal.idsHint')}
+        disabled={disabled}
+        className="h-8"
+        onChange={(e) => onChange(e.target.value.split(/[\s,]+/).filter((id) => id !== ''))}
+      />
+    );
+  }
+  const choices = outlines.flatMap(({ data }) =>
+    (data?.modules ?? []).flatMap((m) =>
+      m.lessons.map((l) => ({
+        value: l.id,
+        label: [courseIds.length > 1 ? data?.course.title : null, m.title, l.title]
+          .filter((part) => part != null)
+          .join(' · '),
+      })),
+    ),
+  );
+  return (
+    <MultiChoice
+      values={values}
+      choices={choices}
+      placeholder={t('auto.goal.anyLesson')}
       disabled={disabled}
       onChange={onChange}
     />
@@ -449,6 +508,57 @@ function TriggerFields({
       );
     case 'app_event':
       return <AppEventTriggerForm trigger={trigger} onChange={onChange} disabled={disabled} />;
+    case 'course_started':
+    case 'course_completed':
+    case 'lesson_published':
+      return (
+        <Field
+          label={t('auto.goal.courses')}
+          hint={trigger.type === 'lesson_published' ? t('auto.goal.lessonPublishedHint') : null}
+        >
+          <ReferenceMultiPicker
+            path="/courses"
+            values={trigger.course_ids ?? []}
+            placeholder={t('auto.goal.anyCourse')}
+            disabled={disabled}
+            onChange={(ids) =>
+              onChange({ type: trigger.type, ...(ids.length > 0 ? { course_ids: ids } : {}) })
+            }
+          />
+        </Field>
+      );
+    case 'lesson_completed':
+      return (
+        <div className="grid gap-2">
+          <Field label={t('auto.goal.courses')}>
+            <ReferenceMultiPicker
+              path="/courses"
+              values={trigger.course_ids ?? []}
+              placeholder={t('auto.goal.anyCourse')}
+              disabled={disabled}
+              // Lessons belong to the chosen courses: a new choice starts them over.
+              onChange={(ids) =>
+                onChange({ type: trigger.type, ...(ids.length > 0 ? { course_ids: ids } : {}) })
+              }
+            />
+          </Field>
+          <Field label={t('auto.goal.lessons')}>
+            <LessonMulti
+              courseIds={trigger.course_ids ?? []}
+              values={trigger.lesson_ids ?? []}
+              disabled={disabled}
+              onChange={(ids) =>
+                onChange(
+                  clean<Of<'lesson_completed'>>({
+                    ...trigger,
+                    lesson_ids: ids.length > 0 ? ids : undefined,
+                  }),
+                )
+              }
+            />
+          </Field>
+        </div>
+      );
   }
 }
 

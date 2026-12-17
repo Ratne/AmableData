@@ -16,7 +16,7 @@ import {
   recordIdentityHash as recordHash,
   type IdentityHashKind,
 } from '../crm/identity-hashes';
-import { createContact, updateContact } from '../crm/contacts';
+import { addSecondaryEmail, createContact, updateContact } from '../crm/contacts';
 import { mergeAddresses, mergeEmails, mergePhones } from '../crm/import/service';
 
 /**
@@ -72,6 +72,15 @@ function contactByPhone(ctx: CrmContext, e164: string): string | null {
     e164.replace(/\D/g, ''),
   )[0];
   return row === undefined ? null : liveContact(ctx, row.id);
+}
+
+function hasPrimaryEmail(ctx: CrmContext, contactId: string): boolean {
+  return (
+    ctx.db.all(
+      `SELECT 1 FROM crm_contact_emails WHERE contact_id = ? AND is_primary = 1 LIMIT 1`,
+      contactId,
+    ).length > 0
+  );
 }
 
 function namesOf(profile: RegistryMessage['profile']): Partial<Record<NameField, string>> {
@@ -233,8 +242,13 @@ function registerOne(
     const update: UpdateContactInput = {};
     const writable = writableNames(ctx, contactId, names, entry.ts);
     Object.assign(update, writable);
+    // Found by phone or by a linked visitor, not by this address: whoever sent it may not own the
+    // contact, so it is only a secondary address (courses spec §5.4, as forms do): after the
+    // primary one, or kept apart on a contact without one (a rewrite would make it primary).
+    let secondary: string | null = null;
     if (email !== null && contactByEmail(ctx, email) !== contactId) {
-      update.emails = mergeEmails(ctx, contactId, [{ email }]);
+      if (hasPrimaryEmail(ctx, contactId)) update.emails = mergeEmails(ctx, contactId, [{ email }]);
+      else secondary = email;
     }
     if (phone !== null && contactByPhone(ctx, phone) !== contactId) {
       update.phones = mergePhones(ctx, contactId, [{ number: phone }]);
@@ -251,6 +265,7 @@ function registerOne(
       updateContact(ctx, { id: contactId, data: update }, { lenient: true, requireAll: false });
       recordWebFields(ctx, contactId, writable, entry.ts);
     }
+    if (secondary !== null) addSecondaryEmail(ctx, contactId, secondary);
   }
   if (contactId !== null) {
     recordHash(ctx, 'email', email === null ? null : emailHash(email), contactId);

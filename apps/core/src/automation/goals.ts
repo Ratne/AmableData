@@ -110,5 +110,14 @@ export function triggerMatches(trigger: GoalTrigger, event: EngineEvent): boolea
     case 'document_completed':
     case 'document_declined':
       return anyOf(trigger.template_ids, str(p, 'templateId'));
+    case 'course_started':
+    case 'course_completed':
+    case 'lesson_published':
+      return anyOf(trigger.course_ids, str(p, 'courseId'));
+    case 'lesson_completed':
+      return (
+        anyOf(trigger.course_ids, str(p, 'courseId')) &&
+        anyOf(trigger.lesson_ids, str(p, 'lessonId'))
+      );
   }
 }

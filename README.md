@@ -65,8 +65,12 @@ English, Italian and Spanish UI, light and dark theme.
 
 ## Quick start
 
-You need a Cloudflare account on the **Workers Paid** plan (Durable Objects, Queues)
-with R2 enabled, Node.js ≥ 20 and pnpm (`corepack enable pnpm`).
+You need a Cloudflare account on the **Workers Paid** plan (Durable Objects, Queues,
+Containers) with R2 enabled, Node.js ≥ 20 and pnpm (`corepack enable pnpm`). The lesson
+videos of the Courses module are processed in a Cloudflare Container: every deploy pulls the
+transcoder image named in the `containers` entry of the core config from Docker Hub (see
+[docs/courses.md](docs/courses.md#video-upload-and-processing) for the image, its credentials
+and the costs).
 
 ```bash
 git clone https://github.com/Ratne/AmableData.git && cd AmableData
@@ -218,7 +222,9 @@ first worker over HTTP, so the edge port is a small local proxy that hands reque
 the edge worker; `EDGE_ORIGIN` (snippets, hosted links) and `CORE_ORIGIN` point at the
 two local origins.
 
-Options: `--port`, `--edge-port`, `--ip`, `--persist-to`, `--skip-build`. For example,
+Options: `--port`, `--edge-port`, `--ip`, `--persist-to`, `--skip-build`, `--containers`
+(real lesson video processing in the local Docker, see
+[docs/courses.md](docs/courses.md#video-upload-and-processing)). For example,
 an isolated second instance:
 
 ```bash

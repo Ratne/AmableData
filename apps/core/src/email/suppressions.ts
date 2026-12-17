@@ -34,7 +34,11 @@ const toSuppression = (row: SuppressionRow): Suppression => ({
   created_at: toIso(row.created_at),
 });
 
-/** Adds (or keeps) a suppression. The first reason wins, except that a complaint/bounce upgrades a manual entry. */
+/**
+ * Adds (or keeps) a suppression. The stronger reason wins: bounce/complaint > manual > unsubscribe
+ * (equal rank keeps the first). Transactional and portal sends stop on bounce/complaint/manual
+ * only, so a later hard bounce or complaint must replace a marketing opt-out (courses D5).
+ */
 export function suppress(
   deps: MailDeps,
   input: { email: string; reason: SuppressionReason; source: string | null; contactId: string | null },
@@ -43,7 +47,12 @@ export function suppress(
     `INSERT INTO mail_suppressions (email, reason, source, contact_id, created_at)
      VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(email) DO UPDATE SET
-       reason = CASE WHEN mail_suppressions.reason = 'manual' THEN excluded.reason ELSE mail_suppressions.reason END,
+       reason = CASE
+         WHEN excluded.reason IN ('bounce', 'complaint') AND mail_suppressions.reason IN ('manual', 'unsubscribe')
+           THEN excluded.reason
+         WHEN excluded.reason = 'manual' AND mail_suppressions.reason = 'unsubscribe' THEN 'manual'
+         ELSE mail_suppressions.reason
+       END,
        contact_id = COALESCE(mail_suppressions.contact_id, excluded.contact_id)`,
     normalizeEmail(input.email),
     input.reason,

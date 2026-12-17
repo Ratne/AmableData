@@ -72,6 +72,7 @@ const TAB_PERMISSION: Partial<Record<FixedContactTab, Permission>> = {
   deals: 'opportunities:read',
   orders: 'orders:read',
   signatures: 'esign:read',
+  courses: 'courses:read',
   submissions: 'forms:read',
   automations: 'automations:read',
   journey: 'analytics:journey_read',
@@ -138,6 +139,7 @@ export function ContactTabs({
     submissions: counts?.submissions,
     emails: counts?.emails,
     signatures: counts?.signatures,
+    courses: counts?.courses,
   };
   /** Text and tooltip of the badge next to a tab label (none when there is nothing to count). */
   const badgeOf = (tab: FixedContactTab): { text: string; title?: string } | null => {

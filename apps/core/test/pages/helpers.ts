@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Env } from '../../src/env';
 
 type RangeCall = { offset: number; length: number } | null;
@@ -42,8 +43,11 @@ export function fakeR2(): Env['FILES'] & { objects: Map<string, Uint8Array>; get
       return {
         ...metadata.get(key),
         body: new Response(slice).body,
+        // Like R2: the quoted ETag of the stored bytes (the same for every range).
+        httpEtag: `"${createHash('md5').update(bytes).digest('hex')}"`,
         size: bytes.byteLength,
         arrayBuffer: () => new Response(slice).arrayBuffer(),
+        text: () => new Response(slice).text(),
       };
     },
     async head(key: string) {

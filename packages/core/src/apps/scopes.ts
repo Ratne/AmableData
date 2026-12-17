@@ -35,6 +35,8 @@ export const APP_PERSONAL_DATA_SCOPES: readonly Permission[] = [
   'forms:submissions_read',
   'orders:read',
   'booking:read',
+  /** Course access and, once progress ships, per-contact watch data. */
+  'courses:read',
   'conversations:read',
   'analytics:journey_read',
   'data:export_full',
@@ -78,6 +80,7 @@ const EVENT_PERMISSIONS: ReadonlyArray<readonly [prefix: string, permission: Per
   ['analytics.', 'analytics:read'],
   ['conversation.', 'conversations:read'],
   ['message.', 'conversations:read'],
+  ['course.', 'courses:read'],
 ];
 
 /** Permission an app needs to subscribe to `eventType`; null when apps cannot subscribe to it. */

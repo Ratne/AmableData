@@ -15,6 +15,8 @@ const referenceSources = {
   event_type: ['booking_event_types', 'id', ''],
   custom_field: ['crm_custom_fields', 'key', "AND entity = 'contact'"],
   signature_template: ['esign_templates', 'id', ''],
+  course: ['courses', 'id', ''],
+  course_lesson: ['course_lessons', 'id', ''],
 } as const;
 
 export type CrmReferenceKind = keyof typeof referenceSources;

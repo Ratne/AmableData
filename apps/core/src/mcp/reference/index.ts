@@ -8,10 +8,16 @@ import {
 } from './email';
 
 import { canReadAutomationReference, registerAutomationResources } from './automation-resources';
+import { canReadCoursesReference, registerCoursesResources } from './courses';
 import { canReadFormReference, registerFormResources } from './forms';
 
 export function canReadReferences(permissions: ReadonlySet<Permission>): boolean {
-  return canReadEmailReference(permissions) || canReadFormReference(permissions) || canReadAutomationReference(permissions);
+  return (
+    canReadEmailReference(permissions) ||
+    canReadFormReference(permissions) ||
+    canReadAutomationReference(permissions) ||
+    canReadCoursesReference(permissions)
+  );
 }
 
 export function registerReferences(server: McpServer, permissions: ReadonlySet<Permission>): void {
@@ -33,4 +39,5 @@ export function registerReferences(server: McpServer, permissions: ReadonlySet<P
   }
   registerFormResources(server, permissions);
   registerAutomationResources(server, permissions);
+  registerCoursesResources(server, permissions);
 }

@@ -39,7 +39,7 @@ export interface WebhookDeliveryDetail extends WebhookDelivery {
   readonly last_response: string | null;
 }
 
-export type DomainKind = 'sending' | 'tracking' | 'app' | 'shortlink';
+export type DomainKind = 'sending' | 'tracking' | 'app' | 'shortlink' | 'portal';
 export type DomainStatus = 'pending' | 'verified' | 'failed';
 
 export interface DomainDnsRecord {

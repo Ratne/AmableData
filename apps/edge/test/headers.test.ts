@@ -22,7 +22,16 @@ describe('edge baseline headers', () => {
 
     let proxiedCalls = 0;
     const core = {
-      fetch: () => {
+      fetch: (_url: string, init?: RequestInit) => {
+        // Every request first looks its hostname up (dedicated hosts): not one of them.
+        if (String(init?.body).includes('"op":"shortlinks.host"')) {
+          return Promise.resolve(
+            Response.json(
+              { ok: false, error: { code: 'not_found', status: 404, message: 'not found' } },
+              { status: 404 },
+            ),
+          );
+        }
         proxiedCalls += 1;
         const proxied = new Response('img', { headers: { 'content-type': 'image/png' } });
         const immutable = () => {

@@ -1,4 +1,5 @@
 import { ulid } from 'ulid';
+import { ensureVideoJob } from '../courses/transcode/jobs';
 import type { Env } from '../env';
 import {
   BACKUP_FORMAT,
@@ -50,6 +51,8 @@ export interface BackupDoStub {
   backupWipe(restore: number): Promise<void>;
   backupRestore(table: string, rows: BackupRow[], restore: number): Promise<number>;
   backupRestored(restore: number): Promise<void>;
+  /** TenantDb alone: lesson videos left queued or processing by the restore. */
+  backupPendingVideos?(restore: number): Promise<string[]>;
 }
 
 export interface BackupDeps {
@@ -839,6 +842,11 @@ export async function restoreTenantBackup(
     }
     await flush();
     for (const stub of stubs.values()) await stub.backupRestored(restore);
+    // The transcoding queue lives in D1, outside the backup: a video restored as queued or
+    // processing gets its job again (a job still there is kept).
+    for (const videoId of (await tenantDb.backupPendingVideos?.(restore)) ?? []) {
+      await ensureVideoJob(deps.db, { tenantId: tenant.id, videoId, now: deps.now() });
+    }
     // Let scheduled retention prune. A superseded worker must not delete recovery backups.
     return { rows: counts, skippedD1Rows, safetyBackupId: safety.id };
   } finally {

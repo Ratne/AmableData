@@ -4,6 +4,7 @@ import type { Engine } from './do/engine';
 import type { EditSession } from './edit-lock/session';
 import type { TenantDb } from './do/tenant-db';
 import type { MailDb } from './email/mail-db';
+import type { VideoTranscoder } from './courses/transcode/transcoder';
 
 /** Bindings of the core worker — mirror of wrangler.jsonc. */
 export interface Env {
@@ -92,6 +93,8 @@ export interface Env {
   /** Workers Rate Limiting bindings (optional — D1 counters are the fallback). */
   RL_AUTH?: RateLimit;
   RL_API?: RateLimit;
+  /** Reads of the student portal, per session (120 a minute). */
+  RL_PORTAL?: RateLimit;
 
   // --- Forms, bookings, landing pages (apps/core/src/{forms,booking,pages,public}) ----
   /** Stored submissions to process: CRM mapping, `form.submitted`, external connections. */
@@ -104,6 +107,15 @@ export interface Env {
   BOOKING_CALENDAR?: DurableObjectNamespace<BookingCalendar>;
   /** HMAC secret shared with the edge worker for `/_edge/*` calls (Wrangler secret on both). */
   EDGE_GATEWAY_SECRET?: string;
+
+  // --- Courses (apps/core/src/courses) ------------------------------------------
+  /**
+   * Video processing: one Durable Object with its container per lesson video
+   * (apps/core/src/courses/transcode). Optional: without it videos stay queued.
+   */
+  VIDEO_TRANSCODER?: DurableObjectNamespace<VideoTranscoder>;
+  /** Videos processed at the same time (default 2, below the `max_instances` of the container). */
+  VIDEO_TRANSCODE_CONCURRENCY?: string;
 
   // --- Email marketing (apps/core/src/email, apps/core/src/broadcast) --------
   /** Email DO per tenant: templates, messages, suppressions, broadcasts, email outbox. */

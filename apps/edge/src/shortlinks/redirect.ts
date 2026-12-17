@@ -5,15 +5,13 @@ import {
   type ShortlinkGatewayOps,
   type ShortlinkTarget,
 } from '@amable/api-types';
-import type { MiddlewareHandler } from 'hono';
 import { detectBot } from '../analytics/crawlers';
 import { geoFromCf } from '../analytics/enrich';
 import { parseUserAgent } from '../analytics/ua';
 import type { Env } from '../env';
 import { callCore, GatewayCallError, NO_CLIENT } from '../gateway';
-import { cacheKey, fromPublicCache } from '../public/cached';
+import { clearHostCache, lookupHost, TtlCache } from '../public/hosts';
 import { escapeHtml } from '../public/http';
-import { makeAnswer } from '../public/origin';
 
 /**
  * Public side of short links. Hostnames connected as `shortlink` domains are
@@ -29,11 +27,10 @@ import { makeAnswer } from '../public/origin';
  *   whose landing catch-all does not serve shortlink hostnames (404).
  * - Host and link lookups go through the core gateway, cached per isolate for
  *   60s (edits show up within a minute); clicks are recorded with `waitUntil`.
- *   Bots are flagged in the statistics, never blocked.
+ *   Bots are flagged in the statistics, never blocked. The host lookup is the
+ *   one of every dedicated hostname (`../public/hosts.ts`, `../public/dedicated.ts`).
  */
 
-const CACHE_TTL_MS = 60_000;
-const MAX_ENTRIES = 5_000;
 const KEY_PATH_RE = /^\/([a-zA-Z0-9_-]{1,64})\/?$/;
 const PASS_THROUGH = new Set(['/health']);
 
@@ -50,68 +47,38 @@ export interface ShortlinkHost {
   readonly domainId: string;
 }
 
-class TtlCache<V> {
-  private readonly entries = new Map<string, { value: V; until: number }>();
-
-  get(key: string, now: number): V | undefined {
-    const hit = this.entries.get(key);
-    if (hit === undefined) return undefined;
-    if (hit.until <= now) {
-      this.entries.delete(key);
-      return undefined;
-    }
-    return hit.value;
-  }
-
-  set(key: string, value: V, now: number): void {
-    if (this.entries.size >= MAX_ENTRIES) {
-      const oldest = this.entries.keys().next().value;
-      if (oldest !== undefined) this.entries.delete(oldest);
-    }
-    this.entries.set(key, { value, until: now + CACHE_TTL_MS });
-  }
-
-  clear(): void {
-    this.entries.clear();
-  }
-}
-
-const hosts = new TtlCache<ShortlinkHost | null>();
 const links = new TtlCache<ShortlinkTarget | null>();
 
 /** Test hook. */
 export function clearShortlinkCaches(): void {
-  hosts.clear();
+  clearHostCache();
   links.clear();
-}
-
-function normalizeHost(hostname: string): string {
-  return hostname.toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
 }
 
 /**
  * Tenant and domain of a verified shortlink hostname; `null` for any other
- * hostname. Gateway outages are not cached and resolve to `null` (the request
- * goes on to the other routes).
+ * hostname (a portal one included). Lookup failures are not cached and
+ * resolve to `null` here; the request middleware answers them with a 503.
  */
 export async function resolveShortlinkHost(
   env: Env,
   hostname: string,
   now: number = Date.now(),
-  ask: (url: string) => Promise<Response> = (url) => makeAnswer(cacheKey('host', url), env),
+  ask?: (url: string) => Promise<Response>,
 ): Promise<ShortlinkHost | null> {
-  const host = normalizeHost(hostname);
-  if (env.CORE === undefined || host === '' || host.length > 253 || host.endsWith('.workers.dev')) return null;
-  const cached = hosts.get(host, now);
-  if (cached !== undefined) return cached;
-  const answer = await ask(`https://${host}/`);
-  if (!answer.ok) {
-    console.error('[shortlinks] host lookup failed', answer.status);
+  try {
+    const host = await lookupHost(env, hostname, now, ask);
+    return host?.kind === 'shortlink' ? { tenantSlug: host.tenantSlug, domainId: host.domainId ?? '' } : null;
+  } catch (error) {
+    console.error('[shortlinks] host lookup failed', error);
     return null;
   }
-  const value = await answer.json<ShortlinkHost | null>();
-  hosts.set(host, value, now);
-  return value;
+}
+
+/** Paths a shortlink hostname answers itself: `GET /` and `GET /<key>` (`/health` passes). */
+export function isShortlinkPath(method: string, pathname: string): boolean {
+  if (method !== 'GET' && method !== 'HEAD') return false;
+  return !PASS_THROUGH.has(pathname) && (pathname === '/' || KEY_PATH_RE.test(pathname));
 }
 
 async function resolveTarget(
@@ -268,22 +235,3 @@ export async function handleShortlinkRequest(
   }
   return redirect302(destination);
 }
-
-/** Mounted before every other route: answers `GET /` and `GET /<key>` on shortlink hostnames, lets the rest through. */
-export const shortlinkHostMiddleware: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
-  const method = c.req.method;
-  if (method !== 'GET' && method !== 'HEAD') return next();
-  const url = new URL(c.req.url);
-  if (PASS_THROUGH.has(url.pathname) || (url.pathname !== '/' && !KEY_PATH_RE.test(url.pathname))) return next();
-  const host = await resolveShortlinkHost(c.env, url.hostname, Date.now(), (address) =>
-    fromPublicCache(c, 'host', address),
-  );
-  if (host === null) return next();
-  return handleShortlinkRequest(c.req.raw, c.env, host, (p) => {
-    try {
-      c.executionCtx.waitUntil(p);
-    } catch {
-      // No execution context (tests): the promise still runs.
-    }
-  });
-};

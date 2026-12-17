@@ -23,7 +23,7 @@ export const OPENAPI_SOURCES: readonly OpenApiSource[] = [
   { id: 'analytics', title: 'Web analytics', prefix: '/analytics', document: analyticsOpenApiDocument },
   {
     id: 'publishing',
-    title: 'Forms, bookings & landing pages',
+    title: 'Forms, bookings, landing pages, signatures, short links & courses',
     prefix: '',
     document: publishingOpenApiDocument,
   },

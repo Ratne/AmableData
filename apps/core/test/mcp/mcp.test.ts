@@ -261,6 +261,44 @@ describe('MCP dispatch (coverage gate: every operation is callable)', () => {
   });
 });
 
+describe('MCP binary responses', () => {
+  /** A 10 MB file streamed in 64 KB chunks; `pulled` counts the chunks read from it. */
+  function bigFile(headers: Record<string, string> = {}) {
+    const chunk = new Uint8Array(64 * 1024);
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        if (pulled > 160) controller.close();
+        else controller.enqueue(chunk);
+      },
+    });
+    const target = recordingTarget(
+      () => new Response(body, { headers: { 'content-type': 'video/mp4', ...headers } }),
+    ).target;
+    return { target, pulled: () => pulled };
+  }
+
+  it('stops reading a large file past the inline limit instead of buffering it', async () => {
+    const op = catalog().byId.get('crm.get_workspace_logo');
+    if (op === undefined) throw new Error('missing op');
+    const streamed = bigFile();
+    expect((await dispatch(streamed.target, op, {})).data).toEqual({
+      content_type: 'video/mp4',
+      size: null,
+      omitted: 'File too large to return inline.',
+    });
+    expect(streamed.pulled()).toBeLessThanOrEqual(6);
+    const declared = bigFile({ 'content-length': String(160 * 64 * 1024) });
+    expect((await dispatch(declared.target, op, {})).data).toEqual({
+      content_type: 'video/mp4',
+      size: 160 * 64 * 1024,
+      omitted: 'File too large to return inline.',
+    });
+    expect(declared.pulled()).toBeLessThanOrEqual(1);
+  });
+});
+
 describe('MCP tools', () => {
   const tools = buildTools(catalog());
 

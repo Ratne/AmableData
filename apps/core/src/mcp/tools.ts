@@ -34,6 +34,7 @@ import {
   validateAutomationTool,
 } from './tools/automations';
 import { bookingEventTypeSpecs, bookingStatusSpecs, createBookingSpec } from './tools/booking';
+import { courseSpecs } from './tools/courses';
 import { listEsignTemplatesSpec, sendEsignRequestSpec } from './tools/esign';
 import { formBuilderTool } from './tools/form-builder';
 import { formRecordSpecs, formSubmissionsSpec, validateFormTool } from './tools/forms';
@@ -622,6 +623,7 @@ export const CURATED_TOOLS: readonly CuratedSpec[] = [
   { name: 'list_reports', operation: 'GET /reports', title: 'List reports' },
   { name: 'run_report', operation: 'POST /reports/{reportId}/run', title: 'Run a report' },
   ...pageTools,
+  ...courseSpecs,
   listMembersSpec,
   previewEmailSpec,
   ...emailTemplateSpecs,

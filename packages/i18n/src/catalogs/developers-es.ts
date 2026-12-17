@@ -119,6 +119,9 @@ export const developersEs: Readonly<Record<DevelopersMessageKey, string>> = {
     'Landing pages y páginas de reserva en tu nombre de host o en algunas rutas de tu sitio.',
   'dev.domains.kindHelp.shortlink':
     'Nombre de host dedicado a los enlaces cortos (go.example.com/promo), con códigos QR y estadísticas de clics.',
+  'dev.domains.kind.portal': 'Portal de cursos',
+  'dev.domains.kindHelp.portal':
+    'Nombre de host dedicado al portal de los estudiantes (cursos.example.com): acceso, cursos y lecciones. Uno por espacio de trabajo. Si activas Turnstile en los ajustes del portal, añade este nombre de host al widget de Turnstile.',
   'dev.domains.hostname': 'Nombre de host',
   'dev.domains.paths': 'Rutas (opcional)',
   'dev.domains.pathsHelp':
@@ -134,6 +137,8 @@ export const developersEs: Readonly<Record<DevelopersMessageKey, string>> = {
     'No se pudo conectar {host}: inténtalo de nuevo con "Añadir www" en el dominio',
   'dev.domains.hostnameTaken':
     'Este nombre de host ya está conectado para una función que no puede compartirlo, o por otro espacio de trabajo',
+  'dev.domains.portalExists':
+    'Este espacio de trabajo ya tiene un dominio para el portal de cursos: elimínalo antes de añadir otro.',
   'dev.domains.empty': 'Todavía no hay dominios conectados.',
   'dev.domains.apply': 'Crear en Cloudflare',
   'dev.domains.reapply': 'Aplicar de nuevo',
@@ -169,6 +174,8 @@ export const developersEs: Readonly<Record<DevelopersMessageKey, string>> = {
     'Apunta el nombre de host al worker de edge; las landing pages publicadas responden en su ruta.',
   'dev.domains.help.shortlink':
     'Apunta el nombre de host al worker de edge (CNAME, o dominio personalizado de Workers si es automático) y después verifica: todas las rutas responden con tus enlaces cortos. Si lo desconectas, se eliminan sus enlaces.',
+  'dev.domains.help.portal':
+    'Apunta el nombre de host al worker de edge (CNAME, o dominio personalizado de Workers si es automático) y después verifica: todas las rutas responden con el portal de los estudiantes y los enlaces de acceso de los correos apuntan aquí. Si lo desconectas, se cierran todas las sesiones de los estudiantes.',
   'dev.domains.help.paths':
     'Estas Workers Routes envían las rutas indicadas de tu sitio al worker de edge.',
   'dev.domains.type': 'Tipo',

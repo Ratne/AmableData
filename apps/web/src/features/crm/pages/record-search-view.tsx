@@ -15,8 +15,9 @@ import { Checkbox } from '@amable/ui/ui/checkbox';
 import { Input } from '@amable/ui/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@amable/ui/ui/popover';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Columns3, SlidersHorizontal } from 'lucide-react';
+import { Columns3, SlidersHorizontal } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { RangePager } from '../../../components/feature-kit';
 import { useI18n } from '../../../i18n';
 import { listTableLabels } from '../../../lib/labels';
 import { QueryBuilder } from '../../search/query-builder';
@@ -351,36 +352,19 @@ export function RecordSearchView(props: RecordSearchViewProps) {
           emptyState={props.emptyState}
           className={cn(results.isFetching && !results.isPending && 'opacity-80')}
           footer={
-            <div className="flex items-center justify-between gap-2 px-1 py-2 text-xs text-muted-foreground">
-              <span aria-live="polite">
-                {total !== null
-                  ? t('search.range', { from, to, total })
-                  : t('search.rangeNoTotal', { from, to })}
-              </span>
-              <span className="flex gap-1">
-                <DashboardButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={page === 0}
-                  onClick={() => setCursors((stack) => stack.slice(0, -1))}
-                  aria-label={t('search.prevPage')}
-                >
-                  <ChevronLeft className="size-4" aria-hidden />
-                </DashboardButton>
-                <DashboardButton
-                  variant="ghost"
-                  size="sm"
-                  disabled={!results.data?.next_cursor}
-                  onClick={() => {
-                    const next = results.data?.next_cursor;
-                    if (next) setCursors((stack) => [...stack, next]);
-                  }}
-                  aria-label={t('search.nextPage')}
-                >
-                  <ChevronRight className="size-4" aria-hidden />
-                </DashboardButton>
-              </span>
-            </div>
+            <RangePager
+              from={from}
+              to={to}
+              total={total}
+              hasPrevious={page > 0}
+              hasNext={Boolean(results.data?.next_cursor)}
+              loading={results.isPlaceholderData}
+              onPrevious={() => setCursors((stack) => stack.slice(0, -1))}
+              onNext={() => {
+                const next = results.data?.next_cursor;
+                if (next) setCursors((stack) => [...stack, next]);
+              }}
+            />
           }
         />
       </div>

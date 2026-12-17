@@ -9,6 +9,7 @@ export default defineConfig({
       'examples/apps/*/test/**/*.test.ts',
       'packages/app-cli/template/test/**/*.test.ts',
       'scripts/test/**/*.test.mjs',
+      'containers/*/test/**/*.test.mjs',
     ],
   },
 });

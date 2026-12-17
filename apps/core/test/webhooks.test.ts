@@ -7,6 +7,7 @@ import {
   AUTO_DISABLE_AFTER,
   MAX_ATTEMPTS,
   RETRY_DELAYS_S,
+  WEBHOOK_EVENT_TYPES,
   WebhookService,
   type WebhookDeps,
   type WebhookMessage,
@@ -92,6 +93,14 @@ describe('webhook endpoints', () => {
     await expect(
       service.create('t_acme', { url: 'https://a.example.com', event_types: ['nope.event'], createdBy: null }),
     ).rejects.toMatchObject({ code: 'validation_failed' });
+  });
+
+  it('lists the course events, so endpoints can subscribe to them', async () => {
+    const courses = ['course.completed', 'course.lesson_completed', 'course.lesson_published', 'course.started'];
+    expect(WEBHOOK_EVENT_TYPES.filter((t) => t.startsWith('course.'))).toEqual(courses);
+    const service = new WebhookService(await deps());
+    const { endpoint } = await service.create('t_acme', { url: 'https://a.example.com/h', event_types: courses, createdBy: null });
+    expect(endpoint.event_types).toEqual(courses);
   });
 });
 

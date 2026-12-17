@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DEV_EDGE_HEADER as CORE_HEADER } from '../../apps/core/src/public/dev-edge.ts';
-import { DEV_EDGE_HEADER, devCoreConfig, devEdgeConfig, parseJsonc } from '../dev.mjs';
+import path from 'node:path';
+import { DEV_EDGE_HEADER, devCoreConfig, devEdgeConfig, parseJsonc, TRANSCODER_DOCKERFILE } from '../dev.mjs';
 
 const config = (app) => parseJsonc(readFileSync(new URL(`../../apps/${app}/wrangler.jsonc`, import.meta.url), 'utf8'));
 const origins = { core: 'http://127.0.0.1:9000', edge: 'http://127.0.0.1:9001' };
@@ -26,6 +27,28 @@ describe('scripts/dev.mjs', () => {
     const edge = devEdgeConfig(config('edge'), origins);
     expect(edge.name).toBe('amable-edge');
     expect(edge.vars.CORE_ORIGIN).toBe(origins.core);
+  });
+
+  it('keeps containers off unless --containers, then builds the transcoder from the local Dockerfile', () => {
+    const base = config('core');
+    expect(base.containers).toContainEqual(
+      expect.objectContaining({ class_name: 'VideoTranscoder', instance_type: 'standard-4', max_instances: 3 }),
+    );
+    const off = devCoreConfig(base, origins);
+    expect(off.dev.enable_containers).toBe(false);
+    expect(off.dev.port).toBe(base.dev.port);
+    // Left out: wrangler dev would resolve the registry image against a Cloudflare account.
+    expect(off.containers).toBeUndefined();
+    expect(off.durable_objects.bindings).toContainEqual({ name: 'VIDEO_TRANSCODER', class_name: 'VideoTranscoder' });
+    const on = devCoreConfig(base, origins, { containers: true });
+    expect(on.dev.enable_containers).toBe(true);
+    const transcoder = on.containers.find((c) => c.class_name === 'VideoTranscoder');
+    // Relative to apps/core, where the generated wrangler.dev.jsonc is written.
+    expect(transcoder.image).toBe('../../containers/video-transcoder/Dockerfile');
+    const coreDir = new URL('../../apps/core/', import.meta.url).pathname;
+    expect(path.resolve(coreDir, transcoder.image)).toBe(TRANSCODER_DOCKERFILE);
+    expect(transcoder.max_instances).toBe(3);
+    expect(base.containers.find((c) => c.class_name === 'VideoTranscoder').image).toMatch(/^docker\.io\//);
   });
 
   it('uses the same proxy header as the core worker', () => {

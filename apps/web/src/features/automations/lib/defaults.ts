@@ -25,6 +25,10 @@ export const GOAL_TYPES: readonly GoalTriggerType[] = [
   'app_event',
   'document_completed',
   'document_declined',
+  'course_started',
+  'lesson_completed',
+  'course_completed',
+  'lesson_published',
 ];
 
 export function defaultTrigger(type: GoalTriggerType): GoalTrigger {
@@ -62,6 +66,10 @@ export function defaultTrigger(type: GoalTriggerType): GoalTrigger {
       return { type, app_id: '', key: '' };
     case 'document_completed':
     case 'document_declined':
+    case 'course_started':
+    case 'lesson_completed':
+    case 'course_completed':
+    case 'lesson_published':
       return { type };
   }
 }

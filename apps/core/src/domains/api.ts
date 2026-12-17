@@ -16,7 +16,7 @@ const domainSchema = z
   .object({
     id: z.string(),
     hostname: z.string(),
-    kind: z.enum(['sending', 'tracking', 'app', 'shortlink']),
+    kind: z.enum(['sending', 'tracking', 'app', 'shortlink', 'portal']),
     status: z.enum(['pending', 'verified', 'failed']),
     records: z.array(recordSchema).describe('DNS records to create on the zone (manual mode)'),
     paths: z.array(z.string()).describe('Site only: landing paths served on an existing hostname'),
@@ -42,7 +42,7 @@ const listSchema = z.object({
 
 const createSchema = z
   .strictObject({
-    kind: z.enum(['sending', 'tracking', 'app', 'shortlink']),
+    kind: z.enum(['sending', 'tracking', 'app', 'shortlink', 'portal']),
     hostname: z.string().min(4).max(253),
     paths: z.array(z.string().max(64)).max(10).optional(),
   })
@@ -124,7 +124,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       tags,
       summary: 'Connect a domain',
       description:
-        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect. A hostname belongs to one workspace and can have more functions: `sending` together with any other, `app` (whole host) together with `tracking`; otherwise 409 `hostname_taken`.',
+        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect. `portal`: dedicated hostname of the student portal of the courses (`learn.example.com`), every path answered by the edge; one per workspace (409 `portal_exists`). A hostname belongs to one workspace and can have more functions: `sending` together with any other, `app` (whole host) together with `tracking`; otherwise 409 `hostname_taken`.',
       request: { body: jsonBody(createSchema) },
       responses: { 201: json(domainSchema, 'The connected domain') },
     }, { stepUp: true }),
@@ -181,16 +181,20 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/domains/{id}',
       tags,
       summary: 'Disconnect a domain',
-      description: 'Disconnecting a `shortlink` domain deletes its short links.',
+      description:
+        'Disconnecting a `shortlink` domain deletes its short links; disconnecting the `portal` domain ends every student session and pending sign-in link.',
       request: { params: idParam },
       responses: { 200: json(z.object({ ok: z.literal(true) }), 'Removed') },
     }, { stepUp: true }),
     async (c) => {
       const { id } = c.req.valid('param');
       const removed = await domainService(c.env).remove(getTenant(c).tenant.id, id);
-      if (removed.kind === 'shortlink') await callCrm(c, 'shortlinks.domain_deleted', { domainId: removed.id });
+      // The edge forgets the host and the removal is audited even if a cascade below fails.
       forgetHost(c, removed.hostname);
       await audit(c, 'domain.removed', { target: id });
+      if (removed.kind === 'shortlink') await callCrm(c, 'shortlinks.domain_deleted', { domainId: removed.id });
+      // The sessions lived in cookies of that hostname, the pending links point to it.
+      if (removed.kind === 'portal') await callCrm(c, 'portal.domainRemoved', {});
       return c.json({ ok: true as const }, 200);
     },
   );

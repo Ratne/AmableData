@@ -39,8 +39,10 @@ export type EmailSendSource =
  * the warm-up cap. They still need a verified sending domain, respect the
  * per-minute rate limit and tenant suspension, and are never sent to addresses
  * that hard-bounced or complained (or were suppressed manually).
+ * `portal` (student portal magic links, password notices) also skips link
+ * rewriting and the open pixel, and goes only to `toEmail`.
  */
-export const TRANSACTIONAL_EMAIL_PURPOSES = ['booking', 'esign', 'checkout'] as const;
+export const TRANSACTIONAL_EMAIL_PURPOSES = ['booking', 'esign', 'checkout', 'portal'] as const;
 export type TransactionalEmailPurpose = (typeof TRANSACTIONAL_EMAIL_PURPOSES)[number];
 
 /** Content of a send: a stored template or an inline Tiptap document (rendered by the pipeline). */

@@ -217,6 +217,68 @@ describe('submission → contact mapping', () => {
     expect(contact.emails.map((e) => e.email)).toEqual(['new@example.com']);
   });
 
+  it('never makes an email primary on a contact matched by phone, whatever the update policy', () => {
+    // Courses spec §5.4: "victim phone + attacker email" must not take over the victim's primary address.
+    const victim = t.op('contacts.create', {
+      given_name: 'Victim',
+      emails: [{ email: 'victim@example.com' }],
+      phones: [{ number: '+39 333 123 4567' }],
+    });
+    t.op('forms.update', {
+      id: form.id,
+      data: { definition: { ...leadDefinition(), crm: { update_policy: 'overwrite' } } },
+    });
+    const updatesBefore = outbox(t).filter((e) => e.type === 'contact.updated').length;
+    const result = submit({ first_name: 'Mallory', email: 'attacker@example.com', phone: '+39 333 123 4567' });
+    expect(result.contactId).toBe(victim.id);
+    // One contact.updated for the whole submission (name and address together).
+    expect(outbox(t).filter((e) => e.type === 'contact.updated')).toHaveLength(updatesBefore + 1);
+    const contact = t.op('contacts.get', { id: victim.id });
+    expect(contact.emails.map((e) => [e.email, e.is_primary])).toEqual([
+      ['victim@example.com', true],
+      ['attacker@example.com', false],
+    ]);
+    expect(t.db.all(`SELECT primary_email FROM crm_contacts WHERE id = ?`, victim.id)).toEqual([
+      { primary_email: 'victim@example.com' },
+    ]);
+  });
+
+  it('adds the email of a phone match as a secondary one even when the contact has no email', () => {
+    const phoneOnly = t.op('contacts.create', { given_name: 'Phone', phones: [{ number: '+39 333 765 4321' }] });
+    expect(submit({ first_name: 'X', email: 'first@example.com', phone: '+39 333 765 4321' }).contactId).toBe(phoneOnly.id);
+    expect(submit({ first_name: 'X', email: 'second@example.com', phone: '+39 333 765 4321' }).contactId).toBe(phoneOnly.id);
+    const contact = t.op('contacts.get', { id: phoneOnly.id });
+    expect(contact.emails.map((e) => [e.email, e.is_primary])).toEqual([
+      ['first@example.com', false],
+      ['second@example.com', false],
+    ]);
+    expect(t.db.all(`SELECT primary_email FROM crm_contacts WHERE id = ?`, phoneOnly.id)).toEqual([
+      { primary_email: null },
+    ]);
+    // The address still finds the contact, now by email: nothing changes on a repeat.
+    expect(submit({ first_name: 'X', email: 'second@example.com' }).contactId).toBe(phoneOnly.id);
+    expect(t.op('contacts.get', { id: phoneOnly.id }).emails).toHaveLength(2);
+    // A save that sends the same addresses back (the contact form) does not promote the first one.
+    t.op('contacts.update', {
+      id: phoneOnly.id,
+      data: {
+        given_name: 'Edited',
+        emails: [{ email: 'first@example.com' }, { email: 'second@example.com' }],
+      },
+    });
+    expect(t.op('contacts.get', { id: phoneOnly.id }).emails.map((e) => e.is_primary)).toEqual([
+      false,
+      false,
+    ]);
+    expect(
+      outbox(t)
+        .filter((e) => e.type === 'contact.updated')
+        .at(-1)?.payload,
+    ).toMatchObject({
+      contactId: phoneOnly.id,
+    });
+  });
+
   it('keeps the lead when a custom value is invalid, with a warning', () => {
     const result = submit({ first_name: 'Ada', email: 'ada@example.com', budget: 12.5 });
     const contact = t.op('contacts.get', { id: result.contactId ?? '' });

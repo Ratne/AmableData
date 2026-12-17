@@ -349,13 +349,21 @@ contactPrivacyRoutes.post(
   },
 );
 
-/** Right of access: the contact as stored by the CRM plus what each app holds. */
+/** Right of access: the contact as stored by the CRM (with its student portal identity) plus what each app holds. */
 contactPrivacyRoutes.post('/contacts/:id/data-request', requirePermission('contacts:export'), async (c) => {
   if (getAuth(c).kind === 'app') throw new AppError(403, 'forbidden', 'apps cannot run data requests');
   const tenantId = getTenant(c).tenant.id;
   const id = c.req.param('id');
   const contact = await tenantOp(c.env, tenantId, 'contacts.get', { id });
+  // Student portal account and sessions (courses): stored by the CRM itself, not by an app.
+  const portal = await tenantOp(c.env, tenantId, 'portal.contact.export', { contactId: id });
   const apps = await collectAppData(c.env, tenantId, id, c.get('services').now());
   await audit(c, 'contact.data_requested', { target: id, details: { apps: apps.apps.length } });
-  return c.json({ contact, app_values: apps.stored, apps: apps.apps, request_id: apps.request_id });
+  return c.json({
+    contact,
+    portal,
+    app_values: apps.stored,
+    apps: apps.apps,
+    request_id: apps.request_id,
+  });
 });

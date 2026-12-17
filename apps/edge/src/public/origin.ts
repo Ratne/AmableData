@@ -91,7 +91,7 @@ async function form(env: Env, url: URL): Promise<Response> {
   }
 }
 
-/** Short link domain of a hostname, `null` for any other: asked before every page. */
+/** Dedicated hostname (short links, student portal), `null` for any other: asked before every request. */
 async function shortlinkHost(env: Env, url: URL): Promise<Response> {
   const host = url.hostname.toLowerCase();
   const headers = {
@@ -106,7 +106,16 @@ async function shortlinkHost(env: Env, url: URL): Promise<Response> {
       NO_CLIENT,
       {},
     );
-    return Response.json({ tenantSlug: tenant.slug, domainId: value.domainId }, { headers });
+    return Response.json(
+      {
+        // A core of an earlier release only knew shortlink hosts.
+        kind: value.kind ?? 'shortlink',
+        tenantId: tenant.id,
+        tenantSlug: tenant.slug,
+        domainId: value.domainId,
+      },
+      { headers },
+    );
   } catch (error) {
     if (error instanceof GatewayCallError && error.body.status === 404) {
       return Response.json(null, { headers });

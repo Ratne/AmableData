@@ -61,6 +61,7 @@ import { reportTenantOps } from '../reports/tenant-ops';
 import { appTenantOps } from '../apps/tenant-ops';
 import { conversationOps } from '../conversations/ops';
 import { esignOps } from '../esign/ops';
+import { coursesOps } from '../courses/ops';
 import { shortlinksOps } from '../shortlinks/ops';
 
 function listContacts(ctx: CrmContext, input: ListContactsQuery): Page<Contact> {
@@ -279,6 +280,8 @@ const crmOps = {
   ...esignOps,
   // short links on dedicated domains (apps/core/src/shortlinks)
   ...shortlinksOps,
+  // courses: events, courses, modules, lessons, access (apps/core/src/courses)
+  ...coursesOps,
   ...registryCrmOps,
   ...salesCrmOps,
   ...suppressionCrmOps,

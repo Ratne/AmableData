@@ -9,6 +9,7 @@ import type {
   SourceType,
   UpdateContactInput,
 } from '@amable/api-types';
+import { closePortalOf } from '../courses/portal/gdpr';
 import type { CrmContext } from './context';
 import { chunks, placeholders, type SqlValue } from './db/sql';
 import { invalid, notFound } from './errors';
@@ -148,22 +149,54 @@ function prepareContact(
 
 // ------------------------------------------------------------ sub-records
 
-function writeEmails(
-  ctx: CrmContext,
-  contactId: string,
-  emails: ContactEmailInput[],
-): string | null {
+interface EmailRow {
+  email: string;
+  label: string | null;
+  is_primary: boolean;
+}
+
+/**
+ * The rows a list of addresses is stored as, primary first: the entry marked
+ * `is_primary: true`, else the first one not marked `false`. On a contact
+ * without a primary address the addresses it already holds were kept secondary
+ * (`addSecondaryEmail`, a phone match): no rewrite promotes them (courses spec
+ * §5.4, a primary address binds the student portal account). Only an explicit
+ * `is_primary` or an address new to the contact becomes primary, else none.
+ */
+function emailRows(ctx: CrmContext, contactId: string, emails: ContactEmailInput[]): EmailRow[] {
+  const stored = ctx.db.all<{ email_normalized: string; is_primary: number }>(
+    `SELECT email_normalized, is_primary FROM crm_contact_emails WHERE contact_id = ?`,
+    contactId,
+  );
+  const unproven = new Set(
+    stored.some((e) => e.is_primary === 1) ? [] : stored.map((e) => e.email_normalized),
+  );
+  let lead = emails.findIndex((e) => e.is_primary === true);
+  if (lead === -1) {
+    lead = emails.findIndex(
+      (e) => e.is_primary !== false && !unproven.has(e.email.trim().toLowerCase()),
+    );
+  }
+  const ordered = lead > 0 ? [emails[lead]!, ...emails.filter((_, i) => i !== lead)] : emails;
+  return ordered.map((e, position) => ({
+    email: e.email.trim(),
+    label: e.label ?? null,
+    is_primary: lead !== -1 && position === 0,
+  }));
+}
+
+function writeEmails(ctx: CrmContext, contactId: string, rows: EmailRow[]): string | null {
   ctx.db.run(`DELETE FROM crm_contact_emails WHERE contact_id = ?`, contactId);
-  emails.forEach((e, position) => {
+  rows.forEach((e, position) => {
     ctx.db.run(
       `INSERT INTO crm_contact_emails (id, contact_id, email, email_normalized, label, is_primary, position)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
       ctx.newId(),
       contactId,
-      e.email.trim(),
-      e.email.trim().toLowerCase(),
-      e.label ?? null,
-      position === 0 ? 1 : 0,
+      e.email,
+      e.email.toLowerCase(),
+      e.label,
+      e.is_primary ? 1 : 0,
       position,
     );
   });
@@ -171,9 +204,39 @@ function writeEmails(
     ctx,
     contactId,
     'email',
-    emails.map((e) => e.email),
+    rows.map((e) => e.email),
   );
-  return emails[0]?.email.trim().toLowerCase() ?? null;
+  return rows[0]?.is_primary === true ? rows[0].email.toLowerCase() : null;
+}
+
+/**
+ * Adds an address that is never primary, not even on a contact without one,
+ * and leaves the other addresses as they are (no rewrite that could promote
+ * the first one). Used when a public form, booking or checkout matched the
+ * contact by phone: the address is not proven to be theirs (courses spec
+ * §5.4, portal sign-in binds only primary addresses). At most 5 addresses.
+ */
+export function addSecondaryEmail(ctx: CrmContext, contactId: string, email: string): void {
+  const current = ctx.db.all<{ email: string; email_normalized: string; position: number }>(
+    `SELECT email, email_normalized, position FROM crm_contact_emails WHERE contact_id = ? ORDER BY position`,
+    contactId,
+  );
+  const clean = email.trim();
+  const normalized = clean.toLowerCase();
+  if (current.length >= 5 || current.some((e) => e.email_normalized === normalized)) return;
+  ctx.db.run(
+    `INSERT INTO crm_contact_emails (id, contact_id, email, email_normalized, label, is_primary, position)
+     VALUES (?, ?, ?, ?, NULL, 0, ?)`,
+    ctx.newId(),
+    contactId,
+    clean,
+    normalized,
+    (current.at(-1)?.position ?? -1) + 1,
+  );
+  indexContactHashes(ctx, contactId, 'email', [...current.map((e) => e.email), clean]);
+  ctx.db.run(`UPDATE crm_contacts SET updated_at = ? WHERE id = ?`, ctx.now(), contactId);
+  emit(ctx, 'contact.updated', { contactId, changedFields: ['emails'] });
+  indexContact(ctx, contactId);
 }
 
 function writePhones(
@@ -449,7 +512,7 @@ export function createContact(
     `INSERT INTO crm_contacts (${columns.join(', ')}) VALUES (${placeholders(columns.length)})`,
     ...values,
   );
-  const primaryEmail = writeEmails(ctx, id, prepared.emails ?? []);
+  const primaryEmail = writeEmails(ctx, id, emailRows(ctx, id, prepared.emails ?? []));
   const primaryPhone = writePhones(ctx, id, prepared.phones ?? []);
   writeAddresses(ctx, id, prepared.addresses ?? []);
   ctx.db.run(
@@ -518,16 +581,22 @@ export function updateContact(
     }
   }
   if (prepared.emails !== undefined) {
-    const before = ctx.db
-      .all<{ email: string }>(
-        `SELECT email FROM crm_contact_emails WHERE contact_id = ? ORDER BY position`,
-        input.id,
-      )
-      .map((e) => e.email);
-    const after = prepared.emails.map((e) => e.email.trim());
+    const stored = ctx.db.all<{ email: string; label: string | null; is_primary: number }>(
+      `SELECT email, label, is_primary FROM crm_contact_emails WHERE contact_id = ? ORDER BY position`,
+      input.id,
+    );
+    const rows = emailRows(ctx, input.id, prepared.emails);
+    const before = stored.map((e) => [e.email, e.is_primary === 1]);
+    const after = rows.map((e) => [e.email, e.is_primary]);
     if (JSON.stringify(before) !== JSON.stringify(after)) changed.push('emails');
-    sets.push('primary_email = ?');
-    values.push(writeEmails(ctx, input.id, prepared.emails));
+    // Rows already stored this way (a save that did not touch the addresses) are left as they are.
+    const same =
+      JSON.stringify(stored.map((e) => [e.email, e.label, e.is_primary === 1])) ===
+      JSON.stringify(rows.map((e) => [e.email, e.label, e.is_primary]));
+    if (!same) {
+      sets.push('primary_email = ?');
+      values.push(writeEmails(ctx, input.id, rows));
+    }
   }
   if (prepared.phones !== undefined) {
     const before = ctx.db
@@ -583,6 +652,8 @@ export function deleteContact(
     input.id,
   );
   removeDocument(ctx, 'contact', input.id);
+  // The student portal closes with the contact (restoring it reopens neither sessions nor links).
+  closePortalOf(ctx, input.id);
   emit(ctx, 'contact.deleted', { contactId: input.id });
   return { id: input.id, deleted: true };
 }

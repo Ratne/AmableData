@@ -10,6 +10,7 @@ import { invalid } from './errors';
 import { emit } from './events';
 import { mergeAppEntityData } from '../apps/tenant-ops';
 import { mergeConversations } from '../conversations/ops';
+import { mergePortal } from '../courses/portal/gdpr';
 import {
   getContact,
   getContactRow,
@@ -49,6 +50,7 @@ const UTM = ['source', 'medium', 'campaign', 'term', 'content'] as const;
  * - emails/phones are unioned (up to 5), addresses taken from the first source
  *   when the target has none; tags are unioned; empty custom fields are filled;
  * - notes, tasks, appointments, opportunities, timeline and signers move to the target;
+ * - a student portal account moves only to a target without one; source sessions and links end;
  * - sources are soft-deleted with `merged_into_id` and leave the search index.
  * Emits `contact.updated` (via the update), `contact.tag_applied` for new tags
  * and one `contact.merged`.
@@ -95,7 +97,19 @@ export function mergeContacts(
       });
     }
   }
-  if (emails.length !== targetFull.emails.length) data.emails = emails;
+  // The primary is the first address that was primary on the target or a source; none when no
+  // contact had one: an address kept secondary (a phone match, `addSecondaryEmail`) never is.
+  const primaries = new Set(
+    [targetFull, ...sources].flatMap((c) =>
+      c.emails.filter((e) => e.is_primary).map((e) => e.email.toLowerCase()),
+    ),
+  );
+  const lead = emails.findIndex((e) => primaries.has(e.email.toLowerCase()));
+  if (lead > 0) emails.unshift(...emails.splice(lead, 1));
+  const merged = emails.map((e, i) => ({ ...e, is_primary: lead !== -1 && i === 0 }));
+  const flags = (list: ReadonlyArray<{ email: string; is_primary: boolean }>) =>
+    JSON.stringify(list.map((e) => [e.email.toLowerCase(), e.is_primary]));
+  if (flags(merged) !== flags(targetFull.emails)) data.emails = merged;
 
   const phones: ContactPhoneInput[] = [];
   const seenPhones = new Set<string>();
@@ -148,6 +162,7 @@ export function mergeContacts(
     }
     mergeAppEntityData(ctx, target.id, [source.id]);
     mergeConversations(ctx, target.id, [source.id]);
+    mergePortal(ctx, target.id, [source.id]);
     purgeContactSatellites(ctx, source.id);
     ctx.db.run(
       `UPDATE crm_contacts SET deleted_at = ?, updated_at = ?, merged_into_id = ?, primary_email = NULL,

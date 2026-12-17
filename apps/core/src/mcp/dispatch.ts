@@ -44,6 +44,37 @@ export class DispatchError extends Error {
 /** Largest binary response returned inline (base64); bigger files only report their size. */
 const MAX_BINARY_BYTES = 256 * 1024;
 
+/**
+ * The whole body when it has at most `limit` bytes, else null: the read stops
+ * there and the rest is cancelled (a course video source can be 10 GiB).
+ */
+async function readAtMost(
+  body: ReadableStream<Uint8Array> | null,
+  limit: number,
+): Promise<Uint8Array | null> {
+  if (body === null) return new Uint8Array(0);
+  const reader = body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.byteLength;
+  }
+  return bytes;
+}
+
 function scalar(value: unknown): string {
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
@@ -170,13 +201,21 @@ export async function dispatch(
     } else if (/^text\/|csv|xml|html/i.test(responseType)) {
       data = await response.text();
     } else {
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      const length = response.headers.get('content-length');
+      const declared = length !== null && /^\d+$/.test(length) ? Number(length) : null;
+      let bytes: Uint8Array | null = null;
+      if (declared !== null && declared > MAX_BINARY_BYTES) {
+        await response.body?.cancel().catch(() => undefined);
+      } else {
+        bytes = await readAtMost(response.body, MAX_BINARY_BYTES);
+      }
       data =
-        bytes.byteLength <= MAX_BINARY_BYTES
+        bytes !== null
           ? { content_type: responseType, size: bytes.byteLength, base64: encodeBase64(bytes) }
           : {
               content_type: responseType,
-              size: bytes.byteLength,
+              // Unknown without a content-length: the read stopped past the limit.
+              size: declared,
               omitted: 'File too large to return inline.',
             };
     }

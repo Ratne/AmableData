@@ -22,6 +22,11 @@ import { bookingGatewayHandlers, bookingGatewayRawHandlers } from '../booking/ga
 import { checkoutGatewayHandlers } from '../checkout/gateway';
 import { esignGatewayHandlers, esignGatewayRawHandlers } from '../esign/gateway';
 import type { Env } from '../env';
+import {
+  portalGatewayHandlers,
+  portalGatewayRawHandlers,
+  resolvePortalTenant,
+} from '../courses/portal/gateway';
 import { formsGatewayHandlers, formsGatewayRawHandlers } from '../forms/gateway';
 import { ensureInstallationMigrated } from '../migrate';
 import {
@@ -56,12 +61,14 @@ const handlers: GatewayHandlers = {
   ...esignGatewayHandlers,
   ...checkoutGatewayHandlers,
   ...shortlinksGatewayHandlers,
+  ...portalGatewayHandlers,
 };
 const rawHandlers: GatewayRawHandlers = {
   ...formsGatewayRawHandlers,
   ...bookingGatewayRawHandlers,
   ...pagesGatewayRawHandlers,
   ...esignGatewayRawHandlers,
+  ...portalGatewayRawHandlers,
 };
 
 const MAX_BODY_BYTES = 1_000_000;
@@ -145,7 +152,7 @@ async function resolveTenant(env: Env, ref: GatewayTenantRef): Promise<GatewayTe
       : await env.DB.prepare(
           `SELECT t.id AS id, t.slug AS slug, t.name AS name
            FROM domains d JOIN tenants t ON t.id = d.tenant_id
-           WHERE d.hostname = ? AND d.kind != 'shortlink' AND (d.status = 'verified' OR ? = 'dev')`,
+           WHERE d.hostname = ? AND d.kind NOT IN ('shortlink', 'portal') AND (d.status = 'verified' OR ? = 'dev')`,
         )
           .bind(ref.host.toLowerCase(), env.ENVIRONMENT ?? '')
           .first<GatewayTenantInfo>();
@@ -195,12 +202,21 @@ async function trackingHost(env: Env, ref: GatewayTenantRef): Promise<Response> 
   return reply({ ok: true, tenant: found.tenant, value: { site_id: found.site_id } });
 }
 
-/** Shortlink domains answer every path with links: resolved before (and instead of) `resolveTenant`. */
+/**
+ * Shortlink and portal domains answer every path on their own: resolved
+ * before (and instead of) `resolveTenant`. In dev a `{ slug }` ref answers
+ * the portal of that workspace (the `/_portal/<slug>` mirror of the edge).
+ */
 async function shortlinkHost(env: Env, ref: GatewayTenantRef): Promise<Response> {
   await ensureInstallationMigrated(env.DB);
-  const found = 'host' in ref ? await findShortlinkHost(env, ref.host) : null;
+  if ('slug' in ref) {
+    const tenant = env.ENVIRONMENT === 'dev' ? await findTenantBySlug(env.DB, ref.slug.toLowerCase()) : null;
+    if (tenant === null) return failure(new GatewayError(404, 'not_found', 'portal not found'));
+    return reply({ ok: true, tenant, value: { kind: 'portal', domainId: null } });
+  }
+  const found = await findShortlinkHost(env, ref.host);
   if (found === null) return failure(new GatewayError(404, 'not_found', 'shortlink domain not found'));
-  return reply({ ok: true, tenant: found.tenant, value: { domainId: found.domainId } });
+  return reply({ ok: true, tenant: found.tenant, value: { kind: found.kind, domainId: found.domainId } });
 }
 
 /** Ad platform token for the edge outbound queue: the tenant travels in the input, not in the envelope. */
@@ -282,9 +298,11 @@ export async function handleEdgeGateway(
     return failure(new GatewayError(404, 'unknown_op', `unknown gateway op ${op}`));
   }
 
+  // Portal ops answer only on a verified portal hostname (slug in dev), never through `resolveTenant`.
+  const portal = Object.hasOwn(raw ? portalGatewayRawHandlers : portalGatewayHandlers, op);
   try {
     await ensureInstallationMigrated(env.DB);
-    const tenant = await resolveTenant(env, ref);
+    const tenant = portal ? await resolvePortalTenant(env, ref) : await resolveTenant(env, ref);
     const ctx = createGatewayContext({ env, executionCtx, tenant, client });
     if (raw) return await (handler as GatewayRawHandlers[string])(ctx, input, request);
     const value = await (handler as GatewayHandlers[string])(ctx, input);

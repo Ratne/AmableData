@@ -291,8 +291,8 @@ describe('public cache of the edge', () => {
     });
     coreCalls = 0;
     const plain = await visit('https://acme.example/ads');
-    // One call, to know that this is not a short link domain: the page was ready.
-    expect(coreCalls).toBe(1);
+    // No call: the page was ready, and so was its host answer (not a short link or portal domain).
+    expect(coreCalls).toBe(0);
     const made = pagesAsked();
     const ad = await visit('https://acme.example/ads?gclid=abc&utm_source=google', {
       cookie: 'x=1',

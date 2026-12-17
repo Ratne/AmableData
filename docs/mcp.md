@@ -157,6 +157,9 @@ after changing the registry.
 | `duplicate_page` | Copy a page into a new draft |
 | `list_media` | List library files |
 | `upload_media` | Upload an image for the pages |
+| `list_courses` | List courses |
+| `get_course_outline` | Modules and lessons of a course |
+| `get_contact_courses` | Course progress of a contact |
 | `list_members` | List workspace members |
 | `preview_email` | Preview an email |
 | `list_email_templates` | List email templates |

@@ -1,0 +1,28 @@
+{
+  "name": "@amable/portal",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "exports": {
+    ".": "./src/index.ts",
+    "./bundle": "./generated/bundle.ts"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc -p . && tsc -p test"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.5",
+    "esbuild": "0.28.2",
+    "jsdom": "^31.0.0",
+    "typescript": "~7.0.2"
+  },
+  "dependencies": {
+    "@amable/api-types": "workspace:*",
+    "@amable/auth": "workspace:*",
+    "@amable/i18n": "workspace:*",
+    "hls.js": "^1.7.5",
+    "preact": "^11.0.1"
+  }
+}

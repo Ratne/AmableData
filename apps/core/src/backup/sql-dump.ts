@@ -34,6 +34,7 @@ export interface DumpPage {
 
 export interface BackupDbInfo {
   schemaVersion: number;
+  /** Tables a backup file may hold (`cleared` ones too: a restore skips their rows). */
   tables: string[];
 }
 
@@ -52,6 +53,12 @@ export interface SqlBackupOptions {
   preservedMetaPrefixes?: readonly string[];
   /** Tables left out of the dump (migration bookkeeping). */
   exclude?: readonly string[];
+  /**
+   * Secrets of the live database (sign-in links, sessions, password hashes):
+   * never in a backup, emptied by a restore and never written back from a
+   * backup file (rows of an older file are skipped).
+   */
+  cleared?: readonly string[];
 }
 
 function liveMetaFilter(options: SqlBackupOptions, includeSchemaVersion = false) {
@@ -187,7 +194,7 @@ export function dumpPage(
 ): DumpPage {
   const maxRows = limits.rows ?? DUMP_PAGE_ROWS;
   const maxBytes = limits.bytes ?? DUMP_PAGE_BYTES;
-  const tables = listBackupTables(sql, options.exclude);
+  const tables = listBackupTables(sql, [...(options.exclude ?? []), ...(options.cleared ?? [])]);
   let index = cursor === null ? 0 : tables.findIndex((t) => t.name === cursor.table);
   if (index < 0) throw new Error(`backup: unknown table in cursor`);
   let after = cursor?.after ?? 0;
@@ -261,6 +268,7 @@ function restoreRows(
   tableName: string,
   rows: readonly BackupRow[],
 ): number {
+  if (options.cleared?.includes(tableName)) return 0;
   const table = listBackupTables(sql, options.exclude).find((t) => t.name === tableName);
   if (table === undefined) throw new Error(`backup: table ${tableName} does not exist`);
   const isMeta = table.name === options.metaTable;

@@ -110,6 +110,17 @@ export const automationsEn = {
   'auto.goal.document_declined': 'Signature declined',
   'auto.goal.signatureTemplates': 'Signature templates',
   'auto.goal.anySignatureTemplate': 'Any template',
+  'auto.goal.course_started': 'Course started',
+  'auto.goal.lesson_completed': 'Lesson completed',
+  'auto.goal.course_completed': 'Course completed',
+  'auto.goal.lesson_published': 'Lesson published',
+  'auto.goal.courses': 'Courses',
+  'auto.goal.anyCourse': 'Any course',
+  'auto.goal.lessons': 'Lessons',
+  'auto.goal.anyLesson': 'Any lesson',
+  'auto.goal.lessonsPickCourse': 'Choose a course to pick its lessons',
+  'auto.goal.lessonPublishedHint':
+    'Every contact who can see the new lesson achieves the goal. Publishing the course itself does not count.',
 
   'auto.goal.label': 'Label',
   'auto.goal.triggers': 'Achieved when any of these happens',

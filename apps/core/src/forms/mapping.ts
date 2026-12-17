@@ -19,7 +19,13 @@ import {
 } from '@amable/forms';
 import { z } from 'zod';
 import { findOrCreateCompanyByName } from '../crm/companies';
-import { createContact, getContact, getContactRow, updateContact } from '../crm/contacts';
+import {
+  addSecondaryEmail,
+  createContact,
+  getContact,
+  getContactRow,
+  updateContact,
+} from '../crm/contacts';
 import type { CrmContext } from '../crm/context';
 import { placeholders } from '../crm/db/sql';
 import { loadFieldDefs } from '../crm/custom-fields/repo';
@@ -287,6 +293,7 @@ function updateData(
   mapped: MappedValues,
   crm: FormCrmSettings,
   tracking: SubmissionTracking,
+  matchedByPhone: boolean,
 ): UpdateContactInput {
   const overwrite = crm.update_policy === 'overwrite';
   const row = getContactRow(ctx, contact.id);
@@ -299,7 +306,13 @@ function updateData(
   }
   if (mapped.email !== null && !contact.emails.some((e) => e.email.toLowerCase() === mapped.email)) {
     const emails = emailsOf(contact);
-    data.emails = (overwrite ? [{ email: mapped.email }, ...emails] : [...emails, { email: mapped.email }]).slice(0, 5);
+    if (!matchedByPhone) {
+      data.emails = (overwrite ? [{ email: mapped.email }, ...emails] : [...emails, { email: mapped.email }]).slice(0, 5);
+    } else if (contact.emails.some((e) => e.is_primary)) {
+      // Found by phone: after the primary address, never in its place. Without a primary address
+      // `applyToContact` adds it apart (a rewrite would make the first address primary).
+      data.emails = [...emails, { email: mapped.email }].slice(0, 5);
+    }
   }
   if (mapped.phone !== null) {
     const digits = mapped.phone.replace(/\D/g, '');
@@ -356,9 +369,9 @@ export function applyToContact(
   if (mapped.email === null && mapped.phone === null) return { contactId: null, created: false, warnings };
 
   const tagIds = existingTags(ctx, crm.tag_ids, warnings);
+  const byEmail = mapped.email === null ? null : findContactByEmail(ctx, mapped.email);
   const existingId =
-    (mapped.email === null ? null : findContactByEmail(ctx, mapped.email)) ??
-    (mapped.phone === null ? null : findContactByPhone(ctx, mapped.phone));
+    byEmail ?? (mapped.phone === null ? null : findContactByPhone(ctx, mapped.phone));
 
   if (existingId === null) {
     const contact = createContact(ctx, {
@@ -369,8 +382,15 @@ export function applyToContact(
   }
 
   const contact = getContact(ctx, { id: existingId });
-  const data = updateData(ctx, contact, mapped, crm, tracking);
+  // Matched by phone and not by email: whoever submitted may not own this contact, so the
+  // submitted address is only a secondary one, whatever the update policy (courses spec §5.4:
+  // a primary address can bind the student portal account).
+  const matchedByPhone = byEmail === null;
+  const data = updateData(ctx, contact, mapped, crm, tracking, matchedByPhone);
   if (Object.keys(data).length > 0) updateContact(ctx, { id: existingId, data });
+  if (matchedByPhone && mapped.email !== null && !contact.emails.some((e) => e.is_primary)) {
+    addSecondaryEmail(ctx, existingId, mapped.email);
+  }
   if (tagIds.length > 0) applyTagsToContact(ctx, existingId, tagIds);
   return { contactId: existingId, created: false, warnings };
 }

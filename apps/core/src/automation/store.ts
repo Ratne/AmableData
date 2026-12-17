@@ -76,7 +76,7 @@ export interface TokenRow {
 
 export interface JobRow {
   id: string;
-  kind: 'token' | 'poll' | 'anniversary' | 'prune';
+  kind: 'token' | 'poll' | 'anniversary' | 'prune' | 'lesson_audience';
   ref: string;
   due_at: number;
 }

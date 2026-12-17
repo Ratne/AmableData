@@ -1143,6 +1143,198 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.patch_shortlinks_id': { class: 'publish', reason: 'Update a short link.' },
 
+  // Courses
+  'publishing.post_course_events': {
+    class: 'write',
+    reason: 'Create a course event (it shows only published courses).',
+  },
+  'publishing.put_course_events_order': { class: 'write', reason: 'Reorder the course events.' },
+  'publishing.patch_course_events_id': {
+    class: 'publish',
+    reason:
+      'Update a course event. Changes what students see when the content is published (texts, access rules).',
+  },
+  'publishing.delete_course_events_id': {
+    class: 'publish',
+    reason:
+      'Move a course event and its courses to the trash: students stop seeing them (restorable).',
+  },
+  'publishing.post_course_events_id_restore': {
+    class: 'publish',
+    reason: 'Restore a course event with its content: published courses become visible again.',
+  },
+  'publishing.put_course_events_id_courses_order': {
+    class: 'write',
+    reason: 'Reorder the courses of an event.',
+  },
+  'publishing.post_courses': { class: 'write', reason: 'Create a draft course.' },
+  'publishing.put_courses_order': {
+    class: 'write',
+    reason: 'Reorder the courses outside any event.',
+  },
+  'publishing.patch_courses_id': {
+    class: 'publish',
+    reason:
+      'Update a course. Changes what students see when the content is published (texts, access rules).',
+  },
+  'publishing.delete_courses_id': {
+    class: 'publish',
+    reason: 'Move a course to the trash: students stop seeing it (restorable).',
+  },
+  'publishing.post_courses_id_restore': {
+    class: 'publish',
+    reason: 'Restore a course: if published it becomes visible again.',
+  },
+  'publishing.post_courses_id_duplicate': {
+    class: 'write',
+    reason: 'Copy a course in draft (no attachments, no videos).',
+  },
+  'publishing.post_courses_id_publish': {
+    class: 'publish',
+    reason:
+      'Publish a course: its published lessons become visible to the students who have access.',
+  },
+  'publishing.post_courses_id_unpublish': {
+    class: 'publish',
+    reason: 'Take a course back to draft: students stop seeing it.',
+  },
+  'publishing.put_courses_id_modules_order': {
+    class: 'write',
+    reason: 'Reorder the modules of a course.',
+  },
+  'publishing.post_course_modules': {
+    class: 'write',
+    reason: 'Create a module (visible only with published lessons).',
+  },
+  'publishing.patch_course_modules_id': {
+    class: 'publish',
+    reason:
+      'Update a module. Changes what students see when the content is published (texts, access rules).',
+  },
+  'publishing.delete_course_modules_id': {
+    class: 'publish',
+    reason: 'Move a module and its lessons to the trash: students stop seeing them (restorable).',
+  },
+  'publishing.post_course_modules_id_restore': {
+    class: 'publish',
+    reason: 'Restore a module: its published lessons become visible again.',
+  },
+  'publishing.put_course_modules_id_lessons_order': {
+    class: 'write',
+    reason: 'Reorder the lessons of a module.',
+  },
+  'publishing.post_course_lessons': { class: 'write', reason: 'Create a draft lesson.' },
+  'publishing.patch_course_lessons_id': {
+    class: 'publish',
+    reason:
+      'Update a lesson or move it within its course. Changes what students see when the content is published (texts, access rules).',
+  },
+  'publishing.delete_course_lessons_id': {
+    class: 'publish',
+    reason: 'Move a lesson to the trash: students stop seeing it (restorable).',
+  },
+  'publishing.post_course_lessons_id_restore': {
+    class: 'publish',
+    reason: 'Restore a lesson: if published it becomes visible again.',
+  },
+  'publishing.post_course_lessons_id_publish': {
+    class: 'publish',
+    reason:
+      'Publish a lesson: visible to the students who have access once its course is published.',
+  },
+  'publishing.post_course_lessons_id_unpublish': {
+    class: 'publish',
+    reason: 'Take a lesson back to draft: students stop seeing it.',
+  },
+  'publishing.put_course_translations_entity_kind_entity_id_locale': {
+    class: 'publish',
+    reason:
+      'Set the translation of a course text in one language. Changes what students see when the content is published (texts, access rules).',
+  },
+  'publishing.delete_course_translations_entity_kind_entity_id_locale': {
+    class: 'publish',
+    reason: 'Remove a translation: students see the base text.',
+  },
+  'publishing.post_courses_id_preview_as': {
+    class: 'read',
+    reason: 'Read only: what a contact would see of the courses.',
+  },
+  'publishing.post_course_lessons_id_files_uploads': {
+    class: 'write',
+    reason: 'Start the upload of a lesson file up to 500 MB.',
+  },
+  'publishing.put_course_lessons_id_files_uploads_upload_parts_part': {
+    class: 'write',
+    reason: 'Send one part of a lesson file upload.',
+  },
+  'publishing.post_course_lessons_id_files_uploads_upload_complete': {
+    class: 'publish',
+    reason:
+      'Complete a lesson file upload: students of a published lesson see the file at once. A chapter or subtitle track replaces the one of the same language.',
+  },
+  'publishing.delete_course_lessons_id_files_uploads_upload': {
+    class: 'write',
+    reason: 'Cancel a lesson file upload in progress.',
+  },
+  'publishing.patch_course_lesson_files_id': {
+    class: 'publish',
+    reason:
+      'Rename a lesson file or change its role, language or position. Changes what students see.',
+  },
+  'publishing.delete_course_lesson_files_id': {
+    class: 'publish',
+    reason: 'Move a lesson file to the trash: students stop seeing it (restorable).',
+  },
+  'publishing.post_course_lesson_files_id_restore': {
+    class: 'publish',
+    reason: 'Restore a lesson file: students of a published lesson see it again.',
+  },
+  'publishing.post_course_lessons_id_video_uploads': {
+    class: 'write',
+    reason:
+      'Start the upload of a lesson video up to 10 GiB. A video of the same language still uploading or processing goes to the trash.',
+  },
+  'publishing.put_course_videos_id_uploads_parts_part': {
+    class: 'write',
+    reason: 'Send one part of a lesson video upload.',
+  },
+  'publishing.post_course_videos_id_uploads_complete': {
+    class: 'publish',
+    reason:
+      'Complete a lesson video upload: once processed, students of a published lesson see it, replacing the previous video of the same language.',
+  },
+  'publishing.delete_course_videos_id_uploads': {
+    class: 'write',
+    reason: 'Cancel a lesson video upload in progress.',
+  },
+  'publishing.delete_course_videos_id': {
+    class: 'publish',
+    reason: 'Move a lesson video to the trash: students stop seeing it.',
+  },
+  'publishing.post_course_videos_id_retry': {
+    class: 'publish',
+    reason: 'Process a failed lesson video again: once ready, students see it.',
+  },
+  'publishing.post_course_videos_id_retranscode': {
+    class: 'publish',
+    reason:
+      'Process a ready lesson video again: the new version replaces what students see once ready.',
+  },
+  'publishing.put_portal_settings': {
+    class: 'admin',
+    reason:
+      'Change the student portal settings: turn it on or off, password sign-in, bot verification, branding.',
+  },
+  'publishing.post_contacts_id_portal_revoke_sessions': {
+    class: 'write',
+    reason: 'Sign a contact out of the student portal on every device.',
+  },
+  'publishing.post_contacts_id_portal_reset_identity': {
+    class: 'irreversible',
+    reason:
+      'Unlink the student portal account of a contact: sessions end, the password and pending sign-in links are deleted.',
+  },
+
   // Reports
   'reports.post_custom_reports': { class: 'write', reason: 'Save a custom report.' },
   'reports.delete_custom_reports_id': { class: 'irreversible', reason: 'Delete a custom report.' },

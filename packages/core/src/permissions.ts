@@ -55,6 +55,11 @@ export const PERMISSIONS = [
   'esign:read',
   /** Templates (PDF, parties, fields) and signature requests: send, remind, void. */
   'esign:write',
+  // Courses (member portal)
+  'courses:read',
+  'courses:write',
+  /** Publish courses and lessons: published content becomes visible to students on the portal. */
+  'courses:publish',
   'emails:send_single',
   /** Shared inbox: read conversations and messages of every channel. */
   'conversations:read',
@@ -129,6 +134,7 @@ const READ_ALL: readonly Permission[] = [
   'shortlinks:read',
   'booking:read',
   'esign:read',
+  'courses:read',
   'conversations:read',
   'orders:read',
   'products:read',
@@ -193,6 +199,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'booking:manage_bookings',
     'esign:read',
     'esign:write',
+    'courses:read',
+    'courses:write',
+    'courses:publish',
     'emails:send_single',
     'conversations:read',
     'conversations:write',

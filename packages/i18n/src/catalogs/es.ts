@@ -21,6 +21,7 @@ import { billingEs } from './billing-es';
 import { membersEs } from './members-es';
 import { generalEs } from './general-es';
 import { shortlinksEs } from './shortlinks-es';
+import { coursesEs } from './courses-es';
 import type { MessageKey } from './en';
 
 /** Spanish catalog — must cover every key of the English catalog. */
@@ -48,6 +49,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
   ...membersEs,
   ...generalEs,
   ...shortlinksEs,
+  ...coursesEs,
   'common.appName': 'amabledata',
   'common.loading': 'Cargando…',
   'common.error': 'Algo salió mal',

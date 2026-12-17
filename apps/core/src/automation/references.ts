@@ -48,6 +48,8 @@ const referencePermissions = {
   event_type: 'booking:read',
   custom_field: 'contacts:read_sensitive',
   signature_template: 'esign:read',
+  course: 'courses:read',
+  course_lesson: 'courses:read',
   site: 'analytics:read',
   user: 'contacts:read',
   email_template: 'broadcasts:read',
@@ -97,6 +99,15 @@ function triggerReferences(trigger: GoalTrigger, add: AddReference): void {
     case 'document_declined':
     case 'document_completed':
       addList(add, 'signature_template', trigger.template_ids, 'template_ids');
+      break;
+    case 'course_started':
+    case 'course_completed':
+    case 'lesson_published':
+      addList(add, 'course', trigger.course_ids, 'course_ids');
+      break;
+    case 'lesson_completed':
+      addList(add, 'course', trigger.course_ids, 'course_ids');
+      addList(add, 'course_lesson', trigger.lesson_ids, 'lesson_ids');
       break;
   }
 }

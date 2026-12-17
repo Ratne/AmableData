@@ -7,7 +7,7 @@ import { Input } from '@amable/ui/ui/input';
 import { Label } from '@amable/ui/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@amable/ui/ui/table';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Circle, Cloud, Globe, Link2, Mail, Plus, ShieldCheck, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
+import { CheckCircle2, Circle, Cloud, Globe, GraduationCap, Link2, Mail, Plus, ShieldCheck, Trash2, TriangleAlert, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { apiErrorCode, devKeys, errorMessage, useDevelopersApi, useDevMutation, useTenantAccess, type DomainKind, type TenantDomain } from '../api';
@@ -15,7 +15,7 @@ import { Pill, SendingDomainBanner, useStepUp } from '../components';
 import { formatDateTime } from '../../../lib/dates';
 import { CopyButton } from '../../../components/feature-kit';
 
-const KIND_ICON = { sending: Mail, tracking: Link2, app: Globe, shortlink: Waypoints } as const;
+const KIND_ICON = { sending: Mail, tracking: Link2, app: Globe, shortlink: Waypoints, portal: GraduationCap } as const;
 
 function Step({ done, label }: { done: boolean; label: string }) {
   return (
@@ -246,8 +246,8 @@ export function DomainsPage() {
             {t(`dev.domains.automation.${automation}`)}
             {list ? ` ${t('dev.domains.edgeHost', { host: list.edge_hostname })}` : ''}
           </p>
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-            {(['sending', 'tracking', 'app', 'shortlink'] as const).map((k) => {
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+            {(['sending', 'tracking', 'app', 'shortlink', 'portal'] as const).map((k) => {
               const Icon = KIND_ICON[k];
               return (
                 <button
@@ -285,7 +285,9 @@ export function DomainsPage() {
                       ? 'links.example.com'
                       : kind === 'shortlink'
                         ? 'go.example.com'
-                        : 'www.example.com'
+                        : kind === 'portal'
+                          ? 'learn.example.com'
+                          : 'www.example.com'
                 }
               />
             </div>

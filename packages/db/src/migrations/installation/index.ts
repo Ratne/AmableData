@@ -19,6 +19,7 @@ import { m0020DomainFunctions } from './0020_domain_functions';
 import { m0021AgentKeys } from './0021_agent_keys';
 import { m0022McpCalls } from './0022_mcp_calls';
 import { m0023McpAccess } from './0023_mcp_access';
+import { m0024VideoJobs } from './0024_video_jobs';
 
 /**
  * Ordered list of installation D1 migrations.
@@ -45,4 +46,5 @@ export const installationMigrations: readonly Migration[] = [
   m0021AgentKeys,
   m0022McpCalls,
   m0023McpAccess,
+  m0024VideoJobs,
 ];

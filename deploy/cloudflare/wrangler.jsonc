@@ -29,12 +29,32 @@
       { "name": "MAIL_DB", "class_name": "MailDb" },
       { "name": "EDIT_SESSION", "class_name": "EditSession" },
       { "name": "BOOKING_CALENDAR", "class_name": "BookingCalendar" },
+      // Lesson video processing: one object per video, each with its container (below).
+      { "name": "VIDEO_TRANSCODER", "class_name": "VideoTranscoder" },
     ],
   },
   "migrations": [
     { "tag": "v1", "new_sqlite_classes": ["TenantDb", "Engine"] },
     { "tag": "v2", "new_sqlite_classes": ["MailDb"] },
     { "tag": "v3", "new_sqlite_classes": ["EditSession", "BookingCalendar"] },
+    { "tag": "v4", "new_sqlite_classes": ["VideoTranscoder"] },
+  ],
+
+  // ffmpeg for the lesson videos (HLS 1080p/720p/480p), started by the VideoTranscoder
+  // objects through ctx.container, no internet access. Public image on Docker Hub with an
+  // immutable version tag; Cloudflare does not cache Docker Hub images and anonymous pulls
+  // are rate limited: read-only credentials via `wrangler containers registries configure
+  // docker.io`. Keep VIDEO_TRANSCODE_CONCURRENCY (vars) below max_instances: the spare instance lets
+  // the next job start while the previous container is still exiting. The grace
+  // period lets a job running during a rollout finish (up to 6 hours).
+  "containers": [
+    {
+      "class_name": "VideoTranscoder",
+      "image": "docker.io/ratne/amable-video-transcoder:1.1.0",
+      "instance_type": "standard-4",
+      "max_instances": 3,
+      "rollout_active_grace_period": 21600,
+    },
   ],
 
   "queues": {
@@ -77,11 +97,14 @@
   "ratelimits": [
     { "name": "RL_AUTH", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
     { "name": "RL_API", "namespace_id": "1002", "simple": { "limit": 600, "period": 60 } },
+    { "name": "RL_PORTAL", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
   ],
 
   "vars": {
     "ENVIRONMENT": "production",
     "ERROR_REPORTING": "local",
+    // Lesson videos processed at the same time (below max_instances of "containers").
+    "VIDEO_TRANSCODE_CONCURRENCY": "2",
     // Anonymous daily usage statistics (docs/telemetry.md); also switchable in Settings > Operations.
     // "TELEMETRY": "off",
   },

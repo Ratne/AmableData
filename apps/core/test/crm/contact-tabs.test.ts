@@ -120,6 +120,7 @@ describe('contact page tabs', () => {
       orders: 0,
       submissions: 0,
       signatures: 0,
+      courses: 0,
     });
 
     const viewerCounts = await viewer.get(`${BASE}/contacts/${contactId}/counts`);

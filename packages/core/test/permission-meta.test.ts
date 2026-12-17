@@ -15,7 +15,7 @@ import {
 } from '../src';
 
 describe('permission metadata', () => {
-  it('classifies every permission exactly once in the 13 groups and seven kinds', () => {
+  it('classifies every permission exactly once in the 14 groups and seven kinds', () => {
     const groups: PermissionGroup[] = [
       'crm',
       'sales',
@@ -24,6 +24,7 @@ describe('permission metadata', () => {
       'shortlinks',
       'booking',
       'esign',
+      'courses',
       'email',
       'commerce',
       'analytics',
@@ -124,6 +125,7 @@ describe('agent presets', () => {
       'automations:write',
       'forms:write',
       'pages:write',
+      'courses:write',
       'checkouts:write',
     ]);
   });

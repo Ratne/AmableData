@@ -6,6 +6,7 @@ import { applyTagsToContact, findOrCreateTagByName } from '../crm/tags';
 import { emit } from '../crm/events';
 import { removeDocument } from '../crm/search/index-store';
 import { eraseConversationsOf } from '../conversations/ops';
+import { erasePortalOf } from '../courses/portal/gdpr';
 
 /**
  * Tenant-side storage of marketplace apps (TenantDb, migration t0011), reached
@@ -413,6 +414,7 @@ const ERASED_COLUMNS = [
 function eraseContact(ctx: CrmContext, input: { contactId: string }): ContactPrivacyFacts {
   const facts = privacyFacts(ctx, input);
   purgeContactSatellites(ctx, input.contactId);
+  erasePortalOf(ctx, input.contactId);
   deleteAppEntityDataOf(ctx, 'contact', input.contactId);
   eraseConversationsOf(ctx, input.contactId);
   ctx.db.run(`DELETE FROM crm_notes WHERE contact_id = ?`, input.contactId);

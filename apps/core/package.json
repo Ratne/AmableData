@@ -23,6 +23,7 @@
     "@amable/esign": "workspace:*",
     "@amable/forms": "workspace:*",
     "@amable/i18n": "workspace:*",
+    "@amable/portal": "workspace:*",
     "@hono/zod-openapi": "^1.6.3",
     "@modelcontextprotocol/server": "2.4.0",
     "@phi-ag/argon2": "^0.6.2",

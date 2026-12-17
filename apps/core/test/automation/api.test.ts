@@ -562,6 +562,51 @@ describe('automation REST v2', () => {
     ]));
   });
 
+  it('reports unknown courses and lessons of course triggers to course readers only', async () => {
+    const course = await owner.post(`${BASE}/courses`, { title: 'Reference fixture' });
+    expect(course.status).toBe(201);
+    const courseId = String(course.body['id']);
+    const draft = graph(
+      [
+        goal('g', [
+          { type: 'course_started', course_ids: [courseId, 'missing-course'] },
+          { type: 'lesson_completed', course_ids: [courseId], lesson_ids: ['missing-lesson'] },
+          { type: 'lesson_published', course_ids: [courseId] },
+        ]),
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('g', 's')],
+    );
+    expect(await owner.post(`${BASE}/automations/validate`, { graph: draft })).toMatchObject({
+      status: 200,
+      body: {
+        valid: true,
+        issues: [
+          {
+            code: 'unknown_reference',
+            path: 'nodes[0].triggers[0].course_ids[1]',
+            message: 'course missing-course does not exist in this workspace',
+          },
+          { code: 'unknown_reference', path: 'nodes[0].triggers[1].lesson_ids[0]' },
+        ],
+      },
+    });
+    await stepUp(h, owner);
+    const key = await owner.post('/api/t/acme/api-keys', {
+      name: 'Automations without courses',
+      scopes: ['automations:read'],
+    });
+    expect(key.status).toBe(201);
+    const blind = await h
+      .client()
+      .post(
+        `${BASE}/automations/validate`,
+        { graph: draft },
+        { authorization: `Bearer ${String(key.body['key'])}` },
+      );
+    expect(blind).toMatchObject({ status: 200, body: { valid: true, issues: [] } });
+  });
+
   it('limits inline and saved preview diagnostics to the caller’s read scopes', async () => {
     const draft = graph([
       goal('g', [{ type: 'api', call_name: 'visible-fixture' }]),

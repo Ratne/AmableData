@@ -15,6 +15,17 @@ import {
   type RetentionSettings,
 } from './model';
 import { purgeOutbox, STREAM_SQL } from './streams';
+import {
+  clearStaleHls,
+  COURSE_PURGE_KINDS,
+  expiredCourseItems,
+  forgetCourseItems,
+  staleHlsVideos,
+  type CoursePurgeKind,
+  type ExpiredCourseItems,
+  type StaleHlsVideo,
+} from '../courses/purge';
+import { purgePortal } from '../courses/portal/gdpr';
 
 /**
  * Archive operations of a Durable Object (TenantDb or MailDb), reached only by
@@ -220,6 +231,57 @@ function forgetMedia(host: ArchiveHost, input: { ids?: unknown }): { deleted: nu
   return { deleted: ids.length };
 }
 
+/** Next batch of the courses trash past its 30 days, leaves first (see courses/purge.ts). */
+function coursesExpired(host: ArchiveHost, input: { before?: unknown; limit?: unknown }): ExpiredCourseItems {
+  if (typeof input.before !== 'number' || !Number.isFinite(input.before)) throw new ArchiveOpError('bad_request', 'before is required');
+  const limit = typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 1000;
+  return expiredCourseItems(host.db, input.before, limit);
+}
+
+/** Forgets a batch of the courses trash once the worker removed its objects from the storage. */
+function coursesForget(host: ArchiveHost, input: { kind?: unknown; ids?: unknown; before?: unknown }): { deleted: number; more: boolean } {
+  if (typeof input.kind !== 'string' || !(COURSE_PURGE_KINDS as readonly string[]).includes(input.kind)) {
+    throw new ArchiveOpError('bad_request', 'kind is required');
+  }
+  if (typeof input.before !== 'number' || !Number.isFinite(input.before)) throw new ArchiveOpError('bad_request', 'before is required');
+  const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === 'string').slice(0, 1000) : [];
+  const kind = input.kind as CoursePurgeKind;
+  const before = input.before;
+  return host.db.transaction(() => forgetCourseItems(host.db, kind, ids, before));
+}
+
+/** Live videos with leftovers of earlier jobs under other `hls/<jobId>` prefixes (see courses/purge.ts). */
+function coursesStaleHls(host: ArchiveHost, input: { limit?: unknown }): StaleHlsVideo[] {
+  const limit = typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 100;
+  return staleHlsVideos(host.db, limit);
+}
+
+/** The worker removed those leftovers: the videos are clean unless a job started meanwhile. */
+function coursesStaleHlsDone(host: ArchiveHost, input: { items?: unknown }): { cleared: number } {
+  const items = (Array.isArray(input.items) ? input.items : [])
+    .filter(
+      (item): item is { id: string; job_id: string | null } =>
+        typeof item === 'object' &&
+        item !== null &&
+        typeof (item as { id?: unknown }).id === 'string' &&
+        (typeof (item as { job_id?: unknown }).job_id === 'string' || (item as { job_id?: unknown }).job_id === null),
+    )
+    .slice(0, 1000);
+  return host.db.transaction(() => clearStaleHls(host.db, items));
+}
+
+/** Student portal retention: ended sessions after 30 days, expired magic links after a day (courses/portal/gdpr.ts). */
+function portalPurge(
+  host: ArchiveHost,
+  input: { limit?: unknown },
+): { deleted: number; more: boolean } {
+  if (host.settingsTable === null)
+    throw new ArchiveOpError('bad_request', 'the student portal lives in the TenantDb');
+  const limit =
+    typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 1000;
+  return host.db.transaction(() => purgePortal(host.db, host.now(), limit));
+}
+
 /** Objects of a partition, newest month first (optionally one month, or months before `before`). */
 function archiveCatalog(
   host: ArchiveHost,
@@ -305,6 +367,11 @@ const OPS = {
   purgeOutbox: archivePurgeOutbox,
   expiredMedia,
   forgetMedia,
+  'courses.expired': coursesExpired,
+  'courses.forget': coursesForget,
+  'courses.staleHls': coursesStaleHls,
+  'courses.staleHlsDone': coursesStaleHlsDone,
+  'portal.purge': portalPurge,
   catalog: archiveCatalog,
   months: archiveMonths,
   summary: archiveSummary,

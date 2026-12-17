@@ -195,6 +195,7 @@ export function apiErrorCode(error: unknown): string {
 const ERROR_KEYS: Readonly<Record<string, MessageKey>> = {
   step_up_required: 'dev.agents.error.step_up_required',
   hostname_taken: 'dev.domains.hostnameTaken',
+  portal_exists: 'dev.domains.portalExists',
   invalid_hostname: 'analytics.domains.error.invalid',
   automation_unavailable: 'dev.domains.automation.manual',
   zone_not_found: 'dev.error.zone_not_found',

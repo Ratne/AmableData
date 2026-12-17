@@ -1,7 +1,10 @@
 import type { GoalTriggerType, StepType } from '@amable/api-types';
 import {
+  Award,
   BadgeCheck,
   Blocks,
+  BookCheck,
+  BookPlus,
   CalendarCheck,
   CalendarClock,
   CalendarPlus,
@@ -17,6 +20,7 @@ import {
   Flag,
   Gauge,
   Globe,
+  GraduationCap,
   Handshake,
   KanbanSquare,
   ListMinus,
@@ -56,6 +60,10 @@ const GOAL_ICONS: Record<GoalTriggerType, LucideIcon> = {
   app_event: Blocks,
   document_completed: FileCheck,
   document_declined: FileX,
+  course_started: GraduationCap,
+  lesson_completed: BookCheck,
+  course_completed: Award,
+  lesson_published: BookPlus,
 };
 
 const STEP_ICONS: Record<StepType, LucideIcon> = {

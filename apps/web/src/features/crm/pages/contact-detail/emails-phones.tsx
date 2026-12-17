@@ -1,10 +1,21 @@
 import type { Contact, ContactEmailInput, ContactPhoneInput } from '@amable/api-types/crm';
 import { Badge } from '@amable/ui/ui/badge';
 import { Button } from '@amable/ui/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@amable/ui/ui/dialog';
 import { Input } from '@amable/ui/ui/input';
+import { Label } from '@amable/ui/ui/label';
+import { RadioGroup, RadioGroupItem } from '@amable/ui/ui/radio-group';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@amable/ui/ui/tooltip';
 import { cn } from '@amable/ui';
-import { Plus, X } from 'lucide-react';
+import { Plus, Star, X } from 'lucide-react';
+import { useId, useState } from 'react';
 import {
   flagEmoji,
   isE164,
@@ -82,13 +93,15 @@ export function EmailsEditor({
   verification = null,
 }: EditableList<ContactEmailInput> & { readonly verification?: EmailStatus | null }) {
   const { t } = useI18n();
+  /** Row of the primary address being removed while the dialog asks for the new primary. */
+  const [removing, setRemoving] = useState<number | null>(null);
   return (
     <InlineEdit<ContactEmailInput[]>
       label={label}
       value={[...items]}
       canEdit={canEdit}
       className={className}
-      onSave={onSave}
+      onSave={(list) => onSave(withExplicitPrimary(list, items))}
       validate={(list) =>
         list.every((item) => EMAIL_RE.test(item.email.trim())) ? null : t('crm.validation.email')
       }
@@ -97,13 +110,13 @@ export function EmailsEditor({
           <span className="text-muted-foreground">—</span>
         ) : (
           <span className="flex flex-col">
-            {items.map((item, index) => (
+            {items.map((item) => (
               <a key={item.email} href={`mailto:${item.email}`} className="hover:underline">
-                {index === 0 && verification !== null ? (
+                {item.is_primary === true && verification !== null ? (
                   <EmailStatusDot status={verification} />
                 ) : null}
                 {item.email}
-                {index === 0 ? (
+                {item.is_primary === true ? (
                   <Badge variant="outline" className="ml-2 text-[10px]">
                     {t('crm.contact.primary')}
                   </Badge>
@@ -144,7 +157,10 @@ export function EmailsEditor({
                     draft.map((d, i) =>
                       i === index
                         ? value === ''
-                          ? { email: d.email }
+                          ? {
+                              email: d.email,
+                              ...(d.is_primary === undefined ? {} : { is_primary: d.is_primary }),
+                            }
                           : { ...d, label: value as 'work' | 'personal' | 'other' }
                         : d,
                     ),
@@ -156,8 +172,27 @@ export function EmailsEditor({
                 variant="ghost"
                 size="icon"
                 className="size-8"
+                aria-label={t('crm.contact.makePrimary')}
+                aria-pressed={item.is_primary === true}
+                title={t('crm.contact.makePrimary')}
+                onClick={() => setDraft(makePrimary(draft, index))}
+              >
+                <Star
+                  className={cn('size-3.5', item.is_primary === true && 'fill-current')}
+                  aria-hidden
+                />
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="size-8"
                 aria-label={t('crm.common.remove')}
-                onClick={() => setDraft(draft.filter((_, i) => i !== index))}
+                onClick={() => {
+                  const removal = removeEmail(draft, index);
+                  if (removal.ask) setRemoving(index);
+                  else setDraft(removal.rest);
+                }}
               >
                 <X className="size-3.5" aria-hidden />
               </Button>
@@ -174,9 +209,95 @@ export function EmailsEditor({
               <Plus className="size-3.5" aria-hidden /> {t('crm.contact.addEmail')}
             </Button>
           ) : null}
+          {removing !== null ? (
+            <NewPrimaryDialog
+              rest={removeEmail(draft, removing).rest}
+              onChoose={(choice) => {
+                setDraft(choosePrimary(removeEmail(draft, removing).rest, choice));
+                setRemoving(null);
+              }}
+              onCancel={() => setRemoving(null)}
+            />
+          ) : null}
         </div>
       )}
     />
+  );
+}
+
+/**
+ * Asked when the admin removes the primary address and others remain (courses
+ * D4): which one becomes primary, or none. Cancel keeps the address.
+ */
+function NewPrimaryDialog({
+  rest,
+  onChoose,
+  onCancel,
+}: {
+  readonly rest: readonly ContactEmailInput[];
+  readonly onChoose: (index: number | null) => void;
+  readonly onCancel: () => void;
+}) {
+  const { t } = useI18n();
+  const id = useId();
+  const [choice, setChoice] = useState<string | null>(null);
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onCancel();
+      }}
+    >
+      {/* Keys stay in the dialog: Escape must not also close the inline editor behind it. */}
+      <DialogContent className="sm:max-w-md" onKeyDown={(event) => event.stopPropagation()}>
+        <DialogHeader>
+          <DialogTitle>{t('crm.contact.newPrimary.title')}</DialogTitle>
+          <DialogDescription>{t('crm.contact.newPrimary.body')}</DialogDescription>
+        </DialogHeader>
+        <RadioGroup
+          value={choice ?? ''}
+          onValueChange={setChoice}
+          aria-label={t('crm.contact.newPrimary.title')}
+          className="grid gap-2"
+        >
+          {rest.map((item, index) =>
+            item.email.trim() === '' ? null : (
+              <div key={index} className="flex items-center gap-2">
+                <RadioGroupItem
+                  id={`${id}-${String(index)}`}
+                  value={String(index)}
+                  className="cursor-pointer"
+                />
+                <Label
+                  htmlFor={`${id}-${String(index)}`}
+                  className="cursor-pointer font-normal break-all"
+                >
+                  {item.email.trim()}
+                </Label>
+              </div>
+            ),
+          )}
+          <div className="flex items-center gap-2">
+            <RadioGroupItem id={`${id}-none`} value="none" className="cursor-pointer" />
+            <Label htmlFor={`${id}-none`} className="cursor-pointer font-normal">
+              {t('crm.contact.newPrimary.none')}
+            </Label>
+          </div>
+        </RadioGroup>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onCancel}>
+            {t('common.cancel')}
+          </Button>
+          <Button
+            type="button"
+            disabled={choice === null}
+            onClick={() => onChoose(choice === 'none' || choice === null ? null : Number(choice))}
+          >
+            {t('crm.contact.newPrimary.confirm')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -307,12 +428,78 @@ export function PhonesEditor({
   );
 }
 
+/**
+ * Only the primary address carries `is_primary` (true): a contact whose
+ * addresses were kept secondary (a phone match) shows no primary badge, and
+ * saving them unchanged does not promote any (`withExplicitPrimary` applies
+ * the rule of `contactEmailSchema`).
+ */
 export function toEmailInputs(contact: Contact): ContactEmailInput[] {
-  return contact.emails.map((e) =>
-    e.label === 'work' || e.label === 'personal' || e.label === 'other'
-      ? { email: e.email, label: e.label }
-      : { email: e.email },
+  return contact.emails.map((e) => ({
+    email: e.email,
+    ...(e.label === 'work' || e.label === 'personal' || e.label === 'other'
+      ? { label: e.label }
+      : {}),
+    ...(e.is_primary ? { is_primary: true } : {}),
+  }));
+}
+
+/** The chosen address first and marked primary (an explicit choice the core always follows). */
+export function makePrimary(
+  list: readonly ContactEmailInput[],
+  index: number,
+): ContactEmailInput[] {
+  const plain = ({ is_primary: _primary, ...rest }: ContactEmailInput) => rest;
+  const chosen = list[index];
+  if (chosen === undefined) return [...list];
+  return [{ ...plain(chosen), is_primary: true }, ...list.filter((_, i) => i !== index).map(plain)];
+}
+
+/**
+ * Removing the row at `index`: the rest of the list, and whether to ask which
+ * address becomes primary (the removed row was the primary one and another
+ * address remains). Courses D4.
+ */
+export function removeEmail(
+  list: readonly ContactEmailInput[],
+  index: number,
+): { rest: ContactEmailInput[]; ask: boolean } {
+  const rest = list.filter((_, i) => i !== index);
+  return {
+    rest,
+    ask: list[index]?.is_primary === true && rest.some((e) => e.email.trim() !== ''),
+  };
+}
+
+/** The answer of the dialog: that address of `rest` becomes primary, or (`null`) every address stays secondary. */
+export function choosePrimary(
+  rest: readonly ContactEmailInput[],
+  index: number | null,
+): ContactEmailInput[] {
+  return index === null ? rest.map((e) => ({ ...e, is_primary: false })) : makePrimary(rest, index);
+}
+
+/**
+ * The list as the editor saves it (courses D4): `is_primary` explicit on every
+ * address, true at most once, so the core never picks a primary on its own.
+ * Without an address marked `true` this applies the rule of the core
+ * (`contactEmailSchema`): the first address not marked `false`, unless the
+ * contact held it while it had no primary address (`stored` is the list the
+ * editor started from).
+ */
+export function withExplicitPrimary(
+  list: readonly ContactEmailInput[],
+  stored: readonly ContactEmailInput[],
+): ContactEmailInput[] {
+  const key = (email: string) => email.trim().toLowerCase();
+  const unproven = new Set(
+    stored.some((e) => e.is_primary === true) ? [] : stored.map((e) => key(e.email)),
   );
+  let lead = list.findIndex((e) => e.is_primary === true);
+  if (lead === -1) {
+    lead = list.findIndex((e) => e.is_primary !== false && !unproven.has(key(e.email)));
+  }
+  return list.map((e, i) => ({ ...e, is_primary: i === lead }));
 }
 
 export function toPhoneInputs(contact: Contact): ContactPhoneInput[] {

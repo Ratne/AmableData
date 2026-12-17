@@ -67,6 +67,7 @@ export interface ContactTabCounts {
   orders: number;
   submissions: number;
   signatures: number;
+  courses: number;
 }
 
 /** One indexed `COUNT(*)` per tab of the TenantDb, in a single statement. */
@@ -83,8 +84,10 @@ export function contactTabCounts(ctx: CrmContext, input: { id: string }): Contac
        (SELECT COUNT(*) FROM crm_opportunities WHERE contact_id = ? AND deleted_at IS NULL) AS opportunities,
        (SELECT COUNT(*) FROM crm_orders WHERE contact_id = ? AND deleted_at IS NULL) AS orders,
        (SELECT COUNT(*) FROM form_submissions WHERE contact_id = ? AND deleted_at IS NULL) AS submissions,
-       (SELECT COUNT(DISTINCT request_id) FROM esign_signers WHERE contact_id = ?) AS signatures`,
-    ...Array<string>(8).fill(input.id),
+       (SELECT COUNT(DISTINCT request_id) FROM esign_signers WHERE contact_id = ?) AS signatures,
+       (SELECT COUNT(*) FROM course_enrollments e JOIN courses c ON c.id = e.course_id
+         WHERE e.contact_id = ? AND c.deleted_at IS NULL) AS courses`,
+    ...Array<string>(9).fill(input.id),
   )[0];
   return (
     row ?? {
@@ -96,6 +99,7 @@ export function contactTabCounts(ctx: CrmContext, input: { id: string }): Contac
       orders: 0,
       submissions: 0,
       signatures: 0,
+      courses: 0,
     }
   );
 }

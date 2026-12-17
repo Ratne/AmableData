@@ -112,6 +112,17 @@ export const automationsEs: Readonly<Record<AutomationsMessageKey, string>> = {
   'auto.goal.document_declined': 'Firma rechazada',
   'auto.goal.signatureTemplates': 'Plantillas de firma',
   'auto.goal.anySignatureTemplate': 'Cualquier plantilla',
+  'auto.goal.course_started': 'Curso iniciado',
+  'auto.goal.lesson_completed': 'Lección completada',
+  'auto.goal.course_completed': 'Curso completado',
+  'auto.goal.lesson_published': 'Lección publicada',
+  'auto.goal.courses': 'Cursos',
+  'auto.goal.anyCourse': 'Cualquier curso',
+  'auto.goal.lessons': 'Lecciones',
+  'auto.goal.anyLesson': 'Cualquier lección',
+  'auto.goal.lessonsPickCourse': 'Elige un curso para seleccionar sus lecciones',
+  'auto.goal.lessonPublishedHint':
+    'Cada contacto que puede ver la nueva lección alcanza el objetivo. Publicar el curso no cuenta.',
 
   'auto.goal.label': 'Nombre visible',
   'auto.goal.triggers': 'Se alcanza cuando ocurre cualquiera de estas cosas',

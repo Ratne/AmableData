@@ -183,6 +183,72 @@ describe('web registry', () => {
     ).not.toThrow();
   });
 
+  it('an address found by phone or by a linked visitor never becomes primary (portal spec §5.4)', async () => {
+    const emailsOf = (id: string) =>
+      t.op('contacts.get', { id }).emails.map((e) => [e.email, e.is_primary]);
+    const primaryEmail = (id: string) =>
+      t.db.all<{ primary_email: string | null }>(
+        `SELECT primary_email FROM crm_contacts WHERE id = ?`,
+        id,
+      )[0]?.primary_email;
+    // Phone and attacker address in one identify.
+    const victim = t.op('contacts.create', {
+      given_name: 'Vera',
+      phones: [{ number: '+39 333 111 2222' }],
+    });
+    const both = identify('v-a', T0, {
+      email: 'attacker@example.com',
+      traits: { phone: '+39 333 111 2222' },
+    });
+    site().ingest([ev({ vid: 'v-a', sid: 's-v-a', ts: T0 - MIN }), both.event], []);
+    expect((await registerTenant(ports, TENANT, [both.registry]))[0]?.contactId).toBe(victim.id);
+    expect(emailsOf(victim.id)).toEqual([['attacker@example.com', false]]);
+    expect(primaryEmail(victim.id)).toBeNull();
+    // A second address later: still none primary, the first one not promoted by a rewrite.
+    const again = identify('v-a', T0 + MIN, {
+      email: 'attacker2@example.com',
+      traits: { phone: '+39 333 111 2222' },
+    });
+    await registerTenant(ports, TENANT, [again.registry]);
+    expect(emailsOf(victim.id)).toEqual([
+      ['attacker@example.com', false],
+      ['attacker2@example.com', false],
+    ]);
+
+    // The phone alone links the visitor; an email-only identify then reaches the contact through it.
+    const other = t.op('contacts.create', {
+      given_name: 'Olga',
+      phones: [{ number: '+39 333 333 4444' }],
+    });
+    const phoneOnly = identify('v-b', T0, { traits: { phone: '+39 333 333 4444' } });
+    site().ingest([ev({ vid: 'v-b', sid: 's-v-b', ts: T0 - MIN }), phoneOnly.event], []);
+    await registerTenant(ports, TENANT, [phoneOnly.registry]);
+    expect(site().visitorProfile('v-b')?.visitor.contact_id).toBe(other.id);
+    const emailOnly = identify('v-b', T0 + MIN, { email: 'mallory@example.com' });
+    site().ingest([emailOnly.event], []);
+    expect((await registerTenant(ports, TENANT, [emailOnly.registry]))[0]?.contactId).toBe(
+      other.id,
+    );
+    expect(emailsOf(other.id)).toEqual([['mallory@example.com', false]]);
+    expect(primaryEmail(other.id)).toBeNull();
+
+    // With a primary address the new one goes after it, as before.
+    const known = t.op('contacts.create', {
+      given_name: 'Kim',
+      emails: [{ email: 'kim@example.com' }],
+      phones: [{ number: '+39 333 555 6666' }],
+    });
+    const extra = identify('v-c', T0, {
+      email: 'kim.other@example.com',
+      traits: { phone: '+39 333 555 6666' },
+    });
+    await registerTenant(ports, TENANT, [extra.registry]);
+    expect(emailsOf(known.id)).toEqual([
+      ['kim@example.com', true],
+      ['kim.other@example.com', false],
+    ]);
+  });
+
   it('profile data without email or phone enriches the contact the visitor is linked to', async () => {
     const a = identify('v-1', T0, { email: 'p@example.com' });
     site().ingest([ev({ vid: 'v-1', sid: 's-v-1', ts: T0 - MIN }), a.event], []);

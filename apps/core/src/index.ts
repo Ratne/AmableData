@@ -12,6 +12,7 @@ import { backupDeps, runScheduledBackups } from './backup/service';
 import { handleEmailSendBatch } from './email/consumer';
 import { EMAIL_PUBLIC_PREFIXES, emailPublicApp } from './email/public';
 import type { Env } from './env';
+import { runTranscodeCron } from './courses/transcode/dispatch';
 import { consumeEsignSeal } from './esign/queue';
 import { ESIGN_SEAL_QUEUE } from './esign/runner';
 import { consumeFormSubmissions, FORM_SUBMISSIONS_QUEUE } from './forms/queue';
@@ -33,6 +34,7 @@ export { TenantDb } from './do/tenant-db';
 export { MailDb } from './email/mail-db';
 export { BookingCalendar } from './booking/calendar-do';
 export { EditSession } from './edit-lock/session';
+export { TranscodeGateway, VideoTranscoder } from './courses/transcode/transcoder';
 
 const handler = {
   // /api/* is handled by Hono. Documents (run_worker_first, everything except
@@ -106,6 +108,8 @@ const handler = {
     await job('usage-telemetry', () => runTelemetryPing(env, controller.scheduledTime));
     // Marketplace apps: catalog sync (every 6 hours), uninstall cleanup, metrics retention.
     await job('apps', () => runAppsCron(env, controller.scheduledTime));
+    // Lesson videos: jobs without heartbeat for 10 minutes, then free transcoding slots.
+    await job('videos', () => runTranscodeCron(env));
   },
 } satisfies ExportedHandler<Env>;
 

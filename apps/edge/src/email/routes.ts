@@ -35,6 +35,8 @@ const PIXEL = Uint8Array.from(
   (ch) => ch.charCodeAt(0),
 );
 const NO_STORE = 'no-store, no-cache, must-revalidate, private';
+/** RFC 8058 one-click body (`List-Unsubscribe=One-Click`): the only unsubscribe POST without a page. */
+export const ONE_CLICK_RE = /(^|&)List-Unsubscribe=One-Click(&|$)/;
 const PAGE_CSP = "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'";
 
 /** POSTs to the core public email endpoints; null when unreachable. */
@@ -135,7 +137,7 @@ emailEdgeRoutes.post('/unsub/:token', async (c) => {
   const token = c.req.param('token');
   const locale = pageLocale(c.req.header('accept-language'));
   const raw = (await c.req.text()).slice(0, 2048);
-  const oneClick = /(^|&)List-Unsubscribe=One-Click(&|$)/.test(raw);
+  const oneClick = ONE_CLICK_RE.test(raw);
   if (token === 'test') {
     return oneClick ? c.text('ok') : page(c, renderUnsubscribePage(locale, { message: 'test' }));
   }

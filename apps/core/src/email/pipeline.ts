@@ -196,7 +196,11 @@ function primaryEmail(data: MailSendContact): string | null {
 }
 
 function recipientEmail(data: MailSendContact, request: EmailSendRequest): string | null {
-  if (request.source.type === 'transactional' && request.source.purpose === 'esign') {
+  // Signature and student portal emails go only to the exact address (the signer's, the portal account's).
+  if (
+    request.source.type === 'transactional' &&
+    (request.source.purpose === 'esign' || request.source.purpose === 'portal')
+  ) {
     return request.toEmail === undefined ? null : normalizeEmail(request.toEmail) || null;
   }
   if (request.source.type === 'transactional' && request.toEmail !== undefined) {
@@ -406,7 +410,10 @@ async function processOne(
   }
   if (email === null) return finish(deps, row, 'skipped', 'no_email');
   const transactional = request.source.type === 'transactional';
-  if ((transactional ? UNDELIVERABLE : UNMARKETABLE).has(data.contact.marketable_status)) {
+  // Student portal emails (courses D5): only the exact address counts (the suppression check
+  // below), never the contact-wide status a bounce of another address or an opt-out sets.
+  const portal = transactional && request.source.purpose === 'portal';
+  if (!portal && (transactional ? UNDELIVERABLE : UNMARKETABLE).has(data.contact.marketable_status)) {
     return finish(deps, row, 'skipped', `unmarketable: ${data.contact.marketable_status}`, { email });
   }
   if (transactional) {
@@ -445,8 +452,13 @@ async function processOne(
       messageId: row.id,
       contactId: data.contact.id,
     };
-    const tracked = await rewriteLinks(out.html, target);
-    const withPixel = trackOpens && !data.contact.open_tracking_opt_out;
+    // Student portal emails carry a login link: no link rewriting, no open pixel, no stored links.
+    const untracked =
+      request.source.type === 'transactional' && request.source.purpose === 'portal';
+    const tracked = untracked
+      ? { html: out.html, links: [] }
+      : await rewriteLinks(out.html, target);
+    const withPixel = !untracked && trackOpens && !data.contact.open_tracking_opt_out;
     rendered = {
       subject: out.subject,
       html: withPixel ? appendOpenPixel(tracked.html, await openPixelUrl(target)) : tracked.html,

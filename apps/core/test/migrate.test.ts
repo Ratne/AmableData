@@ -62,7 +62,7 @@ function countingD1() {
 }
 
 describe('ensureInstallationMigrated', () => {
-  it.each([16, 20])('preserves installation data upgrading schema %i to 23', async (version) => {
+  it.each([16, 20])('preserves installation data upgrading schema %i to 24', async (version) => {
     const { db } = createShimD1();
     const store = createD1MigrationStore(db, { metaTable: 'installation_meta' });
     expect(
@@ -103,20 +103,21 @@ describe('ensureInstallationMigrated', () => {
         .results;
     const savedDomains = await readDomains();
 
-    expect(await ensureInstallationMigrated(db)).toBe(23);
+    expect(await ensureInstallationMigrated(db)).toBe(24);
     expect(
       await db
         .prepare("SELECT value FROM installation_meta WHERE key = 'schema_version'")
         .first('value'),
-    ).toBe('23');
+    ).toBe('24');
     expect([...(await store.appliedIds())].filter((id) => id > 16).sort((a, b) => a - b)).toEqual([
-      20, 21, 22, 23,
+      20, 21, 22, 23, 24,
     ]);
     expect(await readDomains()).toEqual(savedDomains);
     expect(
       await db.prepare("SELECT mcp_disabled_at FROM tenants WHERE id = 'tenant'").first(),
     ).toEqual({ mcp_disabled_at: null });
     expect(await db.prepare('SELECT COUNT(*) AS count FROM mcp_calls').first('count')).toBe(0);
+    expect(await db.prepare('SELECT COUNT(*) AS count FROM video_jobs').first('count')).toBe(0);
     const key = await db
       .prepare(
         `SELECT id, tenant_id, name, prefix, key_hash, created_at, kind, description, expires_at, revoked_by, agent_policy FROM api_keys

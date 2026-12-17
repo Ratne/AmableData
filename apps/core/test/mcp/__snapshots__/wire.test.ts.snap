@@ -87,7 +87,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Create a contact",
     },
-    "inputSchemaSha256": "ddaf45d9404908f8dfd94df2d186cffe9242e8a239fdbb6951c987d3ad021a7e",
+    "inputSchemaSha256": "01f8e32f0296ff35b643e4c85c9916014c3c08cb515ad9d5ffd59dc5abd122bf",
     "name": "create_contact",
   },
   {
@@ -98,7 +98,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Update a contact",
     },
-    "inputSchemaSha256": "0f543f54ce721448719376ac15e45f6c8979278dab4fc24b5d95c32fb7b4610c",
+    "inputSchemaSha256": "96ed9f853dad254a12da42a4ac7d08b044325aefbb856514f5489d1b12f21ab0",
     "name": "update_contact",
   },
   {
@@ -756,6 +756,39 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "idempotentHint": true,
       "openWorldHint": false,
       "readOnlyHint": true,
+      "title": "List courses",
+    },
+    "inputSchemaSha256": "87de0d2e4852f7d12c3afc59e251f4cabbfbd5a10d2652dfc5a29f30679876da",
+    "name": "list_courses",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Modules and lessons of a course",
+    },
+    "inputSchemaSha256": "a3c3800211c84dca3f92da3e5c55aa8f229c1eae0405d8d6229b27102b32738e",
+    "name": "get_course_outline",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Course progress of a contact",
+    },
+    "inputSchemaSha256": "87fc80b45da220339e89323c84773c01e05db6b08a681a1d376f9586d6f8736c",
+    "name": "get_contact_courses",
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true,
       "title": "List workspace members",
     },
     "inputSchemaSha256": "83a6300ef679e11e0d7f1de12a09aa898eb406f09f8fe5b61bf48220955d0651",
@@ -1099,7 +1132,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Automation builder reference",
     },
-    "inputSchemaSha256": "38205651d8ecf4b93a27275f95614dfe1229695e7f0e4436be8c66b7b9f532e5",
+    "inputSchemaSha256": "9a23be4a7eda03d76d9b92e1254a46878c96a21de8b4b402bd0495b925d33b26",
     "name": "describe_automation_builder",
   },
   {

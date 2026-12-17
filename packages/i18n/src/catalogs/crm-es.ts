@@ -189,6 +189,12 @@ export const crmEs: Readonly<Record<CrmMessageKey, string>> = {
 
   'crm.contact.details': 'Detalles',
   'crm.contact.primary': 'principal',
+  'crm.contact.makePrimary': 'Marcar como principal',
+  'crm.contact.newPrimary.title': 'Elige el nuevo correo principal',
+  'crm.contact.newPrimary.body':
+    'Has quitado el correo principal. ¿Cuál de las otras direcciones ocupa su lugar?',
+  'crm.contact.newPrimary.none': 'Ninguno',
+  'crm.contact.newPrimary.confirm': 'Confirmar',
   'crm.contact.emailStatus.deliverable': 'Correo verificado: recibe mensajes',
   'crm.contact.emailStatus.risky': 'Correo con riesgo: puede que no reciba mensajes',
   'crm.contact.emailStatus.unknown': 'La verificación no dio una respuesta clara',
@@ -308,6 +314,9 @@ export const crmEs: Readonly<Record<CrmMessageKey, string>> = {
   'crm.activity.esignSigned': 'Documento firmado',
   'crm.activity.esignCompleted': 'Documento firmado por todas las partes',
   'crm.activity.esignDeclined': 'Firma rechazada',
+  'crm.activity.courseStarted': 'Curso iniciado',
+  'crm.activity.lessonCompleted': 'Lección completada',
+  'crm.activity.courseCompleted': 'Curso completado',
   'crm.activity.appointmentBooked': 'Cita reservada',
   'crm.activity.appointmentRescheduled': 'Cita reprogramada',
   'crm.activity.pagePublished': 'Página publicada',
@@ -457,6 +466,7 @@ export const crmEs: Readonly<Record<CrmMessageKey, string>> = {
 
   'crm.contact.tab.orders': 'Pedidos',
   'crm.contact.tab.signatures': 'Firmas',
+  'crm.contact.tab.courses': 'Cursos',
   'crm.contact.tab.journey': 'Recorrido',
   'crm.contact.tab.tags': 'Etiquetas',
   'crm.contact.tab.emails': 'Correos',

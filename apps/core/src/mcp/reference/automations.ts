@@ -41,6 +41,9 @@ const signatures = { route: 'GET /esignTemplates', permission: 'esign:read' } as
 const fields = { route: 'GET /customFields/contacts', permission: 'contacts:read' } as const;
 const members = { route: 'GET /members', permission: 'contacts:read' } as const;
 const pipelines = { route: 'GET /pipelines', permission: 'opportunities:read' } as const;
+const courses = { route: 'GET /courses', permission: 'courses:read' } as const;
+const lessons = { route: 'GET /courses/{id}/outline', permission: 'courses:read' } as const;
+const unknownCourse = 'An unknown course or lesson ID is an unknown_reference warning.';
 
 export const automationTriggers = {
   tag_applied: {
@@ -170,6 +173,47 @@ export const automationTriggers = {
     gotchas: ['An empty template list matches every template.'],
     ids_from: [signatures],
     example: { type: 'document_declined', template_ids: ['consent-template'] },
+  },
+  course_started: {
+    purpose: 'A student starts a course on the portal (first playback or completion).',
+    gotchas: [
+      'Fires once per contact and course. An empty course list matches every course.',
+      unknownCourse,
+    ],
+    ids_from: [courses],
+    example: { type: 'course_started', course_ids: ['photography-course'] },
+  },
+  lesson_completed: {
+    purpose: 'A student completes a lesson for the first time.',
+    gotchas: [
+      'An undo followed by a new completion does not fire again. Course and lesson lists must both match when set.',
+      unknownCourse,
+    ],
+    ids_from: [courses, lessons],
+    example: {
+      type: 'lesson_completed',
+      course_ids: ['photography-course'],
+      lesson_ids: ['camera-lesson'],
+    },
+  },
+  course_completed: {
+    purpose: 'A student completes every published lesson of a course.',
+    gotchas: [
+      'Fires once per contact and course, even after an undo and a new completion.',
+      unknownCourse,
+    ],
+    ids_from: [courses],
+    example: { type: 'course_completed', course_ids: ['photography-course'] },
+  },
+  lesson_published: {
+    purpose:
+      'A lesson is published in a course already published: every contact who can see it achieves the goal.',
+    gotchas: [
+      'Publishing the course itself fires nothing. Contacts are processed in batches, so large audiences take a few minutes.',
+      unknownCourse,
+    ],
+    ids_from: [courses],
+    example: { type: 'lesson_published', course_ids: ['photography-course'] },
   },
 } as const satisfies { [T in GoalTriggerType]: Entry<Extract<GoalTrigger, { type: T }>> };
 

@@ -90,6 +90,21 @@ describe('booking ops', () => {
     expect(t.op('contacts.get', { id: existing.id }).family_name).toBe('Lovelace');
   });
 
+  it('adds the invitee email of a contact matched by phone only as a secondary address', () => {
+    // Courses spec §5.4: a booking with someone else's phone must not make the booker's email primary.
+    const t = createTestTenant();
+    const phoneOnly = t.op('contacts.create', {
+      given_name: 'Victim',
+      phones: [{ number: '+39 333 1234567' }],
+    });
+    const { eventType } = seedBooking(t);
+    const result = t.op('booking.book', bookInput(t, eventType.id, nextMonday(t.clock.now, 9)));
+    expect(result.booking.contact_id).toBe(phoneOnly.id);
+    expect(t.op('contacts.get', { id: phoneOnly.id }).emails).toEqual([
+      { email: 'ada@example.com', label: null, is_primary: false },
+    ]);
+  });
+
   it('rejects double bookings, busy appointments and external busy time', () => {
     const t = createTestTenant();
     const { eventType } = seedBooking(t);

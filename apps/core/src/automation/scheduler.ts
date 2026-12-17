@@ -18,6 +18,12 @@ export const STEPS_PER_RUN = 25;
 export const CONCURRENCY = 8;
 /** CRM lookups in flight during the hourly anniversary scan. */
 export const ANNIVERSARY_LOOKUP_CONCURRENCY = 4;
+/** Contacts read per `courses.lessonAudience` page (the op's maximum). */
+export const LESSON_AUDIENCE_PAGE = 500;
+/** Pages of a `lesson_audience` job per run: the rest waits for the next alarm. */
+export const LESSON_AUDIENCE_PAGES_PER_RUN = 4;
+/** Pause before the next run, so the positions just created run in between. */
+export const LESSON_AUDIENCE_PAUSE_MS = 1_000;
 const PROCESSED_EVENTS_TTL_MS = 7 * 24 * 60 * 60_000;
 /** Execution logs older than this are deleted by the daily prune job. */
 export const LOG_RETENTION_MS = 90 * 24 * 60 * 60_000;

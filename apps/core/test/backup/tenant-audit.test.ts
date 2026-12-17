@@ -403,3 +403,127 @@ it.each(['unstarted', 'calendar-retry', 'mail-pending'])('preserves pending Book
   const reminders = calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.pendingReminders();
   expect(reminders).toMatchObject([{ bookingId: id, id: expect.stringMatching(/:r\d+$/) }]);
 });
+
+it('keeps the portal secrets out of backups and signs every student out on restore', async () => {
+  const { db, tenant } = await fixture();
+  const stub = tenant();
+  const created = (await stub.crm('contacts.create', USER_ACTOR, {
+    given_name: 'Ada',
+    emails: [{ email: 'ada@example.test' }],
+  })) as CrmResult<{ id: string }>;
+  if (!created.ok) throw new Error('test contact not created');
+  const contactId = created.value.id;
+  const now = Date.now();
+  db.run(
+    `INSERT INTO portal_accounts (contact_id, email_normalized, locale, bound_at, updated_at) VALUES (?, ?, NULL, ?, ?)`,
+    contactId,
+    'ada@example.test',
+    now,
+    now,
+  );
+  db.run(
+    `INSERT INTO portal_credentials (contact_id, password_hash, updated_at) VALUES (?, ?, ?)`,
+    contactId,
+    '$argon2id$fixture-hash',
+    now,
+  );
+  db.run(
+    `INSERT INTO portal_tokens (token_hash, contact_id, email_normalized, purpose, expires_at, created_at)
+     VALUES ('token-hash', ?, 'ada@example.test', 'link', ?, ?)`,
+    contactId,
+    now + 900_000,
+    now,
+  );
+  const session = {
+    id: 'session-1',
+    token_hash: 'session-hash',
+    contact_id: contactId,
+    origin: 'link',
+    ip: null,
+    user_agent: null,
+    country: null,
+    created_at: now,
+    last_seen_at: now,
+    expires_at: now + 86_400_000,
+    revoked_at: null,
+  };
+  db.run(
+    `INSERT INTO portal_sessions (id, token_hash, contact_id, origin, created_at, last_seen_at, expires_at)
+     VALUES (?, ?, ?, 'link', ?, ?, ?)`,
+    session.id,
+    session.token_hash,
+    contactId,
+    now,
+    now,
+    session.expires_at,
+  );
+  const secrets = ['portal_credentials', 'portal_tokens', 'portal_sessions'];
+  const count = (table: string) =>
+    db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)[0]?.n;
+
+  // A file made before this rule (rows of these tables in it) still validates.
+  expect((await stub.backupInfo()).tables).toEqual(expect.arrayContaining(secrets));
+  const restore = await stub.backupBeginRestore();
+  if (restore === null) throw new Error('test restore not started');
+  const exported = new Map<string, BackupRow[]>();
+  let cursor = null;
+  do {
+    const page = await stub.backupDump(cursor, restore);
+    for (const { table, row } of page.rows)
+      exported.set(table, [...(exported.get(table) ?? []), row]);
+    cursor = page.next;
+  } while (cursor !== null);
+  expect(secrets.filter((table) => exported.has(table))).toEqual([]);
+  expect(JSON.stringify([...exported])).not.toContain('fixture-hash');
+  expect(exported.get('portal_accounts')).toHaveLength(1);
+
+  await stub.backupWipe(restore);
+  for (const [table, rows] of exported) await stub.backupRestore(table, rows, restore);
+  // An older file with a session in it: the row is skipped, nothing comes back.
+  expect(await stub.backupRestore('portal_sessions', [session], restore)).toBe(0);
+  await stub.backupRestored(restore);
+  await stub.backupEndRestore(restore);
+
+  expect(db.all('SELECT id FROM crm_contacts')).toEqual([{ id: contactId }]);
+  expect(db.all('SELECT contact_id FROM portal_accounts')).toEqual([{ contact_id: contactId }]);
+  expect(secrets.map(count)).toEqual([0, 0, 0]);
+});
+
+it('lists the lesson videos a restore leaves queued or processing, only inside that restore', async () => {
+  const { db, tenant } = await fixture();
+  const stub = tenant();
+  const op = async <T>(name: string, input: unknown): Promise<T> => {
+    const result = (await stub.crm(name, USER_ACTOR, input)) as CrmResult<T>;
+    if (!result.ok) throw new Error(`${name}: ${result.error.message}`);
+    return result.value;
+  };
+  const course = await op<{ id: string }>('courses.create', { title: 'Course' });
+  const module = await op<{ id: string }>('courses.modules.create', {
+    course_id: course.id,
+    title: 'M',
+  });
+  const lesson = await op<{ id: string }>('courses.lessons.create', {
+    module_id: module.id,
+    title: 'L',
+  });
+  for (const [id, status] of [
+    ['it', 'queued'],
+    ['en', 'processing'],
+    ['es', 'ready'],
+  ]) {
+    db.run(
+      `INSERT INTO course_videos (id, lesson_id, locale, status, source_key, source_filename, source_size,
+         source_container, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'src', 'a.mp4', 10, 'mp4', 1, 1)`,
+      id!,
+      lesson.id,
+      id!,
+      status!,
+    );
+  }
+  await expect(stub.backupPendingVideos(1)).rejects.toThrow();
+  const restore = await stub.backupBeginRestore();
+  if (restore === null) throw new Error('test restore not started');
+  expect(await stub.backupPendingVideos(restore)).toEqual(['en', 'it']);
+  await stub.backupEndRestore(restore);
+});

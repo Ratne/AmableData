@@ -133,6 +133,51 @@ describe('domain wizard', () => {
     await expect(service.add('t_acme', { kind: 'app', hostname: 'links.example.com', paths: ['/x'] })).rejects.toMatchObject({ code: 'hostname_taken' });
   });
 
+  it('portal: whole host as a Workers custom domain, shared only with email sending, one per workspace', async () => {
+    await seedTenant(h, 'other');
+    const service = new DomainService(deps());
+    const portal = await service.add('t_acme', { kind: 'portal', hostname: 'learn.example.com' });
+    expect(portal).toMatchObject({ kind: 'portal', status: 'pending', routes: [], paths: [] });
+    expect(portal.records).toEqual([{ type: 'CNAME', name: 'learn.example.com', value: 'edge.example.net' }]);
+    expect((await service.verify('t_acme', portal.id)).status).toBe('pending');
+    const applied = await service.applyDns('t_acme', portal.id);
+    expect(applied.zone_id).toBe('example.com');
+    const zone = await h.env.DB.prepare(`SELECT value FROM installation_meta WHERE key = 'dev_zone:example.com'`).first<{ value: string }>();
+    expect(JSON.parse(zone?.value ?? '{}')).toMatchObject({ workerDomains: ['learn.example.com'], routes: [] });
+    expect((await service.verify('t_acme', portal.id)).status).toBe('verified');
+
+    // Email sending may share the hostname; nothing that serves web pages may.
+    await service.add('t_acme', { kind: 'sending', hostname: 'learn.example.com' });
+    for (const kind of ['app', 'tracking', 'shortlink'] as const) {
+      await expect(service.add('t_acme', { kind, hostname: 'learn.example.com' })).rejects.toMatchObject({ status: 409, code: 'hostname_taken' });
+    }
+    await service.add('t_acme', { kind: 'app', hostname: 'www.example.com' });
+    await expect(service.add('t_acme', { kind: 'portal', hostname: 'www.example.com' })).rejects.toMatchObject({ code: 'portal_exists' });
+    await service.add('t_acme', { kind: 'tracking', hostname: 'links.example.com' });
+    await expect(service.add('t_other', { kind: 'portal', hostname: 'links.example.com' })).rejects.toMatchObject({ code: 'hostname_taken' });
+
+    // One portal per workspace, also when two requests race; another workspace has its own.
+    await expect(service.add('t_acme', { kind: 'portal', hostname: 'courses.example.com' })).rejects.toMatchObject({ status: 409, code: 'portal_exists' });
+    await service.remove('t_acme', portal.id);
+    const raced = await Promise.allSettled([
+      service.add('t_acme', { kind: 'portal', hostname: 'a.example.com' }),
+      service.add('t_acme', { kind: 'portal', hostname: 'b.example.com' }),
+    ]);
+    expect(raced.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(raced.find((r) => r.status === 'rejected')).toMatchObject({ reason: { code: 'portal_exists' } });
+    expect((await service.add('t_other', { kind: 'portal', hostname: 'learn.other.com' })).kind).toBe('portal');
+  });
+
+  it("the installation's own hostnames are never a workspace's web function", async () => {
+    const service = new DomainService(deps({ reservedHostnames: ['edge.example.org', 'app.example.org'] }));
+    for (const hostname of ['edge.example.net', 'edge.example.org', 'app.example.org']) {
+      for (const kind of ['portal', 'shortlink', 'app', 'tracking'] as const) {
+        await expect(service.add('t_acme', { kind, hostname })).rejects.toMatchObject({ status: 409, code: 'hostname_taken' });
+      }
+    }
+    expect((await service.add('t_acme', { kind: 'sending', hostname: 'edge.example.org' })).kind).toBe('sending');
+  });
+
   it('two workspaces adding the same hostname at once: only one gets it', async () => {
     await seedTenant(h, 'other');
     const service = new DomainService(deps());

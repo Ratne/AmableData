@@ -63,6 +63,9 @@ export * from './archive/index';
 /** Short links on dedicated domains: links, folders, click statistics, edge gateway ops. */
 export * from './shortlinks/index';
 
+/** Courses: events, courses, modules, lessons, translations, access rules on CRM tags. */
+export * from './courses/index';
+
 /** Developer settings: webhook endpoints and deliveries, tenant domains. */
 export * from './developers/index';
 

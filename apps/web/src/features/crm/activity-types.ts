@@ -2,6 +2,8 @@ import type { Activity } from '@amable/api-types/crm';
 import type { MessageKey } from '@amable/i18n';
 import {
   Activity as ActivityIcon,
+  Award,
+  BookCheck,
   Building2,
   CalendarCheck,
   CalendarClock,
@@ -14,6 +16,7 @@ import {
   FileText,
   FileX,
   Globe,
+  GraduationCap,
   Handshake,
   Mail,
   MailOpen,
@@ -108,6 +111,9 @@ const ACTIVITY_LABELS: Readonly<Record<string, MessageKey>> = {
   'esign.signer_signed': 'crm.activity.esignSigned',
   'esign.request_completed': 'crm.activity.esignCompleted',
   'esign.request_declined': 'crm.activity.esignDeclined',
+  'course.started': 'crm.activity.courseStarted',
+  'course.lesson_completed': 'crm.activity.lessonCompleted',
+  'course.completed': 'crm.activity.courseCompleted',
   'web.linked': 'crm.activity.webLinked',
   'web.session': 'crm.activity.webSession',
   'web.goal': 'crm.activity.webGoal',
@@ -131,6 +137,8 @@ const EXACT_ICONS: Readonly<Record<string, LucideIcon>> = {
   'esign.signer_signed': Signature,
   'esign.request_completed': FileCheck,
   'esign.request_declined': FileX,
+  'course.lesson_completed': BookCheck,
+  'course.completed': Award,
 };
 
 const PREFIX_ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -153,6 +161,7 @@ const PREFIX_ICONS: Readonly<Record<string, LucideIcon>> = {
   conversation: MessagesSquare,
   message: MessageSquare,
   web: Globe,
+  course: GraduationCap,
 };
 
 /** Catalog key of a known activity type, or null for types this build does not know. */

@@ -11,9 +11,10 @@ import {
   SelectValue,
 } from '@amable/ui/ui/select';
 import { Skeleton } from '@amable/ui/ui/skeleton';
-import { Check, Copy, ShieldAlert, TriangleAlert } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Copy, ShieldAlert, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { useI18n } from '../i18n';
+import { pageRange, type CursorPages } from '../lib/cursor-pages';
 import { TenantApiError } from '../lib/tenant-api';
 
 /** Building blocks shared by the feature pages (status pills, error / loading states, form rows). */
@@ -289,6 +290,97 @@ export function ListFooter({
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** Footer of a paged list (CRM lists): "1–50 di 120" and the previous / next page buttons. */
+export function RangePager({
+  from,
+  to,
+  total,
+  hasPrevious,
+  hasNext,
+  loading,
+  onPrevious,
+  onNext,
+}: {
+  from: number;
+  to: number;
+  /** null: not counted. */
+  total: number | null;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  /** The page asked is loading (the previous one still shows): no second click on its cursor. */
+  loading: boolean;
+  onPrevious: () => void;
+  onNext: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex items-center justify-between gap-2 px-1 py-2 text-xs text-muted-foreground">
+      <span aria-live="polite">
+        {total !== null
+          ? t('search.range', { from, to, total })
+          : t('search.rangeNoTotal', { from, to })}
+      </span>
+      <span className="flex gap-1">
+        <DashboardButton
+          variant="ghost"
+          size="sm"
+          disabled={!hasPrevious || loading}
+          onClick={onPrevious}
+          aria-label={t('search.prevPage')}
+        >
+          <ChevronLeft className="size-4" aria-hidden />
+        </DashboardButton>
+        <DashboardButton
+          variant="ghost"
+          size="sm"
+          disabled={!hasNext || loading}
+          onClick={onNext}
+          aria-label={t('search.nextPage')}
+        >
+          <ChevronRight className="size-4" aria-hidden />
+        </DashboardButton>
+      </span>
+    </div>
+  );
+}
+
+/** `RangePager` of a list read page by page with `useCursorPages` (`include_total` pages). */
+export function CursorPager({
+  pages,
+  size,
+  data,
+  loading,
+}: {
+  pages: CursorPages;
+  size: number;
+  /** `isPlaceholderData` of the page query. */
+  loading: boolean;
+  data:
+    | {
+        readonly data: readonly unknown[];
+        readonly next_cursor: string | null;
+        readonly total: number | null;
+      }
+    | undefined;
+}) {
+  const { from, to } = pageRange(pages.page, size, data?.data.length ?? 0);
+  const next = data?.next_cursor ?? null;
+  return (
+    <RangePager
+      from={from}
+      to={to}
+      total={data?.total ?? null}
+      hasPrevious={pages.page > 0}
+      hasNext={next !== null}
+      loading={loading}
+      onPrevious={pages.previous}
+      onNext={() => {
+        if (next !== null) pages.next(next);
+      }}
+    />
   );
 }
 

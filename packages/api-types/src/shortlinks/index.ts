@@ -193,8 +193,11 @@ export type ShortlinkStats = z.infer<typeof shortlinkStatsSchema>;
 // ------------------------------------------------------- edge gateway ops
 
 /**
- * Installation-level (ref `{ host }`): a verified shortlink domain answers with
- * its tenant (envelope) and domain id; any other hostname is a 404.
+ * Installation-level (ref `{ host }`): a hostname dedicated to one function
+ * of a workspace answers with its tenant (envelope), its kind and domain id:
+ * a verified shortlink domain or a verified portal domain. Any other
+ * hostname is a 404. In dev only, ref `{ slug }` answers the portal of that workspace
+ * (`/_portal/<slug>` mirror of the edge, `domainId` null).
  */
 export const SHORTLINK_HOST_GATEWAY_OP = 'shortlinks.host';
 /** Tenant ops (ref `{ slug }` of the tenant returned by the host lookup). */
@@ -202,7 +205,9 @@ export const SHORTLINK_RESOLVE_GATEWAY_OP = 'shortlinks.resolve_link';
 export const SHORTLINK_CLICK_GATEWAY_OP = 'shortlinks.click';
 
 export interface ShortlinkHostValue {
-  readonly domainId: string;
+  /** Absent in answers of a core older than the portal: a shortlink domain. */
+  readonly kind?: 'shortlink' | 'portal';
+  readonly domainId: string | null;
 }
 
 /** What the edge needs to answer a visit. */

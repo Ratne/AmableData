@@ -1,0 +1,42 @@
+{
+  "streams": [
+    {
+      "index": 0,
+      "codec_name": "hevc",
+      "codec_type": "video",
+      "width": 1920,
+      "height": 1080,
+      "pix_fmt": "yuv420p10le",
+      "color_range": "tv",
+      "color_space": "bt2020nc",
+      "color_transfer": "smpte2084",
+      "color_primaries": "bt2020",
+      "r_frame_rate": "60/1",
+      "avg_frame_rate": "17940/601",
+      "duration": "12.016667",
+      "disposition": { "attached_pic": 0 },
+      "tags": { "rotate": "90" }
+    },
+    {
+      "index": 1,
+      "codec_name": "aac",
+      "codec_type": "audio",
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "duration": "12.000000",
+      "disposition": { "attached_pic": 0 }
+    },
+    {
+      "index": 2,
+      "codec_type": "data",
+      "r_frame_rate": "0/0",
+      "avg_frame_rate": "0/0",
+      "disposition": { "attached_pic": 0 }
+    }
+  ],
+  "format": {
+    "format_name": "mov,mp4,m4a,3gp,3g2,mj2",
+    "duration": "12.016667",
+    "size": "31500000"
+  }
+}

@@ -30,6 +30,12 @@ export type SourceType = z.infer<typeof sourceTypeSchema>;
 export const contactEmailSchema = z.strictObject({
   email: z.email().max(254),
   label: z.enum(['work', 'personal', 'other']).optional(),
+  /**
+   * `true` makes this address the primary one (it is stored first); `false` keeps it secondary.
+   * Without it the first address is primary, except addresses a contact without a primary one
+   * already holds (added by a phone match): they stay secondary until marked `true`.
+   */
+  is_primary: z.boolean().optional(),
 });
 export type ContactEmailInput = z.infer<typeof contactEmailSchema>;
 
@@ -96,7 +102,7 @@ const contactFields = {
   marketable_status: marketableStatusSchema.optional(),
   /** No open pixel in emails to this contact, and opens of older emails are ignored. */
   open_tracking_opt_out: z.boolean().optional(),
-  /** First entry is the primary email. Replaces the whole list on update. */
+  /** First entry is the primary email (see `is_primary`). Replaces the whole list on update. */
   emails: z.array(contactEmailSchema).max(5).optional(),
   phones: z.array(contactPhoneSchema).max(5).optional(),
   addresses: z.array(addressSchema).max(3).optional(),
@@ -232,6 +238,8 @@ export const contactCountsSchema = z.object({
   submissions: z.number().int().optional(),
   /** Signature requests the contact signs in (`esign:read`). */
   signatures: z.number().int().optional(),
+  /** Courses the contact started in the student portal, not in the trash (`courses:read`). */
+  courses: z.number().int().optional(),
   /** Emails sent to the contact (MailDb); omitted when the email store is unreachable. */
   emails: z.number().int().optional(),
   /** Enrollments (`automations:read`); omitted when the automation engine is unreachable. */

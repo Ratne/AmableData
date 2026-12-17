@@ -21,6 +21,7 @@ import { billingIt } from './billing-it';
 import { membersIt } from './members-it';
 import { generalIt } from './general-it';
 import { shortlinksIt } from './shortlinks-it';
+import { coursesIt } from './courses-it';
 import type { MessageKey } from './en';
 
 /** Italian catalog — must cover every key of the English catalog. */
@@ -48,6 +49,7 @@ export const it: Readonly<Record<MessageKey, string>> = {
   ...membersIt,
   ...generalIt,
   ...shortlinksIt,
+  ...coursesIt,
   'common.appName': 'amabledata',
   'common.loading': 'Caricamento…',
   'common.error': 'Qualcosa è andato storto',
