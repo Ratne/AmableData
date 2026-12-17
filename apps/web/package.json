@@ -41,6 +41,6 @@
     "sass-embedded": "^1.107.1",
     "tailwindcss": "^4.3.4",
     "typescript": "~7.0.2",
-    "vite": "^8.3.4"
+    "vite": "^8.3.7"
   }
 }
