@@ -1320,6 +1320,33 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason:
       'Process a ready lesson video again: the new version replaces what students see once ready.',
   },
+  'publishing.post_course_lessons_id_video_import': {
+    class: 'publish',
+    reason:
+      'The server downloads a lesson video from a URL: once processed, students of a published lesson see it, replacing the previous video of the same language.',
+    external: true,
+  },
+  'publishing.post_course_lessons_id_files_import': {
+    class: 'publish',
+    reason:
+      'The server downloads a lesson file from a URL and adds it: students of a published lesson see it at once. A chapter or subtitle track replaces the one of the same language.',
+    external: true,
+  },
+  'publishing.post_course_lessons_id_video_upload_url': {
+    class: 'publish',
+    reason:
+      'Signed links (24 hours) to upload and complete a lesson video without the API key: once processed, students of a published lesson see it.',
+  },
+  'publishing.post_course_lessons_id_files_upload_url': {
+    class: 'publish',
+    reason:
+      'Signed links (24 hours) to upload and complete a lesson file without the API key: students of a published lesson see it at once.',
+  },
+  'publishing.post_course_lessons_id_files_inline': {
+    class: 'publish',
+    reason:
+      'Add a small lesson file sent in the request: students of a published lesson see it at once. A chapter or subtitle track replaces the one of the same language.',
+  },
   'publishing.put_portal_settings': {
     class: 'admin',
     reason:

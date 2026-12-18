@@ -68,14 +68,22 @@ export function videoSlots(
   });
 }
 
-/** Still moving on the server (parts arriving, waiting for a slot, being processed). */
+/** Still moving on the server (parts arriving, downloaded from a URL, waiting for a slot, being processed). */
 function isPendingStatus(status: CourseVideoStatus): boolean {
-  return status === 'uploading' || status === 'queued' || status === 'processing';
+  return (
+    status === 'uploading' ||
+    status === 'importing' ||
+    status === 'queued' ||
+    status === 'processing'
+  );
 }
 
-/** Read again every few seconds: waiting for a slot or being processed (an upload moves only from its browser). */
+/**
+ * Read again every few seconds: downloaded from a URL, waiting for a slot or
+ * being processed (an upload moves only from its browser).
+ */
 export function isPolledStatus(status: CourseVideoStatus): boolean {
-  return status === 'queued' || status === 'processing';
+  return status === 'importing' || status === 'queued' || status === 'processing';
 }
 
 /**

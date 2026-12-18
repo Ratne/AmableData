@@ -31,6 +31,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'checkouts:write',
     'contacts:write',
     'conversations:write',
+    'courses:write',
     'domains:manage',
     'emails:send_single',
     'esign:write',

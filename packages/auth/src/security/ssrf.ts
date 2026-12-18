@@ -227,13 +227,23 @@ async function readLimited(response: Response, maxBytes: number): Promise<Uint8A
   return out;
 }
 
-export async function safeFetch(
+export interface SafeFetchStreamOptions extends Omit<SafeFetchOptions, 'maxBytes' | 'timeoutMs'> {
+  /** Ends the whole exchange, body included (the caller streams it). */
+  readonly signal: AbortSignal;
+}
+
+/**
+ * The checks of `safeFetch` (every redirect hop validated again, credential
+ * headers dropped across origins) without reading the body: the caller streams
+ * it and enforces its own size limit (large downloads, e.g. course videos).
+ */
+export async function safeFetchStream(
   input: string,
   init: Omit<RequestInit, 'redirect' | 'signal'>,
-  options: SafeFetchOptions,
-): Promise<SafeFetchResult> {
+  options: SafeFetchStreamOptions,
+): Promise<{ readonly response: Response; readonly url: string }> {
   const maxRedirects = Math.min(Math.max(options.maxRedirects ?? 3, 0), MAX_REDIRECTS_CAP);
-  const signal = AbortSignal.timeout(options.timeoutMs ?? 10_000);
+  const signal = options.signal;
   let current = input;
   let method = init.method ?? 'GET';
   let body = init.body;
@@ -268,12 +278,24 @@ export async function safeFetch(
       await response.body?.cancel();
       continue;
     }
-    return {
-      status: response.status,
-      headers: response.headers,
-      body: await readLimited(response, options.maxBytes ?? 1_048_576),
-      url: url.toString(),
-    };
+    return { response, url: url.toString() };
   }
   throw new SsrfBlockedError('too many redirects');
+}
+
+export async function safeFetch(
+  input: string,
+  init: Omit<RequestInit, 'redirect' | 'signal'>,
+  options: SafeFetchOptions,
+): Promise<SafeFetchResult> {
+  const { response, url } = await safeFetchStream(input, init, {
+    ...options,
+    signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
+  });
+  return {
+    status: response.status,
+    headers: response.headers,
+    body: await readLimited(response, options.maxBytes ?? 1_048_576),
+    url,
+  };
 }

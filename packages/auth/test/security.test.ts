@@ -5,6 +5,7 @@ import {
   redactIpAddresses,
   renderSandboxed,
   safeFetch,
+  safeFetchStream,
   sanitizeEmailDocument,
   sanitizeHtml,
   sanitizeStyle,
@@ -142,6 +143,69 @@ describe('SSRF guard', () => {
     const ok = await safeFetch('https://ok.example.com/', {}, { fetchFn, maxBytes: 4096 });
     expect(ok.status).toBe(200);
     expect(ok.body.byteLength).toBe(2048);
+  });
+
+  it('streams: same checks on every hop, body left unread for the caller, caller signal', async () => {
+    const seen: {
+      url: string;
+      redirect: RequestRedirect | undefined;
+      signal: AbortSignal | null;
+    }[] = [];
+    let pulled = 0;
+    const fetchFn = (url: string, init?: RequestInit) => {
+      seen.push({ url, redirect: init?.redirect, signal: init?.signal ?? null });
+      if (url === 'https://a.example.com/v.mp4')
+        return Promise.resolve(
+          new Response(null, {
+            status: 302,
+            headers: { location: 'https://cdn.example.net/v.mp4' },
+          }),
+        );
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled += 1;
+          controller.enqueue(new Uint8Array(4));
+          if (pulled === 3) controller.close();
+        },
+      });
+      return Promise.resolve(new Response(body, { headers: { 'content-length': '12' } }));
+    };
+    const controller = new AbortController();
+    const { response, url } = await safeFetchStream(
+      'https://a.example.com/v.mp4',
+      {},
+      { fetchFn, signal: controller.signal },
+    );
+    expect(url).toBe('https://cdn.example.net/v.mp4');
+    expect(seen.map((s) => [s.url, s.redirect])).toEqual([
+      ['https://a.example.com/v.mp4', 'manual'],
+      ['https://cdn.example.net/v.mp4', 'manual'],
+    ]);
+    expect(seen.every((s) => s.signal === controller.signal)).toBe(true);
+    // Nothing read beyond what the stream buffers on its own: the caller decides.
+    expect(pulled).toBeLessThanOrEqual(1);
+    expect((await response.arrayBuffer()).byteLength).toBe(12);
+
+    const toPrivate = (target: string) =>
+      Promise.resolve(
+        target.startsWith('https://public.example.com')
+          ? new Response(null, { status: 301, headers: { location: 'http://10.0.0.7/v.mp4' } })
+          : new Response('internal'),
+      );
+    await expect(
+      safeFetchStream(
+        'https://public.example.com/',
+        {},
+        { fetchFn: toPrivate, signal: controller.signal },
+      ),
+    ).rejects.toThrow('private address');
+    await expect(
+      safeFetchStream(
+        'ftp://public.example.com/',
+        {},
+        { fetchFn: toPrivate, signal: controller.signal },
+      ),
+    ).rejects.toThrow(SsrfBlockedError);
   });
 });
 

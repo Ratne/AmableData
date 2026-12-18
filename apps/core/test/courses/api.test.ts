@@ -440,6 +440,13 @@ describe('courses REST v2', () => {
       'delete /courseVideos/{id}': W,
       'get /courseVideos/{id}/hls/{file}': R,
       'get /courseVideos/{id}/source': R,
+      // Agent ingestion: URL imports, signed upload links, small inline files.
+      'post /courseLessons/{id}/video/import': W,
+      'post /courseLessons/{id}/files/import': W,
+      'get /courseLessonFileImports/{id}': R,
+      'post /courseLessons/{id}/video/upload-url': W,
+      'post /courseLessons/{id}/files/upload-url': W,
+      'post /courseLessons/{id}/files/inline': W,
       // Statistics (M5): `+` joins the "any of" list; the export also checks contacts:read inside.
       'get /courses/{id}/students': `${R} + contacts:read`,
       'get /courses/{id}/students/export': `${R} + contacts:export + reports:export`,

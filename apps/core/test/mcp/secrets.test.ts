@@ -1186,10 +1186,14 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "publishing.get_course_lesson_files_id_content",
           "publishing.get_course_videos_id",
           "publishing.get_course_videos_id_source",
+          "publishing.get_course_lesson_file_imports_id",
           "publishing.get_courses_id_students",
           "publishing.get_courses_id_students_export",
           "publishing.get_courses_id_report",
           "get_course_outline",
+          "get_course_lesson",
+          "get_lesson_video",
+          "list_course_students",
         ],
         "422 validation_failed": [
           "crm.get_conversations_channels_channel_templates",
@@ -1200,6 +1204,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "publishing.get_course_videos_id_hls_file",
           "reports.get_custom_reports_id",
           "reports.get_dashboards_id",
+          "preview_course_as_contact",
         ],
         "websocket_only": [
           "crm.get_automations_id_lock",

@@ -20,6 +20,9 @@ import {
 
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
 
+// Some MCP clients accept at most 128 tools per request (VS Code Copilot, OpenAI functions).
+const MAX_OWNER_TOOLS = 128;
+
 describe('MCP payload budgets', () => {
   let h: Harness;
   let key: string;
@@ -71,7 +74,7 @@ describe('MCP payload budgets', () => {
         nextCursor?: string;
       };
       count += tools.length;
-      expect(count, 'owner tool count').toBeLessThanOrEqual(110);
+      expect(count, 'owner tool count').toBeLessThanOrEqual(MAX_OWNER_TOOLS);
       expect(bytes(text), 'tools/list response bytes').toBeLessThanOrEqual(110_000);
       for (const { name, description, inputSchema } of tools) {
         expect(description.length, `${name} description characters`).toBeLessThanOrEqual(900);
@@ -138,7 +141,7 @@ describe('MCP payload budgets', () => {
         const { result } = await list(cursor);
         expect(result.tools.length).toBeGreaterThan(0);
         all.push(...result.tools);
-        expect(all.length).toBeLessThanOrEqual(110);
+        expect(all.length).toBeLessThanOrEqual(MAX_OWNER_TOOLS);
         cursor = result.nextCursor;
       }
       expect(all.map(({ name }) => name)).toEqual(expected.tools.map(({ name }) => name));

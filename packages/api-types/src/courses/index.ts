@@ -141,12 +141,14 @@ const entityFields = {
 const translationsField = { translations: z.array(courseTranslationSchema) };
 
 /**
- * `uploading` (parts being sent), `queued` (waiting for a transcoding slot),
- * `processing`, `ready` (HLS renditions available), `failed`. A lesson has at
- * most one live `ready` video and one live video in another state per language.
+ * `uploading` (parts being sent), `importing` (the server downloads it from a
+ * URL), `queued` (waiting for a transcoding slot), `processing`, `ready` (HLS
+ * renditions available), `failed`. A lesson has at most one live `ready` video
+ * and one live video in another state per language.
  */
 export const COURSE_VIDEO_STATUSES = [
   'uploading',
+  'importing',
   'queued',
   'processing',
   'ready',
@@ -526,6 +528,89 @@ export const updateCourseLessonFileSchema = z.strictObject({
 });
 export type UpdateCourseLessonFileInput = z.infer<typeof updateCourseLessonFileSchema>;
 
+// ------------------------------------------- agent ingestion (URL, signed URL, inline)
+
+/** Public http(s) address the server downloads (never private, loopback or metadata addresses). */
+const importUrlSchema = z
+  .url()
+  .max(2048)
+  .describe(
+    'Public http(s) address of the file. Redirects are followed (at most 5, each checked again); private, loopback and cloud metadata addresses are refused.',
+  );
+/** Name shown to the admins; omitted = the last part of the URL path. Its extension names the stored file. */
+const importFilenameSchema = fileNameSchema.optional();
+
+export const importCourseFileSchema = z.strictObject({
+  url: importUrlSchema,
+  role: fileRoleSchema.optional(),
+  locale: localeSchema.nullable().optional(),
+  filename: importFilenameSchema,
+});
+export type ImportCourseFileInput = z.infer<typeof importCourseFileSchema>;
+
+/** `importing` while the server downloads, then `done` (the file is in the lesson) or `failed` (see `error`). */
+export const COURSE_FILE_IMPORT_STATUSES = ['importing', 'done', 'failed'] as const;
+export const courseLessonFileImportSchema = z.object({
+  id: idSchema,
+  lesson_id: idSchema,
+  status: z.enum(COURSE_FILE_IMPORT_STATUSES),
+  /** Host name of the URL (the full address is never stored nor shown). */
+  source_host: z.string(),
+  filename: z.string(),
+  role: fileRoleSchema,
+  locale: localeSchema.nullable(),
+  received_bytes: z.number().int(),
+  /** From the server's `Content-Length`; null while unknown. */
+  total_bytes: z.number().int().nullable(),
+  error: z.string().nullable(),
+  /** The lesson file once `done`. */
+  file: courseLessonFileSchema.nullable(),
+  created_at: timestampSchema,
+  updated_at: timestampSchema,
+});
+export type CourseLessonFileImport = z.infer<typeof courseLessonFileImportSchema>;
+
+export const courseFileUploadUrlInputSchema = z.strictObject({
+  filename: fileNameSchema,
+  size: z.number().int().min(1).max(COURSE_FILE_MAX_BYTES),
+  role: fileRoleSchema.optional(),
+  locale: localeSchema.nullable().optional(),
+});
+export type CourseFileUploadUrlInput = z.infer<typeof courseFileUploadUrlInputSchema>;
+
+/** Signed upload links last at most this long. */
+export const COURSE_UPLOAD_LINK_TTL_MS = 24 * 60 * 60 * 1000;
+
+/** Where and how to send a local file with plain HTTP (e.g. curl): no API key, the links carry a signed token. */
+const signedUploadFields = {
+  /** `PUT` each part here, `{part}` = 1..`parts`, raw bytes with `Content-Length`; answers `{part, etag}`. */
+  upload_url_template: z.string(),
+  /** Every part but the last has exactly this many bytes. */
+  part_size: z.number().int(),
+  parts: z.number().int(),
+  /** `POST {"parts": [{part, etag}, …]}` once every part is sent. */
+  complete_url: z.string(),
+  /** `DELETE` cancels the upload. */
+  abort_url: z.string(),
+  expires_at: timestampSchema,
+  /** A shell example (bash or zsh, `dd` and `curl`) that sends the file and completes it. */
+  curl: z.string(),
+};
+export const courseFileUploadUrlSchema = z.object({
+  /** Id of the lesson file once completed. */
+  file_id: idSchema,
+  ...signedUploadFields,
+});
+export type CourseFileUploadUrl = z.infer<typeof courseFileUploadUrlSchema>;
+
+/** Attachments sent in one request (raw body): through MCP keep them below about 2.9 MiB (base64 adds a third). */
+export const COURSE_FILE_INLINE_MAX_BYTES = 3 * 1024 * 1024;
+export const courseFileInlineQuerySchema = z.object({
+  filename: fileNameSchema,
+  role: fileRoleSchema.optional(),
+  locale: localeSchema.optional(),
+});
+
 // ----------------------------------------------------------------- videos
 
 /** Largest video source: 10 GiB, sent in parts of `MEDIA_PART_BYTES` (10 MiB, at most 1024 parts). */
@@ -573,7 +658,7 @@ export const courseVideoSchema = z.object({
   renditions: z.array(courseVideoRenditionSchema),
   /** `poster.jpg` when the processing made one (admin preview under `/hls/`). */
   poster_file: z.string().nullable(),
-  /** 0..1 while processing. */
+  /** 0..1 while processing; while importing, the share downloaded (null when the size is unknown). */
   progress: z.number().nullable(),
   /** Processing attempts of the current run (at most 3, then `failed`). */
   attempts: z.number().int(),
@@ -633,6 +718,34 @@ export const completeCourseVideoUploadSchema = z.strictObject({
   parts: z.array(courseVideoPartSchema).min(1).max(COURSE_VIDEO_MAX_PARTS),
 });
 export type CompleteCourseVideoUploadInput = z.infer<typeof completeCourseVideoUploadSchema>;
+
+/** Body of the `complete_url` of a signed upload (lesson video or file). */
+export const completeSignedUploadSchema = z.strictObject({
+  parts: z.array(courseVideoPartSchema).min(1).max(COURSE_VIDEO_MAX_PARTS),
+});
+
+export const importCourseVideoSchema = z.strictObject({
+  url: importUrlSchema,
+  /** Language of the video; null or omitted = the course language. */
+  locale: localeSchema.nullable().optional(),
+  filename: importFilenameSchema,
+});
+export type ImportCourseVideoInput = z.infer<typeof importCourseVideoSchema>;
+
+export const courseVideoUploadUrlInputSchema = z.strictObject({
+  filename: fileNameSchema,
+  size: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+  locale: localeSchema.nullable().optional(),
+});
+export type CourseVideoUploadUrlInput = z.infer<typeof courseVideoUploadUrlInputSchema>;
+
+export const courseVideoUploadUrlSchema = z.object({
+  video_id: idSchema,
+  /** The pending video of the same lesson and language that went to the trash. */
+  replaced_id: idSchema.nullable(),
+  ...signedUploadFields,
+});
+export type CourseVideoUploadUrl = z.infer<typeof courseVideoUploadUrlSchema>;
 
 export const courseVideoHlsParamSchema = z.object({
   id: idSchema,

@@ -56,7 +56,8 @@ it('advertises all tool definitions in their registry order', async () => {
   registerTools(server, tools, ctx);
   await withClient(server, async (client) => {
     const listed = (await client.listTools()).tools;
-    expect(listed).toHaveLength(110);
+    // Some MCP clients accept at most 128 tools per request (VS Code Copilot, OpenAI functions).
+    expect(listed).toHaveLength(128);
     expect(listed).toEqual(tools.map((tool) => tool.definition));
   });
 });

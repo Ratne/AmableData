@@ -188,6 +188,8 @@ export const coursesIt: Readonly<Record<CoursesMessageKey, string>> = {
   'courses.video.processedInCost': 'Elaborazione: {time}, costo stimato al massimo {cost}',
   'courses.video.attempt': 'tentativo {attempt} di 3',
   'courses.video.status.uploading': 'Caricamento: {percent}%',
+  'courses.video.status.importing': 'Download dal link…',
+  'courses.video.status.importingPercent': 'Download dal link: {percent}%',
   'courses.video.status.queued': 'In attesa di elaborazione',
   'courses.video.status.processing': 'Elaborazione: {percent}%',
   'courses.video.status.ready': 'Pronto',

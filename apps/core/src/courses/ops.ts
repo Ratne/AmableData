@@ -67,6 +67,7 @@ export const coursesOps = {
   'courses.videos.createUpload': videos.createVideoUpload,
   'courses.videos.uploaded': videos.videoUploaded,
   'courses.videos.abortUpload': videos.abortVideoUpload,
+  'courses.videos.importProgress': videos.videoImportProgress,
   'courses.videos.delete': videos.deleteVideo,
   'courses.videos.retry': videos.retryVideo,
   'courses.videos.retranscode': videos.retranscodeVideo,

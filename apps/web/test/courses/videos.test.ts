@@ -84,6 +84,8 @@ describe('video status', () => {
   it('polls only while the server moves the video', () => {
     expect(isPolledStatus('queued')).toBe(true);
     expect(isPolledStatus('processing')).toBe(true);
+    // Downloaded by the server from a URL: it moves without the browser.
+    expect(isPolledStatus('importing')).toBe(true);
     expect(isPolledStatus('uploading')).toBe(false);
     expect(isPolledStatus('ready')).toBe(false);
     expect(isPolledStatus('failed')).toBe(false);
@@ -106,6 +108,7 @@ describe('video status', () => {
     expect(lessonVideoBadge([])).toBeNull();
     expect(lessonVideoBadge([video('a', 'ready')])).toBe('ready');
     expect(lessonVideoBadge([video('a', 'ready'), video('b', 'uploading')])).toBe('pending');
+    expect(lessonVideoBadge([video('a', 'importing')])).toBe('pending');
     expect(lessonVideoBadge([video('a', 'queued'), video('b', 'failed', 'en')])).toBe('failed');
   });
 

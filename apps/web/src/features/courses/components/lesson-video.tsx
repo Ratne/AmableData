@@ -656,6 +656,20 @@ function PendingVideo({
             <Notice tone="warning">{t('courses.video.error.unavailable')}</Notice>
           ) : null}
         </>
+      ) : status === 'importing' ? (
+        <>
+          <progress
+            className="h-2 w-full accent-primary"
+            max={1}
+            value={progress ?? undefined}
+            aria-label={t('courses.video.status.importing')}
+          />
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {progress === null
+              ? t('courses.video.status.importing')
+              : t('courses.video.status.importingPercent', { percent })}
+          </p>
+        </>
       ) : status === 'uploading' ? (
         <p className="text-xs text-muted-foreground">{t('courses.video.status.interrupted')}</p>
       ) : status === 'failed' ? (

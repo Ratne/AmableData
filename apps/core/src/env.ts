@@ -4,6 +4,7 @@ import type { Engine } from './do/engine';
 import type { EditSession } from './edit-lock/session';
 import type { TenantDb } from './do/tenant-db';
 import type { MailDb } from './email/mail-db';
+import type { CourseImporter } from './courses/importer';
 import type { VideoTranscoder } from './courses/transcode/transcoder';
 
 /** Bindings of the core worker — mirror of wrangler.jsonc. */
@@ -116,6 +117,14 @@ export interface Env {
   VIDEO_TRANSCODER?: DurableObjectNamespace<VideoTranscoder>;
   /** Videos processed at the same time (default 2, below the `max_instances` of the container). */
   VIDEO_TRANSCODE_CONCURRENCY?: string;
+  /**
+   * Lesson videos and files imported from a URL: one Durable Object per import
+   * (`<tenantId>:<kind>:<id>`, apps/core/src/courses/importer.ts). Without it
+   * the import routes answer 503.
+   */
+  COURSE_IMPORTER?: DurableObjectNamespace<CourseImporter>;
+  /** "true" lets imports read loopback URLs (local tests) — honored only with ENVIRONMENT=dev. */
+  COURSE_IMPORTS_ALLOW_LOOPBACK?: string;
 
   // --- Email marketing (apps/core/src/email, apps/core/src/broadcast) --------
   /** Email DO per tenant: templates, messages, suppressions, broadcasts, email outbox. */

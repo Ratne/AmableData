@@ -38,6 +38,7 @@ import { mountSensitiveMappingEstimate } from './forms/sensitive-mapping-estimat
 import { mountOpsApi } from './ops/routes';
 import { ensureInstallationMigrated } from './migrate';
 import { mountPlatformApi } from './platform/mount';
+import { UPLOAD_LINK_PREFIX, uploadLinkRoutes } from './courses/upload-links';
 
 const { auditLog, installationMeta, memberships, tenants, users } = installationSchema;
 
@@ -67,9 +68,18 @@ app.use('/v2/t/:slug/*', preAuthenticated());
 // /api/dev/* only exists with ENVIRONMENT=dev (local seed script).
 // /api/platform/v1/* carries no cookie: every request is Ed25519-signed by the control plane.
 // /api/mcp/* never reads the session cookie: Bearer only, refused without it.
+// /api/course-uploads/* carries no cookie: a signed token in the URL authorizes one upload.
 app.use(
   '*',
-  csrfProtection({ exempt: ['/api/dev/', '/api/platform/v1/', '/api/apps/v1/', '/api/mcp/'] }),
+  csrfProtection({
+    exempt: [
+      '/api/dev/',
+      '/api/platform/v1/',
+      '/api/apps/v1/',
+      '/api/mcp/',
+      `${UPLOAD_LINK_PREFIX}/`,
+    ],
+  }),
 );
 app.use('/invites/accept', optionalAuth());
 app.route('/', publicAuthRoutes);
@@ -112,6 +122,8 @@ mountOpsApi(app);
 mountDevelopersApi(app);
 // Platform link (managed offering): signed control plane calls, support, ideas, assisted access.
 mountPlatformApi(app);
+// Signed upload links of lesson videos and files (curl, no session): /api/course-uploads/<token>/…
+app.route('/course-uploads', uploadLinkRoutes);
 // Remote MCP server under /api/mcp/t/:slug: tools run the v2 routes above with the caller's key.
 mountMcpServer(app, selfFetcher(app));
 

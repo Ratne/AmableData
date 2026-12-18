@@ -41,6 +41,7 @@ import { registerCourseFileRoutes } from './files-api';
 import { registerPortalRoutes } from './portal/api';
 import { registerCourseStatsRoutes } from './stats-api';
 import { registerCourseVideoRoutes } from './videos-api';
+import { registerCourseIngestRoutes } from './ingest-api';
 
 type Ctx = Context<AppEnv>;
 
@@ -740,6 +741,8 @@ export function registerCoursesRoutes(router: OpenAPIHono<AppEnv>): void {
   registerCourseFileRoutes(router);
   // --------------------------------------------------------- lesson videos
   registerCourseVideoRoutes(router);
+  // ------------------------ URL imports, upload links, inline files (agents)
+  registerCourseIngestRoutes(router);
   // -------------------------------------------------------- student portal
   registerPortalRoutes(router);
   // ------------------------------------------------------------ statistics

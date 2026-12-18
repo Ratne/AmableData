@@ -83,6 +83,8 @@ const HLS_MAX_DURATION_S = 6 * 3600;
 export const VIDEO_STOPPED_ERROR = 'Processing stopped: the lesson was deleted.';
 
 const PENDING_STATUSES = "('queued', 'processing')";
+/** Stopped by the trash cascade of their lesson. */
+const STOPPED_STATUSES = "('queued', 'processing', 'importing')";
 
 /**
  * Live videos waiting for or in processing. After a backup restore each one
@@ -157,6 +159,11 @@ function liveVideo(ctx: CrmContext, id: string): VideoRow {
   return row;
 }
 
+/** Bytes still arriving: parts from a client or a download by the server. */
+function isReceiving(row: VideoRow): boolean {
+  return row.status === 'uploading' || row.status === 'importing';
+}
+
 function wrongStatus(row: VideoRow, expected: string): CrmError {
   return new CrmError('conflict', `the video is ${row.status}, not ${expected}`, [
     { path: 'status', message: row.status },
@@ -165,6 +172,16 @@ function wrongStatus(row: VideoRow, expected: string): CrmError {
 
 function trash(ctx: CrmContext, id: string, now: number): void {
   ctx.db.run(`UPDATE course_videos SET deleted_at = ?, updated_at = ? WHERE id = ?`, now, now, id);
+}
+
+/** A URL import that left its slot ends `failed` with the reason (its importer stops at the next part). */
+function stopImport(ctx: CrmContext, row: VideoRow, error: string): void {
+  if (row.status !== 'importing') return;
+  ctx.db.run(
+    `UPDATE course_videos SET status = 'failed', error = ?, progress = NULL WHERE id = ?`,
+    error,
+    row.id,
+  );
 }
 
 /** A pending video that left its slot: the scheduler drops its job and stops its container. */
@@ -187,6 +204,7 @@ function clearPendingSlot(
     slot.locale,
   )[0];
   if (pending === undefined) return null;
+  stopImport(ctx, pending, 'Import stopped: replaced by a newer video.');
   trash(ctx, pending.id, now);
   return { id: pending.id, status: pending.status, job_id: pending.job_id };
 }
@@ -217,7 +235,8 @@ export function lessonVideos(
  * Trash cascade of lessons (see `content.ts`): videos take the lesson's
  * timestamp. Deleting stops a video waiting for or in processing: it comes
  * back `failed` with a restore and is processed again with "retry" (its job
- * is dropped by the scheduler, its container stops at the next call).
+ * is dropped by the scheduler, its container stops at the next call). A URL
+ * import stops too (its importer sees the video gone) and comes back `failed`.
  */
 export function cascadeVideos(
   ctx: CrmContext,
@@ -229,9 +248,9 @@ export function cascadeVideos(
   const stop = to !== null ? 1 : 0;
   ctx.db.run(
     `UPDATE course_videos SET deleted_at = ?, updated_at = ?,
-       status = CASE WHEN ? = 1 AND status IN ${PENDING_STATUSES} THEN 'failed' ELSE status END,
-       error = CASE WHEN ? = 1 AND status IN ${PENDING_STATUSES} THEN ? ELSE error END,
-       progress = CASE WHEN ? = 1 AND status IN ${PENDING_STATUSES} THEN NULL ELSE progress END
+       status = CASE WHEN ? = 1 AND status IN ${STOPPED_STATUSES} THEN 'failed' ELSE status END,
+       error = CASE WHEN ? = 1 AND status IN ${STOPPED_STATUSES} THEN ? ELSE error END,
+       progress = CASE WHEN ? = 1 AND status IN ${STOPPED_STATUSES} THEN NULL ELSE progress END
      WHERE lesson_id IN (SELECT value FROM json_each(?)) AND deleted_at IS ?`,
     to,
     now,
@@ -253,8 +272,9 @@ export function getVideo(ctx: CrmContext, input: { id: string }): CourseVideoRec
 
 /**
  * Records a new upload on a lesson language: `uploading` until its parts are
- * joined. A pending video of the same slot goes to the trash (the ready one
- * stays served until this one is ready).
+ * joined (`importing` while the server downloads it from a URL). A pending
+ * video of the same slot goes to the trash (the ready one stays served until
+ * this one is ready).
  */
 export function createVideoUpload(
   ctx: CrmContext,
@@ -265,6 +285,7 @@ export function createVideoUpload(
     source_key: string;
     source_filename: string;
     source_size: number;
+    importing?: boolean;
   },
 ): { video: CourseVideo; replaced: ReplacedVideo | null } {
   liveRow(ctx, 'lesson', input.lesson_id);
@@ -274,10 +295,11 @@ export function createVideoUpload(
   ctx.db.run(
     `INSERT INTO course_videos (id, lesson_id, locale, status, source_key, source_filename, source_size,
        created_by, created_at, updated_at)
-     VALUES (?, ?, ?, 'uploading', ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     input.id,
     input.lesson_id,
     input.locale,
+    input.importing === true ? 'importing' : 'uploading',
     input.source_key,
     input.source_filename,
     input.source_size,
@@ -298,7 +320,7 @@ export function videoUploaded(
   input: { id: string; source_size: number; source_container: string },
 ): CourseVideo {
   const row = liveVideo(ctx, input.id);
-  if (row.status !== 'uploading') return videoOut(row);
+  if (!isReceiving(row)) return videoOut(row);
   if (!(COURSE_VIDEO_CONTAINERS as readonly string[]).includes(input.source_container)) {
     throw invalid('source_container', `unsupported container ${input.source_container}`);
   }
@@ -316,15 +338,49 @@ export function videoUploaded(
   return videoOut(anyVideo(ctx, row.id));
 }
 
-/** An upload cancelled or refused (size, type): the row goes to the trash, the slot is free. */
+/**
+ * An upload cancelled or refused (size, type): the row goes to the trash, the
+ * slot is free. With `error` (a URL import that failed) it is kept `failed`
+ * with that reason, for whoever reads the video afterwards.
+ */
 export function abortVideoUpload(
   ctx: CrmContext,
-  input: { id: string },
+  input: { id: string; error?: string },
 ): { id: string; deleted: true } {
   const row = liveVideo(ctx, input.id);
-  if (row.status !== 'uploading') throw wrongStatus(row, 'uploading');
-  trash(ctx, row.id, ctx.now());
+  if (!isReceiving(row)) throw wrongStatus(row, 'uploading');
+  const now = ctx.now();
+  if (input.error !== undefined) {
+    ctx.db.run(
+      `UPDATE course_videos SET status = 'failed', error = ?, progress = NULL WHERE id = ?`,
+      input.error.slice(0, 2000),
+      row.id,
+    );
+  }
+  trash(ctx, row.id, now);
   return { id: row.id, deleted: true };
+}
+
+/**
+ * Progress of a URL import (`received` of `total` bytes, total null while
+ * unknown): `source_size` holds the size announced by the server, or what
+ * arrived so far. False when the video is no longer importing (deleted,
+ * replaced): the import stops.
+ */
+export function videoImportProgress(
+  ctx: CrmContext,
+  input: { id: string; received: number; total: number | null },
+): boolean {
+  const row = ctx.db.all<VideoRow>(`SELECT * FROM course_videos WHERE id = ?`, input.id)[0];
+  if (row === undefined || row.deleted_at !== null || row.status !== 'importing') return false;
+  ctx.db.run(
+    `UPDATE course_videos SET progress = ?, source_size = ?, updated_at = ? WHERE id = ?`,
+    input.total === null || input.total <= 0 ? null : Math.min(1, input.received / input.total),
+    input.total ?? input.received,
+    ctx.now(),
+    row.id,
+  );
+  return true;
 }
 
 /** Any live video to the trash; a ready one stops being shown to the students at once. */
@@ -333,6 +389,7 @@ export function deleteVideo(
   input: { id: string },
 ): { id: string; deleted: true; status: CourseVideoStatus; job_id: string | null } {
   const row = liveVideo(ctx, input.id);
+  stopImport(ctx, row, 'Import stopped: the video was deleted.');
   trash(ctx, row.id, ctx.now());
   return { id: row.id, deleted: true, status: row.status, job_id: row.job_id };
 }
@@ -341,6 +398,12 @@ export function deleteVideo(
 export function retryVideo(ctx: CrmContext, input: { id: string }): CourseVideo {
   const row = liveVideo(ctx, input.id);
   if (row.status !== 'failed') throw wrongStatus(row, 'failed');
+  // An import stopped with its lesson: nothing was received, only a new upload or import helps.
+  if (row.source_container === null) {
+    throw new CrmError('conflict', 'the video was never received: upload or import it again', [
+      { path: 'source_container', message: 'missing' },
+    ]);
+  }
   liveRow(ctx, 'lesson', row.lesson_id);
   const now = ctx.now();
   ctx.db.run(

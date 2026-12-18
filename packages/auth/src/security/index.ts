@@ -8,10 +8,17 @@ export {
   isPrivateAddress,
   redactIpAddresses,
   safeFetch,
+  safeFetchStream,
   SsrfBlockedError,
   ResponseTooLargeError,
 } from './ssrf';
-export type { HostResolver, SafeFetchOptions, SafeFetchResult, SafeUrlOptions } from './ssrf';
+export type {
+  HostResolver,
+  SafeFetchOptions,
+  SafeFetchResult,
+  SafeFetchStreamOptions,
+  SafeUrlOptions,
+} from './ssrf';
 export {
   sanitizeHtml,
   sanitizeEmailDocument,

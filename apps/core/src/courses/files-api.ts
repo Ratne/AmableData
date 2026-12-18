@@ -18,6 +18,7 @@ import {
   pageWithTotalOf,
   updateCourseLessonFileSchema,
   type CourseFileRole,
+  type CourseLessonFile,
 } from '@amable/api-types';
 import type { Context } from 'hono';
 import { ulid } from 'ulid';
@@ -27,8 +28,10 @@ import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
 import { CrmError, invalid, notFound } from '../crm/errors';
 import { audit, getAuth, getTenant, HttpError, type AppEnv } from '../middleware';
 import { cleanFilename, fileExtension, fileHeaders, resolveFileType } from '../pages/media';
+import type { AuditDetails } from '../middleware/audit';
 import { isTrackRole } from './files';
 import { rangedObject } from './hls';
+import { requestIo, type MediaIo } from './media-io';
 
 type Ctx = Context<AppEnv>;
 
@@ -44,8 +47,9 @@ const VTT_CONTENT_TYPE = 'text/vtt; charset=utf-8';
  * (`pages/api/media-uploads.ts`): nothing is stored while an upload runs, the
  * key comes from the tenant of the request and the name issued at the start.
  */
-const keyOf = (c: Ctx, upload: string): string =>
-  `tenants/${getTenant(c).tenant.id}/courses/files/${upload}`;
+export const fileKey = (tenantId: string, upload: string): string =>
+  `tenants/${tenantId}/courses/files/${upload}`;
+const keyOf = (c: Ctx, upload: string): string => fileKey(getTenant(c).tenant.id, upload);
 
 /** Expired, already completed or cancelled, or parts that do not match: the upload starts again. */
 const refused = (): HttpError => new HttpError(409, 'upload_not_found');
@@ -67,13 +71,13 @@ export function isWebVtt(bytes: Uint8Array): boolean {
  * through `resolveFileType`, so HTML, SVG and scripts are only downloaded.
  */
 async function storedType(
-  c: Ctx,
+  files: R2Bucket,
   key: string,
   size: number,
   role: CourseFileRole,
 ): Promise<string> {
   if (!isTrackRole(role)) {
-    const start = await c.env.FILES.get(key, {
+    const start = await files.get(key, {
       range: { offset: 0, length: Math.min(64, size) },
     });
     const head = start === null ? new Uint8Array() : new Uint8Array(await start.arrayBuffer());
@@ -82,7 +86,7 @@ async function storedType(
   if (size > COURSE_TRACK_MAX_BYTES) {
     throw new CrmError('payload_too_large', 'chapter and subtitle tracks are at most 2 MB');
   }
-  const object = await c.env.FILES.get(key);
+  const object = await files.get(key);
   if (object === null || !isWebVtt(new Uint8Array(await object.arrayBuffer()))) {
     throw invalid(
       'role',
@@ -90,6 +94,107 @@ async function storedType(
     );
   }
   return VTT_CONTENT_TYPE;
+}
+
+/** What a stored lesson file becomes in the lesson. */
+export interface LessonFileTarget {
+  id: string;
+  lesson_id: string;
+  key: string;
+  filename: string;
+  role: CourseFileRole;
+  locale: string | null;
+}
+
+/**
+ * End of every lesson file upload, once its bytes are on R2 (browser parts,
+ * signed links, URL import, inline body): size limit, type from the bytes
+ * (WebVTT for tracks), then the lesson row; a track replaces the one of its
+ * slot. On any refusal the stored bytes are removed (unless a retry already
+ * recorded the file).
+ */
+export async function finishFileUpload(
+  io: MediaIo,
+  target: LessonFileTarget,
+  size: number,
+  via: { action?: string; details?: AuditDetails } = {},
+): Promise<CourseLessonFile> {
+  const { id, lesson_id: lessonId, key, role, locale } = target;
+  try {
+    if (size > COURSE_FILE_MAX_BYTES) {
+      throw new CrmError('payload_too_large', 'lesson files are at most 500 MB');
+    }
+    const { replaced_id, ...file } = await io.crm('courses.files.create', {
+      id,
+      lesson_id: lessonId,
+      r2_key: key,
+      filename: cleanFilename(target.filename),
+      content_type: await storedType(io.env.FILES, key, size, role),
+      size,
+      role,
+      locale,
+    });
+    await io.audit(via.action ?? 'courses.file_uploaded', file.id, {
+      lesson_id: lessonId,
+      filename: file.filename,
+      size: file.size,
+      role,
+      locale,
+      replaced_id,
+      ...via.details,
+    });
+    return file;
+  } catch (error) {
+    if ((await io.crm('courses.files.byId', { id }).catch(() => undefined)) === null)
+      await io.env.FILES.delete(key).catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * Joins the parts of an upload (`upload` = `<file id>.<ext>`) and finishes it.
+ * A retry after a lost response finds the file already there.
+ */
+export async function completeFileUpload(
+  io: MediaIo,
+  input: {
+    lesson_id: string;
+    upload: string;
+    upload_id: string;
+    parts: ReadonlyArray<{ part: number; etag: string }>;
+    filename: string;
+    role: CourseFileRole;
+    locale: string | null;
+  },
+  via: AuditDetails = {},
+): Promise<CourseLessonFile> {
+  const fileId = input.upload.slice(0, 26);
+  const existing = await io.crm('courses.files.byId', { id: fileId });
+  if (existing !== null) {
+    if (existing.lesson_id !== input.lesson_id) throw refused();
+    const { r2_key: _key, ...file } = existing;
+    return file;
+  }
+  const key = fileKey(io.tenantId, input.upload);
+  const object = await io.env.FILES.resumeMultipartUpload(key, input.upload_id)
+    .complete(input.parts.map(({ part, etag }) => ({ partNumber: part, etag })))
+    .catch((error: unknown) => {
+      console.error('[courses] completion failed', error);
+      throw refused();
+    });
+  return finishFileUpload(
+    io,
+    {
+      id: fileId,
+      lesson_id: input.lesson_id,
+      key,
+      filename: input.filename,
+      role: input.role,
+      locale: input.locale,
+    },
+    object.size,
+    { details: via },
+  );
 }
 
 /** Lesson files REST v2 routes (relative to `/api/v2/t/{slug}`). */
@@ -200,54 +305,16 @@ export function registerCourseFileRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { id: lessonId, upload } = c.req.valid('param');
       const { upload_id, parts, filename, role, locale = null } = c.req.valid('json');
-      const fileId = upload.slice(0, 26);
-      // A retry after a lost response finds the file already there.
-      const existing = await callCrm(c, 'courses.files.byId', { id: fileId });
-      if (existing !== null) {
-        if (existing.lesson_id !== lessonId) throw refused();
-        const { r2_key: _key, ...file } = existing;
-        return c.json(file, 201);
-      }
-      const key = keyOf(c, upload);
-      const object = await c.env.FILES.resumeMultipartUpload(key, upload_id)
-        .complete(parts.map(({ part, etag }) => ({ partNumber: part, etag })))
-        .catch((error: unknown) => {
-          console.error('[courses] completion failed', error);
-          throw refused();
-        });
-      try {
-        if (object.size > COURSE_FILE_MAX_BYTES) {
-          throw new CrmError('payload_too_large', 'lesson files are at most 500 MB');
-        }
-        const { replaced_id, ...file } = await callCrm(c, 'courses.files.create', {
-          id: fileId,
-          lesson_id: lessonId,
-          r2_key: key,
-          filename: cleanFilename(filename),
-          content_type: await storedType(c, key, object.size, role),
-          size: object.size,
-          role,
-          locale,
-        });
-        await audit(c, 'courses.file_uploaded', {
-          target: file.id,
-          details: {
-            lesson_id: lessonId,
-            filename: file.filename,
-            size: file.size,
-            role,
-            locale,
-            replaced_id,
-          },
-        });
-        return c.json(file, 201);
-      } catch (error) {
-        if (
-          (await callCrm(c, 'courses.files.byId', { id: fileId }).catch(() => undefined)) === null
-        )
-          await c.env.FILES.delete(key).catch(() => undefined);
-        throw error;
-      }
+      const file = await completeFileUpload(requestIo(c), {
+        lesson_id: lessonId,
+        upload,
+        upload_id,
+        parts,
+        filename,
+        role,
+        locale,
+      });
+      return c.json(file, 201);
     },
   );
   router.openapi(
@@ -286,7 +353,7 @@ export function registerCourseFileRoutes(router: OpenAPIHono<AppEnv>): void {
       const content_type =
         body.role === undefined || isTrackRole(body.role) === isTrackRole(current.role)
           ? undefined
-          : await storedType(c, current.r2_key, current.size, body.role);
+          : await storedType(c.env.FILES, current.r2_key, current.size, body.role);
       const file = await callCrm(c, 'courses.files.update', {
         id,
         data: {

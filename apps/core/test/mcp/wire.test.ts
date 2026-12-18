@@ -309,7 +309,7 @@ describe('MCP wire contract', () => {
         expect(res.body).toMatchObject({ jsonrpc: '2.0', id: 'request' });
         const page = res.body['result'] as { tools: ListedTool[]; nextCursor?: string };
         tools.push(...page.tools);
-        expect(tools.length).toBeLessThanOrEqual(110);
+        expect(tools.length).toBeLessThanOrEqual(128);
         expect(page.nextCursor === undefined || page.nextCursor !== cursor).toBe(true);
         cursor = page.nextCursor;
       } while (cursor !== undefined);
@@ -317,7 +317,7 @@ describe('MCP wire contract', () => {
     }
 
     const full = await list(fullKey);
-    expect(full).toHaveLength(110);
+    expect(full).toHaveLength(128);
     const structuredTools = [
       'whoami',
       'validate_automation',

@@ -37,6 +37,8 @@
       { "name": "BOOKING_CALENDAR", "class_name": "BookingCalendar" },
       // Lesson video processing: one object per video, each with its container (below).
       { "name": "VIDEO_TRANSCODER", "class_name": "VideoTranscoder" },
+      // Lesson videos and files imported from a URL: one object per import, the download runs in its alarms.
+      { "name": "COURSE_IMPORTER", "class_name": "CourseImporter" },
       // Web analytics DOs live in the edge worker (deploy amable-edge first).
       { "name": "ANALYTICS", "class_name": "AnalyticsDO", "script_name": "amable-edge" },
     ],
@@ -46,6 +48,7 @@
     { "tag": "v2", "new_sqlite_classes": ["MailDb"] },
     { "tag": "v3", "new_sqlite_classes": ["EditSession", "BookingCalendar"] },
     { "tag": "v4", "new_sqlite_classes": ["VideoTranscoder"] },
+    { "tag": "v5", "new_sqlite_classes": ["CourseImporter"] },
   ],
 
   // ffmpeg for the lesson videos (HLS 1080p/720p/480p), started by the VideoTranscoder

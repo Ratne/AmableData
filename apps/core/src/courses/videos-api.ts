@@ -22,6 +22,7 @@ import { RATE_RULES } from '../auth/rate-limit';
 import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
 import { notFound } from '../crm/errors';
 import { audit, getAuth, getTenant, HttpError, type AppEnv } from '../middleware';
+import type { AuditDetails } from '../middleware/audit';
 import { fileExtension, fileHeaders } from '../pages/media';
 import { reportApiError } from '../platform/telemetry/api';
 import {
@@ -33,7 +34,8 @@ import {
 } from './hls';
 import { cancelVideoJob, dispatch } from './transcode/dispatch';
 import { enqueueVideoJob, ensureVideoJob, videoJobOf } from './transcode/jobs';
-import type { CourseVideoRecord } from './videos';
+import { requestIo, type MediaIo } from './media-io';
+import type { CourseVideoRecord, ReplacedVideo } from './videos';
 
 type Ctx = Context<AppEnv>;
 
@@ -53,7 +55,7 @@ const tenantId = (c: Ctx): string => getTenant(c).tenant.id;
 const videoDir = (c: Ctx, videoId: string): string =>
   `tenants/${tenantId(c)}/courses/videos/${videoId}/`;
 
-function detail(c: Ctx, video: CourseVideo | CourseVideoRecord) {
+export function detail(c: Ctx, video: CourseVideo | CourseVideoRecord) {
   const {
     source_key: _key,
     hls_prefix: _prefix,
@@ -75,11 +77,148 @@ function kick(c: Ctx): void {
 }
 
 /** The live video while its upload is open, else 409 (finished, cancelled or replaced). */
-async function uploadingVideo(c: Ctx, id: string): Promise<CourseVideoRecord> {
-  const video = await callCrm(c, 'courses.videos.get', { id });
+export async function uploadingVideo(io: MediaIo, id: string): Promise<CourseVideoRecord> {
+  const video = await io.crm('courses.videos.get', { id });
   if (video.deleted_at !== null) throw notFound('course video', id);
   if (video.status !== 'uploading') throw refused();
   return video;
+}
+
+/**
+ * Records a new video on a lesson language (`importing` for a URL import,
+ * else `uploading` with its R2 multipart upload) and stops the pending video
+ * it sends to the trash.
+ */
+export async function startVideoUpload(
+  c: Ctx,
+  lessonId: string,
+  input: { filename: string; size: number; locale: string | null; importing?: boolean },
+): Promise<{
+  video: CourseVideo;
+  key: string;
+  uploadId: string | null;
+  replaced: ReplacedVideo | null;
+}> {
+  const lesson = await callCrm(c, 'courses.lessons.get', { id: lessonId });
+  if (lesson.deleted_at !== null) throw notFound('course lesson', lessonId);
+  const videoId = ulid();
+  const key = `${videoDir(c, videoId)}source.${fileExtension(input.filename)}`;
+  const started = input.importing === true ? null : await c.env.FILES.createMultipartUpload(key);
+  let created;
+  try {
+    created = await callCrm(c, 'courses.videos.createUpload', {
+      id: videoId,
+      lesson_id: lessonId,
+      locale: input.locale,
+      source_key: key,
+      source_filename: input.filename,
+      source_size: input.size,
+      ...(input.importing === true ? { importing: true } : {}),
+    });
+  } catch (error) {
+    if (started !== null) {
+      await c.env.FILES.resumeMultipartUpload(key, started.uploadId)
+        .abort()
+        .catch(() => undefined);
+    }
+    throw error;
+  }
+  const replaced = created.replaced;
+  if (replaced !== null) {
+    await cancelVideoJob(c.env, replaced.id);
+    // A slot may be free now.
+    kick(c);
+  }
+  return { video: created.video, key, uploadId: started?.uploadId ?? null, replaced };
+}
+
+/**
+ * End of every video upload, once its bytes are joined on R2 (browser parts,
+ * signed links, URL import): the container is detected from the content and
+ * the video waits for its processing; anything else is refused, removed and
+ * the video goes to the trash (an import keeps the reason as its `error`).
+ */
+export async function finishVideoUpload(
+  io: MediaIo,
+  current: CourseVideoRecord,
+  size: number,
+  via: AuditDetails = {},
+): Promise<
+  | { video: CourseVideo; refused: null }
+  | { video: null; refused: { status: 413 | 415; error: string; message: string } }
+> {
+  const id = current.id;
+  const refuse = async (status: 413 | 415, error: string, message: string) => {
+    await io.env.FILES.delete(current.source_key).catch(() => undefined);
+    await io.crm('courses.videos.abortUpload', {
+      id,
+      ...(current.status === 'importing' ? { error: `Import refused: ${message}.` } : {}),
+    });
+    await io.audit('courses.video_refused', id, { reason: error, ...via });
+    return { video: null, refused: { status, error, message } };
+  };
+  if (size > COURSE_VIDEO_MAX_BYTES) {
+    return refuse(413, 'payload_too_large', 'videos are at most 10 GiB');
+  }
+  const start = await io.env.FILES.get(current.source_key, {
+    range: { offset: 0, length: Math.min(SNIFF_BYTES, size) },
+  });
+  const head = start === null ? new Uint8Array() : new Uint8Array(await start.arrayBuffer());
+  const container = detectVideoContainer(head);
+  if (container === null) {
+    return refuse(415, 'unsupported_media_type', 'only MP4, MOV, WebM and Matroska videos');
+  }
+  const video = await io.crm('courses.videos.uploaded', {
+    id,
+    source_size: size,
+    source_container: container,
+  });
+  await enqueueVideoJob(io.env.DB, { tenantId: io.tenantId, videoId: id, now: Date.now() });
+  await io.audit(
+    current.status === 'importing' ? 'courses.video_imported' : 'courses.video_uploaded',
+    id,
+    {
+      lesson_id: video.lesson_id,
+      locale: video.locale,
+      size,
+      container,
+      ...via,
+    },
+  );
+  io.kick();
+  return { video, refused: null };
+}
+
+/**
+ * Joins the parts of an upload and finishes it. Sent again after a lost
+ * response, it returns the video as it is (queuing it again if the first call
+ * failed after the video).
+ */
+export async function completeVideoUpload(
+  io: MediaIo,
+  id: string,
+  uploadId: string,
+  parts: ReadonlyArray<{ part: number; etag: string }>,
+  via: AuditDetails = {},
+): ReturnType<typeof finishVideoUpload> {
+  const current = await io.crm('courses.videos.get', { id });
+  if (current.deleted_at !== null) throw notFound('course video', id);
+  if (current.status !== 'uploading') {
+    // A retry after a lost response: the job may be missing if the first call failed after the video.
+    if (current.status === 'queued') {
+      await ensureVideoJob(io.env.DB, { tenantId: io.tenantId, videoId: id, now: Date.now() });
+      io.kick();
+    }
+    if (current.status === 'importing') throw refused();
+    return { video: current, refused: null };
+  }
+  const object = await io.env.FILES.resumeMultipartUpload(current.source_key, uploadId)
+    .complete(parts.map(({ part, etag }) => ({ partNumber: part, etag })))
+    .catch((error: unknown) => {
+      console.error('[videos] completion failed', error);
+      throw refused();
+    });
+  return finishVideoUpload(io, current, object.size, via);
 }
 
 /** Lesson videos REST v2 routes (relative to `/api/v2/t/{slug}`). */
@@ -109,41 +248,19 @@ export function registerCourseVideoRoutes(router: OpenAPIHono<AppEnv>): void {
       if (size > COURSE_VIDEO_MAX_BYTES) {
         return c.json({ error: 'payload_too_large', message: 'videos are at most 10 GiB' }, 413);
       }
-      const lesson = await callCrm(c, 'courses.lessons.get', { id: lessonId });
-      if (lesson.deleted_at !== null) throw notFound('course lesson', lessonId);
-      const videoId = ulid();
-      const key = `${videoDir(c, videoId)}source.${fileExtension(filename)}`;
-      const started = await c.env.FILES.createMultipartUpload(key);
-      let created;
-      try {
-        created = await callCrm(c, 'courses.videos.createUpload', {
-          id: videoId,
-          lesson_id: lessonId,
-          locale,
-          source_key: key,
-          source_filename: filename,
-          source_size: size,
-        });
-      } catch (error) {
-        await c.env.FILES.resumeMultipartUpload(key, started.uploadId)
-          .abort()
-          .catch(() => undefined);
-        throw error;
-      }
-      const replaced = created.replaced;
-      if (replaced !== null) {
-        await cancelVideoJob(c.env, replaced.id);
-        // A slot may be free now.
-        kick(c);
-      }
+      const { video, uploadId, replaced } = await startVideoUpload(c, lessonId, {
+        filename,
+        size,
+        locale,
+      });
       await audit(c, 'courses.video_upload_started', {
-        target: videoId,
+        target: video.id,
         details: { lesson_id: lessonId, locale, filename, size, replaced_id: replaced?.id ?? null },
       });
       return c.json(
         {
-          video_id: videoId,
-          upload_id: started.uploadId,
+          video_id: video.id,
+          upload_id: uploadId ?? '',
           part_size: MEDIA_PART_BYTES,
           replaced_id: replaced?.id ?? null,
         },
@@ -177,7 +294,7 @@ export function registerCourseVideoRoutes(router: OpenAPIHono<AppEnv>): void {
       const { id, part } = c.req.valid('param');
       const tooLarge = () => c.json({ error: 'payload_too_large', message: 'part too large' }, 413);
       if (Number(c.req.header('content-length') ?? '0') > MEDIA_PART_BYTES) return tooLarge();
-      const video = await uploadingVideo(c, id);
+      const video = await uploadingVideo(requestIo(c), id);
       const bytes = await c.req.arrayBuffer();
       if (bytes.byteLength > MEDIA_PART_BYTES) return tooLarge();
       if (bytes.byteLength === 0) throw new HttpError(400, 'empty_part');
@@ -212,51 +329,12 @@ export function registerCourseVideoRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { id } = c.req.valid('param');
       const { upload_id, parts } = c.req.valid('json');
-      const current = await callCrm(c, 'courses.videos.get', { id });
-      if (current.deleted_at !== null) throw notFound('course video', id);
-      if (current.status !== 'uploading') {
-        // A retry after a lost response: the job may be missing if the first call failed after the video.
-        if (current.status === 'queued') {
-          await ensureVideoJob(c.env.DB, { tenantId: tenantId(c), videoId: id, now: Date.now() });
-          kick(c);
-        }
-        return c.json(detail(c, current), 200);
-      }
-      const object = await c.env.FILES.resumeMultipartUpload(current.source_key, upload_id)
-        .complete(parts.map(({ part, etag }) => ({ partNumber: part, etag })))
-        .catch((error: unknown) => {
-          console.error('[videos] completion failed', error);
-          throw refused();
-        });
-      const refuse = async (status: 413 | 415, error: string, message: string) => {
-        await c.env.FILES.delete(current.source_key).catch(() => undefined);
-        await callCrm(c, 'courses.videos.abortUpload', { id });
-        await audit(c, 'courses.video_refused', { target: id, details: { reason: error } });
+      const done = await completeVideoUpload(requestIo(c), id, upload_id, parts);
+      if (done.refused !== null) {
+        const { status, error, message } = done.refused;
         return c.json({ error, message }, status);
-      };
-      if (object.size > COURSE_VIDEO_MAX_BYTES) {
-        return refuse(413, 'payload_too_large', 'videos are at most 10 GiB');
       }
-      const start = await c.env.FILES.get(current.source_key, {
-        range: { offset: 0, length: Math.min(SNIFF_BYTES, object.size) },
-      });
-      const head = start === null ? new Uint8Array() : new Uint8Array(await start.arrayBuffer());
-      const container = detectVideoContainer(head);
-      if (container === null) {
-        return refuse(415, 'unsupported_media_type', 'only MP4, MOV, WebM and Matroska videos');
-      }
-      const video = await callCrm(c, 'courses.videos.uploaded', {
-        id,
-        source_size: object.size,
-        source_container: container,
-      });
-      await enqueueVideoJob(c.env.DB, { tenantId: tenantId(c), videoId: id, now: Date.now() });
-      await audit(c, 'courses.video_uploaded', {
-        target: id,
-        details: { lesson_id: video.lesson_id, locale: video.locale, size: object.size, container },
-      });
-      kick(c);
-      return c.json(detail(c, video), 200);
+      return c.json(detail(c, done.video), 200);
     },
   );
   router.openapi(
@@ -273,7 +351,7 @@ export function registerCourseVideoRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const { id } = c.req.valid('param');
-      const video = await uploadingVideo(c, id);
+      const video = await uploadingVideo(requestIo(c), id);
       await c.env.FILES.resumeMultipartUpload(video.source_key, c.req.valid('query').upload_id)
         .abort()
         .catch(() => undefined);

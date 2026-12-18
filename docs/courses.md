@@ -18,8 +18,9 @@ technical spec of the milestones is `plan/spec.md`.
 6. [API, permissions and MCP](#api-permissions-and-mcp)
 7. [Student portal and custom domain](#student-portal-and-custom-domain)
 8. [Video upload and processing](#video-upload-and-processing)
-9. [Progress, events and automation triggers](#progress-events-and-automation-triggers)
-10. [Known limits](#known-limits)
+9. [Uploads for agents: URL import, upload links, inline files](#uploads-for-agents-url-import-upload-links-inline-files)
+10. [Progress, events and automation triggers](#progress-events-and-automation-triggers)
+11. [Known limits](#known-limits)
 
 ## Where the code lives
 
@@ -35,6 +36,7 @@ technical spec of the milestones is `plan/spec.md`.
 | Lesson files (rows) and their REST routes (R2)                     | `apps/core/src/courses/files.ts`, `files-api.ts`                                    |
 | Lesson videos (rows), REST routes, HLS helpers                     | `apps/core/src/courses/videos.ts`, `videos-api.ts`, `hls.ts`                        |
 | Video processing: queue, Durable Object + container, gateway       | `apps/core/src/courses/transcode/`                                                  |
+| URL imports (Durable Object `CourseImporter`), upload links        | `…/courses/imports.ts`, `importer.ts`, `upload-links.ts`, `ingest-api.ts`           |
 | REST v2 routes                                                     | `apps/core/src/courses/api.ts` (OpenAPI document "publishing")                      |
 | Trash list (admin, newest first)                                   | `apps/core/src/courses/trash.ts`                                                    |
 | Trash purge                                                        | `apps/core/src/courses/purge.ts`, called by `apps/core/src/archive/scheduler.ts`    |
@@ -226,12 +228,35 @@ Preview as a contact, the students of a course and the progress of a contact als
 (see [Statistics](#statistics)). Every write is in the audit log (`courses.*`), and so is the
 export. All routes are in the "publishing" OpenAPI document under `/api/v2/t/{slug}`.
 
-MCP agents get three curated tools, `list_courses`, `get_course_outline` and
-`get_contact_courses` (the last one also needs `contacts:read`), plus the
-`amable://reference/courses` resource that explains the structure, the access rules, the file
-upload and the progress. Everything else goes through `call_operation`. Publishing, deleting,
-restoring and editing what students see are in the `publish` risk class; drafts, ordering and
-upload parts are plain writes; the statistics are reads.
+MCP agents get 21 curated tools (`apps/core/src/mcp/tools/courses.ts`, listed in
+[docs/mcp.md](mcp.md#named-tools)) for the common work. An owner key lists 128 tools in all, the
+most some MCP clients accept in one request (`budget.test.ts` checks it), so a new named tool
+needs another one to go:
+
+- events: list and create;
+- courses, modules and lessons: create, update (texts, content, access rules), publish, the
+  list of courses, the outline, `preview_course_as_contact`; `create_course_lesson` and
+  `update_course_lesson` also take `content_text`, plain text turned into the Tiptap document
+  (blank lines split paragraphs, single newlines are line breaks, URLs become links:
+  `textToDoc`, the conversion of the plain-text messages);
+- media: `add_lesson_file` (inline, `body_base64`), `import_lesson_file` and
+  `import_lesson_video` (from a URL), `start_lesson_video_upload` (signed links and a curl
+  script), `get_lesson_video`;
+- progress: `list_course_students` and `get_contact_courses` (both also need `contacts:read`,
+  like `preview_course_as_contact`).
+
+Event updates, unpublishing, translations (content as Tiptap JSON), the file list, the status of
+a file import, the upload links for files, the per-lesson report (only `courses:read`), delete,
+restore, reorder, duplicate, file edits and downloads, video retry and retranscode, the CSV
+export and the portal (status, settings, contact account, revoke sessions, reset identity)
+go through `call_operation`: the `amable://reference/courses` resource lists their operation ids
+next to the structure, the access rules, the lesson content nodes, the upload protocols, the
+progress and step-by-step workflows (build a course, add a video from a URL or a local file,
+check the processing, set access with tags and automations, publish, check what a contact sees,
+translate, read the progress). Publishing, deleting, restoring and editing what students see are in the
+`publish` risk class (URL imports also need outbound, so an agent key without it does not even
+list them); drafts, ordering and upload parts are plain writes; the statistics are reads; the
+portal settings are `admin` and resetting a portal identity is `irreversible`.
 
 ## Student portal and custom domain
 
@@ -628,6 +653,86 @@ so every `wrangler deploy` needs Containers on the account (Workers paid plan).
   that still exports `VideoTranscoder`, or ship a migration with `deleted_classes` (it deletes the
   objects and their state).
 
+## Uploads for agents: URL import, upload links, inline files
+
+An MCP call carries at most 4 MiB, so agents cannot send a video inside it. Three other ways in,
+all ending in exactly the completion code of a browser upload (`finishVideoUpload` /
+`finishFileUpload`: magic bytes, WebVTT tracks, slot rules, processing queue):
+
+**Import from a URL** (`courses:write`, risk class `publish` + outbound for agent keys).
+`POST /courseLessons/{id}/video/import` with `{url, locale?, filename?}` answers 202 with the
+video `importing`; `POST /courseLessons/{id}/files/import` with `{url, role?, locale?, filename?}`
+answers 202 with the import, read again with `GET /courseLessonFileImports/{id}` (`importing`,
+`done` with the `file`, `failed` with `error`; kept 7 days). Without `filename` the last part of
+the URL path is used when it looks like a file name (at most 100 characters, with an
+extension), else `video.mp4` / `file.bin`: a path like `/download/<token>` never reaches the
+audit or the status.
+
+- The URL must be public http(s) on ports 80/443: private, loopback, link-local (cloud metadata),
+  CGNAT and internal host names are refused (422 `invalid_url` with the reason). The download
+  goes through the SSRF-safe fetch (`safeFetchStream` of `@amable/auth/security`): redirects are
+  followed by hand, at most 5, each hop checked again.
+- It runs in the alarms of a `CourseImporter` Durable Object (one per import, migration `v5`),
+  never in the request: the bytes stream into R2 multipart parts of 10 MiB (never the whole file
+  in memory), with a checkpoint after each part. A run lasts at most 10 minutes; the rest
+  continues in the next alarm with `Range: bytes=<received>-` and `If-Range` (a file that changed
+  starts over). A server without `Range` support must send the file in one run (14 minutes):
+  an interrupted download starts again from the first byte, at most twice, then fails with a
+  message that says so. Server errors and dropped connections are tried up to 5 times (waits of
+  30 s, 1, 2 and 4 minutes); a 4xx answer, a blocked hop, a file over the limit (announced by
+  `Content-Length` or counted while streaming: 10 GiB videos, 500 MB files, 2 MB chapter and
+  subtitle tracks) or an empty file fail at once. A resumed answer of another total size starts
+  over (a changed file without validator); a server that announces `Accept-Ranges` but sends the
+  whole file again gets the rest of that run without splitting it. Parts that can no longer be
+  joined are aborted and downloaded again, within the same two restarts; a join whose answer
+  was lost is found on R2.
+- While it imports, the video shows `progress` (share downloaded, null without a
+  `Content-Length`) and `source_size`. A failed import leaves the video in the trash with
+  `status: failed` and the reason in `error`; deleting or replacing the video, or deleting its
+  lesson, stops the import and leaves the video `failed` with the reason (a lesson restored
+  brings the video back `failed`; it can only be uploaded or imported again). A run that stopped
+  after the video was received but before its processing job was queued queues it at the next
+  alarm. The admin shows "Download dal link…" with the percentage.
+- Audit: `courses.video_import_started`, `courses.video_imported` (or `courses.video_refused`),
+  `courses.video_import_failed`, `courses.file_import_started`, `courses.file_imported`,
+  `courses.file_import_failed`, with the host of the URL only: the full address (it may carry a
+  signed query string) lives only in the storage of its importer and is never shown.
+- Local tests: with `ENVIRONMENT=dev` and `COURSE_IMPORTS_ALLOW_LOOPBACK=true` the importer also
+  reads `http://localhost`, `127.0.0.1` and `[::1]` on any port (no redirects there). Ignored
+  everywhere else.
+
+**Upload links for local files** (`courses:write`, risk class `publish`).
+`POST /courseLessons/{id}/video/upload-url` with `{filename, size, locale?}` (same slot rules
+as an upload) and `POST /courseLessons/{id}/files/upload-url` with
+`{filename, size, role?, locale?}` answer `{video_id | file_id, upload_url_template, part_size,
+parts, complete_url, abort_url, expires_at, curl}`. The links live under
+`/api/course-uploads/<token>/…`, outside the session, API key and CSRF guards:
+
+1. `PUT …/parts/{n}` with the raw bytes and `Content-Length` (411 without it); every part but the
+   last has exactly `part_size` bytes, the last one the rest (400 / 413 otherwise); answers
+   `{part, etag}`;
+2. `POST …/complete` with `{"parts": [{part, etag}, …]}` completes like the browser; every part
+   from 1 to `parts` exactly once, else 422 `incomplete_upload` and the upload stays open (R2
+   would join a subset into a truncated file);
+3. `DELETE …` cancels.
+
+The token is stateless: tenant, video or file, R2 upload id, size, expiry (24 hours) and the
+user who asked, signed with HMAC-SHA256 under a key derived from `AUTH_ENCRYPTION_KEY`. It opens
+only that one upload: another video, another workspace, a changed size or expiry, another key
+are 401 `upload_link_invalid`, an old link 401 `upload_link_expired`, a completed or cancelled
+upload 409. The token is never stored nor audited; parts are rate limited like an API key.
+`curl` is a ready bash/zsh example (`dd` + `curl --data-binary @-`, then the completion with the
+collected answers, only when every part was sent; no inline comments, so it also runs pasted
+into an interactive zsh). A track link above 2 MB is refused (413).
+
+**Small attachments in one call** (`courses:write`, risk class `publish`).
+`POST /courseLessons/{id}/files/inline?filename=&role=&locale=` with the raw bytes (MCP:
+`body_base64`) up to 3 MiB (413 above; through MCP keep it below about 2.9 MiB, base64 adds a
+third). Audit `courses.file_uploaded` with `via: inline`.
+
+- **Rollback.** The `CourseImporter` class comes with migration `v5`: going back below this
+  release needs a build that still exports it, or a migration with `deleted_classes`.
+
 ## Progress, events and automation triggers
 
 ### Progress
@@ -794,6 +899,10 @@ key without outbound permission starts no walk.
 - Deinterlacing trusts the field order written in the video file: progressive content stored as
   interlaced (PsF, some camcorders) is deinterlaced too and loses a little vertical detail, and an
   interlaced video with a rotation (filmed sideways) is not deinterlaced and keeps its comb lines.
+- A backup restored while a video was importing from a URL brings the video back `importing`
+  without its importer: delete it and import or upload it again. An upload link keeps working
+  until it expires (24 hours) even if the user who asked for it loses the permission meanwhile;
+  cancel the upload (its `abort_url`) or delete the video to stop it.
 - `lesson_published` starts a walk only when the **published** version of an automation listens:
   contacts still on an older version that waits for it are reached only if the published version
   listens too.

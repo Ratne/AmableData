@@ -35,6 +35,7 @@ export { MailDb } from './email/mail-db';
 export { BookingCalendar } from './booking/calendar-do';
 export { EditSession } from './edit-lock/session';
 export { TranscodeGateway, VideoTranscoder } from './courses/transcode/transcoder';
+export { CourseImporter } from './courses/importer';
 
 const handler = {
   // /api/* is handled by Hono. Documents (run_worker_first, everything except

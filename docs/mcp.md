@@ -79,7 +79,7 @@ supports up to 128 nested containers.
 
 The client only sees the tools permitted for its key. The registry includes
 contacts and tasks, CRM search and Analytics, automations, templates and
-broadcasts, pages, forms, booking, signatures and checkout operations.
+broadcasts, pages, forms, booking, courses, signatures and checkout operations.
 The table is generated from the server registry. Run
 `MCP_UPDATE_TOOL_DOCS=1 pnpm vitest run apps/core/test/mcp/docs.test.ts`
 after changing the registry.
@@ -157,8 +157,26 @@ after changing the registry.
 | `duplicate_page` | Copy a page into a new draft |
 | `list_media` | List library files |
 | `upload_media` | Upload an image for the pages |
+| `list_course_events` | List course events |
+| `create_course_event` | Create a course event |
 | `list_courses` | List courses |
+| `create_course` | Create a course (draft) |
+| `update_course` | Update a course or its access rules |
 | `get_course_outline` | Modules and lessons of a course |
+| `publish_course` | Publish a course |
+| `preview_course_as_contact` | What a contact sees of the courses |
+| `create_course_module` | Add a module to a course |
+| `update_course_module` | Update a module or its access rules |
+| `create_course_lesson` | Add a lesson to a module (draft) |
+| `get_course_lesson` | Get a lesson with its content |
+| `update_course_lesson` | Update a lesson, its content or access rules |
+| `publish_course_lesson` | Publish a lesson |
+| `add_lesson_file` | Attach a small file to a lesson |
+| `import_lesson_file` | Attach a file to a lesson from a URL |
+| `import_lesson_video` | Add a lesson video from a URL |
+| `start_lesson_video_upload` | Upload a local video to a lesson (signed links for curl) |
+| `get_lesson_video` | Status of a lesson video |
+| `list_course_students` | Students of a course with their progress |
 | `get_contact_courses` | Course progress of a contact |
 | `list_members` | List workspace members |
 | `preview_email` | Preview an email |
@@ -241,6 +259,8 @@ and `outbound`.
 Booking availability previews, calendar sync status and Google disconnection
 require `outbound`. Retrying failed signature finalization also requires
 `outbound`, in addition to the `irreversible` risk mode.
+Importing a lesson video or file from a URL (the server downloads it) also
+requires `outbound`.
 
 CRM writes made with an agent key without `outbound` still save changes and
 update the workspace timeline and analytics. Events from those writes skip

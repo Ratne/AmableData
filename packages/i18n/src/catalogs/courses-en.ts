@@ -182,6 +182,8 @@ export const coursesEn = {
   'courses.video.processedInCost': 'Processing time {time}, estimated cost up to {cost}',
   'courses.video.attempt': 'attempt {attempt} of 3',
   'courses.video.status.uploading': 'Uploading: {percent}%',
+  'courses.video.status.importing': 'Downloading from the link…',
+  'courses.video.status.importingPercent': 'Downloading from the link: {percent}%',
   'courses.video.status.queued': 'Waiting to be processed',
   'courses.video.status.processing': 'Processing: {percent}%',
   'courses.video.status.ready': 'Ready',
