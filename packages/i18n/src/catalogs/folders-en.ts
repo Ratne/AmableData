@@ -54,6 +54,46 @@ export const foldersEn = {
     'The CSS and scripts of the destination folder are different. Pages already online change right away.',
   'folders.code.deleteWarning':
     'Its CSS and scripts are deleted too and its pages stop using them.',
+  'folders.address.action': 'Domain and path',
+  'folders.address.title': 'Domain and path of “{name}”',
+  'folders.address.domain': 'Domain',
+  'folders.address.none': 'No domain',
+  'folders.address.path': 'Path',
+  'folders.address.notConnected': 'Domain not connected',
+  'folders.address.noDomains': 'No domain available.',
+  'folders.address.connect': 'Connect a domain',
+  'folders.address.below': 'The subfolder “{name}” already has a domain: {host}',
+  'folders.address.nested': 'A folder with a domain cannot be inside another folder with a domain',
+  'folders.address.hostTaken': 'Domain already used by another folder',
+  'folders.address.pathReserved': 'Reserved path: choose another one',
+  'folders.address.pathOutside': 'Outside the connected paths of the domain',
+  'folders.address.saved': 'Folder address saved',
+  'folders.address.pathNotSaved': 'Folder created without a path. {reason}',
+  'folders.address.changeTitle': 'Pages change address',
+  'folders.address.conflictTitle': 'Addresses not available',
+  'folders.address.confirm': 'Confirm',
+  'folders.address.close': 'Close',
+  'folders.address.noPermission': 'Confirming requires permission to publish pages.',
+  'folders.address.recheck': 'The pages have changed: check the addresses again',
+  'folders.address.notApplied': 'Change not applied: check the addresses of the pages',
+  'folders.address.changesOne': '1 page changes address',
+  'folders.address.changes': '{n} pages change address',
+  'folders.address.more': '+{n} more',
+  'folders.address.oldLinks': 'Old links keep working.',
+  'folders.address.conflict.taken': '“{title}”: {address} is already used by “{other}”',
+  'folders.address.conflict.reserved': '“{title}”: {address} is a reserved address',
+  'folders.address.conflict.too_long': '“{title}”: {address} is too long',
+  'folders.address.conflict.outside_paths':
+    '“{title}”: {address} is outside the connected paths of the domain',
+  'folders.address.warning.form_domains': 'Form “{name}”: add {host} to the allowed websites',
+  'folders.address.warning.checkout_domains':
+    'Checkout “{name}”: add {host} to the allowed websites',
+  'folders.address.warning.form_turnstile': 'Form “{name}”: add {host} to the Turnstile widget',
+  'folders.address.warning.canonical': 'Page “{name}”: update the canonical URL to {host}',
+  'folders.address.warning.analytics_domains':
+    'Analytics site “{name}”: add {host} to the hostnames',
+  'folders.address.warning.conversion_rule':
+    'Conversion “{name}”: it counts visits to the old path, update it for {host}',
 } as const;
 
 export type FoldersMessageKey = keyof typeof foldersEn;

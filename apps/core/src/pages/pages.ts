@@ -1,5 +1,5 @@
 import {
-  wwwTwin,
+  bareHost,
   type CreatePageInput,
   type CreateTemplateInput,
   type TemplateSync,
@@ -37,6 +37,22 @@ import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
 import { decodeCursor, encodeCursor, paginate, parseJson, toIso } from '../crm/util';
 import { createFolderStore, type FolderStore } from '../folders/store';
+import {
+  assertRouteFree,
+  keepOldAddress,
+  normalizeHost,
+  normalizePath,
+  ownPath,
+  placePage,
+  restoredAddress,
+  servingHost,
+  sharedHosts,
+  siteKey,
+  siteOfFolder,
+  type ConnectedDomains,
+  type PageAddress,
+  type WithDomains,
+} from './addresses';
 import { effectiveFolderCode } from './folder-code';
 import { maskCredentialText } from '../mcp/result';
 import { applyDraftOperations } from './draft-ops';
@@ -53,12 +69,6 @@ const MAX_DOCUMENT_BYTES = 1_800_000;
 /** Distinct templates read for one page (one `IN (...)`, under the 100 bound parameters). */
 const MAX_TEMPLATE_IDS = 50;
 
-/**
- * Paths the edge serves itself on every host (other edge routes win over the
- * page catch-all), so pages cannot claim them.
- */
-export const RESERVED_PREFIXES = ['/_edge', '/f', '/b', '/p', '/m', '/e', '/s.js', '/s-d.js', '/forms.js', '/booking.js', '/c', '/checkout.js', '/sitemap.xml', '/robots.txt'];
-
 interface PageRow {
   id: string;
   /** Added by tenant migration 37: a `template` is a block pages show by reference, never served alone. */
@@ -71,6 +81,8 @@ interface PageRow {
   status: 'draft' | 'published';
   /** Added by tenant migration 8 (null = unfiled). */
   folder_id: string | null;
+  /** Part of `path` given by the folders (see ./addresses.ts). */
+  folder_path: string;
   draft: string;
   draft_revision: number;
   restrict_preview_assets: number;
@@ -144,27 +156,6 @@ function readSettings(json: string): StoredSettings {
     lang: str(raw.lang),
     optimize_images: raw.optimize_images !== false,
   };
-}
-
-/** `/`-prefixed, lowercase, no duplicate or trailing slashes, no dot segments. */
-function normalizePath(raw: string, path = 'path'): string {
-  const trimmed = raw.trim().toLowerCase();
-  const segments = trimmed.split('/').filter((s) => s !== '');
-  if (segments.some((s) => s === '.' || s === '..')) throw invalid(path, 'dot segments are not allowed');
-  if (segments.some((s) => !/^[a-z0-9\-._~]+$/.test(s))) {
-    throw invalid(path, 'letters, digits, - . _ ~ and / only');
-  }
-  const normalized = `/${segments.join('/')}`;
-  if (normalized.length > 300) throw invalid(path, 'path too long');
-  const reserved = RESERVED_PREFIXES.find((p) => normalized === p || normalized.startsWith(`${p}/`));
-  if (reserved !== undefined) throw invalid(path, `${reserved} is reserved`);
-  return normalized;
-}
-
-function normalizeHost(raw: string | null | undefined): string | null {
-  if (raw === undefined || raw === null) return null;
-  const host = raw.trim().toLowerCase().replace(/\.$/, '');
-  return host === '' ? null : host;
 }
 
 /**
@@ -337,6 +328,7 @@ export function pageFolders(ctx: CrmContext): FolderStore {
       itemsTable: 'page_pages',
       liveItems: 'deleted_at IS NULL',
       hasCode: `css || head_html || footer_html != ''`,
+      hasSite: true,
     },
     ctx,
   );
@@ -349,23 +341,6 @@ function getPageRow(ctx: CrmContext, id: string, options: { deleted?: boolean } 
   )[0];
   if (row === undefined) throw notFound('page', id);
   return row;
-}
-
-/** Hosts sharing the pages of `host`: itself and its `www.` twin ('' = pages without a host). */
-const sharedHosts = (host: string | null): [string, string] => (host === null ? ['', ''] : [host, wwwTwin(host)]);
-
-function assertRouteFree(ctx: CrmContext, host: string | null, path: string, exceptId: string | null): void {
-  const clash = ctx.db.all<{ id: string }>(
-    `SELECT id FROM page_pages WHERE COALESCE(host, '') IN (?, ?) AND path = ? AND deleted_at IS NULL AND id != ?`,
-    ...sharedHosts(host),
-    path,
-    exceptId ?? '',
-  )[0];
-  if (clash !== undefined) {
-    throw new CrmError('conflict', `another page already uses ${host ?? ''}${path}`, [
-      { path: 'path', message: 'already used by another page on this host' },
-    ]);
-  }
 }
 
 /** Drafts are stored as `JSON.stringify` of a parsed document, whose first key is `editorKind`. */
@@ -425,6 +400,16 @@ function serializeVersion(row: Pick<VersionRow, 'id' | 'version' | 'note' | 'pub
 
 // --------------------------------------------------------------- CRUD
 
+/** Part of an address as pages store it, from one pasted whole: `https://www.…/Offer/?utm=…`. */
+const searchedAddress = (q: string): string =>
+  q
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/^www\./, '')
+    .replace(/[?#].*$/, '')
+    .replace(/(.)\/+$/, '$1') || q;
+
 export function listPages(ctx: CrmContext, input: ListPagesQuery): { data: PageRecord[]; next_cursor: string | null } {
   const where: string[] = [input.status === 'deleted' ? 'deleted_at IS NOT NULL' : 'deleted_at IS NULL'];
   const params: SqlValue[] = [];
@@ -437,9 +422,9 @@ export function listPages(ctx: CrmContext, input: ListPagesQuery): { data: PageR
     params.push(input.status);
   }
   if (input.q !== undefined && input.q !== '') {
-    where.push(`(title LIKE ? ESCAPE '\\' OR path LIKE ? ESCAPE '\\')`);
-    const like = `%${input.q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
-    params.push(like, like);
+    // `instr`, not LIKE: a pasted address is longer than the 50 bytes SQLite accepts there.
+    where.push(`(instr(lower(title), lower(?)) > 0 OR instr(COALESCE(host, '') || path, ?) > 0)`);
+    params.push(input.q, searchedAddress(input.q));
   }
   const folder = pageFolders(ctx).filter(input);
   if (folder !== null) {
@@ -530,10 +515,10 @@ export function getPageView(ctx: CrmContext, input: { id: string } & GetPageQuer
 
 export function createPage(
   ctx: CrmContext,
-  input: CreatePageInput & DraftAuthoring & { workspaceMediaBase?: string },
+  input: CreatePageInput & DraftAuthoring & WithDomains & { workspaceMediaBase?: string },
 ): PageDetailRecord & SaveDiagnostics {
-  const path = normalizePath(input.path);
-  const host = normalizeHost(input.host);
+  const folderId = pageFolders(ctx).assertTarget(input.folder_id);
+  const { host, path, folderPath } = placePage(ctx, folderId, input);
   assertRouteFree(ctx, host, path, null);
   const { document, report } =
     input.document !== undefined && input.workspaceMediaBase !== undefined
@@ -543,16 +528,16 @@ export function createPage(
             input.document === undefined ? emptyBuilderDocument() : parseDocument(input.document),
           report: {},
         };
-  const folderId = pageFolders(ctx).assertTarget(input.folder_id);
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, title, path, host, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets, seo, settings)
-     VALUES (?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, title, path, host, folder_path, status, draft, draft_revision, created_by, created_at, updated_at, folder_id, restrict_preview_assets, seo, settings)
+     VALUES (?, ?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.title.trim(),
     path,
     host,
+    folderPath,
     JSON.stringify(document),
     ctx.actor.id,
     now,
@@ -688,7 +673,10 @@ function mergeJson(current: string, patch: Record<string, unknown>): string {
   return JSON.stringify(merged);
 }
 
-export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePageInput } & DraftAuthoring): PageDetailRecord {
+export function updatePage(
+  ctx: CrmContext,
+  input: { id: string; data: UpdatePageInput } & DraftAuthoring & WithDomains,
+): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
   const sets: string[] = [];
   const values: SqlValue[] = [];
@@ -717,12 +705,14 @@ export function updatePage(ctx: CrmContext, input: { id: string; data: UpdatePag
   if (row.kind === 'template' && (data.path !== undefined || data.host !== undefined)) {
     throw invalid(data.path === undefined ? 'host' : 'path', 'A template has no address: pages show it.');
   }
-  const path = data.path === undefined ? row.path : normalizePath(data.path);
-  const host = data.host === undefined ? row.host : normalizeHost(data.host);
-  if (path !== row.path || host !== row.host) {
-    assertRouteFree(ctx, host, path, row.id);
-    sets.push('path = ?', 'host = ?');
-    values.push(path, host);
+  if (data.path !== undefined || data.host !== undefined) {
+    const { host, path, folderPath } = placePage(ctx, row.folder_id, { ...data, domains: input.domains }, row);
+    if (path !== row.path || host !== row.host) {
+      assertRouteFree(ctx, host, path, row.id);
+      sets.push('path = ?', 'host = ?', 'folder_path = ?');
+      values.push(path, host, folderPath);
+      keepOldAddress(ctx, row, { host, path });
+    }
   }
   if (input.restrictPreviewAssets === true) sets.push('restrict_preview_assets = 1');
   if (sets.length > 0) {
@@ -756,19 +746,25 @@ export function deletePage(ctx: CrmContext, input: { id: string }): { id: string
 }
 
 /** Restores a soft-deleted page as a draft (it must be published again to go live). */
-export function restorePage(ctx: CrmContext, input: { id: string }): PageDetailRecord {
+export function restorePage(ctx: CrmContext, input: { id: string } & WithDomains): PageDetailRecord {
   const row = getPageRow(ctx, input.id, { deleted: true });
-  assertRouteFree(ctx, row.host, row.path, row.id);
+  // The folder may have got a domain, or another path, meanwhile.
+  const to = row.kind === 'page' ? restoredAddress(ctx, row, input.domains) : { ...row, folderPath: row.folder_path };
   ctx.db.run(
-    `UPDATE page_pages SET deleted_at = NULL, status = 'draft', updated_at = ? WHERE id = ?`,
+    `UPDATE page_pages SET deleted_at = NULL, status = 'draft', updated_at = ?, host = ?, path = ?, folder_path = ? WHERE id = ?`,
     ctx.now(),
+    to.host,
+    to.path,
+    to.folderPath,
     row.id,
   );
+  keepOldAddress(ctx, { ...row, status: 'draft' }, to);
   return getPage(ctx, { id: row.id });
 }
 
-function freePath(ctx: CrmContext, host: string | null, base: string): string {
-  const stem = base === '/' ? '/copy' : `${base}-copy`;
+/** `base` is the page's own path, `prefix` the one of its folder. */
+function freePath(ctx: CrmContext, host: string | null, base: string, prefix = ''): string {
+  const stem = prefix + (base === '/' ? '/copy' : `${base}-copy`);
   for (let n = 1; n < 1000; n++) {
     const candidate = n === 1 ? stem : `${stem}-${n}`;
     const used = ctx.db.all<{ id: string }>(
@@ -781,30 +777,38 @@ function freePath(ctx: CrmContext, host: string | null, base: string): string {
   throw new CrmError('conflict', 'no free path for the copy');
 }
 
+/** Address of a copy: next to the page, under the same folder path. */
+function copyAddress(ctx: CrmContext, row: PageRow, wanted: string | undefined, domains: WithDomains['domains']) {
+  if (wanted !== undefined) return placePage(ctx, row.folder_id, { path: wanted, domains }, row);
+  const site = siteOfFolder(ctx, row.folder_id);
+  if (site === null) return { host: row.host, path: freePath(ctx, row.host, row.path), folderPath: '' };
+  const own = ownPath(row, site.prefix);
+  return { host: site.host, path: freePath(ctx, site.host, own, site.prefix), folderPath: site.prefix };
+}
+
 /** Copies the draft, SEO and settings into a new draft page; versions are not copied. */
 export function duplicatePage(
   ctx: CrmContext,
-  input: { id: string; title?: string | undefined; path?: string | undefined } & DraftAuthoring,
+  input: { id: string; title?: string | undefined; path?: string | undefined } & DraftAuthoring & WithDomains,
 ): PageDetailRecord {
   const row = getPageRow(ctx, input.id);
   const id = ctx.newId();
   const template = row.kind === 'template';
   if (template && input.path !== undefined) throw invalid('path', 'A template has no address: pages show it.');
-  const path = template
-    ? templatePath(id)
-    : input.path === undefined
-      ? freePath(ctx, row.host, row.path)
-      : normalizePath(input.path);
-  if (!template) assertRouteFree(ctx, row.host, path, null);
+  const { host, path, folderPath } = template
+    ? { host: null, path: templatePath(id), folderPath: '' }
+    : copyAddress(ctx, row, input.path, input.domains);
+  if (!template) assertRouteFree(ctx, host, path, null);
   const now = ctx.now();
   ctx.db.run(
-    `INSERT INTO page_pages (id, kind, title, path, host, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
-     VALUES (?, ?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO page_pages (id, kind, title, path, host, folder_path, status, draft, draft_revision, seo, settings, created_by, created_at, updated_at, folder_id, restrict_preview_assets)
+     VALUES (?, ?, ?, ?, ?, ?, 'draft', ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     row.kind,
     (input.title ?? `${row.title} (copy)`).slice(0, 200),
     path,
-    row.host,
+    host,
+    folderPath,
     row.draft,
     row.seo,
     row.settings,
@@ -1082,14 +1086,30 @@ export interface ResolvedPage {
   folder_code: FolderCode[];
   /** Templates the page uses: the copies are tagged with them, so "Update pages" finds them. */
   templates: string[];
+  /** The path asked, when the page lives at another address. */
+  moved_from: string | null;
 }
+
+type PublishedRow = PageRow & {
+  v_id: string;
+  v_version: number;
+  v_document: string;
+  v_title: string;
+  v_seo: string;
+  v_settings: string;
+  v_published_at: number;
+};
 
 /**
  * Published version of the page at `<host><path>` (`host` null = the
- * `/p/<slug>/…` URLs, which also serve pages with a host as a fallback).
- * With and without `www.` is the same site; the page of the exact host wins.
+ * `/p/<slug>/…` URLs). With and without `www.` is the same site; the page of the
+ * exact host wins. A page is also found at an address it had before and, under
+ * `/p/<slug>`, when it is on a domain: `moved_from` then tells what was asked.
  */
-export function resolvePage(ctx: CrmContext, input: { host: string | null; path: string }): ResolvedPage | null {
+export function resolvePage(
+  ctx: CrmContext,
+  input: { host: string | null; path: string } & WithDomains,
+): ResolvedPage | null {
   let path: string;
   try {
     path = normalizePath(input.path);
@@ -1097,17 +1117,19 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
     return null;
   }
   const host = normalizeHost(input.host);
-  const rows = ctx.db.all<PageRow & { v_id: string; v_version: number; v_document: string; v_title: string; v_seo: string; v_settings: string; v_published_at: number }>(
-    `SELECT p.*, v.id AS v_id, v.version AS v_version, v.document AS v_document, v.title AS v_title,
-            v.seo AS v_seo, v.settings AS v_settings, v.published_at AS v_published_at
-     FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
-     WHERE p.path = ? AND p.status = 'published' AND p.deleted_at IS NULL AND p.kind = 'page'
-       AND (${host === null ? '1 = 1' : 'p.host IN (?, ?)'})
-     ORDER BY ${host === null ? 'CASE WHEN p.host IS NULL THEN 0 ELSE 1 END' : 'CASE WHEN p.host = ? THEN 0 ELSE 1 END'}
-     LIMIT 1`,
-    ...(host === null ? [path] : [path, ...sharedHosts(host), host]),
-  );
-  const row = rows[0];
+  const published = (where: string, ...params: SqlValue[]) =>
+    ctx.db.all<PublishedRow>(
+      `SELECT p.*, v.id AS v_id, v.version AS v_version, v.document AS v_document, v.title AS v_title,
+              v.seo AS v_seo, v.settings AS v_settings, v.published_at AS v_published_at
+       FROM page_pages p JOIN page_versions v ON v.id = p.published_version_id
+       WHERE p.status = 'published' AND p.deleted_at IS NULL AND p.kind = 'page' AND ${where}`,
+      ...params,
+    );
+  const here =
+    host === null
+      ? published('p.host IS NULL AND p.path = ? LIMIT 1', path)
+      : published('p.path = ? AND p.host IN (?, ?) ORDER BY p.host = ? DESC LIMIT 1', path, ...sharedHosts(host), host);
+  const row = here[0] ?? published('p.id = ?', movedHere(ctx, host, path, input.domains ?? {}))[0];
   if (row === undefined) return null;
   const document = storedDocument(row.v_document);
   return {
@@ -1118,7 +1140,37 @@ export function resolvePage(ctx: CrmContext, input: { host: string | null; path:
     seo: readSeo(row.v_seo),
     settings: readSettings(row.v_settings),
     folder_code: effectiveFolderCode(ctx, row.folder_id),
+    moved_from: here[0] === undefined ? path : null,
   };
+}
+
+/** Id of the page meant by an address that no page has now; null when none is. */
+function movedHere(
+  ctx: CrmContext,
+  host: string | null,
+  path: string,
+  domains: ConnectedDomains,
+): string | null {
+  const online = `p.status = 'published' AND p.deleted_at IS NULL AND p.kind = 'page'`;
+  const before = ctx.db.all<PageAddress & { id: string; online: number }>(
+    `SELECT p.id, p.host, p.path, (${online}) AS online FROM page_redirects r JOIN page_pages p ON p.id = r.page_id WHERE r.host = ? AND r.path = ?`,
+    host === null ? '' : bareHost(host),
+    path,
+  )[0];
+  const follow = before?.online === 1 ? before.id : null;
+  if (host !== null) return follow;
+  const onDomains = ctx.db.all<PageAddress & { id: string }>(
+    `SELECT p.id, p.host, p.path FROM page_pages p WHERE p.path = ? AND ${online} ORDER BY p.host`,
+    path,
+  );
+  const still = (pages: typeof onDomains) => pages.find(({ id }) => id === before?.id);
+  // While its domain is not connected, this is the only address of a page: it comes before old links.
+  const onlyHere = onDomains.filter((page) => servingHost(domains, page) === null);
+  if (onlyHere.length > 0) return (still(onlyHere) ?? onlyHere[0]!).id;
+  // The page that left may have been replaced on its own domain: the link shows what the domain shows.
+  const instead =
+    before && onDomains.find((page) => siteKey(page.host) === siteKey(before.host));
+  return (still(onDomains) ?? instead)?.id ?? follow ?? onDomains[0]?.id ?? null;
 }
 
 /** Published, indexable pages of a host (null = pages without a host) for sitemap.xml. */

@@ -1,5 +1,10 @@
 import { hostMatches, type GatewayTenantRef } from '@amable/api-types';
-import { builderPageCsp, renderBuilderPage, type PagesGatewayOps } from '@amable/builder';
+import {
+  builderPageCsp,
+  renderBuilderPage,
+  type PagesGatewayOps,
+  type PublishedPage,
+} from '@amable/builder';
 import '@amable/builder/phosphor-all';
 import { BOOKING_WIDGET_BUNDLE_HASH } from '@amable/booking/bundle';
 import { CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
@@ -100,6 +105,49 @@ export interface PageAddress {
   readonly url: string;
 }
 
+/** What can make a page answer old (see core/public/public-cache.ts). */
+function cacheTags(tenantId: string, published: PublishedPage, address: PageAddress): string {
+  const { page, moved } = published;
+  const hosts = new Set([address.host, ...(moved === undefined ? [] : [page.host])]);
+  return [
+    `page:${page.id}`,
+    `pages:${tenantId}`,
+    // "Update pages" of a template renews exactly the copies that show it.
+    ...(published.templates ?? []).map((id) => `tpl:${id}`),
+    // A domain connected or removed decides where `/p/<slug>` leads.
+    ...[...hosts].flatMap((host) => (host === null ? [] : [`host:${host}`])),
+    // Another page can go live at the address this one left.
+    ...(moved === undefined ? [] : [`addr:${tenantId}:${moved.from}`]),
+  ].join(',');
+}
+
+/** `<status> <url>`: the answer only says where the page is now (see `movedAnswer`). */
+export const PAGE_MOVED = 'x-page-moved';
+
+/**
+ * The page lives elsewhere. Copies hold complete answers only (see
+ * ../public/copies.ts), so this is a 200 that `servePage` turns into a redirect;
+ * the body does the same job for a release that does not know the header.
+ */
+function movedAnswer(to: string, address: PageAddress, tags: string): Response {
+  // The workspace address comes back into use if the domain is removed: not permanent.
+  const status = address.host === null ? 302 : 301;
+  const href = escapeHtml(to);
+  return new Response(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"/><title>Page moved</title><meta http-equiv="refresh" content="0;url=${href}"/><link rel="canonical" href="${href}"/></head><body><a href="${href}">${href}</a></body></html>`,
+    {
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': PAGE_CACHE,
+        // `moved`: how the copies tell a redirect from a page (see `remakeCopies`).
+        'cache-tag': `${tags},moved`,
+        'content-security-policy': "default-src 'none'",
+        [PAGE_MOVED]: `${String(status)} ${to}`,
+      },
+    },
+  );
+}
+
 /** The published page at an address, rendered. */
 export async function pageResponse(env: Env, address: PageAddress): Promise<Response> {
   let resolved: GatewayResult<PagesGatewayOps['pages.resolve']['output']>;
@@ -115,6 +163,8 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
     return unavailable(error);
   }
   const { tenant, value: published } = resolved;
+  const tags = cacheTags(tenant.id, published, address);
+  if (published.moved?.to) return movedAnswer(published.moved.to, address, tags);
   // Reached through the `www.` twin of its host: the address of the page stays the one it was given.
   const twinOf =
     address.host !== null && published.page.host !== address.host ? published.page.host : null;
@@ -162,13 +212,7 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
     headers: {
       'content-type': 'text/html; charset=utf-8',
       'cache-control': site.degraded ? 'no-store' : PAGE_CACHE,
-      'cache-tag': [
-        `page:${published.page.id}`,
-        `pages:${tenant.id}`,
-        // "Update pages" of a template renews exactly the copies that show it.
-        ...(published.templates ?? []).map((id) => `tpl:${id}`),
-        ...(address.host === null ? [] : [`host:${address.host}`]),
-      ].join(','),
+      'cache-tag': tags,
       'content-security-policy': builderPageCsp(rendered, hashes),
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',

@@ -38,6 +38,7 @@ export * from './booking/index';
 
 /** Landing pages REST v2: pages, versions, publish, saved sections, media. */
 export * from './pages/index';
+export * from './pages/addresses';
 
 /** Exclusive edit lock of pages, automations, broadcasts, email templates and forms. */
 export * from './edit-lock/index';

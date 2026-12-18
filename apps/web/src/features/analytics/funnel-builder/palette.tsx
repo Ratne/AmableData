@@ -33,6 +33,7 @@ function Tile({
   return (
     <button
       type="button"
+      title={'resource' in item ? item.resource.address : undefined}
       draggable={!disabled}
       disabled={disabled}
       onDragStart={(event: DragEvent<HTMLButtonElement>) => {
@@ -64,7 +65,9 @@ export function FunnelPalette({
   const [type, setType] = useState<PageType>('lander');
   const [query, setQuery] = useState('');
   const needle = query.trim().toLowerCase();
-  const shown = needle ? pages.filter((p) => p.name.toLowerCase().includes(needle)) : pages;
+  const shown = needle
+    ? pages.filter((p) => `${p.name} ${p.address}`.toLowerCase().includes(needle))
+    : pages;
   const heading =
     'px-2 pt-1 pb-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase';
   return (

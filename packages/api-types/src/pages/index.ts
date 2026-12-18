@@ -138,7 +138,7 @@ export const landingPageSchema = z.object({
     lang: z.string().nullable(),
     optimize_images: z.boolean(),
   }),
-  /** Public URL of the page: `https://<host><path>` when a host is set, else `<EDGE_ORIGIN>/p/<slug><path>`. */
+  /** Public URL of the page: `https://<host><path>` while its host is a connected domain, else `<EDGE_ORIGIN>/p/<slug><path>`. */
   public_url: z.string(),
 });
 export type LandingPage = z.infer<typeof landingPageSchema>;

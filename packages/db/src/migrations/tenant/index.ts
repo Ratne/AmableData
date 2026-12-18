@@ -45,6 +45,7 @@ import { t0043CourseVideos } from './0043_course_videos';
 import { t0044Portal } from './0044_portal';
 import { t0045CourseProgress } from './0045_course_progress';
 import { t0046CourseStats } from './0046_course_stats';
+import { t0047FolderAddresses } from './0047_folder_addresses';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -97,4 +98,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0044Portal,
   t0045CourseProgress,
   t0046CourseStats,
+  t0047FolderAddresses,
 ];

@@ -1,6 +1,6 @@
 import { EmailProviderError, type DnsRecord, type EmailMarketingProvider } from '@amable/core';
 import type { DomainKind, DomainStatus, TenantDomain } from '@amable/api-types';
-import { ZoneAutomationError, type ZoneAutomation } from './zone';
+import { CF_DNS_RECORD_EXISTS, ZoneAutomationError, type ZoneAutomation } from './zone';
 import { toIso } from '../crm/util';
 
 export type { DomainKind, TenantDomain };
@@ -46,6 +46,7 @@ export class DomainError extends Error {
     readonly status: 404 | 409 | 422 | 502 | 503,
     readonly code: string,
     message: string,
+    readonly details?: ReadonlyArray<{ path: string; message: string }>,
   ) {
     super(message);
   }
@@ -270,11 +271,20 @@ export class DomainService {
         .run();
     } catch (error) {
       if (error instanceof DomainError) throw error;
+      const recordExists = error instanceof ZoneAutomationError && error.codes.includes(CF_DNS_RECORD_EXISTS);
       const message = error instanceof ZoneAutomationError ? error.message : 'Cloudflare API unreachable';
       await this.deps.db
         .prepare(`UPDATE domains SET last_error = ? WHERE id = ? AND tenant_id = ?`)
-        .bind(message.slice(0, 300), id, tenantId)
+        .bind(recordExists ? 'dns_record_exists' : message.slice(0, 300), id, tenantId)
         .run();
+      if (recordExists) {
+        throw new DomainError(
+          409,
+          'dns_record_exists',
+          `Cloudflare DNS already has an A, AAAA or CNAME record named ${row.hostname}: delete it, then create the records again`,
+          [{ path: 'hostname', message: row.hostname }],
+        );
+      }
       throw new DomainError(502, 'dns_automation_failed', message);
     }
     return this.toDomain(await this.row(tenantId, id));

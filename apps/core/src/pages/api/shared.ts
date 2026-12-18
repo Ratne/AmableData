@@ -22,6 +22,7 @@ import type { MediaRow } from '../library';
 import type { PageDetailRecord, PageRecord } from '../pages';
 import { edgeOrigin } from '../../env';
 import { pagePublicUrl } from '../../public/public-cache';
+import { connectedDomains, servedUrl, servingDomains } from '../served-url';
 
 export type Ctx = Context<AppEnv>;
 
@@ -37,15 +38,25 @@ export const pageIdParam = z.object({ id: idSchema });
 
 export const versionParam = z.object({ id: idSchema, versionId: idSchema });
 
-export function withUrl<T extends PageRecord>(c: Ctx, page: T): T & { public_url: string } {
-  return {
+export async function withUrls<T extends PageRecord>(
+  c: Ctx,
+  pages: readonly T[],
+): Promise<(T & { public_url: string })[]> {
+  const { id, slug } = getTenant(c).tenant;
+  const domains = pages.some(({ host }) => host !== null) ? await servingDomains(c.env, id) : {};
+  return pages.map((page) => ({
     ...page,
-    public_url: pagePublicUrl(edgeOrigin(c.env), getTenant(c).tenant.slug, page),
+    public_url: servedUrl(c.env, slug, domains, page),
     ...('restrict_preview_assets' in page && page.restrict_preview_assets === true
       ? { preview_media_base: workspaceMediaBase(c) }
       : {}),
-  };
+  }));
 }
+
+export const withUrl = async <T extends PageRecord>(c: Ctx, page: T) => (await withUrls(c, [page]))[0]!;
+
+/** See `ConnectedDomains`. */
+export const pageDomains = (c: Ctx) => connectedDomains(c.env, getTenant(c).tenant.id);
 
 export function restrictPreviewAssets(c: Ctx): boolean {
   const policy = agentPolicy(getAuth(c));

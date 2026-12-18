@@ -56,4 +56,47 @@ export const foldersEs: Readonly<Record<FoldersMessageKey, string>> = {
     'El CSS y los scripts de la carpeta de destino son diferentes. Las páginas ya publicadas cambian de inmediato.',
   'folders.code.deleteWarning':
     'También se eliminan su CSS y sus scripts, y sus páginas dejan de usarlos.',
+  'folders.address.action': 'Dominio y ruta',
+  'folders.address.title': 'Dominio y ruta de “{name}”',
+  'folders.address.domain': 'Dominio',
+  'folders.address.none': 'Sin dominio',
+  'folders.address.path': 'Ruta',
+  'folders.address.notConnected': 'Dominio no conectado',
+  'folders.address.noDomains': 'No hay dominios disponibles.',
+  'folders.address.connect': 'Conectar un dominio',
+  'folders.address.below': 'La subcarpeta “{name}” ya tiene un dominio: {host}',
+  'folders.address.nested':
+    'Una carpeta con dominio no puede estar dentro de otra carpeta con dominio',
+  'folders.address.hostTaken': 'Otra carpeta ya usa este dominio',
+  'folders.address.pathReserved': 'Ruta reservada: elige otra',
+  'folders.address.pathOutside': 'Fuera de las rutas conectadas del dominio',
+  'folders.address.saved': 'Dirección de la carpeta guardada',
+  'folders.address.pathNotSaved': 'Carpeta creada sin ruta. {reason}',
+  'folders.address.changeTitle': 'Las páginas cambian de dirección',
+  'folders.address.conflictTitle': 'Direcciones no disponibles',
+  'folders.address.confirm': 'Confirmar',
+  'folders.address.close': 'Cerrar',
+  'folders.address.noPermission': 'Para confirmar necesitas permiso para publicar páginas.',
+  'folders.address.recheck': 'Las páginas han cambiado: revisa las direcciones',
+  'folders.address.notApplied': 'Cambio no aplicado: revisa las direcciones de las páginas',
+  'folders.address.changesOne': '1 página cambia de dirección',
+  'folders.address.changes': '{n} páginas cambian de dirección',
+  'folders.address.more': '+{n} más',
+  'folders.address.oldLinks': 'Los enlaces antiguos siguen funcionando.',
+  'folders.address.conflict.taken': '“{title}”: {address} ya es de “{other}”',
+  'folders.address.conflict.reserved': '“{title}”: {address} es una dirección reservada',
+  'folders.address.conflict.too_long': '“{title}”: {address} es demasiado larga',
+  'folders.address.conflict.outside_paths':
+    '“{title}”: {address} está fuera de las rutas conectadas del dominio',
+  'folders.address.warning.form_domains':
+    'Formulario “{name}”: añade {host} a los sitios web permitidos',
+  'folders.address.warning.checkout_domains':
+    'Checkout “{name}”: añade {host} a los sitios web permitidos',
+  'folders.address.warning.form_turnstile':
+    'Formulario “{name}”: añade {host} al widget de Turnstile',
+  'folders.address.warning.canonical': 'Página “{name}”: actualiza la URL canónica con {host}',
+  'folders.address.warning.analytics_domains':
+    'Sitio de analítica “{name}”: añade {host} a los nombres de host',
+  'folders.address.warning.conversion_rule':
+    'Conversión “{name}”: cuenta las visitas a la ruta antigua, actualízala para {host}',
 };

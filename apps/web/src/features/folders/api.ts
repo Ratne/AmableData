@@ -1,7 +1,10 @@
 import type {
+  AddressChanges,
   CreateFolderInput,
   DeleteFolderResult,
   Folder,
+  FolderAddressInput,
+  FolderAddressResult,
   FolderKind,
   FolderCodeInput,
   FolderTree,
@@ -14,7 +17,7 @@ import { toast } from '@amable/ui';
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { useI18n } from '../../i18n';
-import { request } from '../../lib/tenant-api';
+import { request, TenantApiError } from '../../lib/tenant-api';
 import { errorMessage, useTenantSlug } from '../crm/api/hooks';
 import { ancestorsOf, indexFolders } from './lib/tree';
 
@@ -44,17 +47,43 @@ function folderClient(slug: string, kind: FolderKind) {
     getCode: (id: string) => request<PageFolderCode>(`${one(id)}/code`),
     setCode: (id: string, input: FolderCodeInput) =>
       request<PageFolderCode>(`${one(id)}/code`, { method: 'PATCH', json: input }),
-    remove: (id: string, mode: 'empty' | 'move_to_parent') =>
-      request<DeleteFolderResult>(one(id), { method: 'DELETE', query: { mode } }),
-    moveItems: (ids: readonly string[], folderId: string | null) =>
+    setAddress: (id: string, input: FolderAddressInput) =>
+      request<FolderAddressResult>(`${one(id)}/address`, { method: 'PATCH', json: input }),
+    /** `confirm`: accepts the new addresses of the pages (see `addressChangesOf`). */
+    remove: (id: string, mode: 'empty' | 'move_to_parent', confirm?: string) =>
+      request<DeleteFolderResult>(one(id), {
+        method: 'DELETE',
+        query: { mode, confirm_address_change: confirm },
+      }),
+    moveItems: (ids: readonly string[], folderId: string | null, confirm?: string) =>
       request<MoveFolderItemsResult>(`${base}/moveItems`, {
         method: 'POST',
-        json: { ids, folder_id: folderId },
+        json: { ids, folder_id: folderId, confirm_address_change: confirm },
       }),
   };
 }
 
 export type FolderClient = ReturnType<typeof folderClient>;
+
+/** New addresses of the pages in a 409: to accept (`address_change`) or that cannot be given (`conflict`). */
+export function addressChangesOf(error: unknown): AddressChanges | null {
+  if (!(error instanceof TenantApiError) || error.status !== 409) return null;
+  return (error.body as { addresses?: AddressChanges } | null)?.addresses ?? null;
+}
+
+/** Why a domain or a path was refused, without the field name: it is shown next to the field. */
+export function addressError(t: ReturnType<typeof useI18n>['t'], error: unknown): string {
+  const detail = error instanceof TenantApiError ? error.details[0] : undefined;
+  if (detail?.path === 'host')
+    return (error as TenantApiError).status === 409
+      ? t('folders.address.hostTaken')
+      : detail.message;
+  if (detail?.path === 'slug')
+    return detail.message.endsWith('is reserved')
+      ? t('folders.address.pathReserved')
+      : detail.message;
+  return errorMessage(t, error);
+}
 
 export function useFolderTree(kind: FolderKind) {
   const slug = useTenantSlug();
@@ -107,6 +136,8 @@ export function useFolderMutation<TInput, TResult>(
   const api = useMemo(() => folderClient(slug, kind), [slug, kind]);
   return useMutation({
     mutationFn: (input: TInput) => mutationFn(api, input),
+    // Landing page folders one at a time: each answer lists the addresses the previous one left.
+    scope: kind === 'page' ? { id: `pageFolders:${slug}` } : undefined,
     onSuccess: async (result, input) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: folderKeys.tree(slug, kind) }),
@@ -115,6 +146,9 @@ export function useFolderMutation<TInput, TResult>(
       const message = success?.(result, input) ?? null;
       if (message !== null) toast.success(message);
     },
-    onError: (error) => toast.error(errorMessage(t, error)),
+    onError: (error) => {
+      // The addresses of a refused change are shown in a dialog.
+      if (addressChangesOf(error) === null) toast.error(errorMessage(t, error));
+    },
   });
 }

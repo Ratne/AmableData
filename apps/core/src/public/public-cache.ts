@@ -39,7 +39,12 @@ function publicCacheChange(
   { tenantId, slug, edge }: Site,
 ): PublicCacheChange | null {
   const { id } = input as { id: string };
-  const pageTags = () => [`page:${id}`, `sitemap:${tenantId}`];
+  // `addr:`: what other pages left at the address this one goes live at.
+  const pageTags = (path?: string) => [
+    `page:${id}`,
+    `sitemap:${tenantId}`,
+    ...(path === undefined ? [] : [`addr:${tenantId}:${path}`]),
+  ];
   switch (op) {
     case 'pages.publish': {
       // A stale draft is answered without publishing.
@@ -47,7 +52,7 @@ function publicCacheChange(
       const { page } = value as Extract<CrmOpOutput<'pages.publish'>, { page: unknown }>;
       // A template is never served: its pages are renewed by `refreshTemplatePages`.
       if (page.kind === 'template') return null;
-      return { purge: pageTags(), warm: [pagePublicUrl(edge, slug, page)] };
+      return { purge: pageTags(page.path), warm: [pagePublicUrl(edge, slug, page)] };
     }
     case 'pages.update': {
       // Title, SEO and settings go online with the next publish; the address at once.
@@ -55,11 +60,13 @@ function publicCacheChange(
       const page = value as CrmOpOutput<'pages.update'>;
       if (page.status !== 'published' || (data.path === undefined && data.host === undefined))
         return null;
-      return { purge: pageTags(), warm: [pagePublicUrl(edge, slug, page)] };
+      return { purge: pageTags(page.path), warm: [pagePublicUrl(edge, slug, page)] };
     }
     case 'pages.unpublish':
     case 'pages.delete':
       return purge(...pageTags());
+    case 'pages.folders.setAddress':
+      return (value as CrmOpOutput<'pages.folders.setAddress'>).applied ? purge(`pages:${tenantId}`) : null;
     case 'pages.folders.setCode':
     case 'pages.folders.update':
     case 'pages.folders.delete':

@@ -27,6 +27,8 @@ export interface FolderStoreConfig {
   readonly liveItems: string;
   /** SQL expression: the folder carries code of its own (landing pages only). */
   readonly hasCode?: string;
+  /** The folders have a domain and a path (`host`, `slug`; landing pages only, see pages/addresses.ts). */
+  readonly hasSite?: boolean;
 }
 
 export interface FolderPorts {
@@ -47,24 +49,32 @@ interface FolderRow {
   name: string;
   position: number;
   has_code: number;
+  host: string | null;
+  slug: string;
   created_at: number;
   updated_at: number;
 }
 
 export function createFolderStore(db: SqlDb, config: FolderStoreConfig, ports: FolderPorts) {
-  const { kind, foldersTable: F, itemsTable: I, liveItems, hasCode = '0' } = config;
+  const {
+    kind,
+    foldersTable: F,
+    itemsTable: I,
+    liveItems,
+    hasCode = '0',
+    hasSite = false,
+  } = config;
+  const columns = `id, kind, parent_id, name, position, (${hasCode}) AS has_code,
+    ${hasSite ? 'host, slug' : "NULL AS host, '' AS slug"}, created_at, updated_at`;
 
   const rows = (): FolderRow[] =>
-    db.all<FolderRow>(
-      `SELECT id, kind, parent_id, name, position, (${hasCode}) AS has_code, created_at, updated_at FROM ${F} WHERE kind = ?`,
-      kind,
-    );
+    db.all<FolderRow>(`SELECT ${columns} FROM ${F} WHERE kind = ?`, kind);
 
   const byId = (all: readonly FolderRow[]) => new Map(all.map((row) => [row.id, row]));
 
   const folderOrThrow = (id: string): FolderRow => {
     const row = db.all<FolderRow>(
-      `SELECT id, kind, parent_id, name, position, (${hasCode}) AS has_code, created_at, updated_at FROM ${F} WHERE id = ? AND kind = ?`,
+      `SELECT ${columns} FROM ${F} WHERE id = ? AND kind = ?`,
       id,
       kind,
     )[0];
@@ -222,6 +232,8 @@ export function createFolderStore(db: SqlDb, config: FolderStoreConfig, ports: F
           item_count: counts.get(row.id) ?? 0,
           total_count: totals.get(row.id) ?? total(row.id, new Set()),
           has_code: row.has_code === 1,
+          host: row.host,
+          slug: row.slug,
           created_at: toIso(row.created_at),
           updated_at: toIso(row.updated_at),
         });

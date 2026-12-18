@@ -22,7 +22,7 @@ import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, type AppEnv } from '../../middleware';
-import { errorJson, listPageHosts, pagesTag, pageIdParam, restrictPreviewAssets, withUrl, workspaceMediaBase } from './shared';
+import { errorJson, listPageHosts, pagesTag, pageIdParam, pageDomains, restrictPreviewAssets, withUrl, withUrls, workspaceMediaBase } from './shared';
 
 export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -56,7 +56,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const page = await callCrm(c, 'pages.list', c.req.valid('query'));
       return c.json(
-        { data: page.data.map((p) => withUrl(c, p)), next_cursor: page.next_cursor },
+        { data: await withUrls(c, page.data), next_cursor: page.next_cursor },
         200,
       );
     },
@@ -75,9 +75,10 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
         ...c.req.valid('json'),
         workspaceMediaBase: workspaceMediaBase(c),
         restrictPreviewAssets: restrictPreviewAssets(c),
+        domains: await pageDomains(c),
       });
       await audit(c, 'pages.page_created', { target: page.id });
-      return c.json(withUrl(c, page) as never, 201);
+      return c.json((await withUrl(c, page)) as never, 201);
     },
   );
   router.openapi(
@@ -107,7 +108,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
           draft_revision: result.draft_revision,
         }, 409);
       }
-      return c.json(withUrl(c, result), 200);
+      return c.json(await withUrl(c, result), 200);
     },
   );
   router.openapi(
@@ -123,9 +124,9 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'pages', id);
       const page = await callCrm(c, 'pages.update', {
-        id, data: c.req.valid('json'), restrictPreviewAssets: restrictPreviewAssets(c),
+        id, data: c.req.valid('json'), restrictPreviewAssets: restrictPreviewAssets(c), domains: await pageDomains(c),
       });
-      return c.json(withUrl(c, page) as never, 200);
+      return c.json((await withUrl(c, page)) as never, 200);
     },
   );
   router.openapi(
@@ -158,11 +159,10 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       request: { params: pageIdParam },
       responses: { 200: json(landingPageDetailSchema, 'The page') },
     }),
-    async (c) =>
-      c.json(
-        withUrl(c, await callCrm(c, 'pages.restore', { id: c.req.valid('param').id })) as never,
-        200,
-      ),
+    async (c) => {
+      const page = await callCrm(c, 'pages.restore', { id: c.req.valid('param').id, domains: await pageDomains(c) });
+      return c.json((await withUrl(c, page)) as never, 200);
+    },
   );
   router.openapi(
     crmRoute('pages:write', {
@@ -192,8 +192,9 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
         id: c.req.valid('param').id,
         ...parsed.data,
         restrictPreviewAssets: restrictPreviewAssets(c),
+        domains: await pageDomains(c),
       });
-      return c.json(withUrl(c, page) as never, 201);
+      return c.json((await withUrl(c, page)) as never, 201);
     },
   );
   router.openapi(
@@ -212,7 +213,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
         restrictPreviewAssets: restrictPreviewAssets(c),
       });
       await audit(c, 'pages.template_created', { target: template.id });
-      return c.json(withUrl(c, template) as never, 201);
+      return c.json((await withUrl(c, template)) as never, 201);
     },
   );
   router.openapi(

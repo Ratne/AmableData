@@ -147,7 +147,8 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/domains/{id}/apply-dns',
       tags,
       summary: 'Create the DNS records on the Cloudflare zone',
-      description: 'Needs the Cloudflare API token of the installation (409 `automation_unavailable` otherwise).',
+      description:
+        'Needs the Cloudflare API token of the installation (409 `automation_unavailable` otherwise). An A, AAAA or CNAME record already on the hostname is never overwritten: 409 `dns_record_exists` until it is deleted from the zone.',
       request: { params: idParam },
       responses: { 200: json(domainSchema, 'Domain after the zone changes') },
     }, { stepUp: true }),
@@ -203,7 +204,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
 /** Domain REST v2 routes, relative to `/api/v2/t/{slug}`. */
 export const domainsApi = createCrmRouter();
 domainsApi.onError((error, c) => {
-  if (error instanceof DomainError) return c.json({ error: error.code, message: error.message }, error.status);
+  if (error instanceof DomainError) return c.json({ error: error.code, message: error.message, details: error.details }, error.status);
   return handleError(error, c);
 });
 registerDomainRoutes(domainsApi);

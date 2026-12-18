@@ -1,5 +1,5 @@
 import { pageSeoSchema, pageSettingsSchema } from '@amable/api-types';
-import { RESERVED_PREFIXES } from '../../pages/pages';
+import { RESERVED_PREFIXES } from '../../pages/addresses';
 import {
   CONTROL_EXAMPLES,
   SCOPED_CSS_EXAMPLE,
@@ -259,8 +259,10 @@ export async function builderTopic(
       return {
         seo: Object.keys(pageSeoSchema.shape),
         settings: Object.keys(pageSettingsSchema.shape),
-        host: 'Use a verified app domain from GET /pageHosts. Use null for the default workspace URL.',
-        path: 'Slash-prefixed and normalized to lowercase. Cannot claim an edge route.',
+        host: 'Use a verified app domain from GET /pageHosts. Use null for the default workspace URL. In a folder with a domain the folder gives it: omit host.',
+        path: 'Slash-prefixed and normalized to lowercase. Cannot claim an edge route. In a subfolder with a path, that path is put in front unless you already wrote it.',
+        folders:
+          'A folder can own a domain (host in GET /pageFolders) and its subfolders a path segment (slug). Change them with PATCH /pageFolders/{id}/address: dry_run first, then send its confirm value as confirm_address_change. Moving published pages between such folders answers 409 address_change with the same preview. Show the new addresses to the user before confirming. Old links redirect.',
         system_fonts: 'For a canvas with system fonts, use empty strings for both document.tokens.fontHeading and document.tokens.fontBody.',
         reserved_prefixes: RESERVED_PREFIXES,
         timing:

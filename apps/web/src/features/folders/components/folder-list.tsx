@@ -5,8 +5,9 @@ import type { QueryKey } from '@tanstack/react-query';
 import { ChevronRight, GripVertical } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
-import { useFolderMutation } from '../api';
+import { folderAddress } from '../lib/address';
 import { ancestorsOf, indexFolders, ITEMS_MIME, type FolderSelection } from '../lib/tree';
+import { useAddressMutation } from './address-changes';
 import { FolderPickerDialog } from './folder-panel';
 
 /** "All › Campaigns › 2026" above the list, with the include-subfolders switch for a folder. */
@@ -27,6 +28,7 @@ export function FolderBreadcrumb({
   const index = useMemo(() => indexFolders(tree?.data ?? []), [tree]);
   const chain = selection === 'all' || selection === 'none' ? [] : ancestorsOf(index, selection);
   const isFolder = chain.length > 0;
+  const address = isFolder ? folderAddress(index, selection) : null;
   if (selection === 'all') return null;
   const crumb = (label: string, target: FolderSelection | null, key: string) => (
     <li key={key} className="flex min-w-0 items-center gap-1">
@@ -49,19 +51,30 @@ export function FolderBreadcrumb({
     </li>
   );
   return (
-    <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 px-4">
-      <nav aria-label={t('folders.breadcrumb')} className="min-w-0">
-        <ol
-          className="flex min-w-0 flex-wrap items-center gap-1 text-sm"
-          data-testid="folder-breadcrumb"
-        >
-          {crumb(t('folders.all'), selection === 'all' ? null : 'all', 'all')}
-          {selection === 'none' ? crumb(t('folders.unfiled'), null, 'none') : null}
-          {chain.map((folder, i) =>
-            crumb(folder.name, i === chain.length - 1 ? null : folder.id, folder.id),
-          )}
-        </ol>
-      </nav>
+    <div className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-2 px-4">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3">
+        <nav aria-label={t('folders.breadcrumb')} className="min-w-0">
+          <ol
+            className="flex min-w-0 flex-wrap items-center gap-1 text-sm"
+            data-testid="folder-breadcrumb"
+          >
+            {crumb(t('folders.all'), selection === 'all' ? null : 'all', 'all')}
+            {selection === 'none' ? crumb(t('folders.unfiled'), null, 'none') : null}
+            {chain.map((folder, i) =>
+              crumb(folder.name, i === chain.length - 1 ? null : folder.id, folder.id),
+            )}
+          </ol>
+        </nav>
+        {address === null ? null : (
+          <code
+            className="min-w-0 truncate text-xs text-muted-foreground"
+            title={address}
+            data-testid="folder-address"
+          >
+            {address}
+          </code>
+        )}
+      </div>
       {isFolder ? (
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <Switch
@@ -118,11 +131,11 @@ export function DraggableItem({
 function useMoveItems(kind: FolderKind, itemsKey: QueryKey, tree: FolderTree | undefined) {
   const { t } = useI18n();
   const names = useMemo(() => new Map((tree?.data ?? []).map((f) => [f.id, f.name])), [tree]);
-  return useFolderMutation(
+  return useAddressMutation(
     kind,
     itemsKey,
-    (api, input: { ids: readonly string[]; folderId: string | null }) =>
-      api.moveItems(input.ids, input.folderId),
+    (api, input: { ids: readonly string[]; folderId: string | null }, confirm) =>
+      api.moveItems(input.ids, input.folderId, confirm),
     (result) => {
       const folder =
         result.folder_id === null ? t('folders.unfiled') : (names.get(result.folder_id) ?? '');
@@ -168,7 +181,12 @@ export function useMoveToDialog(
     );
   return {
     move,
-    dialog,
+    dialog: (
+      <>
+        {dialog}
+        {move.dialog}
+      </>
+    ),
     open: (
       items: ReadonlyArray<{ id: string; folder_id: string | null }>,
       label: string | null,

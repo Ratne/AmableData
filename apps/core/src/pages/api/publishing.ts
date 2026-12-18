@@ -128,7 +128,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
           details: { version: result.version.version, pages: sync.pages },
         });
         return c.json(
-          { page: withUrl(c, { ...result.page, template_sync: sync }), version: result.version, warnings: result.warnings },
+          { page: await withUrl(c, { ...result.page, template_sync: sync }), version: result.version, warnings: result.warnings },
           200,
         );
       }
@@ -137,7 +137,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
         details: { version: result.version.version },
       });
       const warnings = [...result.warnings, ...(await pageMetadataWarnings(c, result.page))];
-      return c.json({ page: withUrl(c, result.page), version: result.version, warnings }, 200);
+      return c.json({ page: await withUrl(c, result.page), version: result.version, warnings }, 200);
     },
   );
   router.openapi(
@@ -175,7 +175,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
       await assertEditable(c, 'pages', id);
       const page = await callCrm(c, 'pages.unpublish', { id });
       await audit(c, 'pages.page_unpublished', { target: id });
-      return c.json(withUrl(c, page) as never, 200);
+      return c.json((await withUrl(c, page)) as never, 200);
     },
   );
   router.openapi(
@@ -208,7 +208,7 @@ export function registerPublishingRoutes(router: OpenAPIHono<AppEnv>): void {
       await assertEditable(c, 'pages', id);
       const result = await callCrm(c, 'pages.restoreVersion', { id, versionId, ...body, restrictPreviewAssets: restrictPreviewAssets(c) });
       if ('ok' in result) return staleDraft(c, result.draft_revision);
-      return c.json(withUrl(c, result) as never, 200);
+      return c.json((await withUrl(c, result)) as never, 200);
     },
   );
 }

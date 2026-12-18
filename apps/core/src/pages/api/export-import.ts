@@ -182,7 +182,7 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
         });
         return c.json(
           {
-            page: withUrl(c, result.page),
+            page: await withUrl(c, result.page),
             media_imported: created.length,
             media_reused: reused,
             warnings: {

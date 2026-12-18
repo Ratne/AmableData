@@ -16,6 +16,8 @@ const RENEW_AFTER_MS = 5 * 60_000;
 const REMAKE_BUDGET_MS = 15_000;
 /** A copy being renewed is asked for again soon, to pick up the new one. */
 const RENEWING_CACHE = 'public, max-age=10, stale-while-revalidate=2592000, stale-if-error=2592000';
+/** Times a copy is made again when other changes are renewing it too. */
+const REMAKE_TRIES = 5;
 
 interface Copy {
   readonly headers: [string, string][];
@@ -35,22 +37,24 @@ const copyRequest = (key: string): Request =>
 const storable = (response: Response): boolean =>
   response.status === 200 && (response.headers.get('cache-control') ?? '').startsWith('public');
 
+/** `etag`: of the copy to replace, null when there was none. False: someone else wrote it meanwhile. */
 async function write(
   bucket: R2Bucket,
   key: string,
   response: Response,
-  onlyIf?: R2Conditional | Headers,
-): Promise<void> {
+  etag: string | null,
+): Promise<boolean> {
   const copy: Copy = { headers: [...response.headers], body: await response.text() };
-  await bucket.put(key, JSON.stringify(copy), {
+  const written = await bucket.put(key, JSON.stringify(copy), {
     customMetadata: { made: String(Date.now()), tags: response.headers.get('cache-tag') ?? '' },
-    ...(onlyIf === undefined ? {} : { onlyIf }),
+    onlyIf: etag === null ? new Headers({ 'if-none-match': '*' }) : { etagMatches: etag },
   });
+  return written !== null;
 }
 
 /** Behind a visit. `etag`: a copy written meanwhile by a publish is newer than this answer. */
 async function renew(bucket: R2Bucket, key: string, etag: string, made: Response): Promise<void> {
-  if (storable(made)) return write(bucket, key, made, { etagMatches: etag });
+  if (storable(made)) return void (await write(bucket, key, made, etag));
   // Gone for good; anything else (core down, degraded) leaves the old copy online.
   if (made.status === 404) await bucket.delete(key);
 }
@@ -82,15 +86,15 @@ export async function fromCopies(
   }
   const made = await make(request);
   // Only if still absent: a publish may have written a newer one meanwhile.
-  if (storable(made))
-    quiet(write(bucket, key, made.clone(), new Headers({ 'if-none-match': '*' })));
+  if (storable(made)) quiet(write(bucket, key, made.clone(), null));
   return made;
 }
 
 /**
  * Makes again, now, every copy with one of the tags, plus the requests given.
  * `keepOld`: what cannot be made now stays as it was (a style change over many
- * pages). Otherwise it is removed: withdrawn content must not stay online.
+ * pages). Otherwise it is removed: withdrawn content must not stay online. An old
+ * redirect never stays: together with a new one it could be a loop.
  */
 export async function remakeCopies(
   env: Env,
@@ -103,6 +107,7 @@ export async function remakeCopies(
   if (bucket === undefined) return;
   const deadline = Date.now() + REMAKE_BUDGET_MS;
   const keys = new Set(requests.map(copyKey));
+  const redirects = new Set<string>();
   let cursor: string | undefined;
   do {
     const page = await bucket.list({
@@ -111,19 +116,31 @@ export async function remakeCopies(
       ...(cursor === undefined ? {} : { cursor }),
     });
     for (const { key, customMetadata } of page.objects) {
-      if ((customMetadata?.['tags'] ?? '').split(',').some((tag) => tags.includes(tag)))
-        keys.add(key);
+      const own = (customMetadata?.['tags'] ?? '').split(',');
+      if (!own.some((tag) => tags.includes(tag))) continue;
+      keys.add(key);
+      if (own.includes('moved')) redirects.add(key);
     }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor !== undefined);
 
+  const remake = async (key: string): Promise<void> => {
+    // Two changes in a row: the first one must not write last what it read before the second.
+    for (let tries = 0; tries < REMAKE_TRIES; tries += 1) {
+      const etag = (await bucket.head(key))?.etag ?? null;
+      const made = await make(copyRequest(key)).catch(() => null);
+      if (made === null || !storable(made)) {
+        if (!keepOld || redirects.has(key) || made?.status === 404) await bucket.delete(key);
+        return;
+      }
+      if (await write(bucket, key, made, etag)) return;
+    }
+  };
   const queue = [...keys];
   const worker = async (): Promise<void> => {
     for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
-      if (keepOld && Date.now() > deadline) return;
-      const made = await make(copyRequest(key)).catch(() => null);
-      if (made !== null && storable(made)) await write(bucket, key, made);
-      else if (!keepOld || made?.status === 404) await bucket.delete(key);
+      if (!keepOld || Date.now() <= deadline) await remake(key);
+      else if (redirects.has(key)) await bucket.delete(key);
     }
   };
   await Promise.all(Array.from({ length: 6 }, worker));

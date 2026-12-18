@@ -15,6 +15,7 @@ import type {
   LandingPage,
   LandingPageWithDraft,
   MediaFile,
+  PageHosts,
   PageStatus,
   PageVersion,
   SavedSection,
@@ -84,6 +85,7 @@ export function landingClient(slug: string) {
       get: (pageId: string) => get<LandingPageWithDraft>(page(pageId)),
       /** Metadata only (no draft): cheap to poll. */
       meta: (pageId: string) => get<LandingPage>(page(pageId), { draft: 'none' }),
+      hosts: () => get<PageHosts>('/pageHosts'),
       create: (input: CreatePageInput) => post<LandingPage>('/pages', input),
       update: (pageId: string, input: UpdatePageInput) => patch<LandingPageWithDraft>(page(pageId), input),
       remove: (pageId: string) => del<unknown>(page(pageId)),

@@ -1,17 +1,27 @@
 import type { FunnelPage, LandingPage, TrafficSource } from '@amable/api-types';
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { pageAddress } from '../../landing/lib/address';
 
 /** An AmableCRM page the palette and the page group panel can pick. */
 export interface PageResource {
   readonly id: string;
   readonly name: string;
+  /** Without the scheme, as in the pages list. */
+  readonly address: string;
   readonly url: string;
 }
 
 export function pageResources(pages: readonly LandingPage[]): PageResource[] {
-  return pages
-    .filter((p) => p.deleted_at === null)
-    .map((p) => ({ id: p.id, name: p.title || p.path, url: p.public_url }));
+  const live = pages.filter((p) => p.deleted_at === null);
+  const titles = new Map<string, number>();
+  for (const { title } of live) titles.set(title, (titles.get(title) ?? 0) + 1);
+  return live.map((p) => {
+    const address = pageAddress(p);
+    const name =
+      p.title === '' || titles.get(p.title) === 1 ? p.title || address : `${p.title} (${address})`;
+    // It becomes the label of the step, at most 100 characters.
+    return { id: p.id, name: name.slice(0, 100), address, url: p.public_url };
+  });
 }
 
 export function resourcePage(resource: PageResource, id: string): FunnelPage {

@@ -158,6 +158,9 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.domains.verify': 'Verifica',
   'dev.domains.removed': 'Dominio rimosso',
   'dev.domains.confirmRemove': 'Scollegare {host}?',
+  'dev.domains.remove': 'Scollega',
+  'dev.domains.removeLinks': 'I link su {host} smettono di funzionare finché non lo ricolleghi.',
+  'dev.domains.removeFolders': 'Cartelle di landing page: {folders}.',
   'dev.domains.status.pending': 'Non verificato',
   'dev.domains.status.verified': 'Verificato',
   'dev.domains.status.failed': 'Verifica fallita',
@@ -186,6 +189,8 @@ export const developersIt: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.domains.lastError': 'Ultimo errore: {error}',
 
   'dev.error.zone_not_found': 'Nessuna zona Cloudflare di questo account copre l’hostname.',
+  'dev.error.dns_record_exists':
+    'Nel DNS di Cloudflare esiste già un record per {host}: elimina il record A, AAAA o CNAME con quel nome, poi premi "{button}".',
   'dev.error.limit_reached': 'Hai raggiunto il numero massimo di endpoint.',
   'dev.error.endpoint_disabled': 'Attiva l’endpoint prima di reinviare la consegna.',
 

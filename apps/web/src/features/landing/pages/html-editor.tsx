@@ -11,11 +11,12 @@ import { editLockPath, useEditLock, type EditLockStatus } from '../../../lib/edi
 import { LandingApiError } from '../api/client';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
 import type { HtmlPageWithDraft, LandingPage } from '../api/types';
-import { Pill } from '../components/common';
+import { PageAddress, Pill } from '../components/common';
 import { PublishDialog } from '../components/publish';
 import { SaveIndicator } from '../components/save-indicator';
 import { PreviewDialog } from '../editor/preview-dialog';
 import type { SaveState } from '../hooks/use-builder-document';
+import { pageAddress } from '../lib/address';
 
 const AUTOSAVE_MS = 1500;
 
@@ -151,7 +152,7 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
         </Button>
         <div className="flex min-w-0 max-w-64 flex-col leading-tight">
           <span className="truncate text-sm font-medium">{meta.title || t('landing.untitled')}</span>
-          <code className="truncate text-[11px] text-muted-foreground">{meta.path}</code>
+          <PageAddress text={pageAddress(meta)} path={meta.path} className="text-[11px]" />
         </div>
         <Pill tone={meta.status === 'published' ? 'success' : 'neutral'}>{t(`landing.status.${meta.status}`)}</Pill>
         <Pill tone="neutral">{t('landing.kind.html')}</Pill>

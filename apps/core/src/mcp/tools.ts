@@ -198,6 +198,8 @@ function errorHint(
   }
   if (status === 404)
     return 'Not found: check the id (deleted records may need include_deleted or a restore operation).';
+  if (status === 409 && code === 'address_change')
+    return 'Published pages change address: show the user the new addresses and the warnings, then repeat the call with confirm_address_change set to addresses.confirm.';
   if (status === 409)
     return 'Conflict with the current state (revision, status or a duplicate): re-read the record and reapply your changes before retrying.';
   if (status === 422)

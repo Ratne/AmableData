@@ -223,6 +223,11 @@ export function errorMessage(t: ReturnType<typeof useI18n>['t'], error: unknown)
     (e) => {
       const key = ERROR_KEYS[e.code];
       if (key !== undefined) return t(key);
+      if (e.code === 'dns_record_exists')
+        return t('dev.error.dns_record_exists', {
+          host: e.details[0]?.message ?? '',
+          button: t('dev.domains.apply'),
+        });
       // What the DNS or email provider answered.
       if ((e.status === 502 || e.status === 503) && e.detail !== null)
         return t('email.common.error', { message: e.detail });

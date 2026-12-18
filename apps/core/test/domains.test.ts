@@ -293,6 +293,57 @@ describe('Cloudflare zone automation (fake HTTP)', () => {
   });
 });
 
+describe('a DNS record of the customer in the way of a Workers custom domain', () => {
+  /** Cloudflare API of one zone; `failure` is what the custom domain request answers. */
+  function cloudflare(failure: () => { code: number; message: string } | null) {
+    const bodies: unknown[] = [];
+    const reply = (status: number, body: object) => Promise.resolve(new Response(JSON.stringify(body), { status }));
+    const zone = new CloudflareZoneAutomation('token', (input, init) => {
+      if (input.includes('/zones?name=example.com')) return reply(200, { success: true, result: [{ id: 'z1', name: 'example.com', account: { id: 'acc' } }] });
+      if (!input.endsWith('/accounts/acc/workers/domains')) return reply(200, { success: true, result: [] });
+      bodies.push(JSON.parse(init?.body as string));
+      const error = failure();
+      return error === null ? reply(200, { success: true, result: {} }) : reply(409, { success: false, errors: [error], result: null });
+    });
+    return { zone, bodies };
+  }
+  const recordExists = {
+    code: 100117,
+    message: "Hostname 'example.com' already has externally managed DNS records (A, CNAME, etc). Delete them first or try a different hostname.",
+  };
+
+  it('says which record to delete, never overwrites it, and works once it is gone', async () => {
+    let failure: typeof recordExists | null = recordExists;
+    const { zone, bodies } = cloudflare(() => failure);
+    overrideDomainDeps(() => deps({ zone }));
+    const owner = await seedUser(h, { email: 'owner@acme.test' });
+    await addMember(h, owner.id, 't_acme', 'owner');
+    const o = await login(h, owner.email);
+    await stepUp(h, o);
+    const { id } = (await o.post('/api/v2/t/acme/domains', { kind: 'app', hostname: 'example.com' })).body as { id: string };
+
+    const refused = await o.post(`/api/v2/t/acme/domains/${id}/apply-dns`);
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ error: 'dns_record_exists', details: [{ path: 'hostname', message: 'example.com' }] });
+    expect(bodies).toEqual([{ hostname: 'example.com', service: 'amable-edge', zone_id: 'z1', environment: 'production' }]);
+    const [saved] = (await o.get('/api/v2/t/acme/domains')).body.data as TenantDomain[];
+    expect(saved).toMatchObject({ last_error: 'dns_record_exists', dns_applied_at: null });
+
+    failure = null;
+    const applied = await o.post(`/api/v2/t/acme/domains/${id}/apply-dns`);
+    expect(applied.status).toBe(200);
+    expect(applied.body).toMatchObject({ zone_id: 'z1', last_error: null });
+  });
+
+  it('keeps the answer of Cloudflare for any other failure', async () => {
+    const message = "Hostname 'example.com' already in use by another Worker";
+    const service = new DomainService(deps({ zone: cloudflare(() => ({ code: 100116, message })).zone }));
+    const site = await service.add('t_acme', { kind: 'app', hostname: 'example.com' });
+    await expect(service.applyDns('t_acme', site.id)).rejects.toMatchObject({ status: 502, code: 'dns_automation_failed' });
+    expect((await service.list('t_acme'))[0]?.last_error).toContain(message);
+  });
+});
+
 describe('domain REST API', () => {
   it('requires domains:manage; sending status is readable by marketers', async () => {
     overrideDomainDeps(() => deps());

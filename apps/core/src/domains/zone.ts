@@ -20,7 +20,18 @@ export interface ZoneAutomation {
 
 export class ZoneAutomationError extends Error {
   override readonly name = 'ZoneAutomationError';
+
+  constructor(
+    message: string,
+    /** Error codes of the Cloudflare API answer. */
+    readonly codes: readonly number[] = [],
+  ) {
+    super(message);
+  }
 }
+
+/** A Workers custom domain is refused: the customer's zone already has a record (A, AAAA, CNAME) with that name. */
+export const CF_DNS_RECORD_EXISTS = 100117;
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -79,7 +90,7 @@ export class CloudflareZoneAutomation implements ZoneAutomation {
     const envelope = (await response.json().catch(() => null)) as CfEnvelope<T> | null;
     if (envelope === null || !envelope.success) {
       const message = envelope?.errors?.map((e) => e.message).join('; ') ?? `HTTP ${String(response.status)}`;
-      throw new ZoneAutomationError(`Cloudflare API ${method} ${path}: ${message}`);
+      throw new ZoneAutomationError(`Cloudflare API ${method} ${path}: ${message}`, envelope?.errors?.map((e) => e.code));
     }
     return envelope.result;
   }

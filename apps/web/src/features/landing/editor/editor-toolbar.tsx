@@ -20,11 +20,12 @@ import {
 } from 'lucide-react';
 import { useI18n } from '../../../i18n';
 import type { LandingPage } from '../api/types';
-import { Choice, Pill } from '../components/common';
+import { Choice, PageAddress, Pill } from '../components/common';
 import { SaveIndicator } from '../components/save-indicator';
 import type { ClipEntry } from '../hooks/use-block-clipboard';
 import type { BuilderDocumentState } from '../hooks/use-builder-document';
 import type { ClipboardActions } from '../hooks/use-clipboard-actions';
+import { pageAddress } from '../lib/address';
 import { DEVICES, ZOOMS, type CanvasZoom, type DeviceKey } from '../lib/devices';
 import { ClipboardTray } from './clipboard-tray';
 
@@ -98,7 +99,7 @@ export function EditorToolbar({
         {isTemplate ? (
           <span className="truncate text-[11px] text-violet-700 dark:text-violet-300">{t('landing.templates.kind')}</span>
         ) : (
-          <code className="truncate text-[11px] text-muted-foreground">{meta.path}</code>
+          <PageAddress text={pageAddress(meta)} path={meta.path} className="text-[11px]" />
         )}
       </div>
       <Pill tone={meta.status === 'published' ? 'success' : 'neutral'}>

@@ -2,6 +2,7 @@ import { app as edgeApp, PublicCache, type Env as EdgeEnv } from '@amable/app-ed
 import type { PublicCacheChange } from '@amable/api-types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearShortlinkCaches } from '../../../edge/src/shortlinks/redirect';
+import { handlePagePublicUrlOp } from '../../src/pages/gateway';
 import { handleEdgeGateway } from '../../src/public/gateway';
 import { collectWaits, inspectableTenantDb, leadDefinition } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
@@ -106,6 +107,7 @@ function copiesBucket() {
         ? null
         : { ...object, json: async () => JSON.parse(object.body) as unknown };
     },
+    head: async (key: string) => objects.get(key) ?? null,
     put: async (key: string, body: string, options: R2PutOptions) => {
       const only = options.onlyIf;
       const refused =
@@ -329,7 +331,8 @@ describe('public cache of the edge', () => {
 
     expect((await owner.patch(url, { path: '/moved' })).status).toBe(200);
     await told();
-    expect((await visit('https://acme.example/one')).status).toBe(404);
+    const left = await visit('https://acme.example/one');
+    expect([left.status, left.headers.get('location')]).toEqual([301, 'https://acme.example/moved']);
     expect((await visit('https://acme.example/moved')).text).toContain('Second version');
 
     expect((await owner.post(`${url}/unpublish`)).status).toBe(200);
@@ -343,6 +346,353 @@ describe('public cache of the edge', () => {
     expect((await owner.delete(url)).status).toBe(200);
     await told();
     expect((await visit('https://acme.example/moved')).status).toBe(404);
+  });
+
+  describe('pages that changed address', () => {
+    const where = async (url: string) => {
+      const { status, headers } = await visit(url);
+      return `${String(status)} ${headers.get('location') ?? ''}`.trim();
+    };
+    const addFolder = async (name: string, parent_id?: string) =>
+      String((await owner.post(`${BASE}/acme/pageFolders`, { name, parent_id })).body['id']);
+    /** Accepts the preview, as the dialog does. */
+    const setAddress = async (id: string, data: Record<string, unknown>) => {
+      const url = `${BASE}/acme/pageFolders/${id}/address`;
+      const preview = await owner.patch(url, { ...data, dry_run: true });
+      const { confirm } = preview.body['addresses'] as { confirm: string };
+      const saved = await owner.patch(url, { ...data, confirm_address_change: confirm });
+      expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+      await told();
+    };
+    let site: string;
+    let inside: string;
+
+    beforeEach(async () => {
+      await h.env.DB.prepare(
+        `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at)
+         SELECT 'dom_www', tenant_id, 'www.acme.example', 'app', 'verified', 0 FROM domains WHERE id = 'dom_acme'`,
+      ).run();
+      site = await addFolder('Diari');
+      inside = await addFolder('Corsi', site);
+    });
+
+    it('sends old links to the new address at once, with the query of the visitor', async () => {
+      await publishPage('acme', {
+        title: 'Quaderni',
+        path: '/quaderni',
+        folder_id: inside,
+        document: heading('Quaderni'),
+      });
+      const old = 'https://edge.example/p/acme/quaderni';
+      // Already in the cache and among the copies before the change.
+      expect((await visit(old)).text).toContain('Quaderni');
+
+      await setAddress(site, { host: 'acme.example' });
+      expect(await where(`${old}?utm_source=ads&session_id=cs_1`)).toBe(
+        '302 https://acme.example/quaderni?utm_source=ads&session_id=cs_1',
+      );
+      expect((await visit('https://acme.example/quaderni')).text).toContain('Quaderni');
+
+      await setAddress(inside, { slug: 'corsi' });
+      expect(await where('https://acme.example/quaderni?x=1')).toBe('301 https://acme.example/corsi/quaderni?x=1');
+      // With `www.` visitors stay there: that choice is not ours.
+      expect(await where('https://www.acme.example/quaderni')).toBe('301 https://www.acme.example/corsi/quaderni');
+      expect(await where(old)).toBe('302 https://acme.example/corsi/quaderni');
+      expect((await visit('https://acme.example/quaderni')).headers.get('cache-control')).toBe('no-cache');
+      const sitemap = await visit('https://acme.example/sitemap.xml');
+      expect(sitemap.text).toContain('https://acme.example/corsi/quaderni');
+      expect(sitemap.text).not.toContain('<loc>https://acme.example/quaderni</loc>');
+
+      // Another data center, with the core down: the copy alone is enough.
+      front.elsewhere();
+      coreDown = true;
+      expect(await where('https://acme.example/quaderni')).toBe('301 https://acme.example/corsi/quaderni');
+      coreDown = false;
+    });
+
+    it('keeps a copy that an earlier release of the edge can still show', async () => {
+      const id = await publishPage('acme', { title: 'One', path: '/one', host: 'acme.example', document: heading('One') });
+      expect((await owner.patch(`${BASE}/acme/pages/${id}`, { path: '/two' })).status).toBe(200);
+      await told();
+      await visit('https://acme.example/one');
+      await told();
+      const copy = [...files.objects].find(([key]) => decodeURIComponent(decodeURIComponent(key)).endsWith('acme.example/one'));
+      expect((JSON.parse(copy![1].body) as { body: string }).body).toContain(
+        '<meta http-equiv="refresh" content="0;url=https://acme.example/two"/>',
+      );
+    });
+
+    it('can go back where it was, without loops', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: inside, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      await setAddress(inside, { slug: 'corsi' });
+      expect(await where('https://acme.example/uno')).toBe('301 https://acme.example/corsi/uno');
+      await setAddress(inside, { slug: '' });
+      expect(await where('https://acme.example/uno')).toBe('200');
+      expect(await where('https://acme.example/corsi/uno')).toBe('301 https://acme.example/uno');
+    });
+
+    it('ends with the last of two changes made one right after the other', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: inside, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      await visit('https://acme.example/uno');
+      await told();
+      const url = `${BASE}/acme/pageFolders/${inside}/address`;
+      const change = async (slug: string) => {
+        const preview = await owner.patch(url, { slug, dry_run: true });
+        const { confirm } = preview.body['addresses'] as { confirm: string };
+        expect((await owner.patch(url, { slug, confirm_address_change: confirm })).status).toBe(200);
+      };
+      // The copies of the first change are being made when the second one, an undo, arrives.
+      let release = () => {};
+      hold = new Promise((resolve) => (release = resolve));
+      coreCalls = 0;
+      await change('corsi');
+      await vi.waitFor(() => expect(coreCalls).toBeGreaterThan(0));
+      hold = null;
+      const first = notices.splice(0);
+      await change('');
+      await told();
+      release();
+      await Promise.all(first);
+      await told();
+
+      front.elsewhere();
+      expect(await where('https://acme.example/uno')).toBe('200');
+      expect(await where('https://acme.example/corsi/uno')).toBe('301 https://acme.example/uno');
+    });
+
+    it('makes a copy again when an older change writes it while it is being made', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: inside, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      await visit('https://acme.example/uno');
+      await told();
+      const url = `${BASE}/acme/pageFolders/${inside}/address`;
+      /** Its copies wait for the returned function. */
+      const change = async (slug: string) => {
+        const preview = await owner.patch(url, { slug, dry_run: true });
+        const { confirm } = preview.body['addresses'] as { confirm: string };
+        let release = () => {};
+        hold = new Promise((resolve) => (release = resolve));
+        coreCalls = 0;
+        expect((await owner.patch(url, { slug, confirm_address_change: confirm })).status).toBe(200);
+        // The old address, the new one and the workspace link.
+        await vi.waitFor(() => expect(coreCalls).toBeGreaterThan(1));
+        const made = notices.splice(0);
+        return async () => {
+          release();
+          await Promise.all(made);
+        };
+      };
+      const first = await change('corsi');
+      const second = await change('');
+      hold = null;
+      await first();
+      await second();
+      await told();
+      front.elsewhere();
+      expect(await where('https://acme.example/uno')).toBe('200');
+      expect(await where('https://acme.example/corsi/uno')).toBe('301 https://acme.example/uno');
+    });
+
+    it('leaves no loop when a change over many pages runs out of time', async () => {
+      const paths = Array.from({ length: 10 }, (_, i) => `/pag-${i}`);
+      for (const path of paths) {
+        await publishPage('acme', { title: path, path, folder_id: inside, document: heading(path) });
+      }
+      await setAddress(site, { host: 'acme.example' });
+      await setAddress(inside, { slug: 'corsi' });
+      for (const path of paths) expect(await where(`https://acme.example${path}`)).toBe(`301 https://acme.example/corsi${path}`);
+      await told();
+
+      // The undo: the time for the copies ends when only some are made again.
+      const clock = Date.now;
+      coreCalls = 0;
+      const late = vi.spyOn(Date, 'now').mockImplementation(() => clock() + (coreCalls > 4 ? 60_000 : 0));
+      await setAddress(inside, { slug: '' });
+      late.mockRestore();
+      front.elsewhere();
+      for (const path of paths) {
+        expect(await where(`https://acme.example${path}`), path).toBe('200');
+        expect(await where(`https://acme.example/corsi${path}`), path).toBe(`301 https://acme.example${path}`);
+      }
+    });
+
+    it('leaves no loop when the core is down while a change is undone', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: inside, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      await setAddress(inside, { slug: 'corsi' });
+      expect(await where('https://acme.example/uno')).toBe('301 https://acme.example/corsi/uno');
+      await told();
+      coreDown = true;
+      await setAddress(inside, { slug: '' });
+      coreDown = false;
+      front.elsewhere();
+      expect(await where('https://acme.example/uno')).toBe('200');
+      expect(await where('https://acme.example/corsi/uno')).toBe('301 https://acme.example/uno');
+    });
+
+    it('shows at once a page published at an address another one left', async () => {
+      const id = await publishPage('acme', { title: 'One', path: '/one', host: 'acme.example', document: heading('One') });
+      expect((await owner.patch(`${BASE}/acme/pages/${id}`, { path: '/two' })).status).toBe(200);
+      await told();
+      expect(await where('https://acme.example/one')).toBe('301 https://acme.example/two');
+      await publishPage('acme', { title: 'New', path: '/one', host: 'acme.example', document: heading('New one') });
+      expect((await visit('https://acme.example/one')).text).toContain('New one');
+      expect((await visit('https://acme.example/two')).text).toContain('One');
+    });
+
+    it('goes back to the workspace address when the domain is disconnected, and returns with it', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: site, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      const old = 'https://edge.example/p/acme/uno';
+      expect(await where(old)).toBe('302 https://acme.example/uno');
+
+      await stepUp(h, owner);
+      for (const id of ['dom_acme', 'dom_www']) {
+        expect((await owner.delete(`${BASE}/acme/domains/${id}`)).status).toBe(200);
+      }
+      await told();
+      expect((await visit(old)).text).toContain('Uno');
+
+      const tenant = await h.env.DB.prepare(`SELECT id FROM tenants WHERE slug = 'acme'`).first<{ id: string }>();
+      await h.env.DB.prepare(
+        `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at) VALUES ('dom_back', ?, 'acme.example', 'app', 'verified', 0)`,
+      )
+        .bind(tenant!.id)
+        .run();
+      await (front.ctx.exports['PublicCache'] as { refresh(c: PublicCacheChange): Promise<unknown> }).refresh({
+        purge: ['host:acme.example'],
+        warm: [],
+      });
+      expect(await where(old)).toBe('302 https://acme.example/uno');
+    });
+
+    it('keeps the pages of a disconnected domain online when the core fails during a folder change', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', folder_id: site, document: heading('Uno') });
+      await setAddress(site, { host: 'acme.example' });
+      await stepUp(h, owner);
+      for (const id of ['dom_acme', 'dom_www']) {
+        expect((await owner.delete(`${BASE}/acme/domains/${id}`)).status).toBe(200);
+      }
+      await told();
+      const link = 'https://edge.example/p/acme/uno';
+      expect((await visit(link)).text).toContain('Uno');
+      await told();
+      coreDown = true;
+      const code = { css: '.brand{color:red}' };
+      expect((await owner.patch(`${BASE}/acme/pageFolders/${site}/code`, code)).status).toBe(200);
+      await told();
+      front.elsewhere();
+      const answer = await visit(link);
+      expect([answer.status, answer.text.includes('Uno')]).toEqual([200, true]);
+    });
+
+    it('keeps the workspace links in dev, where no domain leads to the local edge', async () => {
+      const id = await publishPage('acme', { title: 'Uno', path: '/uno', host: 'acme.example', document: heading('Uno') });
+      const link = 'https://edge.example/p/acme/uno';
+      const shown = async () => (await owner.get(`${BASE}/acme/pages/${id}`)).body['public_url'];
+      expect([await where(link), await shown()]).toEqual(['302 https://acme.example/uno', 'https://acme.example/uno']);
+      h.env.ENVIRONMENT = 'dev';
+      await (front.ctx.exports['PublicCache'] as { refresh(c: PublicCacheChange): Promise<unknown> }).refresh({
+        purge: ['host:acme.example'],
+        warm: [],
+      });
+      expect([await where(link), await shown()]).toEqual(['200', link]);
+    });
+
+    it('gives each page its own workspace link while the domain is disconnected', async () => {
+      const first = await publishPage('acme', { title: 'Prima', path: '/offerta', folder_id: site, document: heading('Prima') });
+      const second = await publishPage('acme', { title: 'Seconda', path: '/altra', folder_id: site, document: heading('Seconda') });
+      await setAddress(site, { host: 'acme.example' });
+      const at = (path: string) => `https://edge.example/p/acme${path}`;
+      // The two pages swap their addresses on the domain.
+      for (const [id, path] of [[first, '/attesa'], [second, '/offerta'], [first, '/altra']] as const) {
+        expect((await owner.patch(`${BASE}/acme/pages/${id}`, { path })).status).toBe(200);
+        await told();
+        // Like the domain: the page that has the address now, else the one that left it.
+        const now = path === '/attesa' ? '/attesa' : '/offerta';
+        expect(await where(at('/offerta'))).toBe(`302 https://acme.example${now}`);
+      }
+
+      await stepUp(h, owner);
+      for (const id of ['dom_acme', 'dom_www']) {
+        expect((await owner.delete(`${BASE}/acme/domains/${id}`)).status).toBe(200);
+      }
+      await told();
+      const links = (await owner.get(`${BASE}/acme/pages`)).body['data'] as { id: string; public_url: string }[];
+      for (const [id, title, path] of [[first, 'Prima', '/altra'], [second, 'Seconda', '/offerta']] as const) {
+        expect(links.find((page) => page.id === id)!.public_url).toBe(at(path));
+        const answer = await visit(at(path));
+        expect([answer.status, answer.text.includes(`<h1 class=`) && answer.text.includes(title)]).toEqual([200, true]);
+      }
+      // Nobody was ever given this one.
+      expect(await where(at('/attesa'))).toBe('404');
+    });
+
+    it('serves the pages as before while the object of the workspace still runs the previous release', async () => {
+      await publishPage('acme', { title: 'Uno', path: '/uno', host: 'acme.example', document: heading('Uno') });
+      await publishPage('acme', { title: 'Due', path: '/due', document: heading('Due') });
+      const { namespace } = tenants;
+      h.env.TENANT_DB = {
+        idFromName: (name: string) => namespace.idFromName(name),
+        get: (id: DurableObjectId) => {
+          const stub = namespace.get(id);
+          return {
+            crm: async (...call: Parameters<typeof stub.crm>) => {
+              const result = (await stub.crm(...call)) as { value?: { moved_from?: unknown } };
+              delete result.value?.moved_from;
+              return result;
+            },
+          };
+        },
+      } as unknown as typeof h.env.TENANT_DB;
+      for (const url of ['https://acme.example/uno', 'https://edge.example/p/acme/uno', 'https://edge.example/p/acme/due']) {
+        files.objects.clear();
+        front.elsewhere();
+        expect(await where(url), url).toBe('200');
+      }
+    });
+
+    it('sends old links to the host that serves the new path, when the domain and its www do not serve the same ones', async () => {
+      await h.env.DB.prepare(`UPDATE domains SET paths = '["/offerte"]' WHERE id = 'dom_acme'`).run();
+      const id = await publishPage('acme', { title: 'Uno', path: '/offerte/uno', host: 'acme.example', document: heading('Uno') });
+      for (const path of ['/offerte/due', '/nuova']) {
+        expect((await owner.patch(`${BASE}/acme/pages/${id}`, { path })).status).toBe(200);
+        await told();
+        const onlyWww = path === '/nuova' ? 'www.' : '';
+        expect(await where('https://acme.example/offerte/uno')).toBe(`301 https://${onlyWww}acme.example${path}`);
+        expect(await where('https://www.acme.example/offerte/uno')).toBe(`301 https://www.acme.example${path}`);
+      }
+    });
+
+    it('never sends visitors or funnels to a domain that is not connected', async () => {
+      const id = await publishPage('acme', { title: 'Uno', path: '/uno', host: 'spento.example', document: heading('Uno') });
+      expect((await visit('https://edge.example/p/acme/uno')).text).toContain('Uno');
+      const funnel = async () => {
+        const tenant = await h.env.DB.prepare(`SELECT id FROM tenants WHERE slug = 'acme'`).first<{ id: string }>();
+        const client = { ip: null, userAgent: null, country: null, visitorId: null, referer: null, acceptLanguage: null };
+        const { body } = await handlePagePublicUrlOp(h.env, waits.ctx, client, { tenant_id: tenant!.id, page_id: id });
+        return body.ok ? body.value.url : body.error;
+      };
+      expect(await funnel()).toBe('https://edge.example/p/acme/uno');
+      // Only its twin is connected, and only on some paths.
+      await h.env.DB.prepare(
+        `INSERT INTO domains (id, tenant_id, hostname, kind, status, paths, created_at)
+         SELECT 'dom_twin', tenant_id, 'www.spento.example', 'app', 'verified', '["/uno"]', 0 FROM domains WHERE id = 'dom_acme'`,
+      ).run();
+      expect(await funnel()).toBe('https://www.spento.example/uno');
+      await h.env.DB.prepare(`UPDATE domains SET status = 'pending' WHERE id = 'dom_twin'`).run();
+      expect(await funnel()).toBe('https://edge.example/p/acme/uno');
+      await h.env.DB.prepare(`UPDATE domains SET status = 'verified' WHERE id = 'dom_twin'`).run();
+      await h.env.DB.prepare(`UPDATE domains SET paths = '["/altro"]' WHERE id = 'dom_twin'`).run();
+      expect(await funnel()).toBe('https://edge.example/p/acme/uno');
+      // Pages could be given a click tracking domain by hand: it answers them too. An email domain does not.
+      await h.env.DB.prepare(`UPDATE domains SET kind = 'tracking', paths = '[]' WHERE id = 'dom_twin'`).run();
+      expect(await funnel()).toBe('https://www.spento.example/uno');
+      await h.env.DB.prepare(`UPDATE domains SET kind = 'sending' WHERE id = 'dom_twin'`).run();
+      expect(await funnel()).toBe('https://edge.example/p/acme/uno');
+    });
   });
 
   it('puts a folder code change online at once on every page of the workspace', async () => {

@@ -26,6 +26,8 @@ const folder = (id: string, parent_id: string | null, depth: number): Folder => 
   item_count: 0,
   total_count: 0,
   has_code: false,
+  host: null,
+  slug: '',
   created_at: '2026-10-16T00:00:00.000Z',
   updated_at: '2026-10-16T00:00:00.000Z',
 });
@@ -59,6 +61,21 @@ describe('folder tree helpers', () => {
     expect(canMoveFolder(index, 'b', 'e', 3)).toBe('depth');
     expect(canMoveFolder(index, 'e', 'd', 5)).toBe('ok');
     expect(canMoveFolder(index, 'e', 'd', 4)).toBe('depth');
+  });
+
+  it('keeps a folder with a domain out of the other ones', () => {
+    const index = indexFolders([
+      { ...folder('site', null, 1), host: 'example.com' },
+      folder('sub', 'site', 2),
+      folder('group', null, 1),
+      { ...folder('shop', 'group', 2), host: 'shop.example.com' },
+      folder('plain', null, 1),
+    ]);
+    expect(canMoveFolder(index, 'shop', 'sub', 5)).toBe('domain');
+    expect(canMoveFolder(index, 'group', 'site', 5)).toBe('domain');
+    expect(canMoveFolder(index, 'plain', 'sub', 5)).toBe('ok');
+    expect(canMoveFolder(index, 'shop', 'plain', 5)).toBe('ok');
+    expect(canMoveFolder(index, 'site', 'sub', 5)).toBe('cycle');
   });
 
   it('maps the selection to the list filter and the target of new items', () => {

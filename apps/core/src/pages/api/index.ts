@@ -9,6 +9,7 @@ import { registerPublishingRoutes } from './publishing';
 import { registerPageLockRoutes } from './edit-lock';
 import { registerSavedSectionsRoutes } from './saved-sections';
 import { registerPersonalClipboardRoutes } from './personal-clipboard';
+import { movingPages, registerFolderAddressRoutes } from './folder-addresses';
 import { registerFolderCodeRoutes } from './folder-code';
 import { registerMediaRoutes } from './media';
 import { registerMediaUploadRoutes } from './media-uploads';
@@ -25,9 +26,18 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
       list: (c) => callCrm(c, 'pages.folders.list', {}),
       get: (c, input) => callCrm(c, 'pages.folders.get', input),
       create: (c, input) => callCrm(c, 'pages.folders.create', input),
-      update: (c, input) => callCrm(c, 'pages.folders.update', input),
-      delete: (c, input) => callCrm(c, 'pages.folders.delete', input),
-      moveItems: (c, input) => callCrm(c, 'pages.folders.moveItems', input),
+      update: (c, input) =>
+        movingPages(c, input.id, input.data.confirm_address_change, (domains) =>
+          callCrm(c, 'pages.folders.update', { ...input, domains }),
+        ),
+      delete: (c, input) =>
+        movingPages(c, input.id, input.confirm_address_change, (domains) =>
+          callCrm(c, 'pages.folders.delete', { ...input, domains }),
+        ),
+      moveItems: (c, input) =>
+        movingPages(c, input.folder_id, input.confirm_address_change, (domains) =>
+          callCrm(c, 'pages.folders.moveItems', { ...input, domains }),
+        ),
     },
   });
 
@@ -48,6 +58,7 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
   });
 
   registerFolderCodeRoutes(router);
+  registerFolderAddressRoutes(router);
   registerPageRecordRoutes(router);
   registerExportImportRoutes(router);
   registerDraftRoutes(router);

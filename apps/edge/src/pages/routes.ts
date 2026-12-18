@@ -4,7 +4,7 @@ import type { Env } from '../env';
 import { callCoreRaw, clientInfo } from '../gateway';
 import { fromPublicCache } from '../public/cached';
 import { MEDIA_BROWSER_CACHE } from '../public/origin';
-import { notFoundPage, unavailable } from './render';
+import { notFoundPage, PAGE_MOVED, unavailable } from './render';
 
 /**
  * Published landing pages on the edge:
@@ -29,6 +29,17 @@ const BROWSER_CACHE = 'public, max-age=60';
 
 async function servePage(c: Ctx): Promise<Response> {
   const page = await fromPublicCache(c, 'page');
+  const moved = page.headers.get(PAGE_MOVED)?.split(' ');
+  if (moved !== undefined) {
+    const target = new URL(moved[1]!);
+    // Campaign parameters, a returning payment: the query is the visitor's, the copy does not have it.
+    target.search = new URL(c.req.url).search;
+    // `no-cache`: a page can go back where it was.
+    return new Response(null, {
+      status: Number(moved[0]),
+      headers: { location: target.href, 'cache-control': 'no-cache' },
+    });
+  }
   // The longer life is for our cache only: we can empty that one, not the browser's.
   if (page.ok) page.headers.set('cache-control', BROWSER_CACHE);
   return page;

@@ -23,6 +23,7 @@ export const errorCodeSchema = z.enum([
   'idempotency_conflict',
   'idempotency_in_progress',
   'payload_too_large',
+  'address_change',
   'internal_error',
 ]);
 export type ErrorCode = z.infer<typeof errorCodeSchema>;
@@ -37,6 +38,8 @@ export const errorResponseSchema = z.object({
   error: z.string(),
   message: z.string().optional(),
   details: z.array(z.object({ path: z.string(), message: z.string() })).optional(),
+  /** `address_change`: the new addresses of the published pages (see `AddressChanges`). */
+  addresses: z.unknown().optional(),
 });
 export type ErrorResponse = z.infer<typeof errorResponseSchema>;
 

@@ -1,4 +1,11 @@
-import type { Folder, FolderKind, FolderTree } from '@amable/api-types';
+import {
+  folderSite,
+  folderSlug,
+  type Folder,
+  type FolderKind,
+  type FolderSite,
+  type FolderTree,
+} from '@amable/api-types';
 import {
   cn,
   DashboardMenu,
@@ -8,6 +15,7 @@ import {
   DashboardMenuTrigger,
   toast,
 } from '@amable/ui';
+import { Badge } from '@amable/ui/ui/badge';
 import { Button } from '@amable/ui/ui/button';
 import { Checkbox } from '@amable/ui/ui/checkbox';
 import {
@@ -28,6 +36,7 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Globe,
   Inbox,
   Layers,
   Pencil,
@@ -42,7 +51,8 @@ import {
   type ReactNode,
 } from 'react';
 import { useI18n } from '../../../i18n';
-import { useFolderMutation } from '../api';
+import { usePageHosts } from '../../landing/api/hooks';
+import { addressError, useFolderMutation } from '../api';
 import {
   canMoveFolder,
   codeChanges,
@@ -55,6 +65,8 @@ import {
   type FolderSelection,
 } from '../lib/tree';
 
+import { useAddressMutation } from './address-changes';
+import { FolderAddressDialog, FolderPathField } from './folder-address-dialog';
 import { FolderCodeDialog } from './folder-code-dialog';
 
 type Translate = ReturnType<typeof useI18n>['t'];
@@ -100,8 +112,36 @@ function folderDropError(
 ) {
   const check = canMoveFolder(index, folderId, target, maxDepth);
   if (check === 'cycle') return t('folders.cannotDropInside');
+  if (check === 'domain') return t('folders.address.nested');
   if (check === 'depth') return t('folders.depthLimit', { n: maxDepth });
   return null;
+}
+
+const ADDRESS_LINE = 'truncate font-mono text-[11px] leading-tight font-normal';
+
+/** Domain of a landing page folder, under its name. */
+function FolderDomain({ host }: { host: string }) {
+  const { t } = useI18n();
+  const hosts = usePageHosts();
+  const lost =
+    hosts.data !== undefined &&
+    !hosts.data.data.some(({ hostname, status }) => hostname === host && status === 'verified');
+  return (
+    <>
+      <span className={cn(ADDRESS_LINE, 'text-sky-700 dark:text-sky-300')} title={host}>
+        {host}
+      </span>
+      {lost ? (
+        <Badge
+          variant="outline"
+          className="mt-0.5 block max-w-full truncate border-transparent bg-amber-500/15 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-300"
+          title={t('folders.address.notConnected')}
+        >
+          {t('folders.address.notConnected')}
+        </Badge>
+      ) : null}
+    </>
+  );
 }
 
 export interface FolderPanelProps {
@@ -110,7 +150,7 @@ export interface FolderPanelProps {
   readonly selection: FolderSelection;
   readonly onSelect: (selection: FolderSelection) => void;
   readonly canWrite: boolean;
-  /** Landing pages: may edit the CSS and scripts of a folder. */
+  /** Landing pages: may edit the domain, the path, the CSS and the scripts of a folder. */
   readonly canEditCode?: boolean;
   /** Query key of the item list, refreshed after every folder change. */
   readonly itemsKey: QueryKey;
@@ -142,6 +182,7 @@ export function FolderPanel({
   >(null);
   const [deleting, setDeleting] = useState<Folder | null>(null);
   const [coding, setCoding] = useState<Folder | null>(null);
+  const [addressing, setAddressing] = useState<Folder | null>(null);
   /** `to`: dropped on a folder whose CSS and scripts differ, to be confirmed. */
   const [movingFolder, setMovingFolder] = useState<{ folder: Folder; to?: string | null } | null>(
     null,
@@ -153,11 +194,11 @@ export function FolderPanel({
     // `open` is recreated on every render; the path only depends on the selection and the tree.
   }, [selection, index]);
 
-  const moveFolder = useFolderMutation(
+  const moveFolder = useAddressMutation(
     kind,
     itemsKey,
-    (api, input: { id: string; parent: string | null }) =>
-      api.update(input.id, { parent_id: input.parent }),
+    (api, input: { id: string; parent: string | null }, confirm) =>
+      api.update(input.id, { parent_id: input.parent, confirm_address_change: confirm }),
     () => t('folders.moved'),
   );
 
@@ -224,6 +265,10 @@ export function FolderPanel({
       const children = index.children.get(folder.id) ?? [];
       const isOpen = expanded.has(folder.id);
       const active = selection === folder.id;
+      const path =
+        folder.slug !== '' && folderSite(index.byId, folder.parent_id) !== null
+          ? `/${folder.slug}`
+          : null;
       return (
         <li
           key={folder.id}
@@ -232,7 +277,10 @@ export function FolderPanel({
           aria-selected={active}
         >
           <div
-            className={rowClass(active, dropTarget === folder.id)}
+            className={cn(
+              rowClass(active, dropTarget === folder.id),
+              (folder.host !== null || path !== null) && 'h-auto min-h-8 py-1',
+            )}
             style={{ paddingLeft: `${String((folder.depth - 1) * 14 + 2)}px` }}
             draggable={canWrite}
             onDragStart={(event) => {
@@ -267,13 +315,28 @@ export function FolderPanel({
               ) : (
                 <FolderIcon className="size-4 shrink-0" aria-hidden />
               )}
-              <span className="truncate">{folder.name}</span>
-              {folder.has_code ? (
-                <CodeXml
-                  className="size-3.5 shrink-0 text-(--obsidian-dashboard-shell-text-subtle)"
-                  aria-label={t('folders.code.badge')}
-                />
-              ) : null}
+              <span className="grid min-w-0 text-left">
+                <span className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate" title={folder.name}>
+                    {folder.name}
+                  </span>
+                  {folder.has_code ? (
+                    <CodeXml
+                      className="size-3.5 shrink-0 text-(--obsidian-dashboard-shell-text-subtle)"
+                      aria-label={t('folders.code.badge')}
+                    />
+                  ) : null}
+                </span>
+                {folder.host !== null ? <FolderDomain host={folder.host} /> : null}
+                {path !== null ? (
+                  <span
+                    className={cn(ADDRESS_LINE, 'text-(--obsidian-dashboard-shell-text-subtle)')}
+                    title={path}
+                  >
+                    {path}
+                  </span>
+                ) : null}
+              </span>
             </button>
             <span className="shrink-0 font-mono text-[11px] tabular-nums text-(--obsidian-dashboard-shell-text-subtle) group-hover:hidden">
               {count(folder.total_count)}
@@ -303,9 +366,14 @@ export function FolderPanel({
                     <FolderInput aria-hidden /> {t('folders.moveTo')}
                   </DashboardMenuItem>
                   {canEditCode ? (
-                    <DashboardMenuItem onSelect={() => setCoding(folder)}>
-                      <CodeXml aria-hidden /> {t('folders.code.action')}
-                    </DashboardMenuItem>
+                    <>
+                      <DashboardMenuItem onSelect={() => setAddressing(folder)}>
+                        <Globe aria-hidden /> {t('folders.address.action')}
+                      </DashboardMenuItem>
+                      <DashboardMenuItem onSelect={() => setCoding(folder)}>
+                        <CodeXml aria-hidden /> {t('folders.code.action')}
+                      </DashboardMenuItem>
+                    </>
                   ) : null}
                   <DashboardMenuSeparator />
                   <DashboardMenuItem
@@ -398,6 +466,11 @@ export function FolderPanel({
           kind={kind}
           itemsKey={itemsKey}
           state={naming}
+          site={
+            canEditCode && naming.mode === 'create'
+              ? folderSite(index.byId, naming.parent?.id ?? null)
+              : null
+          }
           onClose={() => setNaming(null)}
           onCreated={(folder) => {
             if (folder.parent_id !== null) open([folder.parent_id]);
@@ -406,6 +479,14 @@ export function FolderPanel({
       ) : null}
       {coding !== null ? (
         <FolderCodeDialog folder={coding} onClose={() => setCoding(null)} />
+      ) : null}
+      {addressing !== null ? (
+        <FolderAddressDialog
+          folder={addressing}
+          index={index}
+          itemsKey={itemsKey}
+          onClose={() => setAddressing(null)}
+        />
       ) : null}
       {deleting !== null ? (
         <DeleteFolderDialog
@@ -445,6 +526,7 @@ export function FolderPanel({
           }}
         />
       ) : null}
+      {moveFolder.dialog}
     </nav>
   );
 }
@@ -453,36 +535,57 @@ function FolderNameDialog({
   kind,
   itemsKey,
   state,
+  site,
   onClose,
   onCreated,
 }: {
   kind: FolderKind;
   itemsKey: QueryKey;
   state: { mode: 'create'; parent: Folder | null } | { mode: 'rename'; folder: Folder };
+  /** Where the pages of the new subfolder will live; null: it has no path to choose. */
+  site: FolderSite | null;
   onClose: () => void;
   onCreated: (folder: Folder) => void;
 }) {
   const { t } = useI18n();
   const [name, setName] = useState(state.mode === 'rename' ? state.folder.name : '');
+  /** null: it follows the name. */
+  const [path, setPath] = useState<string | null>(null);
   const save = useFolderMutation(
     kind,
     itemsKey,
-    (api, value: string) =>
-      state.mode === 'rename'
-        ? api.update(state.folder.id, { name: value })
-        : api.create({ name: value, parent_id: state.parent?.id ?? null }),
-    () => t(state.mode === 'rename' ? 'folders.renamed' : 'folders.created'),
+    async (api, value: { name: string; path: string }) => {
+      if (state.mode === 'rename')
+        return { folder: await api.update(state.folder.id, { name: value.name }) };
+      const folder = await api.create({ name: value.name, parent_id: state.parent?.id ?? null });
+      try {
+        if (value.path !== '') await api.setAddress(folder.id, { slug: value.path });
+        return { folder };
+      } catch (pathError) {
+        // The folder is there: creating it again would leave two.
+        return { folder, pathError };
+      }
+    },
+    ({ pathError }) => {
+      if (pathError === undefined)
+        return t(state.mode === 'rename' ? 'folders.renamed' : 'folders.created');
+      toast.error(t('folders.address.pathNotSaved', { reason: addressError(t, pathError) }));
+      return null;
+    },
   );
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const value = name.trim();
     if (value === '') return;
-    save.mutate(value, {
-      onSuccess: (folder) => {
-        if (state.mode === 'create') onCreated(folder);
-        onClose();
+    save.mutate(
+      { name: value, path: site === null ? '' : folderSlug(path ?? value) },
+      {
+        onSuccess: ({ folder }) => {
+          if (state.mode === 'create') onCreated(folder);
+          onClose();
+        },
       },
-    });
+    );
   };
   const title =
     state.mode === 'rename'
@@ -506,6 +609,13 @@ function FolderNameDialog({
             onChange={(e) => setName(e.target.value)}
             data-testid="folder-name"
           />
+          {site === null ? null : (
+            <FolderPathField
+              base={site.host + site.prefix}
+              value={path ?? folderSlug(name)}
+              onChange={setPath}
+            />
+          )}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
               {t('folders.cancel')}
@@ -543,10 +653,10 @@ function DeleteFolderDialog({
     folder.parent_id === null
       ? t('folders.root')
       : (index.byId.get(folder.parent_id)?.name ?? t('folders.root'));
-  const remove = useFolderMutation(
+  const remove = useAddressMutation(
     kind,
     itemsKey,
-    (api, mode: 'empty' | 'move_to_parent') => api.remove(folder.id, mode),
+    (api, mode: 'empty' | 'move_to_parent', confirm) => api.remove(folder.id, mode, confirm),
     () => t('folders.deleted'),
   );
   return (
@@ -593,6 +703,7 @@ function DeleteFolderDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
+      {remove.dialog}
     </Dialog>
   );
 }

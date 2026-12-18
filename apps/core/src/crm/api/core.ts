@@ -35,11 +35,12 @@ export class CrmHttpError extends Error {
   }
 }
 
-export function errorBody(shape: Pick<CrmErrorShape, 'code' | 'message' | 'details'>) {
+export function errorBody(shape: Pick<CrmErrorShape, 'code' | 'message' | 'details' | 'addresses'>) {
   return {
     error: shape.code,
     message: shape.message,
     ...(shape.details === undefined ? {} : { details: shape.details }),
+    ...(shape.addresses === undefined ? {} : { addresses: shape.addresses }),
   };
 }
 

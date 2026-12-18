@@ -47,7 +47,8 @@ automatically when the workers boot, so upgrading is just a deploy.
   Google Sheets and email connectors; calendars with availability, multiple hosts,
   buffers, reminders and Google Calendar sync.
 - **Landing pages:** a section-based page builder, server-side rendered on your domain,
-  with SEO settings and versions.
+  with SEO settings and versions. A folder can carry a connected domain, and its subfolders a
+  path: the pages follow them, and old links redirect.
 - **Web analytics:** a first-party tracker served from your domain, goals, funnels,
   revenue attribution, realtime and journeys linked to CRM contacts. Up to 395 days of
   detailed data per site, events archived on R2 before they are applied (nothing lost on

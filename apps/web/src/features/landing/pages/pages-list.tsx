@@ -9,6 +9,7 @@ import {
   type ListTableColumn,
   type ListTableRowAction,
 } from '@amable/ui';
+import { folderSite, pathInFolder } from '@amable/api-types';
 import { Button } from '@amable/ui/ui/button';
 import {
   Dialog,
@@ -35,25 +36,37 @@ import {
 import { useRef, useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { listTableLabels } from '../../../lib/labels';
-import { folderKeys, useFolderTree } from '../../folders/api';
+import { folderKeys, useFolderPath, useFolderTree } from '../../folders/api';
 import {
   DraggableItem,
   FolderBreadcrumb,
   useMoveToDialog,
 } from '../../folders/components/folder-list';
 import { FolderPanel } from '../../folders/components/folder-panel';
+import { addressText } from '../../folders/lib/address';
 import { codeChanges, createTarget, draggedIds, folderQuery, indexFolders } from '../../folders/lib/tree';
 import { useFolderSelection } from '../../folders/use-folder-selection';
 import {
   errorMessage,
+  fieldError,
   landingKeys,
   useDates,
   useLanding,
   useLandingMutation,
+  usePageHosts,
   usePermissions,
 } from '../api/hooks';
 import type { ImportPageResponse, LandingPage, PageImportWarnings, PageStatus } from '../api/types';
-import { ErrorNotice, FormField, normalizePath, Pill, slugifyTitle } from '../components/common';
+import {
+  Choice,
+  ErrorNotice,
+  FormField,
+  normalizePath,
+  PageAddress,
+  Pill,
+  slugifyTitle,
+} from '../components/common';
+import { pageAddress } from '../lib/address';
 import { useDebounced } from '../../../components/feature-kit';
 import { useCursorQuery } from '../../../lib/feature-hooks';
 
@@ -134,36 +147,42 @@ export function PagesListPage() {
       id: 'title',
       header: t('landing.field.title'),
       cell: (p) => (
-        <DraggableItem enabled={writable} ids={() => draggedIds(p.id, selectedIds)}>
-          <span className="truncate font-medium">{p.title || t('landing.untitled')}</span>
-          {p.kind === 'template' ? (
-            <span className="ml-2" title={t('landing.templates.hint')}>
-              <Pill tone="info">{t('landing.templates.kind')}</Pill>
+        <>
+          <DraggableItem enabled={writable} ids={() => draggedIds(p.id, selectedIds)}>
+            <span className="flex min-w-0 flex-wrap gap-x-2">
+              <span className="max-w-full truncate font-medium" title={p.title}>
+                {p.title || t('landing.untitled')}
+              </span>
+              {p.kind === 'template' ? (
+                <span title={t('landing.templates.hint')}>
+                  <Pill tone="info">{t('landing.templates.kind')}</Pill>
+                </span>
+              ) : null}
+              {p.editor_kind === 'html' ? (
+                <span title={t('landing.kind.htmlHint')}>
+                  <Pill tone="neutral">{t('landing.kind.html')}</Pill>
+                </span>
+              ) : null}
             </span>
-          ) : null}
-          {p.editor_kind === 'html' ? (
-            <span className="ml-2" title={t('landing.kind.htmlHint')}>
-              <Pill tone="neutral">{t('landing.kind.html')}</Pill>
-            </span>
-          ) : null}
-        </DraggableItem>
+          </DraggableItem>
+          {p.kind === 'template' ? null : (
+            <PageAddress text={pageAddress(p)} path={p.path} className={cn('@md/table:hidden', writable && 'pl-3.5')} />
+          )}
+        </>
       ),
       sortable: true,
       sortValue: (p) => p.title.toLowerCase(),
+      // Title and address share the room the other columns leave, instead of widening the list.
+      className: 'w-full max-w-0 @md/table:w-2/5',
     },
     {
-      id: 'path',
-      header: t('landing.field.path'),
-      cell: (p) =>
-        p.kind === 'template' ? '—' : <code className="truncate text-xs text-muted-foreground">{p.path}</code>,
+      id: 'address',
+      header: t('landing.field.address'),
+      cell: (p) => (p.kind === 'template' ? '—' : <PageAddress text={pageAddress(p)} path={p.path} />),
       sortable: true,
-      sortValue: (p) => p.path,
-    },
-    {
-      id: 'host',
-      header: t('landing.field.host'),
-      cell: (p) => (p.kind === 'template' ? '—' : <span className="truncate text-sm">{p.host ?? t('landing.host.default')}</span>),
-      hideBelow: 'lg',
+      sortValue: (p) => (p.kind === 'template' ? '' : pageAddress(p)),
+      hideBelow: 'md',
+      className: 'w-3/5 max-w-0',
     },
     {
       id: 'status',
@@ -182,7 +201,8 @@ export function PagesListPage() {
       cell: (p) => (p.published_at ? dateTime(p.published_at) : '—'),
       sortable: true,
       sortValue: (p) => p.published_at ?? '',
-      hideBelow: 'md',
+      hideBelow: '2xl',
+      className: 'min-w-36',
     },
     {
       id: 'updated',
@@ -190,7 +210,8 @@ export function PagesListPage() {
       cell: (p) => dateTime(p.updated_at),
       sortable: true,
       sortValue: (p) => p.updated_at,
-      hideBelow: 'lg',
+      hideBelow: 'xl',
+      className: 'min-w-36',
     },
   ];
 
@@ -541,15 +562,24 @@ function CreatePageDialog({
   const [title, setTitle] = useState('');
   const [path, setPath] = useState('');
   const [pathTouched, setPathTouched] = useState(false);
+  const [folder, setFolder] = useState(folderId);
+  const { tree } = useFolderTree('page');
+  const folderPath = useFolderPath('page');
+  const folders = tree.data?.data ?? [];
+  const hosts = usePageHosts();
   const effectivePath = pathTouched ? normalizePath(path) : slugifyTitle(title);
+  const site = folderSite(indexFolders(folders).byId, folder);
+  const finalPath = pathInFolder(site?.prefix ?? '', effectivePath);
   const create = useLandingMutation({
     mutationFn: () =>
       template
-        ? api.templates.create({ title: title.trim(), folder_id: folderId })
-        : api.pages.create({ title: title.trim(), path: effectivePath, folder_id: folderId }),
+        ? api.templates.create({ title: title.trim(), folder_id: folder })
+        : api.pages.create({ title: title.trim(), path: effectivePath, folder_id: folder }),
     success: t(template ? 'landing.templates.createdEmpty' : 'landing.list.created'),
     onSuccess: (page) => onCreated(page),
+    onError: (error) => fieldError(t, error, 'path') !== null,
   });
+  const pathError = fieldError(t, create.error, 'path');
   const valid = title.trim() !== '' && (template || effectivePath.length > 0);
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -576,15 +606,46 @@ function CreatePageDialog({
               />
             )}
           </FormField>
+          {folders.length === 0 ? null : (
+            <FormField label={t('landing.field.folder')}>
+              {(id) => (
+                <Choice
+                  id={id}
+                  value={folder}
+                  noneLabel={t('folders.unfiled')}
+                  options={folders.map((f) => ({ value: f.id, label: folderPath(f.id) }))}
+                  onChange={(next) => {
+                    if (create.isError) create.reset();
+                    setFolder(next);
+                  }}
+                />
+              )}
+            </FormField>
+          )}
           {template ? null : (
-            <FormField label={t('landing.field.path')} hint={t('landing.list.pathHint')}>
+            <FormField
+              label={t('landing.field.path')}
+              hint={
+                <PageAddress
+                  wrap
+                  text={addressText(
+                    { host: site?.host ?? null, path: finalPath },
+                    hosts.data?.default_base_url ?? '',
+                  )}
+                  path={finalPath}
+                />
+              }
+              error={pathError}
+            >
               {(id) => (
                 <Input
                   id={id}
                   value={pathTouched ? path : effectivePath}
                   maxLength={300}
                   className="font-mono"
+                  aria-invalid={pathError !== null}
                   onChange={(e) => {
+                    if (create.isError) create.reset();
                     setPathTouched(true);
                     setPath(e.target.value);
                   }}

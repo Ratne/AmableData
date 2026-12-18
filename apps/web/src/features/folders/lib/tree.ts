@@ -1,4 +1,4 @@
-import type { Folder } from '@amable/api-types';
+import { folderSite, type Folder } from '@amable/api-types';
 
 /** Selected folder in a list page: every item, unfiled items, or one folder id. */
 export type FolderSelection = 'all' | 'none' | string;
@@ -81,11 +81,12 @@ function subtreeHeight(index: FolderIndex, id: string): number {
   return max + 1;
 }
 
-export type FolderDropCheck = 'ok' | 'same' | 'cycle' | 'depth';
+export type FolderDropCheck = 'ok' | 'same' | 'cycle' | 'domain' | 'depth';
 
 /**
  * Whether `folderId` can move under `targetId` (`null` = root), mirroring the
- * server rules: no cycles, at most `maxDepth` levels.
+ * server rules: no cycles, no domain inside a folder with a domain, at most
+ * `maxDepth` levels.
  */
 export function canMoveFolder(
   index: FolderIndex,
@@ -97,7 +98,13 @@ export function canMoveFolder(
   if (folder === undefined) return 'same';
   if (folder.parent_id === targetId) return 'same';
   if (targetId === null) return 'ok';
-  if (subtreeIds(index, folderId).has(targetId)) return 'cycle';
+  const moved = subtreeIds(index, folderId);
+  if (moved.has(targetId)) return 'cycle';
+  if (
+    [...moved].some((id) => index.byId.get(id)?.host != null) &&
+    folderSite(index.byId, targetId) !== null
+  )
+    return 'domain';
   const targetDepth = index.byId.get(targetId)?.depth ?? 0;
   return targetDepth + subtreeHeight(index, folderId) > maxDepth ? 'depth' : 'ok';
 }

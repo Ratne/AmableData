@@ -25,6 +25,12 @@ export interface PublishedPage {
   media?: PageImages;
   /** Synced templates the page shows (already inside `document`); absent from older cores. */
   templates?: string[];
+  /**
+   * Present when the page does not live at the address asked: one it had before, or
+   * `/p/<slug>/…` for a page on a domain. `from` is the path asked, as pages store
+   * it; `to` the URL to send visitors to, null when only this address works.
+   */
+  moved?: { from: string; to: string | null };
 }
 
 /**

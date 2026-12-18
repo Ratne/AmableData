@@ -249,6 +249,7 @@ describe('folder routes in the OpenAPI document', () => {
       '/pageFolders',
       '/pageFolders/moveItems',
       '/pageFolders/{id}',
+      '/pageFolders/{id}/address',
       '/pageFolders/{id}/code',
     ]);
     for (const [p, operations] of folderPaths) {
@@ -262,8 +263,8 @@ describe('folder routes in the OpenAPI document', () => {
           continue;
         }
         const kind = p.includes('automation') ? 'automations' : 'pages';
-        // Folder code changes live pages at once, like publishing.
-        const access = method === 'get' ? 'read' : p.endsWith('/code') ? 'publish' : 'write';
+        // Folder code and addresses change live pages at once, like publishing.
+        const access = method === 'get' ? 'read' : /\/(code|address)$/.test(p) ? 'publish' : 'write';
         expect(operation['x-amable-permission']).toBe(`${kind}:${access}`);
       }
     }

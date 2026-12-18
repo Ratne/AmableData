@@ -155,6 +155,9 @@ export const developersEn = {
   'dev.domains.verify': 'Verify',
   'dev.domains.removed': 'Domain removed',
   'dev.domains.confirmRemove': 'Disconnect {host}?',
+  'dev.domains.remove': 'Disconnect',
+  'dev.domains.removeLinks': 'Links on {host} stop working until you connect it again.',
+  'dev.domains.removeFolders': 'Landing page folders: {folders}.',
   'dev.domains.status.pending': 'Not verified',
   'dev.domains.status.verified': 'Verified',
   'dev.domains.status.failed': 'Verification failed',
@@ -183,6 +186,8 @@ export const developersEn = {
   'dev.domains.lastError': 'Last error: {error}',
 
   'dev.error.zone_not_found': 'No Cloudflare zone of this account covers the hostname.',
+  'dev.error.dns_record_exists':
+    'Cloudflare DNS already has a record for {host}: delete the A, AAAA or CNAME record with that name, then press "{button}".',
   'dev.error.limit_reached': 'You reached the maximum number of endpoints.',
   'dev.error.endpoint_disabled': 'Enable the endpoint before replaying the delivery.',
 

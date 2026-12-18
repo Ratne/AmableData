@@ -133,6 +133,18 @@ describe('MCP risk classification', () => {
     });
   });
 
+  it('treats confirmed address changes of landing pages like a publish', () => {
+    for (const id of [
+      'publishing.post_page_folders_move_items',
+      'publishing.patch_page_folders_id',
+    ]) {
+      const entry = riskOf(id)!;
+      expect(riskClassFor(entry, { ids: ['p1'], folder_id: null }), id).toBe('write');
+      expect(riskClassFor(entry, { confirm_address_change: 'abc' }), id).toBe('publish');
+    }
+    expect(riskOf('publishing.patch_page_folders_id_address')?.class).toBe('publish');
+  });
+
   it('lowers order creation risk only for an explicit draft', () => {
     const entry = riskOf('crm.post_orders')!;
     expect(riskClassFor(entry, {})).toBe('irreversible');

@@ -159,6 +159,10 @@ export const developersEs: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.domains.verify': 'Verificar',
   'dev.domains.removed': 'Dominio eliminado',
   'dev.domains.confirmRemove': '¿Desconectar {host}?',
+  'dev.domains.remove': 'Desconectar',
+  'dev.domains.removeLinks':
+    'Los enlaces de {host} dejan de funcionar hasta que vuelvas a conectarlo.',
+  'dev.domains.removeFolders': 'Carpetas de landing pages: {folders}.',
   'dev.domains.status.pending': 'Sin verificar',
   'dev.domains.status.verified': 'Verificado',
   'dev.domains.status.failed': 'Verificación fallida',
@@ -187,6 +191,8 @@ export const developersEs: Readonly<Record<DevelopersMessageKey, string>> = {
   'dev.domains.lastError': 'Último error: {error}',
 
   'dev.error.zone_not_found': 'Ninguna zona de Cloudflare de esta cuenta cubre el nombre de host.',
+  'dev.error.dns_record_exists':
+    'El DNS de Cloudflare ya tiene un registro para {host}: elimina el registro A, AAAA o CNAME con ese nombre y pulsa "{button}".',
   'dev.error.limit_reached': 'Alcanzaste el número máximo de endpoints.',
   'dev.error.endpoint_disabled': 'Activa el endpoint antes de reenviar la entrega.',
 

@@ -171,7 +171,7 @@ export function cloudflareCustomHostnames(input: {
 const FAKE_STEPS: readonly TrackingDomainStatus[] = ['pending_dns', 'pending_ssl', 'active'];
 
 /** FNV-1a, hex: stable ids and validation tokens for the dev provider. */
-function fnv(text: string): string {
+export function fnv(text: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < text.length; i += 1) {
     h ^= text.charCodeAt(i);

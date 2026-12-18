@@ -13,7 +13,7 @@ import {
   useTenantMeQuery,
 } from '../../../lib/feature-hooks';
 import { tenantRoute } from '../../../routes/tenant';
-import { landingClient, type LandingClient } from './client';
+import { LandingApiError, landingClient, type LandingClient } from './client';
 
 /** Every landing query of a tenant lives under ['landing', slug, …]. */
 export const landingKeys = {
@@ -84,6 +84,17 @@ export function useTemplateUsage(templateId: string | null) {
     queryKey: landingKeys.templateUsage(slug, templateId ?? ''),
     queryFn: () => api.templates.usage(templateId ?? ''),
     enabled: templateId !== null,
+  });
+}
+
+/** Domains the pages can live on, and the workspace address of the others. */
+export function usePageHosts() {
+  const { slug, api } = useLanding();
+  return useQuery({
+    queryKey: landingKeys.lookup(slug, 'pageHosts'),
+    queryFn: () => api.pages.hosts(),
+    staleTime: REFERENCE_STALE_MS,
+    retry: false,
   });
 }
 
@@ -160,6 +171,16 @@ export function errorMessage(t: Translate, error: unknown): string {
     if (e.code === 'invalid_archive') return t('landing.transfer.invalidArchive');
     return null;
   });
+}
+
+/** Message to show next to the refused field; null when the error is about something else. */
+export function fieldError(t: Translate, error: unknown, field: string): string | null {
+  if (!(error instanceof LandingApiError)) return null;
+  const [detail] = error.details;
+  if (detail?.path !== field) return null;
+  if (error.status === 409) return t('landing.error.conflict');
+  if (detail.message.endsWith('is reserved')) return t('folders.address.pathReserved');
+  return detail.message.includes(' serves only ') ? t('folders.address.pathOutside') : detail.message;
 }
 
 export type LandingMutationOptions<TInput, TResult> = ApiMutationOptions<TInput, TResult>;

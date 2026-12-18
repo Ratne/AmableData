@@ -145,7 +145,7 @@ export function VersionsPanel({ page, onRestored }: { page: LandingPage; onResto
   }
   return (
     <>
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {sorted.map((version) => {
           const live = version.id === page.published_version_id && page.status === 'published';
           return (
@@ -155,7 +155,7 @@ export function VersionsPanel({ page, onRestored }: { page: LandingPage; onResto
                   {t('landing.versions.version', { version: version.version })}
                   {live ? <Pill tone="success">{t('landing.versions.live')}</Pill> : null}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-xs wrap-anywhere text-muted-foreground">
                   {dateTime(version.published_at)}
                   {version.published_by ? ` · ${version.published_by}` : ''}
                 </p>

@@ -28,6 +28,11 @@ beforeAll(async () => {
     db.op('pages.publish', { id: page.id });
     pages[key] = page.id;
   };
+  await h.env.DB.prepare(
+    `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at) VALUES ('dom_shop', ?, 'shop.example', 'app', 'verified', 0)`,
+  )
+    .bind(tenantId)
+    .run();
   publish('own_host', { title: 'Spring', path: '/spring', host: 'shop.example' });
   publish('fallback', { title: 'Promo', path: '/promo/autumn' });
   publish('home', { title: 'Home', path: '/' });

@@ -10,6 +10,7 @@ import {
   moveFolderItemsSchema,
   updateFolderSchema,
   type CreateFolderInput,
+  type DeleteFolderQuery,
   type DeleteFolderResult,
   type Folder,
   type FolderTree,
@@ -30,10 +31,7 @@ interface FolderBackend {
   get(c: Ctx, input: { id: string }): Promise<Folder>;
   create(c: Ctx, input: CreateFolderInput): Promise<Folder>;
   update(c: Ctx, input: { id: string; data: UpdateFolderInput }): Promise<Folder>;
-  delete(
-    c: Ctx,
-    input: { id: string; mode: 'empty' | 'move_to_parent' },
-  ): Promise<DeleteFolderResult>;
+  delete(c: Ctx, input: { id: string } & DeleteFolderQuery): Promise<DeleteFolderResult>;
   moveItems(c: Ctx, input: MoveFolderItemsInput): Promise<MoveFolderItemsResult>;
 }
 
@@ -66,7 +64,16 @@ export function registerFolderRoutes(
         200: json(folderTreeSchema, 'Every folder, parents first, with direct and total counts'),
       },
     }),
-    async (c) => c.json(await backend.list(c), 200),
+    async (c) => {
+      const tree = await backend.list(c);
+      // An object still on the release before does not know the domains: code updates reach objects minutes later.
+      const data = tree.data.map((folder) => ({
+        ...folder,
+        host: folder.host ?? null,
+        slug: folder.slug ?? '',
+      }));
+      return c.json({ ...tree, data }, 200);
+    },
   );
   router.openapi(
     crmRoute(write, {
@@ -135,7 +142,7 @@ export function registerFolderRoutes(
     }),
     async (c) =>
       c.json(
-        await backend.delete(c, { id: c.req.valid('param').id, mode: c.req.valid('query').mode }),
+        await backend.delete(c, { id: c.req.valid('param').id, ...c.req.valid('query') }),
         200,
       ),
   );

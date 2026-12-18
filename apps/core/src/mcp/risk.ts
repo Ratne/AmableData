@@ -938,12 +938,21 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_page_folders_move_items': {
     class: 'write',
-    reason: 'Move landing pages into a folder (or unfile them with folder_id null).',
+    reason:
+      'Move landing pages into a folder (or unfile them with folder_id null). Confirming new addresses changes live pages at once.',
+    when: [{ field: 'confirm_address_change', is: 'present', class: 'publish' }],
   },
   'publishing.delete_page_folders_id': { class: 'irreversible', reason: 'Delete a folder.' },
   'publishing.patch_page_folders_id': {
     class: 'write',
-    reason: 'Rename, move (reparent) or reorder a folder.',
+    reason:
+      'Rename, move (reparent) or reorder a folder. Confirming new addresses changes live pages at once.',
+    when: [{ field: 'confirm_address_change', is: 'present', class: 'publish' }],
+  },
+  'publishing.patch_page_folders_id_address': {
+    class: 'publish',
+    reason:
+      'Set the domain of a folder or the path of a subfolder: the live pages inside change address at once (old links keep working).',
   },
   'publishing.post_media_folders': {
     class: 'write',

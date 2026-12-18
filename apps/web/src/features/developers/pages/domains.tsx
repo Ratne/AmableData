@@ -1,4 +1,5 @@
-import { PageBody, toast, usePageChrome } from '@amable/ui';
+import { bareHost } from '@amable/api-types';
+import { DashboardConfirmDialog, PageBody, toast, usePageChrome } from '@amable/ui';
 import { Alert, AlertDescription, AlertTitle } from '@amable/ui/ui/alert';
 import { Button } from '@amable/ui/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@amable/ui/ui/card';
@@ -14,6 +15,8 @@ import { apiErrorCode, devKeys, errorMessage, useDevelopersApi, useDevMutation, 
 import { Pill, SendingDomainBanner, useStepUp } from '../components';
 import { formatDateTime } from '../../../lib/dates';
 import { CopyButton } from '../../../components/feature-kit';
+import { useFolderTree } from '../../folders/api';
+import { landingKeys } from '../../landing/api/hooks';
 
 const KIND_ICON = { sending: Mail, tracking: Link2, app: Globe, shortlink: Waypoints, portal: GraduationCap } as const;
 
@@ -43,19 +46,31 @@ function useConnectError() {
   };
 }
 
+/** Landing folders that use the domain, with or without `www.`. */
+function DomainFolders({ hostname }: { hostname: string }) {
+  const { t } = useI18n();
+  const { tree } = useFolderTree('page');
+  if (tree.isPending) return t('common.loading');
+  const folders = (tree.data?.data ?? []).filter((f) => f.host !== null && bareHost(f.host) === bareHost(hostname));
+  return folders.length === 0 ? null : t('dev.domains.removeFolders', { folders: folders.map((f) => f.name).join(', ') });
+}
+
 function DomainCard({
   domain,
   automation,
   canAddWww,
+  canReadPages,
 }: {
   domain: TenantDomain;
   automation: 'cloudflare' | 'fake' | 'manual';
   /** Site without its `www.` twin. */
   canAddWww: boolean;
+  canReadPages: boolean;
 }) {
   const { t, formatLocale: locale } = useI18n();
   const { slug, api } = useDevelopersApi();
-  const invalidate = [devKeys.domains(slug), devKeys.sending(slug), ['email']];
+  // Landing pages show the domains they can take and the links that work now.
+  const invalidate = [devKeys.domains(slug), devKeys.sending(slug), ['email'], landingKeys.root(slug)];
   const { guard, dialog: stepUpDialog } = useStepUp();
   const apply = useDevMutation({
     mutationFn: () => api.domains.applyDns(domain.id),
@@ -80,6 +95,7 @@ function DomainCard({
     success: t(automation === 'manual' ? 'dev.domains.wwwAddedManual' : 'dev.domains.wwwAdded'),
     onError: connectError,
   });
+  const [removing, setRemoving] = useState(false);
   const Icon = KIND_ICON[domain.kind];
   const verified = domain.status === 'verified';
   const pathSite = domain.kind === 'app' && domain.paths.length > 0;
@@ -117,9 +133,9 @@ function DomainCard({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => {
-                if (window.confirm(t('dev.domains.confirmRemove', { host: domain.hostname }))) remove.mutate(undefined);
-              }}
+              aria-label={t('dev.domains.remove')}
+              disabled={remove.isPending}
+              onClick={() => setRemoving(true)}
             >
               <Trash2 className="size-4" />
             </Button>
@@ -185,13 +201,39 @@ function DomainCard({
         <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-(--obsidian-dashboard-shell-text-subtle)">
           {domain.zone_id ? <span>{t('dev.domains.zone', { zone: domain.zone_id })}</span> : null}
           <span>{t('dev.domains.checked', { at: formatDateTime(locale, domain.checked_at) })}</span>
-          {domain.last_error ? <span className="text-red-600">{t('dev.domains.lastError', { error: domain.last_error })}</span> : null}
-          {apply.error && apiErrorCode(apply.error) !== 'step_up_required' ? (
+          {domain.last_error ? (
+            <span className="text-red-600">
+              {domain.last_error === 'dns_record_exists'
+                ? t('dev.error.dns_record_exists', { host: domain.hostname, button: applyLabel })
+                : t('dev.domains.lastError', { error: domain.last_error })}
+            </span>
+          ) : null}
+          {apply.error && !['step_up_required', domain.last_error].includes(apiErrorCode(apply.error)) ? (
             <span className="text-red-600">{errorMessage(t, apply.error)}</span>
           ) : null}
         </div>
       </CardContent>
       {stepUpDialog}
+      <DashboardConfirmDialog
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t('dev.domains.confirmRemove', { host: domain.hostname })}
+        description={
+          domain.kind === 'app' ? (
+            <>
+              {t('dev.domains.removeLinks', { host: domain.hostname })}{' '}
+              {canReadPages ? <DomainFolders hostname={domain.hostname} /> : null}
+            </>
+          ) : undefined
+        }
+        confirmLabel={t('dev.domains.remove')}
+        cancelLabel={t('common.cancel')}
+        tone="danger"
+        onConfirm={() => {
+          remove.mutate(undefined);
+          setRemoving(false);
+        }}
+      />
     </Card>
   );
 }
@@ -220,7 +262,7 @@ export function DomainsPage() {
       }
       return domain;
     },
-    invalidate: [devKeys.domains(slug), devKeys.sending(slug)],
+    invalidate: [devKeys.domains(slug), devKeys.sending(slug), landingKeys.root(slug)],
     success: t('dev.domains.added'),
     onSuccess: () => {
       setHostname('');
@@ -318,6 +360,7 @@ export function DomainsPage() {
           domain={domain}
           automation={automation}
           canAddWww={domain.kind === 'app' && !isWww(domain.hostname) && !hasSite(`www.${domain.hostname}`)}
+          canReadPages={access.can('pages:read')}
         />
       ))}
       {list?.data.length === 0 ? <p className="text-sm">{t('dev.domains.empty')}</p> : null}

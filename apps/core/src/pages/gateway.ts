@@ -1,4 +1,4 @@
-import type { GatewayClientInfo, GatewayResponse, GatewayTenantInfo } from '@amable/api-types';
+import { bareHost, type GatewayClientInfo, type GatewayResponse, type GatewayTenantInfo } from '@amable/api-types';
 import { IMAGE_WIDTHS, type PublishedPage } from '@amable/builder';
 import { z } from 'zod';
 import {
@@ -7,8 +7,10 @@ import {
   type GatewayHandlers,
   type GatewayRawHandlers,
 } from '../public/context';
-import { edgeOrigin, type Env } from '../env';
+import type { Env } from '../env';
+import { servingHost } from './addresses';
 import { fileCacheControl, fileHeaders } from './media';
+import { servedUrl, servingDomains } from './served-url';
 import { IMAGE_FORMATS, pageImages, storedVariant } from './variants';
 
 /** Public ops reachable from the edge worker: published pages, sitemap, media files. */
@@ -36,9 +38,25 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
 export const pagesGatewayHandlers: GatewayHandlers = {
   async 'pages.resolve'(ctx, input): Promise<PublishedPage> {
     const { host, path } = parse(resolveInput, input);
-    const found = await ctx.crm('pages.resolve', { host, path: decodePath(path) });
+    const domains = () => servingDomains(ctx.env, ctx.tenant.id);
+    const found = await ctx.crm('pages.resolve', {
+      host,
+      path: decodePath(path),
+      ...(host === null ? { domains: await domains() } : {}),
+    });
     if (found === null) throw new GatewayError(404, 'not_found', 'page not found');
     const media = await pageImages(ctx, found.document, found.settings.optimize_images);
+    // Undefined from an object still on the release before: code updates reach objects minutes later.
+    const from = found.moved_from ?? null;
+    let to: string | null = null;
+    if (from !== null) {
+      const serving = await domains();
+      // With its domain not connected a page is shown here: two workspace addresses never lead to each other.
+      const onlyHere = host === null && found.page.host !== null && servingHost(serving, found.page) === null;
+      // Same site, with or without `www.`: visitors stay on the host they came to, if it serves the page.
+      const sameSite = host !== null && found.page.host !== null && bareHost(host) === bareHost(found.page.host);
+      to = onlyHere ? null : servedUrl(ctx.env, ctx.tenant.slug, serving, sameSite ? { host, path: found.page.path } : found.page);
+    }
     return {
       ...(media === undefined ? {} : { media }),
       page: { id: found.page.id, title: found.page.title, path: found.page.path, host: found.page.host },
@@ -48,6 +66,7 @@ export const pagesGatewayHandlers: GatewayHandlers = {
       settings: found.settings,
       folder_code: found.folder_code,
       templates: found.templates,
+      ...(from === null ? {} : { moved: { from, to } }),
     };
   },
 
@@ -127,8 +146,7 @@ const publicUrlInput = z.strictObject({
 });
 
 /**
- * Public URL of a published page, used as a funnel destination: its own host,
- * else the `/p/<slug>` fallback on the edge origin. The tenant travels in the
+ * Public URL of a published page, used as a funnel destination (see `servedUrl`). The tenant travels in the
  * input (the edge only knows the tenant id of the analytics site).
  */
 export async function handlePagePublicUrlOp(
@@ -148,12 +166,7 @@ export async function handlePagePublicUrlOp(
   try {
     const page = await ctx.crm('pages.get', { id: parsed.data.page_id });
     if (page.status !== 'published') return fail(new GatewayError(404, 'not_found', 'page not published'));
-    const path = encodeURI(page.path);
-    const url =
-      page.host !== null
-        ? `https://${page.host}${path}`
-        : `${edgeOrigin(env)}/p/${tenant.slug}${path === '/' ? '' : path}`;
-    return { status: 200, body: { ok: true, tenant, value: { url } } };
+    return { status: 200, body: { ok: true, tenant, value: { url: servedUrl(env, tenant.slug, await servingDomains(env, tenant.id), page) } } };
   } catch (error) {
     if (error instanceof GatewayError) return fail(error.status === 404 ? error : new GatewayError(404, 'not_found', 'page not found'));
     throw error;

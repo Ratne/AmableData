@@ -54,6 +54,15 @@ export interface FormOption {
   readonly name: string;
 }
 
+/** App domains of the workspace, and the address of the pages without one. */
+export interface PageHosts {
+  readonly default_base_url: string;
+  readonly data: ReadonlyArray<{
+    readonly hostname: string;
+    readonly status: 'pending' | 'verified' | 'failed';
+  }>;
+}
+
 export interface AnalyticsSiteOption {
   readonly id: string;
   readonly name: string;

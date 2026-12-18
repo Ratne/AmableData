@@ -49,7 +49,7 @@ export const pageTools = [
     name: 'create_page',
     operation: 'POST /pages',
     title: 'Create a landing page (draft)',
-    hint: 'Use describe_page_builder and validate_page before saving a canvas or HTML document. Without a document the page starts with one empty container. Returns the page ID and draft_revision.',
+    hint: 'Use describe_page_builder and validate_page before saving a canvas or HTML document. Without a document the page starts with one empty container. In a folder with a domain, the domain and the folder path are added to path. Returns the page ID and draft_revision.',
   },
   {
     name: 'get_page',
@@ -62,7 +62,7 @@ export const pageTools = [
     operation: 'PATCH /pages/{id}',
     title: 'Update title, path, domain, SEO or settings of a page',
     hint:
-      'Changes to path and host affect a published page immediately and require publish. Title, SEO and settings take effect on the next publish. Use the returned draft_revision for the next save or publish. ' +
+      'Changes to path and host affect a published page immediately and require publish; its old address redirects to the new one. In a folder with a domain, host comes from the folder. Title, SEO and settings take effect on the next publish. Use the returned draft_revision for the next save or publish. ' +
       locked,
   },
   {

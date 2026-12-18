@@ -5,6 +5,7 @@ import type {
 } from '@amable/api-types';
 import type { CrmContext } from '../crm/context';
 import * as clipboard from './clipboard';
+import * as folderAddresses from './folder-addresses';
 import * as folderCode from './folder-code';
 import * as library from './library';
 import * as pages from './pages';
@@ -68,12 +69,10 @@ export const pagesOps = {
     folderCode.effectiveFolderCode(ctx, input.id),
   'pages.folders.getCode': folderCode.getFolderCode,
   'pages.folders.setCode': folderCode.setFolderCode,
-  'pages.folders.update': (ctx: CrmContext, input: { id: string; data: UpdateFolderInput }) =>
-    pages.pageFolders(ctx).update(input),
-  'pages.folders.delete': (ctx: CrmContext, input: { id: string; mode: 'empty' | 'move_to_parent' }) =>
-    pages.pageFolders(ctx).delete(input),
-  'pages.folders.moveItems': (ctx: CrmContext, input: MoveFolderItemsInput) =>
-    pages.pageFolders(ctx).moveItems(input),
+  'pages.folders.setAddress': folderAddresses.setFolderAddress,
+  'pages.folders.update': folderAddresses.updatePageFolder,
+  'pages.folders.delete': folderAddresses.deletePageFolder,
+  'pages.folders.moveItems': folderAddresses.movePagesToFolder,
   // Folders of the Files section.
   'pages.mediaFolders.list': (ctx: CrmContext, _input: Record<string, never>) => library.mediaFolders(ctx).tree(),
   'pages.mediaFolders.get': (ctx: CrmContext, input: { id: string }) => library.mediaFolders(ctx).get(input),

@@ -1,4 +1,4 @@
-import type { ErrorCode } from '@amable/api-types';
+import type { AddressChanges, ErrorCode } from '@amable/api-types';
 
 export interface ErrorDetail {
   path: string;
@@ -11,6 +11,8 @@ export interface CrmErrorShape {
   status: number;
   message: string;
   details?: ErrorDetail[];
+  /** New addresses of landing pages: to accept (`address_change`) or that cannot be given (`conflict`). */
+  addresses?: AddressChanges;
 }
 
 const STATUS_BY_CODE: Record<ErrorCode, number> = {
@@ -24,6 +26,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   idempotency_conflict: 422,
   idempotency_in_progress: 409,
   payload_too_large: 413,
+  address_change: 409,
   internal_error: 500,
 };
 
@@ -33,7 +36,12 @@ export class CrmError extends Error {
   readonly status: number;
   readonly details: ErrorDetail[] | undefined;
 
-  constructor(code: ErrorCode, message: string, details?: ErrorDetail[]) {
+  constructor(
+    code: ErrorCode,
+    message: string,
+    details?: ErrorDetail[],
+    readonly addresses?: AddressChanges,
+  ) {
     super(message);
     this.name = 'CrmError';
     this.code = code;
@@ -47,6 +55,7 @@ export class CrmError extends Error {
       status: this.status,
       message: this.message,
       ...(this.details === undefined ? {} : { details: this.details }),
+      ...(this.addresses === undefined ? {} : { addresses: this.addresses }),
     };
   }
 }
