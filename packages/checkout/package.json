@@ -13,16 +13,16 @@
     "typecheck": "tsc -p . && tsc -p test"
   },
   "devDependencies": {
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.12",
     "esbuild": "0.28.2",
-    "jsdom": "^31.0.0",
+    "jsdom": "^31.3.0",
     "typescript": "~7.0.2"
   },
   "dependencies": {
     "@amable/api-types": "workspace:*",
     "@amable/forms": "workspace:*",
     "@amable/i18n": "workspace:*",
-    "preact": "^11.0.1",
+    "preact": "^11.3.0",
     "zod": "^4.6.7"
   }
 }
