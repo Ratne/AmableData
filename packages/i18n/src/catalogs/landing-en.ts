@@ -219,6 +219,9 @@ export const landingEn = {
   'landing.editor.styleCopied': 'Style copied',
   'landing.editor.stylePasted': 'Style pasted',
   'landing.editor.stylePastedPartial': 'Style pasted (compatible properties only)',
+  'landing.editor.leaveTitle': 'Leave without saving?',
+  'landing.editor.leaveBody': 'Your latest changes are not saved and will be lost.',
+  'landing.editor.leaveConfirm': 'Leave without saving',
   'landing.editor.deleteTitle': 'Delete "{name}"?',
   'landing.editor.deleteBody': 'You can undo with Ctrl/Cmd+Z.',
   'landing.editor.deleteBodyChildren':

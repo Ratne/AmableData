@@ -229,6 +229,9 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.editor.styleCopied': 'Estilo copiado',
   'landing.editor.stylePasted': 'Estilo pegado',
   'landing.editor.stylePastedPartial': 'Estilo pegado (solo las propiedades compatibles)',
+  'landing.editor.leaveTitle': '¿Salir sin guardar?',
+  'landing.editor.leaveBody': 'Los últimos cambios no se han guardado y se perderán.',
+  'landing.editor.leaveConfirm': 'Salir sin guardar',
   'landing.editor.deleteTitle': '¿Eliminar "{name}"?',
   'landing.editor.deleteBody': 'Puedes deshacerlo con Ctrl/Cmd+Z.',
   'landing.editor.deleteBodyChildren':

@@ -28,6 +28,7 @@ import { errorMessage, landingKeys, useLanding, usePage, usePermissions, useTemp
 import { isCanvasPage, isHtmlPage, type CanvasPageWithDraft } from '../api/types';
 import { useFolderCode } from '../../folders/api';
 import { PageState } from '../components/common';
+import { LeaveGuard } from '../components/leave-guard';
 import { useLandingChrome } from '../components/page-chrome';
 import { PublishDialog } from '../components/publish';
 import { CanvasPreview, type ColumnResize } from '../editor/canvas-preview';
@@ -632,6 +633,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
         />
       ) : null}
 
+      <LeaveGuard dirty={b.dirty} save={b.saveNow} />
       <DashboardConfirmDialog
         open={pendingDelete !== null}
         onOpenChange={(open) => (open ? undefined : setPendingDelete(null))}

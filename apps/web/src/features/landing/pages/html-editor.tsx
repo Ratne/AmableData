@@ -12,6 +12,7 @@ import { LandingApiError } from '../api/client';
 import { errorMessage, landingKeys, useLanding, usePermissions } from '../api/hooks';
 import type { HtmlPageWithDraft, LandingPage } from '../api/types';
 import { PageAddress, Pill } from '../components/common';
+import { LeaveGuard } from '../components/leave-guard';
 import { PublishDialog } from '../components/publish';
 import { SaveIndicator } from '../components/save-indicator';
 import { PreviewDialog } from '../editor/preview-dialog';
@@ -206,6 +207,7 @@ export function HtmlEditor({ initial, meta }: { initial: HtmlPageWithDraft; meta
         />
       </div>
 
+      <LeaveGuard dirty={dirty} save={saveNow} />
       {showPreview ? <PreviewDialog pageId={meta.id} onClose={() => setShowPreview(false)} /> : null}
       {publishing ? <PublishDialog page={initial} beforePublish={async () => (await saveNow()) ? revision.current : null} onClose={() => setPublishing(false)} /> : null}
     </div>
