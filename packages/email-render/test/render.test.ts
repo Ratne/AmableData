@@ -65,6 +65,24 @@ describe('compileEmail', () => {
 });
 
 describe('per-recipient rendering', () => {
+  it('renders the preheader, the one given outside the document first', async () => {
+    const context = { contact: { first_name: 'Ada' }, unsubscribe_url: 'https://t.example.com/u/4' };
+    const own = await renderEmail(newsletter, context);
+    expect(own.preheader).toBe('News for Ada');
+    const given = await renderEmail(newsletter, context, {
+      preheader: ' For {{ contact.first_name }} {% assign x = 1 %}',
+    });
+    expect(given.preheader).toBe('For Ada % assign x = 1 %}');
+    expect(given.html).toContain('For Ada % assign x = 1 %}');
+    expect(given.html).not.toContain('News for Ada');
+    // A brace left open is text, in the preheader as in the HTML.
+    const open = await renderEmail(newsletter, context, { preheader: 'Save {{ 50%' });
+    expect(open.preheader).toBe('Save { 50%');
+    await expect(renderEmail(newsletter, context, { preheader: '{{ 1 | nope }}' })).rejects.toThrow(
+      'Invalid Liquid in preheader',
+    );
+  });
+
   const renderer = createRecipientRenderer(
     compileEmail(newsletter, { subject: 'News for {{ contact.first_name | default: "you" }}' }),
   );

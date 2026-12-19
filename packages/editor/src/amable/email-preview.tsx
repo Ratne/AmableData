@@ -2,7 +2,6 @@ import {
   renderEmail,
   type CompileEmailOptions,
   type LiquidSandboxOptions,
-  type RenderedEmail,
   type TiptapDocument,
 } from '@amable/email-render';
 import type { JSONContent } from '@tiptap/core';
@@ -34,7 +33,10 @@ export function EmailPreview({
   className,
   labels,
 }: EmailPreviewProps) {
-  const [result, setResult] = useState<{ email: RenderedEmail | null; error: string | null }>({
+  const [result, setResult] = useState<{
+    email: Awaited<ReturnType<typeof renderEmail>> | null;
+    error: string | null;
+  }>({
     email: null,
     error: null,
   });
@@ -42,18 +44,20 @@ export function EmailPreview({
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      renderEmail(
-        doc as TiptapDocument,
-        { unsubscribe_url: SAMPLE_UNSUBSCRIBE, ...context },
-        options,
-      ).then(
+      const recipient = { unsubscribe_url: SAMPLE_UNSUBSCRIBE, ...context };
+      const render = (preheader = options?.preheader) =>
+        renderEmail(doc as TiptapDocument, recipient, { ...options, preheader });
+      render().then(
         (email) => !cancelled && setResult({ email, error: null }),
-        (error: unknown) =>
-          !cancelled &&
+        async (error: unknown) => {
+          // The send leaves out a preheader it cannot render: the email is shown as it goes out.
+          const sent = options?.preheader ? await render('').catch(() => null) : null;
+          if (cancelled) return;
           setResult((current) => ({
-            email: current.email,
+            email: sent ?? current.email,
             error: error instanceof Error ? error.message : String(error),
-          })),
+          }));
+        },
       );
     }, 150);
     return () => {
@@ -70,7 +74,10 @@ export function EmailPreview({
         </p>
       ) : null}
       {result.email?.subject ? (
-        <div className="amable-email-preview-subject">{result.email.subject}</div>
+        <div className="amable-email-preview-subject">
+          {result.email.subject}
+          {result.email.preheader ? <span>{result.email.preheader}</span> : null}
+        </div>
       ) : null}
       {view === 'html' ? (
         <iframe

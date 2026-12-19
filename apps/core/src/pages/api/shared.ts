@@ -53,6 +53,12 @@ export async function withUrls<T extends PageRecord>(
   }));
 }
 
+/** Whether the caller may change what visitors see. An agent key also needs the class in its policy. */
+export function mayPublish(c: Ctx): boolean {
+  const policy = agentPolicy(getAuth(c));
+  return getTenant(c).can('pages:publish') && (policy === null || policy.publish === 'allow');
+}
+
 export const withUrl = async <T extends PageRecord>(c: Ctx, page: T) => (await withUrls(c, [page]))[0]!;
 
 /** See `ConnectedDomains`. */

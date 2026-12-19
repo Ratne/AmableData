@@ -46,6 +46,8 @@ export function snippetKeysOf(compiled: CompiledEmail): string[] {
 export interface CompileInput {
   readonly body: Readonly<Record<string, unknown>>;
   readonly subject: string;
+  /** Written next to the subject instead of inside the document (automation steps). */
+  readonly preheader?: string | undefined;
   readonly footerAddress: string | null;
   /** Style of the workspace emails. */
   readonly brand: EmailBrand | null;
@@ -65,6 +67,7 @@ async function contentKey(input: Omit<CompileInput, 'timezone'>): Promise<string
       input.lang ?? 'en',
       ...(input.transactional === true ? ['transactional'] : []),
       ...(input.brand === null ? [] : [input.brand]),
+      ...(input.preheader === undefined ? [] : [{ preheader: input.preheader }]),
     ]),
   );
 }
@@ -76,6 +79,7 @@ export function compileDocument(input: Omit<CompileInput, 'timezone'>): Compiled
   try {
     return compileEmail(input.body as unknown as TiptapDocument, {
       subject: input.subject,
+      preheader: input.preheader,
       lang: input.lang ?? 'en',
       requireUnsubscribe: input.transactional !== true,
       theme: brandTheme(input.brand),

@@ -1,7 +1,9 @@
-import { emailStepSubject } from '@amable/api-types';
+import { emailStepSubject, type Contact } from '@amable/api-types';
+import type { JSONContent } from '@amable/editor';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
-import { Mail } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Eye, Mail } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '../../../../i18n';
 import { ChoiceSelect } from '../../../crm/components/inputs';
@@ -9,6 +11,8 @@ import { useAutomationApi } from '../../api/hooks';
 import { clean } from '../../lib/clean';
 import { emailFromTemplate } from '../../lib/defaults';
 import { SendingDomainBanner } from '../../../developers/components';
+import { emailKeys, useEmailApi } from '../../../email/api';
+import { EmailPreviewDialog } from '../../../email/components';
 import { SenderFields } from '../../../email/sender-fields';
 import { useFolderPath } from '../../../folders/api';
 import { nameWithFolder } from '../../../folders/lib/tree';
@@ -21,7 +25,22 @@ export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_emai
   const { slug } = useAutomationApi();
   const folderPath = useFolderPath('email_template');
   const [editing, setEditing] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
+  const [contact, setContact] = useState<Contact | null>(null);
   const source = step.template_id !== undefined ? 'template' : 'inline';
+  const { api } = useEmailApi();
+  const templateId = step.template_id ?? '';
+  const template = useQuery({
+    queryKey: emailKeys.template(slug, templateId),
+    queryFn: () => api.templates.get(templateId),
+    enabled: templateId !== '',
+    staleTime: 30_000,
+  }).data;
+  // As the send does: a body wins over the template, which has its own preheader.
+  const email =
+    step.body === undefined
+      ? { doc: template?.body, subject: emailStepSubject(step) ?? template?.subject ?? '' }
+      : { doc: step.body, subject: emailStepSubject(step) ?? '', preheader: step.preheader };
   const subject = (
     <Field label={t('auto.step.subject')}>
       <Input
@@ -34,6 +53,17 @@ export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_emai
         }
       />
     </Field>
+  );
+  const preview = (
+    <Button
+      variant="outline"
+      size="sm"
+      className="justify-self-start"
+      disabled={email.doc === undefined}
+      onClick={() => setPreviewing(true)}
+    >
+      <Eye className="size-3.5" aria-hidden /> {t('email.preview.title')}
+    </Button>
   );
   return (
     <div className="grid gap-3">
@@ -72,18 +102,17 @@ export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_emai
             />
           </Field>
           {subject}
+          {preview}
         </>
       ) : (
         <>
           {subject}
-          <Button
-            variant="outline"
-            size="sm"
-            className="justify-self-start"
-            onClick={() => setEditing(true)}
-          >
-            <Mail className="size-3.5" aria-hidden /> {t('auto.step.editEmail')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+              <Mail className="size-3.5" aria-hidden /> {t('auto.step.editEmail')}
+            </Button>
+            {preview}
+          </div>
           {editing ? (
             <EmailDialog
               step={step}
@@ -94,6 +123,16 @@ export function SendEmailForm({ step, onChange, disabled }: FormProps<'send_emai
             />
           ) : null}
         </>
+      )}
+      {email.doc === undefined ? null : (
+        <EmailPreviewDialog
+          open={previewing}
+          onOpenChange={setPreviewing}
+          {...email}
+          doc={email.doc as JSONContent}
+          contact={contact}
+          onContactChange={setContact}
+        />
       )}
       <Field label={t('broadcasts.wizard.sender')}>
         <SenderFields

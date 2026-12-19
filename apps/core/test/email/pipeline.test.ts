@@ -50,6 +50,44 @@ describe('send pipeline', () => {
     expect(events.map((e) => e.type)).toEqual(['email.sent']);
   });
 
+  it('sends the preheader written next to the subject of an automation step', async () => {
+    const world = createMailWorld();
+    await configureSender(world);
+    const contactId = world.contact({ given: 'Ada' });
+    const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Body' }] };
+    const block = { type: 'emailPreheader', attrs: { text: 'From the block' } };
+    const html = async (id: string, preheader: string | null, content: object[]) => {
+      const request = sendRequest(contactId, { id });
+      const body = { type: 'doc' as const, content } as never;
+      await world.op('send.process', {
+        batch: [
+          { request: { ...request, content: { ...request.content, preheader, body } }, queueAttempts: 1 },
+        ],
+      });
+      return world.provider.sent.at(-1)?.html ?? '';
+    };
+    expect(await html('p1', 'News for {{ contact.first_name }}', [paragraph])).toContain('News for Ada');
+    expect(await html('p2', null, [paragraph])).not.toContain('News for');
+    expect(await html('p3', null, [block, paragraph])).toContain('From the block');
+    const both = await html('p4', 'From the step', [block, paragraph]);
+    expect(both).toContain('From the step');
+    expect(both).not.toContain('From the block');
+    // It was ignored until now: a broken one must not stop an email that was going out.
+    const broken = [
+      'Hi {{ contact.first_name | nope }}',
+      'Hi {{ contact.first_name | append }}',
+      'Hi {{ "100%" | url_decode }}',
+      'Hi {{ contact.first_name | default: "}}" }}',
+    ];
+    for (const [index, preheader] of broken.entries()) {
+      const sent = await html(`b${String(index)}`, preheader, [block, paragraph]);
+      expect(sent, preheader).toContain('From the block');
+      expect(sent, preheader).not.toContain('Hi ');
+    }
+    expect(await html('p5', 'Save {{ 50%', [paragraph])).toContain('Save &#123; 50%');
+    expect(world.provider.sent).toHaveLength(5 + broken.length);
+  });
+
   it('is idempotent per request id (message × recipient)', async () => {
     const world = createMailWorld();
     await configureSender(world);

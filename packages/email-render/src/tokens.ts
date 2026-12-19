@@ -42,18 +42,20 @@ export class LiquidTokens {
    */
   mixed(value: string): string {
     if (!containsLiquidDelimiters(value)) return value;
-    const source = value
-      .split(/(\{\{[\s\S]*?\}\})/g)
-      .map((part, index) =>
-        index % 2 === 1 ? part : escapeAttribute(part.replace(/\{(?=[{%])/g, '')),
-      )
-      .join('');
-    return this.raw(source);
+    return this.raw(outputTagsOnly(value, escapeAttribute));
   }
 
   restore(html: string): string {
     return html.replace(this.#pattern, (_match, index: string) => this.#parts[Number(index)] ?? '');
   }
+}
+
+/** A value as Liquid with output tags only: every other brace is literal text. */
+export function outputTagsOnly(value: string, literal = (text: string) => text): string {
+  return value
+    .split(/(\{\{[\s\S]*?\}\})/g)
+    .map((part, index) => (index % 2 === 1 ? part : literal(part.replace(/\{(?=[{%])/g, ''))))
+    .join('');
 }
 
 function escapeAttribute(value: string): string {

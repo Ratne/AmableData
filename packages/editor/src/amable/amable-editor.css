@@ -911,6 +911,15 @@
 
 .amable-email-preview-subject {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* The preheader, under the subject as in the inbox. */
+.amable-email-preview-subject > span {
+  display: block;
+  color: var(--muted-foreground, #6b6b6b);
+  font-size: 0.8125rem;
+  font-weight: 400;
 }
 
 .amable-email-preview-frame {

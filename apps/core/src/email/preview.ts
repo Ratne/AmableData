@@ -4,6 +4,7 @@ import {
   lintEmailDocument,
   liquidIssue,
   liquidVariablePaths,
+  outputTagsOnly,
   stripExternalEmailResources,
   type EmailBrand,
 } from '@amable/email-render';
@@ -68,7 +69,7 @@ export async function renderEmailPreview(
 
   const sources = {
     subject: compiled.subjectTemplate,
-    preheader: compiled.preheader.replace(/\{(?=%)/g, ''),
+    preheader: outputTagsOnly(compiled.preheader),
     text: compiled.textTemplate,
     html: compiled.htmlTemplate,
   };

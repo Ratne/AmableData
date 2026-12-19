@@ -28,6 +28,7 @@ import {
   ExternalLink,
   FolderInput,
   FolderTree,
+  Link2,
   PenTool,
   Plus,
   Settings,
@@ -255,6 +256,15 @@ export function PagesListPage() {
         label: t('landing.action.viewLive'),
         icon: ExternalLink,
         onSelect: () => void window.open(url, '_blank', 'noopener,noreferrer'),
+      });
+      actions.push({
+        id: 'copy-link',
+        label: t('landing.files.copyLink'),
+        icon: Link2,
+        onSelect: () =>
+          void navigator.clipboard
+            .writeText(url)
+            .then(() => toast.success(t('landing.files.linkCopied'))),
       });
     }
     if (writable) {

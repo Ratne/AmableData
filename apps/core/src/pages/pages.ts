@@ -673,10 +673,19 @@ function mergeJson(current: string, patch: Record<string, unknown>): string {
   return JSON.stringify(merged);
 }
 
+/** `old_address`: where the page was, when the operation moved it. For the audit log only. */
+type MovedPage = PageDetailRecord & { old_address?: PageAddress };
+
+/** The page as it is now; `row` is how it was before the operation. */
+function movedFrom(ctx: CrmContext, { id, host, path }: PageRow): MovedPage {
+  const page = getPage(ctx, { id });
+  return page.host === host && page.path === path ? page : { ...page, old_address: { host, path } };
+}
+
 export function updatePage(
   ctx: CrmContext,
-  input: { id: string; data: UpdatePageInput } & DraftAuthoring & WithDomains,
-): PageDetailRecord {
+  input: { id: string; data: UpdatePageInput; mayPublish?: boolean } & DraftAuthoring & WithDomains,
+): MovedPage {
   const row = getPageRow(ctx, input.id);
   const sets: string[] = [];
   const values: SqlValue[] = [];
@@ -708,6 +717,10 @@ export function updatePage(
   if (data.path !== undefined || data.host !== undefined) {
     const { host, path, folderPath } = placePage(ctx, row.folder_id, { ...data, domains: input.domains }, row);
     if (path !== row.path || host !== row.host) {
+      // The address of a live page changes at once: like publishing, not like editing the draft.
+      if (row.status === 'published' && input.mayPublish === false) {
+        throw new CrmError('forbidden', 'Changing the address of a published page needs pages:publish');
+      }
       assertRouteFree(ctx, host, path, row.id);
       sets.push('path = ?', 'host = ?', 'folder_path = ?');
       values.push(path, host, folderPath);
@@ -720,12 +733,19 @@ export function updatePage(
     values.push(ctx.now());
     ctx.db.run(`UPDATE page_pages SET ${sets.join(', ')} WHERE id = ?`, ...values, row.id);
   }
-  return getPage(ctx, { id: row.id });
+  return movedFrom(ctx, row);
 }
 
 /** Soft delete: a published page stops being served (and `page.unpublished` is emitted). */
-export function deletePage(ctx: CrmContext, input: { id: string }): { id: string; deleted: true } {
+export function deletePage(
+  ctx: CrmContext,
+  input: { id: string; mayPublish?: boolean },
+): { id: string; deleted: true } {
   const row = getPageRow(ctx, input.id);
+  const online = row.status === 'published' && row.kind === 'page';
+  if (online && input.mayPublish === false) {
+    throw new CrmError('forbidden', 'Taking a published page offline needs pages:publish');
+  }
   if (row.kind === 'template') {
     const { data } = templateUsage(ctx, { id: row.id });
     if (data.length > 0) {
@@ -739,14 +759,14 @@ export function deletePage(ctx: CrmContext, input: { id: string }): { id: string
   }
   const now = ctx.now();
   ctx.db.run(`UPDATE page_pages SET deleted_at = ?, updated_at = ? WHERE id = ?`, now, now, row.id);
-  if (row.status === 'published' && row.kind === 'page') {
+  if (online) {
     emit(ctx, 'page.unpublished', { pageId: row.id, path: row.path, host: row.host });
   }
   return { id: row.id, deleted: true };
 }
 
 /** Restores a soft-deleted page as a draft (it must be published again to go live). */
-export function restorePage(ctx: CrmContext, input: { id: string } & WithDomains): PageDetailRecord {
+export function restorePage(ctx: CrmContext, input: { id: string } & WithDomains): MovedPage {
   const row = getPageRow(ctx, input.id, { deleted: true });
   // The folder may have got a domain, or another path, meanwhile.
   const to = row.kind === 'page' ? restoredAddress(ctx, row, input.domains) : { ...row, folderPath: row.folder_path };
@@ -759,7 +779,7 @@ export function restorePage(ctx: CrmContext, input: { id: string } & WithDomains
     row.id,
   );
   keepOldAddress(ctx, { ...row, status: 'draft' }, to);
-  return getPage(ctx, { id: row.id });
+  return movedFrom(ctx, row);
 }
 
 /** `base` is the page's own path, `prefix` the one of its folder. */

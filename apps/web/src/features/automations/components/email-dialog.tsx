@@ -122,6 +122,7 @@ export function EmailDialog({
           onOpenChange={setPreviewOpen}
           doc={doc}
           subject={subject}
+          preheader={preheader}
           contact={contact}
           onContactChange={setContact}
         />

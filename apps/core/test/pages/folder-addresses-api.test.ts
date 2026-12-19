@@ -2,6 +2,7 @@ import type { Permission, Role } from '@amable/core';
 import { ROLES } from '@amable/core';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { app } from '../../src/app';
+import { SYSTEM_ACTOR } from '../../src/crm/context';
 import { fakeTenantDbNamespace } from '../crm/helpers';
 import { leadDefinition } from '../forms/helpers';
 import { fakeEditSessions } from '../helpers/edit-lock';
@@ -402,6 +403,265 @@ describe('moving published pages between folders', () => {
         body: { error: 'conflict', addresses: { conflicts: [{ reason: 'outside_paths' }] } },
       });
     }
+  });
+});
+
+describe('CSS and scripts of the folders', () => {
+  it('reach a published page moved to another folder only from who may publish', async () => {
+    const code = async (name: string, css: string, parent: string | null = null) => {
+      const id = await addFolder(name, parent);
+      expect(
+        (await clients.owner.patch(`${BASE}/pageFolders/${id}/code`, { css })).status,
+      ).toBe(200);
+      return id;
+    };
+    const from = await code('Codice A', '.a{}');
+    const inside = await addFolder('Dentro A', from);
+    const same = await code('Codice uguale', '.a{}');
+    const other = await code('Codice B', '.b{}');
+    const page = await publishPage('/codice', inside);
+    const draft = String(
+      (await clients.owner.post(`${BASE}/pages`, { title: 'B', path: '/cod-bozza', folder_id: inside }))
+        .body['id'],
+    );
+    /** What visitors get: read like the edge does. */
+    const css = async () => {
+      const stub = h.env.TENANT_DB.get(h.env.TENANT_DB.idFromName(tenantId));
+      const reply = (await stub.crm('pages.resolve', SYSTEM_ACTOR, {
+        host: null,
+        path: '/codice',
+      })) as unknown as { value: { folder_code: { css: string }[] } };
+      return reply.value.folder_code.map((folder) => folder.css);
+    };
+    expect(await css()).toEqual(['.a{}']);
+    const log = async () => {
+      const { results } = await h.env.DB.prepare(
+        `SELECT target, details FROM audit_log WHERE tenant_id = ? AND action = 'pages.live_code_changed' ORDER BY rowid`,
+      )
+        .bind(tenantId)
+        .all<{ target: string | null; details: string }>();
+      return results.map(({ target, details }) => [target, JSON.parse(details) as unknown]);
+    };
+
+    const writer = await withKey('api', ['pages:read', 'pages:write']);
+    const needsPublish = { status: 403, body: { error: 'forbidden', missing: ['pages:publish'] } };
+    type Call = [method: string, path: string, body?: object];
+    const move = (ids: string[], folder_id: string | null): Call => [
+      'POST',
+      '/pageFolders/moveItems',
+      { ids, folder_id },
+    ];
+    const refused: Call[] = [
+      move([draft, page], other),
+      move([page], null),
+      ['PATCH', `/pageFolders/${inside}`, { parent_id: other }],
+      ['PATCH', `/pageFolders/${from}`, { parent_id: other }],
+      ['DELETE', `/pageFolders/${from}?mode=move_to_parent`],
+    ];
+    for (const attempt of refused) {
+      expect(await writer(...attempt), attempt[1]).toMatchObject(needsPublish);
+    }
+    expect(await css()).toEqual(['.a{}']);
+    expect((await clients.owner.get(`${BASE}/pages/${draft}?draft=none`)).body).toMatchObject({
+      folder_id: inside,
+    });
+    // Filing stays theirs where visitors see no difference: drafts, and folders with the same code.
+    expect((await writer(...move([draft], other))).status).toBe(200);
+    expect((await writer(...move([page], same))).status).toBe(200);
+    expect((await writer('PATCH', `/pageFolders/${from}`, { name: 'Codice A2' })).status).toBe(200);
+    expect(await log()).toEqual([]);
+
+    const agent = await clients.owner.post('/api/t/acme/api-keys', {
+      kind: 'agent',
+      name: 'Solo cartelle',
+      scopes: ['pages:read', 'pages:write', 'pages:publish'],
+      policy: { irreversible: 'allow', publish: 'deny' },
+    });
+    const { client, connect } = mcpClient(h, String(agent.body['key']), '2026');
+    await connect();
+    for (const args of [
+      { id: 'publishing.post_page_folders_move_items', body: { ids: [page], folder_id: other } },
+      {
+        id: 'publishing.delete_page_folders_id',
+        path_params: { id: same },
+        query: { mode: 'move_to_parent' },
+      },
+    ]) {
+      const answer = (await client.callTool({ name: 'call_operation', arguments: args })) as {
+        isError?: boolean;
+        content: { text: string }[];
+      };
+      expect(answer.isError, answer.content[0]!.text).toBe(true);
+      expect(answer.content[0]!.text).toContain('pages:publish');
+      // The key has that permission: what an admin has to change is its policy.
+      expect(answer.content[0]!.text).toContain('The publish class is disabled');
+    }
+    await client.close();
+    expect(await css()).toEqual(['.a{}']);
+
+    const publisher = await withKey('api', ['pages:read', 'pages:write', 'pages:publish']);
+    expect(await publisher(...move([page], other))).toEqual({
+      status: 200,
+      body: { folder_id: other, moved: 1, missing: [] },
+    });
+    expect(await css()).toEqual(['.b{}']);
+    expect(await publisher('DELETE', `/pageFolders/${other}?mode=move_to_parent`)).toEqual({
+      status: 200,
+      body: { id: other, deleted: true, moved_folders: 0, moved_items: 2 },
+    });
+    expect(await css()).toEqual([]);
+    const entry = { published: 1, pages: '/codice' };
+    expect(await log()).toEqual([
+      [other, entry],
+      [other, entry],
+    ]);
+  });
+});
+
+describe('PATCH /pages/{id}', () => {
+  const logged = async (page: string) => {
+    const { results } = await h.env.DB.prepare(
+      `SELECT details FROM audit_log WHERE tenant_id = ? AND target = ? AND action = 'pages.addresses_changed' ORDER BY rowid`,
+    )
+      .bind(tenantId, page)
+      .all<{ details: string }>();
+    return results.map(({ details }) => JSON.parse(details) as unknown);
+  };
+  const saved = async (page: string) =>
+    (await clients.owner.get(`${BASE}/pages/${page}?draft=none`)).body;
+  /** An agent allowed to publish by its policy, with a key that cannot. */
+  const refusedToAgent = async (name: string, args: Record<string, unknown>) => {
+    const agent = await clients.owner.post('/api/t/acme/api-keys', {
+      kind: 'agent',
+      name: 'Solo bozze',
+      scopes: ['pages:read', 'pages:write'],
+      policy: { publish: 'allow' },
+    });
+    const { client, connect } = mcpClient(h, String(agent.body['key']), '2026');
+    await connect();
+    const refused = (await client.callTool({ name, arguments: args })) as {
+      isError?: boolean;
+      content: { text: string }[];
+    };
+    await client.close();
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0]!.text).toContain('lacks the permission pages:publish');
+  };
+
+  it('changes the address of a published page only for who may publish, and logs it', async () => {
+    const page = await publishPage('/listino', null);
+    const url = `/pages/${page}`;
+    const writer = await withKey('api', ['pages:read', 'pages:write']);
+    const before = await saved(page);
+    expect(before).toMatchObject({ title: '/listino', host: null, path: '/listino' });
+    for (const data of [
+      { path: '/prezzi' },
+      { host: 'altro.example' },
+      { title: 'Nuovo', path: '/prezzi' },
+    ]) {
+      expect(await writer('PATCH', url, data)).toMatchObject({
+        status: 403,
+        body: { error: 'forbidden', missing: ['pages:publish'] },
+      });
+    }
+    await refusedToAgent('update_page', { id: page, path: '/prezzi' });
+    expect(await saved(page)).toEqual(before);
+    // The rest of the page stays theirs, also when the address is sent back as it is.
+    const same = { title: 'Listino', path: '/Listino/', host: null };
+    expect(await writer('PATCH', url, same)).toMatchObject({
+      status: 200,
+      body: { title: 'Listino', path: '/listino' },
+    });
+    expect(await logged(page)).toEqual([]);
+
+    const publisher = await withKey('api', ['pages:read', 'pages:write', 'pages:publish']);
+    const moved = await publisher('PATCH', url, { path: '/prezzi' });
+    expect(moved).toMatchObject({ status: 200, body: { path: '/prezzi' } });
+    expect(moved.body).not.toHaveProperty('old_address');
+    expect((await clients.owner.patch(`${BASE}${url}`, { host: 'altro.example' })).status).toBe(
+      200,
+    );
+    expect(await logged(page)).toEqual([
+      { pages: 1, published: 1, changes: '/listino > /prezzi' },
+      { pages: 1, published: 1, changes: '/prezzi > altro.example/prezzi' },
+    ]);
+  });
+
+  it('leaves the address of pages that are not online to who may edit them', async () => {
+    const writer = await withKey('api', ['pages:read', 'pages:write']);
+    const draft = String(
+      (await writer('POST', '/pages', { title: 'Bozza', path: '/bozza' })).body['id'],
+    );
+    expect((await writer('PATCH', `/pages/${draft}`, { path: '/bozza-2' })).status).toBe(200);
+    expect(await logged(draft)).toEqual([{ pages: 1, published: 0, changes: '/bozza > /bozza-2' }]);
+    const offline = await publishPage('/spenta', null);
+    expect((await clients.owner.post(`${BASE}/pages/${offline}/unpublish`)).status).toBe(200);
+    expect((await writer('PATCH', `/pages/${offline}`, { path: '/spenta-2' })).status).toBe(200);
+    expect(await saved(offline)).toMatchObject({ host: null, path: '/spenta-2' });
+  });
+
+  it('takes a published page offline by deleting it only for who may publish', async () => {
+    const page = await publishPage('/da-eliminare', null);
+    const writer = await withKey('api', ['pages:read', 'pages:write']);
+    const before = await saved(page);
+    expect(await writer('DELETE', `/pages/${page}`)).toMatchObject({
+      status: 403,
+      body: { error: 'forbidden', missing: ['pages:publish'] },
+    });
+    await refusedToAgent('call_operation', {
+      id: 'publishing.delete_pages_id',
+      path_params: { id: page },
+    });
+    expect(await saved(page)).toEqual(before);
+    expect(before).toMatchObject({ status: 'published', deleted_at: null });
+
+    const publisher = await withKey('api', ['pages:read', 'pages:write', 'pages:publish']);
+    expect((await publisher('DELETE', `/pages/${page}`)).status).toBe(200);
+    // Back from the trash it is a draft: nobody sees it, so who edits it may delete it.
+    expect((await writer('POST', `/pages/${page}/restore`)).status).toBe(200);
+    expect(await writer('DELETE', `/pages/${page}`)).toEqual({
+      status: 200,
+      body: { id: page, deleted: true },
+    });
+
+    // A template is shown by no address of its own; while pages use it, nobody can delete it.
+    const template = String(
+      (await writer('POST', '/pageTemplates', { title: 'Piede' })).body['id'],
+    );
+    expect((await clients.owner.post(`${BASE}/pages/${template}/publish`)).status).toBe(200);
+    expect((await writer('DELETE', `/pages/${template}`)).status).toBe(200);
+  });
+
+  it('logs the address a page gets when it comes back from the trash', async () => {
+    const folder_id = await addFolder('Cestino');
+    const [moved, still] = [
+      await publishPage('/torna', folder_id),
+      await publishPage('/ferma', null),
+    ];
+    for (const id of [moved, still]) {
+      expect((await clients.owner.delete(`${BASE}/pages/${id}`)).status).toBe(200);
+    }
+    const folders = (await clients.owner.get(`${BASE}/pageFolders`)).body['data'] as {
+      id: string;
+      host: string | null;
+    }[];
+    const site = folders.find(({ host }) => host === HOST)!.id;
+    expect(
+      (await clients.owner.patch(`${BASE}/pageFolders/${folder_id}`, { parent_id: site })).status,
+    ).toBe(200);
+    expect(
+      (await clients.owner.patch(`${BASE}/pageFolders/${folder_id}/address`, { slug: 'cestino' }))
+        .status,
+    ).toBe(200);
+    const writer = await withKey('api', ['pages:read', 'pages:write']);
+    const back = await writer('POST', `/pages/${moved}/restore`);
+    expect(back).toMatchObject({ status: 200, body: { host: HOST, path: '/cestino/torna' } });
+    expect(back.body).not.toHaveProperty('old_address');
+    expect(await logged(moved)).toEqual([
+      { pages: 1, published: 0, changes: `/torna > ${HOST}/cestino/torna` },
+    ]);
+    expect((await writer('POST', `/pages/${still}/restore`)).status).toBe(200);
+    expect(await logged(still)).toEqual([]);
   });
 });
 

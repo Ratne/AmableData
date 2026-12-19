@@ -939,14 +939,17 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.post_page_folders_move_items': {
     class: 'write',
     reason:
-      'Move landing pages into a folder (or unfile them with folder_id null). Confirming new addresses changes live pages at once.',
+      'Move landing pages into a folder (or unfile them with folder_id null). Confirming new addresses changes live pages at once. Giving live pages the CSS and scripts of other folders needs pages:publish.',
     when: [{ field: 'confirm_address_change', is: 'present', class: 'publish' }],
   },
-  'publishing.delete_page_folders_id': { class: 'irreversible', reason: 'Delete a folder.' },
+  'publishing.delete_page_folders_id': {
+    class: 'irreversible',
+    reason: 'Delete a folder. Live pages that had its CSS and scripts lose them: that needs pages:publish.',
+  },
   'publishing.patch_page_folders_id': {
     class: 'write',
     reason:
-      'Rename, move (reparent) or reorder a folder. Confirming new addresses changes live pages at once.',
+      'Rename, move (reparent) or reorder a folder. Confirming new addresses changes live pages at once. Giving live pages the CSS and scripts of other folders needs pages:publish.',
     when: [{ field: 'confirm_address_change', is: 'present', class: 'publish' }],
   },
   'publishing.patch_page_folders_id_address': {
@@ -1488,7 +1491,7 @@ type RiskDenial = {
   readonly missing?: readonly Permission[];
 };
 
-function classDenial(
+export function classDenial(
   riskClass: RiskClass,
   policy: AgentPolicy,
   execution: boolean,

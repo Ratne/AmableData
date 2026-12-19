@@ -6,7 +6,7 @@ import { searchOperations, type Catalog, type CatalogOperation, type JsonObject 
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
 import type { McpCallDetails } from './log';
 import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
-import { agentPolicy, operationDenial, riskAnnotations, riskClassFor, riskOf } from './risk';
+import { agentPolicy, classDenial, operationDenial, riskAnnotations, riskClassFor, riskOf } from './risk';
 import {
   analyticsFilterQuery,
   analyticsFiltersProperty,
@@ -317,10 +317,12 @@ export async function runOperation(
   const retryAfter =
     result.retryAfter ??
     (result.status === 429 && typeof retryMs === 'number' ? Math.ceil(retryMs / 1000) : null);
+  // `mayPublish` of the pages API also reads the policy: a key with the scope can be stopped by that.
+  const stopped = missing?.includes('pages:publish') ? classDenial('publish', policy, true) : null;
   const hint =
     result.status === 429 && retryAfter !== null
       ? `Rate limit reached. Wait ${retryAfter} seconds before retrying.`
-      : errorHint(result.status, code, missing);
+      : (stopped?.hint ?? errorHint(result.status, code, missing));
   const response = {
     status: result.status,
     ...body,

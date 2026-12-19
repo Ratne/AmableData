@@ -10,6 +10,7 @@ import { EMAIL_NODES, type TiptapDocument, type TiptapNode } from './schema';
 import { addPhoneStyle, serializeHtml } from './serialize-html';
 import { serializeText, tidyText } from './serialize-text';
 import { brandTheme, DEFAULT_EMAIL_THEME, type EmailTheme } from './theme';
+import { outputTagsOnly } from './tokens';
 
 export * from './schema';
 export { EMAIL_DOCUMENT_REFERENCE } from './reference';
@@ -30,6 +31,7 @@ export {
 } from './theme';
 export { columnBox, columnsGap, columnShares, sectionBox } from './layout';
 export { sanitizeEmailHtml } from './sanitize';
+export { outputTagsOnly } from './tokens';
 export type { LiquidSandboxOptions } from './liquid';
 
 /**
@@ -52,6 +54,8 @@ export interface RenderedEmail {
 export interface CompileEmailOptions {
   /** Subject line; may contain Liquid output tags. */
   readonly subject?: string;
+  /** Inbox preview text kept outside the document: it wins over the document's own block. */
+  readonly preheader?: string | undefined;
   readonly lang?: string;
   /** Workspace style (`brandTheme`); the document's own `theme` attribute wins over it. */
   readonly theme?: Partial<EmailTheme>;
@@ -113,7 +117,7 @@ export function compileEmail(
   if (requireUnsubscribe && !hasTopLevelFooter(blocks)) {
     blocks = [...blocks, { type: EMAIL_NODES.footer, attrs: { unsubscribeLabel }, content: [] }];
   }
-  const preheader = extractPreheader(blocks);
+  const preheader = options.preheader?.trim() || extractPreheader(blocks);
 
   return {
     subjectTemplate: (options.subject ?? '').replace(/[\r\n]+/g, ' ').trim(),
@@ -186,6 +190,11 @@ export async function renderEmail(
   doc: TiptapDocument,
   context: Record<string, unknown>,
   options: CompileEmailOptions & LiquidSandboxOptions = {},
-): Promise<RenderedEmail> {
-  return createRecipientRenderer(compileEmail(doc, options), options).render(context);
+): Promise<RenderedEmail & { readonly preheader: string }> {
+  const compiled = compileEmail(doc, options);
+  // First, so that an error in it names the preheader and not the HTML that carries it.
+  const source = outputTagsOnly(compiled.preheader);
+  const preheader = parseOrThrow(createLiquid(false, options), source, 'preheader');
+  const email = await createRecipientRenderer(compiled, options).render(context);
+  return { ...email, preheader: await renderLiquid(preheader, context) };
 }

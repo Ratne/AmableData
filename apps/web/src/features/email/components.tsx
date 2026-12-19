@@ -151,15 +151,18 @@ type PreviewView = 'html' | 'text' | 'code';
 function EmailPreviewPanel({
   doc,
   subject,
+  preheader,
   contact,
   onContactChange,
 }: {
   doc: JSONContent;
   subject: string;
+  /** Written outside the document (automation steps). */
+  preheader?: string | undefined;
   contact: Contact | null;
   onContactChange: (contact: Contact | null) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { slug, api } = useEmailApi();
   const theme = useBrandTheme();
   const [view, setView] = useState<PreviewView>('html');
@@ -170,16 +173,16 @@ function EmailPreviewPanel({
     queryFn: () => api.previewContext(contact?.id ?? ''),
     enabled: contact !== null,
   });
+  // As when sending: a document without its own footer gets the default one, not in the language of the app.
   const options = useMemo(
     () => ({
       subject,
-      lang: locale,
+      preheader,
       theme,
-      unsubscribeLabel: t('editor.unsubscribeDefault'),
       ...(settings.data?.physical_address ? { footerAddress: settings.data.physical_address } : {}),
       ...(settings.data?.timezone ? { timezone: settings.data.timezone } : {}),
     }),
-    [locale, settings.data?.physical_address, settings.data?.timezone, subject, t, theme],
+    [preheader, settings.data?.physical_address, settings.data?.timezone, subject, theme],
   );
   const html = useMemo(() => {
     try {

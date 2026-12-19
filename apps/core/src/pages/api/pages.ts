@@ -20,9 +20,19 @@ import {
 } from '@amable/api-types';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalidMany } from '../../crm/errors';
+import type { CrmOpOutput } from '../../crm/ops';
 import { assertEditable, LOCKED_RESPONSE } from '../../edit-lock/routes';
 import { audit, type AppEnv } from '../../middleware';
-import { errorJson, listPageHosts, pagesTag, pageIdParam, pageDomains, restrictPreviewAssets, withUrl, withUrls, workspaceMediaBase } from './shared';
+import { auditAddresses, refused } from './folder-addresses';
+import { errorJson, listPageHosts, mayPublish, pagesTag, pageIdParam, pageDomains, restrictPreviewAssets, withUrl, withUrls, workspaceMediaBase, type Ctx } from './shared';
+
+/** Logs the new address of a page that has one, and answers the page alone. */
+async function auditMove(c: Ctx, { old_address: from, ...page }: CrmOpOutput<'pages.update'>) {
+  if (from !== undefined) {
+    await auditAddresses(c, page.id, { total: 1, live: page.status === 'published' ? 1 : 0, changes: [{ from, to: page }] });
+  }
+  return page;
+}
 
 export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
   router.openapi(
@@ -117,16 +127,22 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/{id}',
       tags: pagesTag,
       summary: 'Update page metadata. Path and host change a live page immediately',
+      description:
+        'Changing the path or the host of a published page also needs `pages:publish`: without it the request is refused with 403 and nothing is saved. Title, SEO, settings and the address of a page that is not online need `pages:write` only.',
       request: { params: pageIdParam, body: jsonBody(updatePageSchema) },
-      responses: { 200: json(landingPageDetailSchema, 'The page'), ...LOCKED_RESPONSE },
+      responses: {
+        200: json(landingPageDetailSchema, 'The page'),
+        403: errorJson('A new address for a published page without pages:publish'),
+        ...LOCKED_RESPONSE,
+      },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'pages', id);
       const page = await callCrm(c, 'pages.update', {
-        id, data: c.req.valid('json'), restrictPreviewAssets: restrictPreviewAssets(c), domains: await pageDomains(c),
-      });
-      return c.json((await withUrl(c, page)) as never, 200);
+        id, data: c.req.valid('json'), restrictPreviewAssets: restrictPreviewAssets(c), domains: await pageDomains(c), mayPublish: mayPublish(c),
+      }).catch(refused);
+      return c.json((await withUrl(c, await auditMove(c, page))) as never, 200);
     },
   );
   router.openapi(
@@ -135,9 +151,11 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/{id}',
       tags: pagesTag,
       summary: 'Soft-delete a page (it stops being served; restorable)',
+      description: 'A published page also needs `pages:publish`, like taking it offline: without it the request is refused with 403.',
       request: { params: pageIdParam },
       responses: {
         200: json(deletedResponseSchema, 'Deleted'),
+        403: errorJson('A published page without pages:publish'),
         409: errorJson('A synced template still used by pages'),
         ...LOCKED_RESPONSE,
       },
@@ -145,7 +163,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
     async (c) => {
       const { id } = c.req.valid('param');
       await assertEditable(c, 'pages', id);
-      const result = await callCrm(c, 'pages.delete', { id });
+      const result = await callCrm(c, 'pages.delete', { id, mayPublish: mayPublish(c) }).catch(refused);
       await audit(c, 'pages.page_deleted', { target: id });
       return c.json(result, 200);
     },
@@ -161,7 +179,7 @@ export function registerPageRecordRoutes(router: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const page = await callCrm(c, 'pages.restore', { id: c.req.valid('param').id, domains: await pageDomains(c) });
-      return c.json((await withUrl(c, page)) as never, 200);
+      return c.json((await withUrl(c, await auditMove(c, page))) as never, 200);
     },
   );
   router.openapi(

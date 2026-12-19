@@ -14,39 +14,46 @@ import {
 import { namespace } from '../../analytics/service';
 import { callCrm, CrmHttpError, crmRoute, json, jsonBody } from '../../crm/api/core';
 import { invalid } from '../../crm/errors';
-import { agentPolicy } from '../../mcp/risk';
-import { audit, getAuth, getTenant, HttpError, type AppEnv } from '../../middleware';
+import { audit, getTenant, HttpError, type AppEnv } from '../../middleware';
 import type { ConnectedDomains } from '../addresses';
+import type { Refiled } from '../folder-addresses';
 import { connectedDomains } from '../served-url';
-import type { Ctx } from './shared';
+import { mayPublish, type Ctx } from './shared';
+
+const needsPublish = () => new HttpError(403, 'forbidden', { missing: ['pages:publish'] });
+
+/** An operation refused for `mayPublish`: the answer names the permission. */
+export function refused(error: unknown): never {
+  throw error instanceof CrmHttpError && error.shape.code === 'forbidden' ? needsPublish() : error;
+}
+
+const shown = ({ host, path }: PageAddress) => `${host ?? ''}${path}`;
+/** As many lines as an audit entry takes. */
+const listed = (lines: readonly string[]) => lines.join('\n').slice(0, 4000);
 
 /** Accepting new addresses changes live pages at once: like publishing, not like filing. */
 function assertMayConfirm(c: Ctx, confirm: string | undefined): void {
-  if (confirm === undefined) return;
   // An agent key can delete folders and still not be allowed to publish.
-  const policy = agentPolicy(getAuth(c));
-  if (!getTenant(c).can('pages:publish') || (policy !== null && policy.publish !== 'allow')) {
-    throw new HttpError(403, 'forbidden', { missing: ['pages:publish'] });
-  }
+  if (confirm !== undefined && !mayPublish(c)) throw needsPublish();
 }
 
 /** Old and new address of the pages, in the audit log (the first ones; `pages` counts them all). */
-async function auditAddresses(
+export async function auditAddresses(
   c: Ctx,
-  folderId: string | null,
-  addresses: AddressChanges | undefined,
+  target: string | null,
+  addresses:
+    | (Pick<AddressChanges, 'total' | 'live'> & {
+        changes: { from: PageAddress; to: PageAddress }[];
+      })
+    | undefined,
 ): Promise<void> {
   if (addresses === undefined || addresses.total === 0) return;
-  const shown = ({ host, path }: PageAddress) => `${host ?? ''}${path}`;
   await audit(c, 'pages.addresses_changed', {
-    target: folderId,
+    target,
     details: {
       pages: addresses.total,
       published: addresses.live,
-      changes: addresses.changes
-        .map(({ from, to }) => `${shown(from)} > ${shown(to)}`)
-        .join('\n')
-        .slice(0, 4000),
+      changes: listed(addresses.changes.map(({ from, to }) => `${shown(from)} > ${shown(to)}`)),
     },
   });
 }
@@ -145,17 +152,29 @@ async function previewed<T>(c: Ctx, operation: Promise<T>): Promise<T> {
   }
 }
 
-/** A folder operation that may move pages to other addresses: what changed goes to the audit log. */
+/**
+ * A folder operation that may give pages other addresses, or the CSS and
+ * scripts of other folders: what changed goes to the audit log.
+ */
 export async function movingPages<T extends object>(
   c: Ctx,
   folderId: string | null,
   confirm: string | undefined,
-  operation: (domains: ConnectedDomains) => Promise<T & { addresses?: AddressChanges }>,
+  operation: (given: { domains: ConnectedDomains; mayPublish: boolean }) => Promise<T & Refiled>,
 ): Promise<T> {
   assertMayConfirm(c, confirm);
   const domains = await connectedDomains(c.env, getTenant(c).tenant.id);
-  const { addresses, ...rest } = await previewed(c, operation(domains));
+  const { addresses, recoded, ...rest } = await previewed(
+    c,
+    operation({ domains, mayPublish: mayPublish(c) }),
+  ).catch(refused);
   await auditAddresses(c, folderId, addresses);
+  if (recoded !== undefined) {
+    await audit(c, 'pages.live_code_changed', {
+      target: folderId,
+      details: { published: recoded.length, pages: listed(recoded.map(shown)) },
+    });
+  }
   return rest as unknown as T;
 }
 

@@ -315,7 +315,12 @@ export const stepSchema = z.discriminatedUnion('type', [
     type: z.literal('send_email'),
     template_id: idSchema.optional(),
     subject: z.string().trim().min(1).max(500).optional(),
-    preheader: z.string().trim().max(500).optional(),
+    preheader: z
+      .string()
+      .trim()
+      .max(500)
+      .optional()
+      .describe('Inbox preview text of the inline body. Without a body the template uses its own.'),
     body: richTextSchema.optional(),
     from_name: z.string().trim().max(200).optional(),
     reply_to: z.email().optional(),

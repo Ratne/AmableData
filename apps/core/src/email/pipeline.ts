@@ -145,6 +145,7 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
       content: await compileContent({
         body: c.body,
         subject: c.subject ?? '',
+        preheader: c.preheader ?? undefined,
         footerAddress,
         brand,
         ...(c.lang === undefined ? {} : { lang: c.lang }),
@@ -431,7 +432,6 @@ async function processOne(
   let headers: Record<string, string>;
   const secret = deps.tokenSecrets[0] ?? '';
   try {
-    resolved = await resolveContent(deps, request);
     const owner = data.contact.owner_id === null ? null : (owners.get(data.contact.owner_id) ?? null);
     const unsub = await unsubscribeUrl(sending.trackingOrigin, secret, {
       tenantId: deps.tenantId,
@@ -443,8 +443,17 @@ async function processOne(
       ...recipientContext(data, owner),
       unsubscribe_url: unsub,
     };
-    context['snippets'] = await renderSnippets(deps, resolved.content.snippetKeys, context);
-    const out = await resolved.content.renderer.render(context);
+    const compose = async (content: EmailSendRequest['content']) => {
+      const found = await resolveContent(deps, { ...request, content });
+      const snippets = await renderSnippets(deps, found.content.snippetKeys, context);
+      return { found, out: await found.content.renderer.render({ ...context, snippets }) };
+    };
+    // A preheader that cannot be rendered is left out: it is not worth the email.
+    const { found, out } = await compose(request.content).catch((error: unknown) => {
+      if (request.content.preheader === null) throw error;
+      return compose({ ...request.content, preheader: null });
+    });
+    resolved = found;
     const target = {
       origin: sending.trackingOrigin,
       secret,

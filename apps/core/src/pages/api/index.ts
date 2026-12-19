@@ -27,16 +27,16 @@ export function registerPagesRoutes(router: OpenAPIHono<AppEnv>): void {
       get: (c, input) => callCrm(c, 'pages.folders.get', input),
       create: (c, input) => callCrm(c, 'pages.folders.create', input),
       update: (c, input) =>
-        movingPages(c, input.id, input.data.confirm_address_change, (domains) =>
-          callCrm(c, 'pages.folders.update', { ...input, domains }),
+        movingPages(c, input.id, input.data.confirm_address_change, (given) =>
+          callCrm(c, 'pages.folders.update', { ...input, ...given }),
         ),
       delete: (c, input) =>
-        movingPages(c, input.id, input.confirm_address_change, (domains) =>
-          callCrm(c, 'pages.folders.delete', { ...input, domains }),
+        movingPages(c, input.id, input.confirm_address_change, (given) =>
+          callCrm(c, 'pages.folders.delete', { ...input, ...given }),
         ),
       moveItems: (c, input) =>
-        movingPages(c, input.folder_id, input.confirm_address_change, (domains) =>
-          callCrm(c, 'pages.folders.moveItems', { ...input, domains }),
+        movingPages(c, input.folder_id, input.confirm_address_change, (given) =>
+          callCrm(c, 'pages.folders.moveItems', { ...input, ...given }),
         ),
     },
   });
