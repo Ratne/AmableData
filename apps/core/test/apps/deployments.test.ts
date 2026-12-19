@@ -192,6 +192,110 @@ afterEach(() => {
 });
 
 describe('self-hosted: apps deployed with the installation token', () => {
+  it('installs fattureincloud from the signed catalog and opens its settings through the CRM', async () => {
+    const { createWorker } = await import('../../../../examples/apps/fattureincloud/src/app');
+    const { default: source } =
+      await import('../../../../examples/apps/fattureincloud/manifest.json');
+    const { memoryD1 } = await import('@amable/app-sdk/testing/d1');
+    const { clearDiscoveryCache } = await import('@amable/app-sdk');
+    const { app } = await import('../../src/app');
+    const { DISCOVERY_PATH, JWKS_PATH, handleWellKnown } =
+      await import('../../src/apps/well-known');
+    h.clock.now = Date.now();
+    clearDiscoveryCache();
+    const origin = ORIGIN.replace('emailable', source.id);
+    const bundleUrl = BUNDLE_URL.replace('emailable-1.0.0', source.id + '-v' + source.version);
+    h.routes.set(bundleUrl, () => new Response(bundle));
+    const parsed = parseAppManifest({
+      ...source,
+      deployment: {
+        ...source.deployment,
+        bundle_url: bundleUrl,
+        bundle_sha256: await sha256(bundle),
+      },
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+    await publish(parsed.manifest);
+    const env = { DB: memoryD1(), APP_BASE_URL: origin };
+    const fixtures = await Promise.all([
+      import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/companies.json'),
+      import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/info.json'),
+      import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/invoice.json'),
+    ]);
+    const worker = createWorker({
+      fetch: async (url, init) => {
+        if (url.startsWith('https://api-v2.fattureincloud.it/')) {
+          const fixture = fixtures.find((f) => f.default.request.url === url);
+          if (!fixture) throw new Error('Unmatched provider URL');
+          return Response.json(fixture.default.response.body);
+        }
+        const { pathname } = new URL(url);
+        if (pathname === DISCOVERY_PATH || pathname === JWKS_PATH)
+          return handleWellKnown(new Request(url, init), h.env, pathname);
+        return app.request(url, init, h.env);
+      },
+    });
+    h.routes.set(origin + '/', (call) =>
+      worker.fetch(new Request(call.url, { method: call.method, headers: call.headers }), env),
+    );
+    const client = await owner();
+    await connectCloudflare(client);
+    const deployed = await client.post('/api/t/acme/apps/deployments/fattureincloud');
+    expect(deployed.body.deployment).toMatchObject({ status: 'ready', origin });
+    const consent = await client.post('/api/t/acme/apps/authorize', { app_id: source.id });
+    expect(consent.status).toBe(200);
+    const landed = await worker.fetch(new Request(String(consent.body.redirect_url)), env);
+    expect(landed.status).toBe(302);
+    const frame = await client.post('/api/t/acme/apps/frames', {
+      app_id: source.id,
+      key: 'settings',
+    });
+    expect(frame.status).toBe(200);
+    const url = new URL(String(frame.body.url));
+    const page = await worker.fetch(new Request(url), env);
+    expect(page.status).toBe(200);
+    expect(await page.text()).toContain('screen.js');
+    url.searchParams.set('host', 'https://other.invalid');
+    expect((await worker.fetch(new Request(url), env)).status).toBe(401);
+    const response = await worker.fetch(
+      new Request(origin + '/api/settings', {
+        headers: { authorization: 'Bearer ' + String(frame.body.token) },
+      }),
+      env,
+    );
+    expect(await response.json()).toEqual({ configured: false });
+    expect(response.status).toBe(200);
+    const token = 'fixture-token-only';
+    const connected = await worker.fetch(
+      new Request(origin + '/api/settings', {
+        method: 'POST',
+        headers: {
+          authorization: 'Bearer ' + String(frame.body.token),
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'connect', token, company: 12345, revision: null }),
+      }),
+      env,
+    );
+    expect(await connected.json()).toMatchObject({ configured: true, company: { id: 12345 } });
+    const tenant = h.env.TENANT_DB.get(h.env.TENANT_DB.idFromName('t_acme'));
+    const record = await tenant.crm(
+      'apps.data.get',
+      { type: 'system', id: 'system', canReadSensitive: false },
+      { appId: source.id, key: 'connection' },
+    );
+    expect(record).toMatchObject({ ok: true, value: { secret: true } });
+    expect(JSON.stringify(record)).not.toContain(token);
+    const reloaded = await worker.fetch(
+      new Request(origin + '/api/settings', {
+        headers: { authorization: 'Bearer ' + String(frame.body.token) },
+      }),
+      env,
+    );
+    expect(await reloaded.json()).toMatchObject({ configured: true, company: { id: 12345 } });
+    clearDiscoveryCache();
+  });
+
   it('asks for a token, then deploys the Worker, its database and cron, and installs on it', async () => {
     await publish(await deployable(BUNDLE_V1));
     const client = await owner();

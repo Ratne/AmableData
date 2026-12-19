@@ -298,6 +298,34 @@ importers:
         specifier: ^4.156.2
         version: 4.158.0(@cloudflare/workers-types@5.20261104.1)(@types/node@26.6.6)
 
+  examples/apps/fattureincloud:
+    dependencies:
+      '@amable/app-bridge':
+        specifier: workspace:*
+        version: link:../../../packages/app-bridge
+      '@amable/app-sdk':
+        specifier: workspace:*
+        version: link:../../../packages/app-sdk
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261102.1
+        version: 5.20261104.1
+      '@types/node':
+        specifier: ^26.6.5
+        version: 26.6.6
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      typescript:
+        specifier: ~7.0.2
+        version: 7.0.2
+      wrangler:
+        specifier: ^4.156.2
+        version: 4.158.0(@cloudflare/workers-types@5.20261104.1)(@types/node@26.6.6)
+
   examples/apps/kapso:
     dependencies:
       '@amable/app-bridge':
