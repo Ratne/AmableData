@@ -1,0 +1,264 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  --line: #e4e6eb;
+  --muted: #586277;
+  --fg: #161922;
+  --surface: #fff;
+  --accent: #2057d0;
+  --tint: #edf3ff;
+  margin: 0;
+  background: var(--surface);
+  padding: 16px;
+  color: var(--fg);
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+body.dark {
+  color-scheme: dark;
+  --line: #42454d;
+  --muted: #bec4cf;
+  --fg: #fafafa;
+  --surface: #202126;
+  --accent: #accaff;
+  --tint: #243554;
+}
+button,
+input,
+select {
+  font: inherit;
+  padding: 9px 11px;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-width: 100%;
+  min-height: 42px;
+}
+button,
+select {
+  cursor: pointer;
+}
+button:hover,
+button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+}
+button.primary {
+  color: white;
+  background: #235ce3;
+  border-color: transparent;
+}
+button.primary:hover {
+  background: #1649bb;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button.danger,
+#status.bad {
+  color: #c33027;
+}
+.dark button.danger,
+.dark #status.bad {
+  color: #ffaca8;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+h1,
+h2,
+p {
+  margin: 0;
+}
+h1 {
+  font-size: 21px;
+  letter-spacing: -0.6px;
+}
+h2 {
+  font-size: 17px;
+}
+p,
+small {
+  color: var(--muted);
+}
+main {
+  display: grid;
+  grid-template-columns: 185px minmax(0, 1fr);
+  gap: 20px;
+}
+header,
+.buttons,
+footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+header {
+  grid-column: 1/-1;
+  justify-content: space-between;
+}
+header span {
+  font-size: 13px;
+  color: var(--accent);
+  background: var(--tint);
+  padding: 4px 11px;
+  border-radius: 20px;
+  overflow-wrap: anywhere;
+}
+nav,
+label,
+section,
+fieldset,
+.choices {
+  display: grid;
+  gap: 14px;
+  align-content: start;
+  min-width: 0;
+}
+nav,
+label {
+  gap: 6px;
+}
+nav button {
+  text-align: left;
+  border-color: transparent;
+  font-weight: 550;
+  background: transparent;
+}
+label {
+  font-size: 13px;
+  font-weight: 550;
+}
+select,
+input {
+  font-weight: 400;
+  width: 100%;
+  min-width: 0;
+}
+section,
+dialog {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--fg);
+  overflow-wrap: anywhere;
+}
+dialog {
+  max-width: min(400px, 90%);
+}
+dialog::backdrop {
+  background: #0007;
+}
+dialog .buttons {
+  margin-top: 20px;
+}
+fieldset {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(90px, 0.6fr);
+  margin: 0;
+  padding: 10px 0 0;
+  border: none;
+  border-top: 1px solid var(--line);
+}
+legend {
+  font-weight: 650;
+  padding: 0 10px 0 0;
+}
+a {
+  color: var(--accent);
+}
+footer {
+  justify-content: flex-end;
+}
+#status {
+  margin-top: 10px;
+}
+#status:empty {
+  margin: 0;
+}
+.scroll {
+  overflow: auto;
+  max-height: 370px;
+}
+table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 13px;
+}
+th,
+td {
+  text-align: left;
+  padding: 7px;
+  border-bottom: 1px solid var(--line);
+}
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+}
+td select {
+  min-width: 130px;
+  max-width: 230px;
+}
+output {
+  font-variant-numeric: tabular-nums;
+  background: var(--tint);
+  padding: 12px;
+  border-radius: 8px;
+}
+@media (max-width: 850px) {
+  main {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  nav {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  section {
+    padding: 14px;
+  }
+  body {
+    padding: 8px;
+  }
+}
+@media (max-width: 550px) {
+  fieldset {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  nav button {
+    padding: 6px;
+    font-size: 13px;
+  }
+  table,
+  tbody,
+  tr,
+  th,
+  td {
+    display: block;
+  }
+  tr {
+    padding: 8px 0;
+    border-bottom: 1px solid var(--line);
+  }
+  td,
+  th {
+    border: 0;
+    padding: 2px;
+  }
+  thead {
+    display: none;
+  }
+  td select {
+    max-width: none;
+  }
+  td[data-title]:before {
+    content: attr(data-title) ' · ';
+    color: var(--muted);
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "provider": "fattureincloud",
+  "source": "docs",
+  "docs_url": "https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml",
+  "description": "Reduced and anonymized invoice example",
+  "request": {
+    "method": "GET",
+    "url": "https://api-v2.fattureincloud.it/c/12345/issued_documents/info?type=invoice",
+    "match_query": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "payment_methods_list": [
+          {
+            "id": 123321,
+            "name": "Bonifico bancario",
+            "ei_payment_method": "MP05",
+            "bank_iban": "test-only-token"
+          }
+        ],
+        "payment_accounts_list": [
+          {
+            "id": 21,
+            "name": "Indesa - Carta conto"
+          }
+        ],
+        "vat_types_list": [
+          {
+            "id": 1409,
+            "value": 15,
+            "description": "ALIQUOTA #1234#",
+            "is_disabled": false
+          },
+          {
+            "id": 1332,
+            "value": 0,
+            "description": "Non imp. art. 17",
+            "is_disabled": false
+          }
+        ],
+        "templates_list": [
+          {
+            "id": 680,
+            "name": "Modello"
+          }
+        ]
+      }
+    }
+  }
+}

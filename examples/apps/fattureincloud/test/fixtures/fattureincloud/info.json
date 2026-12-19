@@ -1,0 +1,26 @@
+{
+  "provider": "fattureincloud",
+  "source": "docs",
+  "docs_url": "https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml",
+  "description": "Reduced and anonymized info example",
+  "request": {
+    "method": "GET",
+    "url": "https://api-v2.fattureincloud.it/c/12345/company/info",
+    "match_query": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "id": 12345,
+        "name": "Studio Commercialista",
+        "fic_plan_name": "premium_plus",
+        "plan_info": {
+          "functions": {
+            "e_invoice": true
+          }
+        }
+      }
+    }
+  }
+}

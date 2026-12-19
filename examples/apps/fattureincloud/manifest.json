@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "id": "fattureincloud",
+  "name": "fattureincloud",
+  "version": "0.1.0",
+  "tagline": {
+    "it": "Configura Fatture in Cloud e i tuoi conti di incasso",
+    "en": "Connect Fatture in Cloud and map your payment accounts",
+    "es": "Conecta Fatture in Cloud y configura tus cuentas de cobro"
+  },
+  "description": {
+    "it": "Collega il tuo account Fatture in Cloud con un token manuale, seleziona l’azienda e associa metodi di pagamento, conti di incasso e tipi IVA. Questa versione non emette documenti.",
+    "en": "Connect your Fatture in Cloud account with a manual token, choose a company and map payment methods, accounts and VAT types. This version does not issue documents.",
+    "es": "Conecta tu cuenta de Fatture in Cloud con un token manual, elige una empresa y configura métodos de pago, cuentas y tipos de IVA. Esta versión no emite documentos."
+  },
+  "developer": {
+    "name": "AmableData",
+    "url": "https://github.com/Ratne/AmableData",
+    "email": "apps@amabledata.com"
+  },
+  "categories": ["commerce"],
+  "icon_url": "https://raw.githubusercontent.com/Ratne/amable-apps/main/apps/fattureincloud/icon.png",
+  "homepage": "https://amabledata.com/docs/apps/fattureincloud",
+  "support_url": "https://github.com/Ratne/AmableData/issues",
+  "privacy_url": "https://github.com/Ratne/AmableData/tree/main/examples/apps/fattureincloud#privacy",
+  "base_url": "https://deployed-app.invalid",
+  "jwks_url": "https://deployed-app.invalid/.well-known/jwks.json",
+  "redirect_uris": ["https://deployed-app.invalid/install"],
+  "api_version": "2026-10",
+  "scopes": [],
+  "webhooks": {
+    "endpoint": "/webhooks",
+    "events": []
+  },
+  "privacy": {
+    "handles_personal_data": false
+  },
+  "pricing": {
+    "model": "free",
+    "note": {
+      "it": "App gratuita. Si applicano i limiti del tuo piano Fatture in Cloud.",
+      "en": "Free app. Your Fatture in Cloud plan limits apply.",
+      "es": "App gratuita. Se aplican los límites de tu plan de Fatture in Cloud."
+    }
+  },
+  "extensions": {
+    "ui": [
+      {
+        "slot": "app.settings",
+        "key": "settings",
+        "path": "/ui/settings",
+        "title": {
+          "en": "Settings",
+          "it": "Impostazioni",
+          "es": "Configuración"
+        },
+        "height": 620
+      }
+    ]
+  },
+  "deployment": {
+    "kind": "cloudflare_worker",
+    "compatibility_date": "2026-10-01",
+    "d1": [
+      {
+        "binding": "DB"
+      }
+    ]
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "provider": "fattureincloud",
+  "source": "docs",
+  "docs_url": "https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml",
+  "description": "Reduced and anonymized companies example",
+  "request": {
+    "method": "GET",
+    "url": "https://api-v2.fattureincloud.it/user/companies",
+    "match_query": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": {
+        "companies": [
+          {
+            "id": 12345,
+            "name": "Studio Commercialista",
+            "vat_number": "3881520161",
+            "access_token": "test-only-token"
+          }
+        ]
+      }
+    }
+  }
+}
