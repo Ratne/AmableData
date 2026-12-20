@@ -40,9 +40,14 @@ export interface Harness {
   client(): TestClient;
 }
 
-export async function createHarness(options: { turnstile?: TurnstileVerifier } = {}): Promise<Harness> {
+export async function createHarness(
+  options: { turnstile?: TurnstileVerifier } = {},
+): Promise<Harness> {
   const { shim, db } = createShimD1();
-  await runMigrations(createD1MigrationStore(db, { metaTable: 'installation_meta' }), installationMigrations);
+  await runMigrations(
+    createD1MigrationStore(db, { metaTable: 'installation_meta' }),
+    installationMigrations,
+  );
   const clock = {
     now: START,
     advance(ms: number) {
@@ -193,7 +198,9 @@ export async function seedUser(
       },
       now,
     );
-    const hashes = await Promise.all(TEST_RECOVERY.map((c) => recoveryCodeHash(h.services.pepper, c)));
+    const hashes = await Promise.all(
+      TEST_RECOVERY.map((c) => recoveryCodeHash(h.services.pepper, c)),
+    );
     await replaceRecoveryCodes(h.env.DB, user.id, hashes, now);
   }
   return user;
@@ -211,6 +218,42 @@ export async function addMember(h: Harness, userId: string, tenantId: string, ro
   await addMembership(h.env.DB, { userId, tenantId, role, invitedBy: null, now: h.clock.now });
 }
 
+/** Enables the dedicated CRM workspace in REST permission fixtures for its sellers. */
+export async function enableSalesWorkspace(
+  h: Harness,
+  tenantId: string,
+  ownerUserId: string,
+  sellerUserIds: readonly string[],
+): Promise<string> {
+  const stub = h.env.TENANT_DB.get(h.env.TENANT_DB.idFromName(tenantId));
+  const actor = {
+    type: 'user' as const,
+    id: ownerUserId,
+    role: 'owner' as const,
+    canReadSensitive: true,
+  };
+  const groupResult = await stub.crm('sales.groups.create', actor, {
+    name: 'Dedicated sales test group',
+    mode: 'round_robin',
+    members: sellerUserIds.map((user_id, position) => ({
+      user_id,
+      member_role: 'seller',
+      active: true,
+      round_robin: true,
+      position,
+    })),
+  });
+  if (!('value' in groupResult)) throw new Error('test sales group could not be created');
+  const groupId = (groupResult.value as { id: string }).id;
+  const settingsResult = await stub.crm('sales.settings.update', actor, {
+    version: 0,
+    enabled: true,
+    default_group_id: groupId,
+  });
+  if (!('value' in settingsResult)) throw new Error('test sales workspace could not be enabled');
+  return groupId;
+}
+
 export function currentTotp(h: Harness): Promise<string> {
   return totpCode(TEST_TOTP_SECRET, h.clock.now);
 }
@@ -219,7 +262,8 @@ export function currentTotp(h: Harness): Promise<string> {
 export async function login(h: Harness, email: string, client = h.client()): Promise<TestClient> {
   h.clock.advance(30_000);
   const first = await client.post('/api/auth/login', { email, password: TEST_PASSWORD });
-  if (first.status !== 200) throw new Error(`login failed: ${first.status} ${JSON.stringify(first.body)}`);
+  if (first.status !== 200)
+    throw new Error(`login failed: ${first.status} ${JSON.stringify(first.body)}`);
   const second = await client.post('/api/auth/challenge/verify', {
     method: 'totp',
     code: await currentTotp(h),

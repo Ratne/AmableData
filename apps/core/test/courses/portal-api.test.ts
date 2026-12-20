@@ -8,6 +8,7 @@ import { USER_ACTOR } from '../crm/helpers';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -80,11 +81,16 @@ async function audits(action: string) {
 beforeAll(async () => {
   h = await createHarness();
   const acme = await seedTenant(h, 'acme');
+  let ownerId = '';
+  let salesId = '';
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test`, name: `The ${role}` });
+    if (role === 'owner') ownerId = user.id;
+    if (role === 'sales') salesId = user.id;
     await addMember(h, user.id, acme.id, role);
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, acme.id, ownerId, [salesId]);
   tagId = (await op<{ id: string }>('tags.create', { name: 'Student' })).id;
   const course = await op<{ id: string }>('courses.create', {
     title: 'C',
@@ -294,17 +300,16 @@ describe('contact portal REST', () => {
     const bea = await student('bea@acme.test');
     const revoke = `${BASE}/contacts/${bea.id}/portal/revoke-sessions`;
     expect(await forEachRole((c) => c.post(revoke))).toEqual(
-      only(['owner', 'admin', 'marketer', 'sales'], 200),
+      only(['owner', 'admin', 'marketer'], 200),
     );
     const revoked = await audits('portal.sessions_revoked');
     expect(revoked.map((a) => a.details)).toEqual([
       { contact_id: bea.id, revoked: 1 },
       { contact_id: bea.id, revoked: 0 },
       { contact_id: bea.id, revoked: 0 },
-      { contact_id: bea.id, revoked: 0 },
     ]);
     // D3: the contact's address as the target, the id in the details; the answer has no email.
-    expect(revoked.map((a) => a.target)).toEqual(Array(4).fill('bea@acme.test'));
+    expect(revoked.map((a) => a.target)).toEqual(Array(3).fill('bea@acme.test'));
     expect((await clients.owner.post(revoke)).body).toEqual({ revoked: 0 });
     await expect(op('portal.session.validate', { token_hash: sha(bea.session) })).rejects.toThrow(
       /session_invalid/,
@@ -312,9 +317,10 @@ describe('contact portal REST', () => {
 
     const reset = `${BASE}/contacts/${bea.id}/portal/reset-identity`;
     expect((await clients.viewer.post(reset)).status).toBe(403);
-    const done = await clients.sales.post(reset);
+    const done = await clients.owner.post(reset);
     expect(done.status).toBe(200);
     expect(done.body).toEqual({ unlinked: true, revoked_sessions: 0 });
+    expect((await clients.sales.post(reset)).status).toBe(403);
     expect((await audits('portal.identity_changed')).at(-1)).toMatchObject({
       target: 'bea@acme.test',
       details: { contact_id: bea.id, unlinked: true, revoked_sessions: 0 },

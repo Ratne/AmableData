@@ -1,4 +1,10 @@
-export { PERMISSIONS, ROLES, ROLE_PERMISSIONS, roleHasPermission } from './permissions';
+export {
+  LEGACY_SALES_PERMISSIONS,
+  PERMISSIONS,
+  ROLES,
+  ROLE_PERMISSIONS,
+  roleHasPermission,
+} from './permissions';
 export type { Permission, Role } from './permissions';
 export {
   AUTOMATION_NOTE_MIN_HEIGHT,
@@ -120,18 +126,33 @@ export type {
 export { NotifySystemEmailProvider } from './providers/notify';
 export type { NotifyServiceConfig } from './providers/notify';
 export { ConsoleEmailMarketingProvider, ConsoleSystemEmailProvider } from './providers/console';
-export { EmailProviderError, PROVIDER_CAP_CODES, providerCapWindow } from './providers/email-marketing';
+export {
+  EmailProviderError,
+  PROVIDER_CAP_CODES,
+  providerCapWindow,
+} from './providers/email-marketing';
 export type { ProviderCapWindow } from './providers/email-marketing';
 export { FakeEmailMarketingProvider } from './providers/fake';
-export { CloudflareSystemEmailProvider, UnconfiguredSystemEmailProvider } from './providers/cloudflare-email';
-export type { CloudflareSystemEmailConfig, SendEmailBindingLike } from './providers/cloudflare-email';
+export {
+  CloudflareSystemEmailProvider,
+  UnconfiguredSystemEmailProvider,
+} from './providers/cloudflare-email';
+export type {
+  CloudflareSystemEmailConfig,
+  SendEmailBindingLike,
+} from './providers/cloudflare-email';
 export {
   GOOGLE_REVOKE_URL,
   GOOGLE_TOKEN_URL,
   GoogleOAuthError,
   GoogleOAuthTokenProvider,
 } from './providers/google-oauth';
-export type { GoogleOAuthConfig, OAuthFetch, OAuthKeyValueStore, OAuthSealer } from './providers/google-oauth';
+export type {
+  GoogleOAuthConfig,
+  OAuthFetch,
+  OAuthKeyValueStore,
+  OAuthSealer,
+} from './providers/google-oauth';
 
 export {
   CONTACT_TOKEN_PARAM,

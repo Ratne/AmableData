@@ -72,10 +72,12 @@ export interface EmailSendRequest {
   readonly id: string;
   readonly tenantId: string;
   readonly contactId: string;
+  /** Sales sends stop when the contact changes owner before delivery. */
+  readonly expectedContactOwnerId?: string;
   /**
-   * Transactional only: send to this address of the contact instead of its
-   * primary one. Signature emails keep the address saved for the signer.
-   * Other purposes use the contact's current primary address if this one is gone.
+   * Exact recipient snapshot for sales and transactional sends. Sales sends
+   * require it to remain the primary address; transactional flows keep their
+   * existing purpose-specific fallback rules.
    */
   readonly toEmail?: string;
   readonly content: EmailSendContent;

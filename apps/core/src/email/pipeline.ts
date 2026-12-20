@@ -43,7 +43,13 @@ import {
   releaseParkedProvider,
   stillApproved,
 } from './scheduled-send-hold';
-import { getMessageRow, isSuppressed, suppress, suppressionReason, type MessageRow } from './suppressions';
+import {
+  getMessageRow,
+  isSuppressed,
+  suppress,
+  suppressionReason,
+  type MessageRow,
+} from './suppressions';
 import { MESSAGE_ID_ARG } from './webhooks';
 
 /**
@@ -64,12 +70,25 @@ const UNDELIVERABLE = new Set(['bounced', 'complained']);
 const TRANSACTIONAL_BLOCKING_SUPPRESSIONS = new Set(['bounce', 'complaint', 'manual']);
 
 export type SendOutcome =
-  | { readonly id: string; readonly action: 'ack'; readonly status: MessageRow['status'] | 'duplicate' | 'parked' }
-  | { readonly id: string; readonly action: 'retry'; readonly delaySeconds: number; readonly reason: string };
+  | {
+      readonly id: string;
+      readonly action: 'ack';
+      readonly status: MessageRow['status'] | 'duplicate' | 'parked';
+    }
+  | {
+      readonly id: string;
+      readonly action: 'retry';
+      readonly delaySeconds: number;
+      readonly reason: string;
+    };
 
 /** Plan cap behind a quota pause (`hourly_cap_reached` / `daily_cap_reached`), null for the wallet. */
 function planCapWindow(reason: string): ProviderCapWindow | null {
-  return reason.startsWith('hourly_cap_reached') ? 'hour' : reason.startsWith('daily_cap_reached') ? 'day' : null;
+  return reason.startsWith('hourly_cap_reached')
+    ? 'hour'
+    : reason.startsWith('daily_cap_reached')
+      ? 'day'
+      : null;
 }
 
 export function backoffSeconds(attempt: number): number {
@@ -158,7 +177,11 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
   }
   if (c.templateId !== null) {
     const tpl = await loadTemplateContent(deps, c.templateId, c.subject);
-    return { content: tpl.content, fromName: c.fromName ?? tpl.fromName, replyTo: c.replyTo ?? tpl.replyTo };
+    return {
+      content: tpl.content,
+      fromName: c.fromName ?? tpl.fromName,
+      replyTo: c.replyTo ?? tpl.replyTo,
+    };
   }
   if (request.source.type === 'broadcast') {
     const broadcast = getBroadcastRow(deps, request.source.broadcastId);
@@ -192,11 +215,16 @@ async function resolveContent(deps: MailDeps, request: EmailSendRequest): Promis
 }
 
 function primaryEmail(data: MailSendContact): string | null {
-  const email = data.contact.emails.find((e) => e.is_primary)?.email ?? data.contact.emails[0]?.email;
+  const email =
+    data.contact.emails.find((e) => e.is_primary)?.email ?? data.contact.emails[0]?.email;
   return email === undefined ? null : normalizeEmail(email);
 }
 
 function recipientEmail(data: MailSendContact, request: EmailSendRequest): string | null {
+  if (request.source.type === 'single' && request.toEmail !== undefined) {
+    const wanted = normalizeEmail(request.toEmail);
+    return wanted !== '' && primaryEmail(data) === wanted ? wanted : null;
+  }
   // Signature and student portal emails go only to the exact address (the signer's, the portal account's).
   if (
     request.source.type === 'transactional' &&
@@ -217,33 +245,55 @@ export async function processSends(
 ): Promise<SendOutcome[]> {
   if (batch.length === 0) return [];
   pruneCounters(deps);
-  const canonical = await Promise.all(batch.map(({ request }) => canonicalScheduledDelivery(deps, request)));
+  const canonical = await Promise.all(
+    batch.map(({ request }) => canonicalScheduledDelivery(deps, request)),
+  );
   const requests = canonical.filter((item): item is EmailSendRequest => !('action' in item));
   const states = await readEsignDeliveryStates(deps, requests);
   const deliveries = canonical.map((request) => {
     if ('action' in request) return request;
     const signature = isEsignDeliveryCandidate(request)
-      ? (states.get(request.id) ?? 'unresolved') : null;
-    return { request, signature, scheduled: isScheduledEmail(request) || signature === 'scheduled' };
+      ? (states.get(request.id) ?? 'unresolved')
+      : null;
+    return {
+      request,
+      signature,
+      scheduled: isScheduledEmail(request) || signature === 'scheduled',
+    };
   });
-  const hold = deliveries.some((item) => !('action' in item) && item.scheduled) ? await readOutboundHold(deps) : null;
+  const hold = deliveries.some((item) => !('action' in item) && item.scheduled)
+    ? await readOutboundHold(deps)
+    : null;
   let generation = hold?.held === false ? hold.generation : null;
-  const contactIds = [...new Set(deliveries.flatMap((item) => {
-    if ('action' in item) return [];
-    const { request, signature, scheduled } = item;
-    return signature === 'expired' || signature === 'unresolved' || (scheduled && generation === null)
-      ? [] : [request.contactId];
-  }))];
+  const contactIds = [
+    ...new Set(
+      deliveries.flatMap((item) => {
+        if ('action' in item) return [];
+        const { request, signature, scheduled } = item;
+        return signature === 'expired' ||
+          signature === 'unresolved' ||
+          (scheduled && generation === null)
+          ? []
+          : [request.contactId];
+      }),
+    ),
+  ];
   const sending = contactIds.length === 0 ? null : await deps.sending();
   const contacts = new Map(
-    (contactIds.length === 0 ? [] : await deps.crm.contactsForSend(contactIds)).map((c) => [c.contact.id, c] as const),
+    (contactIds.length === 0 ? [] : await deps.crm.contactsForSend(contactIds)).map(
+      (c) => [c.contact.id, c] as const,
+    ),
   );
   const ownerIds = [
     ...new Set(
-      [...contacts.values()].map((c) => c.contact.owner_id).filter((id): id is string => id !== null),
+      [...contacts.values()]
+        .map((c) => c.contact.owner_id)
+        .filter((id): id is string => id !== null),
     ),
   ];
-  const owners = new Map((ownerIds.length === 0 ? [] : await deps.users.users(ownerIds)).map((u) => [u.id, u] as const));
+  const owners = new Map(
+    (ownerIds.length === 0 ? [] : await deps.users.users(ownerIds)).map((u) => [u.id, u] as const),
+  );
   if (generation !== null && !(await stillApproved(deps, generation))) generation = null;
 
   const outcomes: SendOutcome[] = [];
@@ -256,10 +306,21 @@ export async function processSends(
     let outcome: SendOutcome;
     if (signature === 'expired') {
       outcome = skipMessage(deps, request, 'esign_request_closed');
-    } else if (sending === null || signature === 'unresolved' || (scheduled && generation === null)) {
+    } else if (
+      sending === null ||
+      signature === 'unresolved' ||
+      (scheduled && generation === null)
+    ) {
       outcome = await parkScheduledSend(deps, request);
     } else {
-      outcome = await processOne(deps, request, sending, contacts, owners, scheduled ? generation : null);
+      outcome = await processOne(
+        deps,
+        request,
+        sending,
+        contacts,
+        owners,
+        scheduled ? generation : null,
+      );
     }
     outcomes.push(await reportBookingCompletion(deps, request, outcome));
     await reportUndelivered(deps, request, outcome);
@@ -272,25 +333,40 @@ async function reportBookingCompletion(
   request: EmailSendRequest,
   outcome: SendOutcome,
 ): Promise<SendOutcome> {
-  if (outcome.action !== 'ack' || outcome.status === 'parked' ||
-      request.tenantId !== deps.tenantId || request.source.type !== 'transactional' ||
-      request.source.purpose !== 'booking') return outcome;
+  if (
+    outcome.action !== 'ack' ||
+    outcome.status === 'parked' ||
+    request.tenantId !== deps.tenantId ||
+    request.source.type !== 'transactional' ||
+    request.source.purpose !== 'booking'
+  )
+    return outcome;
   const [prefix, bookingId, kind] = request.id.split(':');
-  if (prefix !== 'booking' || bookingId !== request.source.referenceId ||
-      (kind !== 'confirmation' && kind !== 'rescheduled' && kind !== 'cancelled')) return outcome;
-  const done = deps.db.all(
-    `SELECT 1 FROM mail_messages WHERE request_id = ? AND status <> 'queued'
+  if (
+    prefix !== 'booking' ||
+    bookingId !== request.source.referenceId ||
+    (kind !== 'confirmation' && kind !== 'rescheduled' && kind !== 'cancelled')
+  )
+    return outcome;
+  const done =
+    deps.db.all(
+      `SELECT 1 FROM mail_messages WHERE request_id = ? AND status <> 'queued'
      UNION ALL SELECT 1 FROM mail_scheduled_outbox WHERE request_id = ? AND disposition IS NOT NULL LIMIT 1`,
-    request.id,
-    request.id,
-  ).length > 0;
+      request.id,
+      request.id,
+    ).length > 0;
   if (!done) return outcome;
   try {
     await deps.crm.bookingEmailFinished(bookingId, request.id);
     return outcome;
   } catch {
     // The durable terminal state fences provider replays while the receipt is retried.
-    return { id: request.id, action: 'retry', delaySeconds: 60, reason: 'booking_completion_unavailable' };
+    return {
+      id: request.id,
+      action: 'retry',
+      delaySeconds: 60,
+      reason: 'booking_completion_unavailable',
+    };
   }
 }
 
@@ -304,7 +380,10 @@ async function reportUndelivered(
   const report = deps.crm.transactionalUndelivered;
   if (report === undefined || request.source.type !== 'transactional') return;
   if (outcome.action !== 'ack' || !UNDELIVERED.has(outcome.status)) return;
-  const row = deps.db.all<MessageRow>(`SELECT * FROM mail_messages WHERE request_id = ?`, request.id)[0];
+  const row = deps.db.all<MessageRow>(
+    `SELECT * FROM mail_messages WHERE request_id = ?`,
+    request.id,
+  )[0];
   try {
     await report({
       purpose: request.source.purpose,
@@ -318,7 +397,8 @@ async function reportUndelivered(
 }
 
 function skipMessage(deps: MailDeps, request: EmailSendRequest, reason: string): SendOutcome {
-  if (request.tenantId !== deps.tenantId) return { id: request.id, action: 'ack', status: 'duplicate' };
+  if (request.tenantId !== deps.tenantId)
+    return { id: request.id, action: 'ack', status: 'duplicate' };
   const disposition = parkedSendOutcome(deps, request.id);
   if (disposition !== null) return disposition;
   const row = ensureRow(deps, request);
@@ -345,7 +425,11 @@ async function processOne(
   if (row.lease_until !== null && row.lease_until > deps.now()) {
     return { id: request.id, action: 'retry', delaySeconds: 60, reason: 'in_flight' };
   }
-  if (request.source.type !== 'automation' && request.notAfter !== null && Date.parse(request.notAfter) < deps.now()) {
+  if (
+    request.source.type !== 'automation' &&
+    request.notAfter !== null &&
+    Date.parse(request.notAfter) < deps.now()
+  ) {
     return finish(deps, row, 'skipped', 'expired');
   }
 
@@ -373,11 +457,15 @@ async function processOne(
       count: 1,
       source: request.source,
     });
-    if (decision.action === 'deny') return finish(deps, row, 'skipped', `quota_denied: ${decision.reason}`);
+    if (decision.action === 'deny')
+      return finish(deps, row, 'skipped', `quota_denied: ${decision.reason}`);
     if (decision.action === 'pause') {
       const window = planCapWindow(decision.reason);
       if (window !== null) {
-        holdCapacity(deps, 'plan_cap', { window, until: deps.now() + (decision.retryAfterMs ?? 600_000) });
+        holdCapacity(deps, 'plan_cap', {
+          window,
+          until: deps.now() + (decision.retryAfterMs ?? 600_000),
+        });
       }
       return {
         id: request.id,
@@ -390,18 +478,33 @@ async function processOne(
 
   const providerHold = capacityHold(deps, 'provider_cap');
   if (providerHold !== null) {
-    return { id: request.id, action: 'retry', delaySeconds: Math.ceil((providerHold.until - deps.now()) / 1000), reason: 'provider_capacity' };
+    return {
+      id: request.id,
+      action: 'retry',
+      delaySeconds: Math.ceil((providerHold.until - deps.now()) / 1000),
+      reason: 'provider_capacity',
+    };
   }
 
   const planRate = (await deps.quota.ratePerMinute?.()) ?? null;
 
   const data = contacts.get(request.contactId);
   if (data === undefined) return finish(deps, row, 'skipped', 'contact_not_found');
+  if (
+    request.expectedContactOwnerId !== undefined &&
+    data.contact.owner_id !== request.expectedContactOwnerId
+  ) {
+    return finish(deps, row, 'skipped', 'sales_owner_changed');
+  }
   const booking = request.source.type === 'transactional' && request.source.purpose === 'booking';
   let email: string | null;
   if (booking) {
     try {
-      const saved = await deps.crm.bookingEmailRecipient(request.source.referenceId, request.contactId, request.id);
+      const saved = await deps.crm.bookingEmailRecipient(
+        request.source.referenceId,
+        request.contactId,
+        request.id,
+      );
       email = saved === null ? null : normalizeEmail(saved) || null;
     } catch {
       return parkScheduledSend(deps, request);
@@ -414,8 +517,13 @@ async function processOne(
   // Student portal emails (courses D5): only the exact address counts (the suppression check
   // below), never the contact-wide status a bounce of another address or an opt-out sets.
   const portal = transactional && request.source.purpose === 'portal';
-  if (!portal && (transactional ? UNDELIVERABLE : UNMARKETABLE).has(data.contact.marketable_status)) {
-    return finish(deps, row, 'skipped', `unmarketable: ${data.contact.marketable_status}`, { email });
+  if (
+    !portal &&
+    (transactional ? UNDELIVERABLE : UNMARKETABLE).has(data.contact.marketable_status)
+  ) {
+    return finish(deps, row, 'skipped', `unmarketable: ${data.contact.marketable_status}`, {
+      email,
+    });
   }
   if (transactional) {
     const reason = suppressionReason(deps, email);
@@ -432,7 +540,8 @@ async function processOne(
   let headers: Record<string, string>;
   const secret = deps.tokenSecrets[0] ?? '';
   try {
-    const owner = data.contact.owner_id === null ? null : (owners.get(data.contact.owner_id) ?? null);
+    const owner =
+      data.contact.owner_id === null ? null : (owners.get(data.contact.owner_id) ?? null);
     const unsub = await unsubscribeUrl(sending.trackingOrigin, secret, {
       tenantId: deps.tenantId,
       messageId: row.id,
@@ -477,15 +586,24 @@ async function processOne(
     headers = transactional ? {} : listUnsubscribeHeaders(unsub);
   } catch (error) {
     if (error instanceof MailError && error.status !== 422 && error.status !== 404) throw error;
-    return finish(deps, row, 'failed', `content_error: ${error instanceof Error ? error.message : 'invalid'}`, { email });
+    return finish(
+      deps,
+      row,
+      'failed',
+      `content_error: ${error instanceof Error ? error.message : 'invalid'}`,
+      { email },
+    );
   }
 
   const from = fromAddress(deps, resolved.fromName);
   const replyTo = resolved.replyTo ?? getSetting(deps, 'reply_to');
-  const providerEnvelope = generation === null ? null : await prepareScheduledProvider(deps, request, {
-    id: row.id,
-    attempts: row.attempts,
-  });
+  const providerEnvelope =
+    generation === null
+      ? null
+      : await prepareScheduledProvider(deps, request, {
+          id: row.id,
+          attempts: row.attempts,
+        });
   if (generation !== null && isEsignDeliveryCandidate(request)) {
     const states = await readEsignDeliveryStates(deps, [request]);
     const state = states.get(request.id);
@@ -502,7 +620,10 @@ async function processOne(
     try {
       // Check hold, revision and invitee in the same TenantDb read just before sending.
       const saved = await deps.crm.bookingEmailRecipient(
-        request.source.referenceId, request.contactId, request.id, generation,
+        request.source.referenceId,
+        request.contactId,
+        request.id,
+        generation,
       );
       if (saved === null || normalizeEmail(saved) !== email) {
         return skipMessage(deps, request, 'booking_recipient_changed');
@@ -564,7 +685,14 @@ async function processOne(
     });
     markSent(deps, { row, request, links, providerMessageId: result.messageId, reason: null });
     if (getSetting(deps, 'provider_cap') !== null) holdCapacity(deps, 'provider_cap', null);
-    await deps.quota.recordUsage?.({ tenantId: deps.tenantId, channel: 'email', count: 1, source: request.source }).catch((e: unknown) => console.error('[email] usage metering failed', e));
+    await deps.quota
+      .recordUsage?.({
+        tenantId: deps.tenantId,
+        channel: 'email',
+        count: 1,
+        source: request.source,
+      })
+      .catch((e: unknown) => console.error('[email] usage metering failed', e));
     return { id: request.id, action: 'ack', status: 'sent' };
   } catch (error) {
     releaseSlot(deps, reservedAt);
@@ -575,15 +703,31 @@ async function processOne(
     }
     if (code === 'outcome_unknown') {
       // The provider may have queued it: never resend. Delivery webhooks still match on unique args.
-      markSent(deps, { row, request, links, providerMessageId: null, reason: 'provider_outcome_unknown' });
-      await deps.quota.recordUsage?.({ tenantId: deps.tenantId, channel: 'email', count: 1, source: request.source }).catch((e: unknown) => console.error('[email] usage metering failed', e));
+      markSent(deps, {
+        row,
+        request,
+        links,
+        providerMessageId: null,
+        reason: 'provider_outcome_unknown',
+      });
+      await deps.quota
+        .recordUsage?.({
+          tenantId: deps.tenantId,
+          channel: 'email',
+          count: 1,
+          source: request.source,
+        })
+        .catch((e: unknown) => console.error('[email] usage metering failed', e));
       return { id: request.id, action: 'ack', status: 'sent' };
     }
     const capWindow = providerCapWindow(code);
     if (capWindow !== null) {
       // Refused, nothing kept: the attempt is given back and the whole workspace waits.
       const delaySeconds = Math.max((error as EmailProviderError).retryAfterSeconds ?? 3600, 60);
-      holdCapacity(deps, 'provider_cap', { window: capWindow, until: deps.now() + delaySeconds * 1000 });
+      holdCapacity(deps, 'provider_cap', {
+        window: capWindow,
+        until: deps.now() + delaySeconds * 1000,
+      });
       deps.db.transaction(() => {
         deps.db.run(
           `UPDATE mail_messages SET attempts = ?, lease_until = NULL, status_reason = 'provider_capacity', updated_at = ? WHERE id = ?`,

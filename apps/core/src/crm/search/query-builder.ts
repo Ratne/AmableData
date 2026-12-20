@@ -722,6 +722,8 @@ export interface CompileOptions {
   includeDeleted?: boolean;
   /** Extra AND conditions (used by list endpoints and saved-search execution). */
   extra?: FilterLeaf[];
+  /** Trusted SQL scope added by internal callers; never use request input here. */
+  trustedExtraSql?: { sql: string; params: readonly SqlValue[] };
   defaultLimit?: number;
   /** Score projected by automation simulation for this one contact. */
   contactScore?: number;
@@ -782,6 +784,12 @@ export function compileSearchQuery(
     const compiled = compileNode(env, leaf, `extra[${i}]`);
     if (compiled !== null) where.push(compiled);
   });
+  if (options.trustedExtraSql !== undefined) {
+    where.push({
+      text: `(${options.trustedExtraSql.sql})`,
+      params: [...options.trustedExtraSql.params],
+    });
+  }
   const whereAll = where.length > 0 ? join(where, ' AND ') : frag('1 = 1');
 
   // ---- keyset

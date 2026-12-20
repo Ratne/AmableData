@@ -24,6 +24,17 @@ export const permissionsIt = {
   'perm.tasks:read.desc': 'Consultare le attività e il loro stato.',
   'perm.tasks:write.label': 'Gestire attività',
   'perm.tasks:write.desc': 'Creare, aggiornare e completare attività.',
+  'perm.sales:read.label': 'Leggere la vista vendite',
+  'perm.sales:read.desc':
+    'Consultare contatti e attività assegnati nella vista dedicata alle vendite.',
+  'perm.sales:write.label': 'Gestire attività di vendita',
+  'perm.sales:write.desc': 'Aggiornare le attività assegnate nella vista dedicata alle vendite.',
+  'perm.sales:manage.label': 'Gestire la vista vendite',
+  'perm.sales:manage.desc': 'Configurare gruppi, membri e regole di assegnazione.',
+  'perm.sales:report.label': 'Leggere report vendite autorizzati',
+  'perm.sales:report.desc': 'Consultare attività e conversioni entro il proprio perimetro.',
+  'perm.sales:recordings:download.label': 'Scaricare registrazioni vendite',
+  'perm.sales:recordings:download.desc': 'Scaricare gli audio delle chiamate autorizzate.',
   'perm.templates:write.label': 'Modificare i template',
   'perm.templates:write.desc': 'Preparare e modificare template.',
   'perm.broadcasts:read.label': 'Leggere campagne email',
@@ -57,7 +68,8 @@ export const permissionsIt = {
   'perm.pages:write.desc':
     'Preparare e modificare bozze e gestire i media, comprese le immagini delle email.',
   'perm.pages:publish.label': 'Pubblicare pagine',
-  'perm.pages:publish.desc': 'Pubblicare pagine, modificare percorsi o domini pubblici e cambiare CSS e script delle cartelle.',
+  'perm.pages:publish.desc':
+    'Pubblicare pagine, modificare percorsi o domini pubblici e cambiare CSS e script delle cartelle.',
   'perm.shortlinks:read.label': 'Leggere link brevi',
   'perm.shortlinks:read.desc': 'Consultare link brevi e destinazioni.',
   'perm.shortlinks:write.label': 'Gestire link brevi',
@@ -178,7 +190,7 @@ export const permissionsIt = {
     'Gestisce campagne con Pubblicazione e Invii e azioni esterne abilitati.',
   'agentPreset.sales.label': 'Vendite operativo',
   'agentPreset.sales.desc':
-    'Gestisce trattative e appuntamenti con Invii e azioni esterne abilitati.',
+    'Usa le API dedicate alle vendite con invio e azioni esterne abilitati.',
   'agentPreset.full.label': 'Completo',
   'agentPreset.full.desc':
     'Usa i permessi del tuo ruolo concessi alle chiavi agente. Abiliti ogni classe separatamente.',

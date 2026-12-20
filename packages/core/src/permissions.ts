@@ -22,6 +22,13 @@ export const PERMISSIONS = [
   'opportunities:write',
   'tasks:read',
   'tasks:write',
+  /** Scoped salesperson workspace; never grants access to the legacy workspace CRM APIs. */
+  'sales:read',
+  'sales:write',
+  'sales:manage',
+  'sales:report',
+  /** Downloading a call recording is more sensitive than streaming it in the player. */
+  'sales:recordings:download',
   // Marketing
   'templates:write',
   'broadcasts:read',
@@ -154,10 +161,8 @@ const READ_ALL: readonly Permission[] = [
  * - marketer: full CRM + full marketing + analytics incl. configuration,
  *   reports read + contact export, read-only sales/e-commerce. No settings,
  *   users, domains or API keys;
- * - sales: CRM read/write, opportunities/tasks, manual orders, payments and
- *   subscriptions,
- *   single emails, read-only broadcasts/automations, contact journey only,
- *   sales reports, no bulk export;
+ * - sales: only the dedicated, server-scoped sales workspace; legacy CRM,
+ *   commerce, bookings, communications and analytics APIs are not granted;
  * - analyst: read everything, create/save reports and dashboards, CSV export,
  *   never modifies data;
  * - viewer: read-only everywhere, no export, no report creation; sensitive
@@ -220,37 +225,7 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'checkouts:read',
     'checkouts:write',
   ],
-  sales: [
-    'contacts:read',
-    'contacts:write',
-    'contacts:merge',
-    'contacts:read_sensitive',
-    'tags:write',
-    'saved_searches:write',
-    'opportunities:read',
-    'opportunities:write',
-    'tasks:read',
-    'tasks:write',
-    'booking:read',
-    'booking:write',
-    'booking:manage_bookings',
-    'esign:read',
-    'esign:write',
-    'orders:read',
-    'orders:write',
-    'products:read',
-    'subscriptions:read',
-    'subscriptions:write',
-    'checkouts:read',
-    'emails:send_single',
-    'conversations:read',
-    'conversations:write',
-    'broadcasts:read',
-    'automations:read',
-    'automations:trigger',
-    'analytics:journey_read',
-    'reports:sales_read',
-  ],
+  sales: ['sales:read', 'sales:write', 'sales:report', 'conversations:read', 'conversations:write'],
   analyst: [
     ...READ_ALL,
     'reports:create',
@@ -260,6 +235,39 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
   ],
   viewer: READ_ALL,
 };
+
+/** Permissions the sales role had before the dedicated sales workspace was enabled. */
+export const LEGACY_SALES_PERMISSIONS: readonly Permission[] = [
+  'contacts:read',
+  'contacts:write',
+  'contacts:merge',
+  'contacts:read_sensitive',
+  'tags:write',
+  'saved_searches:write',
+  'opportunities:read',
+  'opportunities:write',
+  'tasks:read',
+  'tasks:write',
+  'booking:read',
+  'booking:write',
+  'booking:manage_bookings',
+  'esign:read',
+  'esign:write',
+  'orders:read',
+  'orders:write',
+  'products:read',
+  'subscriptions:read',
+  'subscriptions:write',
+  'checkouts:read',
+  'emails:send_single',
+  'conversations:read',
+  'conversations:write',
+  'broadcasts:read',
+  'automations:read',
+  'automations:trigger',
+  'analytics:journey_read',
+  'reports:sales_read',
+];
 
 /** True when `role` grants `permission`. */
 export function roleHasPermission(role: Role, permission: Permission): boolean {

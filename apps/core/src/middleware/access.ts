@@ -7,7 +7,12 @@ import {
   sha256Hex,
   slideSession,
 } from '@amable/auth';
-import { PERMISSIONS, ROLE_PERMISSIONS, type Permission } from '@amable/core';
+import {
+  LEGACY_SALES_PERMISSIONS,
+  PERMISSIONS,
+  ROLE_PERMISSIONS,
+  type Permission,
+} from '@amable/core';
 import { APP_SCOPES } from '@amable/core/apps';
 import { recordAppMetric } from '../apps/metrics';
 import { ACCESS_TOKEN_PREFIX, resolveAccessToken } from '../apps/tokens';
@@ -47,7 +52,11 @@ function bearerToken(c: Context): string | null {
   return match?.[1] ?? null;
 }
 
-async function consumeApiQuota(c: Context<AppEnv>, id: string, units: number): Promise<number | null> {
+async function consumeApiQuota(
+  c: Context<AppEnv>,
+  id: string,
+  units: number,
+): Promise<number | null> {
   const { apiLimiter } = c.get('services');
   for (let remaining = units; remaining > 0; remaining -= 1) {
     const result = await apiLimiter.consume(RATE_RULES.apiKey, id);
@@ -111,7 +120,8 @@ async function resolveApiKey(
 
 const APP_SCOPE_SET: ReadonlySet<string> = new Set(APP_SCOPES);
 
-type AppResolution = { ok: true; auth: AuthContext } | { ok: false; code: string; retryAfterMs?: number };
+type AppResolution =
+  { ok: true; auth: AuthContext } | { ok: false; code: string; retryAfterMs?: number };
 
 /** `Authorization: Bearer amb_app_…`: an active install, or one inside its cleanup window. */
 async function resolveAppToken(
@@ -125,7 +135,8 @@ async function resolveAppToken(
   if (resolved === null) return { ok: false, code: 'invalid_app_token' };
   const { install } = resolved;
   if (install.status === 'paused') return { ok: false, code: 'app_paused' };
-  if (install.status !== 'active' && install.status !== 'uninstalling') return { ok: false, code: 'invalid_app_token' };
+  if (install.status !== 'active' && install.status !== 'uninstalling')
+    return { ok: false, code: 'invalid_app_token' };
   const cleanup = install.status === 'uninstalling';
   const auth: AuthContext = {
     kind: 'app',
@@ -158,15 +169,16 @@ async function resolveAppToken(
   if (units > 0) {
     await defer(
       c,
-      c.env.DB.prepare(`UPDATE app_tokens SET last_used_at = ? WHERE id = ?`).bind(services.now(), resolved.tokenId).run(),
+      c.env.DB.prepare(`UPDATE app_tokens SET last_used_at = ? WHERE id = ?`)
+        .bind(services.now(), resolved.tokenId)
+        .run(),
     );
   }
   return { ok: true, auth };
 }
 
 type SessionResolution =
-  | { ok: true; auth: AuthContext }
-  | { ok: false; code: 'unauthenticated' | 'session_expired' };
+  { ok: true; auth: AuthContext } | { ok: false; code: 'unauthenticated' | 'session_expired' };
 
 async function resolveSession(c: Context<AppEnv>, readOnly = false): Promise<SessionResolution> {
   const token = readSessionToken(c);
@@ -186,7 +198,8 @@ async function resolveSession(c: Context<AppEnv>, readOnly = false): Promise<Ses
     return { ok: false, code: 'unauthenticated' };
   }
   const slide = readOnly ? null : slideSession(session, now);
-  if (slide !== null) await defer(c, touchSession(c.env.DB, hash, slide.lastSeenAt, slide.expiresAt));
+  if (slide !== null)
+    await defer(c, touchSession(c.env.DB, hash, slide.lastSeenAt, slide.expiresAt));
   return {
     ok: true,
     auth: {
@@ -255,7 +268,8 @@ export function requireAuth(
         const app = await resolveAppToken(c, bearer, units, options.beforeBearerQuota);
         if (app instanceof Response) return app;
         if (!app.ok) {
-          if (app.retryAfterMs !== undefined) c.header('Retry-After', String(Math.max(1, Math.ceil(app.retryAfterMs / 1000))));
+          if (app.retryAfterMs !== undefined)
+            c.header('Retry-After', String(Math.max(1, Math.ceil(app.retryAfterMs / 1000))));
           c.header('RateLimit-Policy', `${String(RATE_RULES.apiKey.limit)};w=60`);
           return jsonError(c, app.code === 'rate_limited' ? 429 : 401, app.code);
         }
@@ -299,8 +313,16 @@ function buildTenantContext(
   mcpDisabledAt: number | null,
   role: TenantContext['role'],
   permissions: ReadonlySet<Permission>,
+  salesWorkspaceEnabled = false,
 ): TenantContext {
-  return { tenant, mcpDisabledAt, role, permissions, can: (p) => permissions.has(p) };
+  return {
+    tenant,
+    mcpDisabledAt,
+    role,
+    permissions,
+    salesWorkspaceEnabled,
+    can: (p) => permissions.has(p),
+  };
 }
 
 /**
@@ -308,9 +330,9 @@ function buildTenantContext(
  * belongs to that tenant). Unknown tenant and "not a member" are the same 404,
  * so tenants cannot be enumerated. The tenant id is never taken from the client.
  */
-export function requireTenant(
-  { rememberSelection = true }: { rememberSelection?: boolean } = {},
-): MiddlewareHandler<AppEnv> {
+export function requireTenant({
+  rememberSelection = true,
+}: { rememberSelection?: boolean } = {}): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const auth = c.get('auth');
     if (auth === undefined) throw new Error('requireTenant() used without requireAuth()');
@@ -343,14 +365,17 @@ async function bindTenant(
   next: () => Promise<void>,
   rememberSelection = true,
 ) {
-  const userId = auth.kind === 'app' ? null : auth.kind === 'api_key' ? auth.apiKey.createdBy : auth.user.id;
+  const userId =
+    auth.kind === 'app' ? null : auth.kind === 'api_key' ? auth.apiKey.createdBy : auth.user.id;
   const found = await findTenantWithRole(c.env.DB, slug, userId);
   if (found === null) return jsonError(c, 404, 'tenant_not_found');
   const { tenant, role, mcpDisabledAt } = found;
 
   if (auth.kind === 'app') {
     if (auth.app.tenantId !== tenant.id) return jsonError(c, 404, 'tenant_not_found');
-    const permissions = new Set(auth.app.scopes.filter((s): s is Permission => PERMISSION_SET.has(s)));
+    const permissions = new Set(
+      auth.app.scopes.filter((s): s is Permission => PERMISSION_SET.has(s)),
+    );
     c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, 'viewer', permissions));
     return next();
   }
@@ -359,20 +384,60 @@ async function bindTenant(
     if (auth.apiKey.tenantId !== tenant.id) return jsonError(c, 404, 'tenant_not_found');
     const creatorRole = role;
     if (creatorRole === null) return jsonError(c, 401, 'invalid_api_key');
+    const salesWorkspaceEnabled =
+      creatorRole === 'sales'
+        ? await readSalesWorkspaceEnabled(c, tenant.id, userId, creatorRole)
+        : false;
+    const rolePermissions =
+      creatorRole === 'sales' && !salesWorkspaceEnabled
+        ? LEGACY_SALES_PERMISSIONS
+        : ROLE_PERMISSIONS[creatorRole];
     const permissions = effectiveKeyPermissions(
       auth.apiKey.scopes as readonly Permission[],
-      ROLE_PERMISSIONS[creatorRole],
+      rolePermissions,
     );
-    c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, creatorRole, permissions));
+    c.set(
+      'tenant',
+      buildTenantContext(tenant, mcpDisabledAt, creatorRole, permissions, salesWorkspaceEnabled),
+    );
     return next();
   }
 
   if (role === null) return jsonError(c, 404, 'tenant_not_found');
-  c.set('tenant', buildTenantContext(tenant, mcpDisabledAt, role, new Set(ROLE_PERMISSIONS[role])));
+  const salesWorkspaceEnabled =
+    role === 'sales' ? await readSalesWorkspaceEnabled(c, tenant.id, userId, role) : false;
+  const rolePermissions =
+    role === 'sales' && !salesWorkspaceEnabled ? LEGACY_SALES_PERMISSIONS : ROLE_PERMISSIONS[role];
+  c.set(
+    'tenant',
+    buildTenantContext(
+      tenant,
+      mcpDisabledAt,
+      role,
+      new Set(rolePermissions),
+      salesWorkspaceEnabled,
+    ),
+  );
   if (rememberSelection && auth.user.lastTenantId !== tenant.id) {
     await defer(c, setLastTenant(c.env.DB, auth.user.id, tenant.id));
   }
   return next();
+}
+
+async function readSalesWorkspaceEnabled(
+  c: Context<AppEnv>,
+  tenantId: string,
+  userId: string | null,
+  role: 'sales',
+): Promise<boolean> {
+  const stub = c.env.TENANT_DB.get(c.env.TENANT_DB.idFromName(tenantId));
+  const result = await stub.crm(
+    'sales.settings.get',
+    { type: 'user', id: userId, role, canReadSensitive: false },
+    undefined,
+  );
+  if (!('value' in result)) throw new Error('could not load sales workspace settings');
+  return (result.value as { enabled?: unknown }).enabled === true;
 }
 
 /** Resolves a session cookie when present and valid; never rejects (public routes). */
@@ -401,8 +466,10 @@ export function requirePermission(...required: Permission[]): MiddlewareHandler<
 export function requireAnyPermission(anyOf: readonly Permission[]): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const tenant = c.get('tenant');
-    if (tenant === undefined) throw new Error('requireAnyPermission() used without requireTenant()');
-    if (!anyOf.some((p) => tenant.permissions.has(p))) return jsonError(c, 403, 'forbidden', { missing: [...anyOf] });
+    if (tenant === undefined)
+      throw new Error('requireAnyPermission() used without requireTenant()');
+    if (!anyOf.some((p) => tenant.permissions.has(p)))
+      return jsonError(c, 403, 'forbidden', { missing: [...anyOf] });
     return next();
   };
 }

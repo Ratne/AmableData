@@ -46,7 +46,10 @@ async function validateLater(c: Context<AppEnv>, contact: Contact): Promise<void
   const email = (contact.emails.find((e) => e.is_primary) ?? contact.emails[0])?.email ?? null;
   const phone = contact.phones[0]?.number ?? null;
   if (email === null && phone === null) return;
-  await defer(c, validateAndApply(c.env, getTenant(c).tenant.id, contact.id, { email, phone }, 'crm'));
+  await defer(
+    c,
+    validateAndApply(c.env, getTenant(c).tenant.id, contact.id, { email, phone }, 'crm'),
+  );
 }
 
 export function registerContactRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -161,6 +164,9 @@ export function registerContactRoutes(app: OpenAPIHono<AppEnv>): void {
         await callCrm(c, 'contacts.merge', {
           targetId: c.req.valid('param').id,
           sourceIds: c.req.valid('json').source_ids,
+          ...(c.req.valid('json').owner_id === undefined
+            ? {}
+            : { salesOwnerId: c.req.valid('json').owner_id }),
         }),
         200,
       ),
@@ -277,10 +283,13 @@ export function registerContactRoutes(app: OpenAPIHono<AppEnv>): void {
         id: c.req.valid('param').id,
         ...c.req.valid('query'),
       });
-      return c.json({
-        ...timeline,
-        data: restrictEmailActivitySubjects(c, restrictFormActivityFields(c, timeline.data)),
-      }, 200);
+      return c.json(
+        {
+          ...timeline,
+          data: restrictEmailActivitySubjects(c, restrictFormActivityFields(c, timeline.data)),
+        },
+        200,
+      );
     },
   );
 

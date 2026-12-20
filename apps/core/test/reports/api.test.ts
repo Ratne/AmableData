@@ -5,6 +5,7 @@ import { fakeMailDbNamespace } from '../email/helpers';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -30,11 +31,16 @@ beforeAll(async () => {
   h.env.TENANT_DB = fakeTenantDbNamespace(() => h.clock.now);
   h.env.MAIL_DB = fakeMailDbNamespace().namespace;
   const shop = await seedTenant(h, 'shop');
+  let ownerId = '';
+  let salesId = '';
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@shop.test` });
+    if (role === 'owner') ownerId = user.id;
+    if (role === 'sales') salesId = user.id;
     await addMember(h, user.id, shop.id, role);
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, shop.id, ownerId, [salesId]);
   const owner = clients.owner;
   const contact = await owner.post(`${BASE}/contacts`, { given_name: 'Buyer' });
   const product = await owner.post(`${BASE}/products`, {
@@ -64,16 +70,7 @@ describe('report catalog and runs by role', () => {
         'lead_source_roi',
       ]),
     );
-    const sales = await ids('sales');
-    expect(sales).toContain('sales_monthly');
-    expect(sales).toContain('pipeline_by_stage');
-    expect(sales).not.toContain('broadcast_performance');
-    expect(sales).not.toContain('new_contacts');
-    const sources = (await clients.sales.get(`${BASE}/reports`)).body['sources'] as Record<
-      string,
-      unknown
-    >;
-    expect(Object.keys(sources)).not.toContain('emails');
+    expect((await clients.sales.get(`${BASE}/reports`)).status).toBe(403);
   });
 
   it('runs reports for every role that may read them and refuses the others', async () => {
@@ -83,7 +80,7 @@ describe('report catalog and runs by role', () => {
     expect(run.status).toBe(200);
     expect(run.body['totals']).toMatchObject({ revenue: 20_000, count: 1 });
     expect(run.body['currency']).toBe('EUR');
-    expect((await clients.sales.post(`${BASE}/reports/sales_monthly/run`, {})).status).toBe(200);
+    expect((await clients.sales.post(`${BASE}/reports/sales_monthly/run`, {})).status).toBe(403);
     expect((await clients.sales.post(`${BASE}/reports/broadcast_performance/run`, {})).status).toBe(
       403,
     );
@@ -195,13 +192,14 @@ describe('custom reports and dashboards', () => {
   });
 
   it('persists dashboard layouts, keeps private dashboards private and sets the tenant home', async () => {
-    const home = await clients.sales.get(`${BASE}/dashboards/home`);
+    expect((await clients.sales.get(`${BASE}/dashboards/home`)).status).toBe(403);
+    const home = await clients.owner.get(`${BASE}/dashboards/home`);
     expect(home.body).toMatchObject({ builtin: true, id: 'home' });
     const homeReports = (home.body['widgets'] as Array<{ report_id: string }>).map(
       (w) => w.report_id,
     );
     expect(homeReports).toContain('sales_monthly');
-    expect(homeReports).not.toContain('broadcast_performance');
+    expect(homeReports).toContain('broadcast_performance');
 
     const created = await clients.analyst.post(`${BASE}/dashboards`, {
       name: 'Revenue',

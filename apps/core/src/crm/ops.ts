@@ -49,6 +49,18 @@ import {
   requireOutboundHoldGeneration,
 } from './outbound-hold';
 import * as savedSearches from './saved-searches';
+import * as sales from './sales';
+import * as salesGroups from './sales-groups';
+import * as salesIntakes from './sales-intakes';
+import * as salesPool from './sales-pool';
+import * as salesCalls from './sales-calls';
+import * as salesFollowUp from './sales-follow-up';
+import * as salesTransfers from './sales-transfers';
+import * as salesAnalytics from './sales-analytics';
+import * as salesEmails from './sales-emails';
+import * as salesBookings from './sales-bookings';
+import * as salesRecordings from './sales-recordings';
+import * as salesTimeline from './sales-timeline';
 import { globalSearch, type SearchEntityKind } from './search/index-store';
 import { describeFields, executeSearch } from './search/query-builder';
 import * as tags from './tags';
@@ -110,6 +122,61 @@ function listCompanies(ctx: CrmContext, input: ListCompaniesQuery): Page<Company
   };
 }
 
+function updateContact(ctx: CrmContext, input: Parameters<typeof contacts.updateContact>[1]) {
+  if (
+    salesGroups.getSalesSettings(ctx).enabled &&
+    input.data.owner_id !== undefined &&
+    input.data.owner_id !== contacts.getContactRow(ctx, input.id).owner_id
+  ) {
+    throw new CrmError('conflict', 'use sales assignment or transfer to change contact ownership');
+  }
+  return contacts.updateContact(ctx, input);
+}
+
+function createOpportunity(ctx: CrmContext, input: Parameters<typeof deals.createOpportunity>[1]) {
+  if (!salesGroups.getSalesSettings(ctx).enabled || input.contact_id == null) {
+    return deals.createOpportunity(ctx, input);
+  }
+  const ownerId = contacts.getContactRow(ctx, input.contact_id).owner_id;
+  if (ownerId === null) {
+    throw new CrmError(
+      'conflict',
+      'use sales intake to create an opportunity for an unassigned contact',
+    );
+  }
+  if (input.owner_id !== undefined && input.owner_id !== ownerId) {
+    throw new CrmError('conflict', 'all open opportunities must remain with the contact owner');
+  }
+  return deals.createOpportunity(ctx, { ...input, owner_id: ownerId });
+}
+
+function updateOpportunity(ctx: CrmContext, input: Parameters<typeof deals.updateOpportunity>[1]) {
+  if (!salesGroups.getSalesSettings(ctx).enabled) return deals.updateOpportunity(ctx, input);
+  const current = deals.getOpportunity(ctx, { id: input.id });
+  if (input.data.owner_id !== undefined && input.data.owner_id !== current.owner_id) {
+    throw new CrmError('conflict', 'use sales transfer to change opportunity ownership');
+  }
+  if (input.data.contact_id !== undefined && input.data.contact_id !== current.contact_id) {
+    const targetOwner =
+      input.data.contact_id === null
+        ? null
+        : contacts.getContactRow(ctx, input.data.contact_id).owner_id;
+    if (targetOwner !== current.owner_id) {
+      throw new CrmError('conflict', 'opportunity contact must have the same sales owner');
+    }
+  }
+  if (current.contact_id !== null) {
+    const contactOwner = contacts.getContactRow(ctx, current.contact_id).owner_id;
+    if (contactOwner !== current.owner_id) {
+      throw new CrmError(
+        'conflict',
+        'contact and opportunity owners differ; review ownership first',
+      );
+    }
+  }
+  return deals.updateOpportunity(ctx, input);
+}
+
 /**
  * Every CRM operation the TenantDb DO exposes, keyed by name. Routes call them
  * through one RPC method (`TenantDb.crm`) so the DO surface stays a single,
@@ -121,8 +188,7 @@ const crmOps = {
   'contacts.get': contacts.getContact,
   'contacts.create': (ctx: CrmContext, input: Parameters<typeof contacts.createContact>[1]) =>
     contacts.createContact(ctx, input),
-  'contacts.update': (ctx: CrmContext, input: Parameters<typeof contacts.updateContact>[1]) =>
-    contacts.updateContact(ctx, input),
+  'contacts.update': updateContact,
   'contacts.delete': contacts.deleteContact,
   'contacts.restore': contacts.restoreContact,
   'contacts.merge': mergeContacts,
@@ -138,6 +204,55 @@ const crmOps = {
   },
   'contacts.tags': listContactTags,
   'contacts.counts': contactTabCounts,
+  // dedicated salesperson scope
+  'sales.contacts.list': sales.listSalesContacts,
+  'sales.contacts.get': sales.getSalesContact,
+  'sales.opportunities.list': sales.listSalesOpportunities,
+  'sales.opportunities.stage': sales.updateSalesOpportunityStage,
+  'sales.pipelines.list': deals.listPipelines,
+  'sales.tasks.list': calendar.listSalesTasks,
+  'sales.tasks.complete': calendar.completeSalesTask,
+  'sales.ownershipAudit': sales.salesOwnershipAudit,
+  'sales.settings.get': salesGroups.getSalesSettings,
+  'sales.settings.update': salesGroups.updateSalesSettings,
+  'sales.groups.list': salesGroups.listSalesGroups,
+  'sales.groups.get': salesGroups.getSalesGroup,
+  'sales.groups.create': salesGroups.createSalesGroup,
+  'sales.groups.update': salesGroups.updateSalesGroup,
+  'sales.membership.deactivate': salesGroups.deactivateSalesMembership,
+  'sales.intake.create': salesIntakes.createSalesIntake,
+  'sales.pool.list': salesPool.listSalesPool,
+  'sales.pool.claim': salesPool.claimSalesPool,
+  'sales.calls.intent.create': salesCalls.createSalesCallIntent,
+  'sales.calls.intent.cancel': salesCalls.cancelSalesCallIntent,
+  'sales.calls.record': salesCalls.recordSalesCall,
+  'sales.calls.list': salesCalls.listSalesCalls,
+  'sales.followUp.list': salesFollowUp.listSalesFollowUpRules,
+  'sales.followUp.update': salesFollowUp.updateSalesFollowUpRules,
+  'sales.followUp.suggest': salesFollowUp.getSalesFollowUpSuggestion,
+  'sales.contacts.transfer': salesTransfers.transferSalesContact,
+  'sales.contacts.transferBatch': salesTransfers.transferSalesContactsBatch,
+  'sales.analytics': salesAnalytics.salesAnalytics,
+  'sales.analytics.calls': salesAnalytics.salesCallReport,
+  'sales.email.alias.create': salesEmails.createSalesEmailAlias,
+  'sales.email.draft.get': salesEmails.getSalesEmailDraft,
+  'sales.email.draft.save': salesEmails.saveSalesEmailDraft,
+  'sales.email.reply.receive': salesEmails.receiveSalesEmailReply,
+  'sales.email.replies.list': salesEmails.listSalesEmailReplies,
+  'sales.bookings.hosted.list': salesBookings.listSalesHostBookings,
+  'sales.bookings.outcome.record': salesBookings.recordSalesBookingOutcome,
+  'sales.recordings.begin': salesRecordings.beginSalesRecording,
+  'sales.recordings.complete': salesRecordings.completeSalesRecording,
+  'sales.recordings.fail': salesRecordings.failSalesRecording,
+  'sales.recordings.get': salesRecordings.getSalesRecording,
+  'sales.recordings.archive': salesRecordings.archiveSalesRecording,
+  'sales.recordings.restore': salesRecordings.restoreSalesRecording,
+  'sales.recordings.expired': salesRecordings.expiredSalesRecordings,
+  'sales.recordings.markPurged': salesRecordings.markSalesRecordingsPurged,
+  'sales.recordings.contactKeys': salesRecordings.salesRecordingKeysForContact,
+  'sales.recordings.purgeContact': salesRecordings.purgeSalesRecordingsForContact,
+  'sales.contacts.timeline': salesTimeline.listSalesTimeline,
+  'sales.contacts.note.create': salesTimeline.createSalesNote,
   timeline: events.timeline,
   'leadSources.list': companies.listLeadSources,
   'leadSources.create': companies.createLeadSource,
@@ -206,8 +321,8 @@ const crmOps = {
   'pipelines.deleteStage': deals.deleteStage,
   'opportunities.list': deals.listOpportunities,
   'opportunities.get': deals.getOpportunity,
-  'opportunities.create': deals.createOpportunity,
-  'opportunities.update': deals.updateOpportunity,
+  'opportunities.create': createOpportunity,
+  'opportunities.update': updateOpportunity,
   'opportunities.delete': deals.deleteOpportunity,
   'opportunities.restore': deals.restoreOpportunity,
   // search
@@ -326,6 +441,31 @@ export function runCrmOp(
     return {
       ok: false,
       error: new CrmError('bad_request', `unknown CRM operation ${op}`).toShape(),
+    };
+  }
+  const dedicatedSalesWorkspace =
+    actor.role === 'sales' &&
+    env.db.all<{ enabled: number }>(
+      `SELECT enabled FROM crm_sales_settings WHERE id = 'workspace'`,
+    )[0]?.enabled === 1;
+  if (
+    dedicatedSalesWorkspace &&
+    !op.startsWith('sales.') &&
+    ![
+      'conversations.list',
+      'conversations.get',
+      'conversations.messages',
+      'conversations.counts',
+      'conversations.update',
+      'conversations.read',
+      'conversations.addMessage',
+      'conversations.start',
+    ].includes(op) &&
+    !['idempotency.begin', 'idempotency.complete', 'idempotency.abort'].includes(op)
+  ) {
+    return {
+      ok: false,
+      error: new CrmError('forbidden', 'sales role must use the scoped sales API').toShape(),
     };
   }
   const ctx = createCrmContext(

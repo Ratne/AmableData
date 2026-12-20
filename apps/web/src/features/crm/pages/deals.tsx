@@ -21,6 +21,7 @@ import {
 } from '@amable/ui/ui/dialog';
 import { Input } from '@amable/ui/ui/input';
 import { Label } from '@amable/ui/ui/label';
+import { Textarea } from '@amable/ui/ui/textarea';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { Plus } from 'lucide-react';
@@ -325,6 +326,8 @@ export function DealsPage() {
   const [view, setView] = useState<'board' | 'list'>('board');
   const [pipelineId, setPipelineId] = useState<string>('');
   const [creating, setCreating] = useState(false);
+  const [reopening, setReopening] = useState<{ dealId: string; stage: Stage } | null>(null);
+  const [reopenReason, setReopenReason] = useState('');
   usePageChrome({
     title: t('nav.deals'),
     tabs: [
@@ -387,13 +390,24 @@ export function DealsPage() {
     return map;
   }, [contacts.data]);
 
-  const move = async (dealId: string, stage: Stage) => {
+  const move = async (dealId: string, stage: Stage, reason?: string) => {
+    const currentDeal = queryClient
+      .getQueryData<Opportunity[]>(boardKey)
+      ?.find((deal) => deal.id === dealId);
+    if (currentDeal?.status !== 'open' && stage.kind === 'open' && reason === undefined) {
+      setReopenReason('');
+      setReopening({ dealId, stage });
+      return;
+    }
     const previous = queryClient.getQueryData<Opportunity[]>(boardKey);
     queryClient.setQueryData<Opportunity[]>(boardKey, (current) =>
       moveDeal(current ?? [], dealId, stage),
     );
     try {
-      const updated = await api.opportunities.update(dealId, { stage_id: stage.id });
+      const updated = await api.opportunities.update(dealId, {
+        stage_id: stage.id,
+        ...(reason === undefined ? {} : { reopen_reason: reason }),
+      });
       queryClient.setQueryData<Opportunity[]>(boardKey, (current) =>
         (current ?? []).map((deal) => (deal.id === updated.id ? updated : deal)),
       );
@@ -548,6 +562,51 @@ export function DealsPage() {
           )}
           {pipeline && creating ? (
             <NewDealDialog open={creating} onOpenChange={setCreating} pipeline={pipeline} />
+          ) : null}
+          {reopening ? (
+            <Dialog
+              open
+              onOpenChange={(open) => {
+                if (!open) setReopening(null);
+              }}
+            >
+              <DialogContent>
+                <form
+                  className="grid gap-4"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (reopenReason.trim() === '') return;
+                    const pending = reopening;
+                    setReopening(null);
+                    void move(pending.dealId, pending.stage, reopenReason.trim());
+                  }}
+                >
+                  <DialogHeader>
+                    <DialogTitle>{t('crm.deals.reopen.title')}</DialogTitle>
+                    <DialogDescription>{t('crm.deals.reopen.description')}</DialogDescription>
+                  </DialogHeader>
+                  <div className="grid gap-1.5">
+                    <Label htmlFor="deal-reopen-reason">{t('crm.deals.reopen.reason')}</Label>
+                    <Textarea
+                      id="deal-reopen-reason"
+                      value={reopenReason}
+                      maxLength={500}
+                      rows={3}
+                      autoFocus
+                      onChange={(event) => setReopenReason(event.target.value)}
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button type="button" variant="ghost" onClick={() => setReopening(null)}>
+                      {t('common.cancel')}
+                    </Button>
+                    <Button type="submit" disabled={reopenReason.trim() === ''}>
+                      {t('crm.deals.reopen.confirm')}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
           ) : null}
         </div>
       )}

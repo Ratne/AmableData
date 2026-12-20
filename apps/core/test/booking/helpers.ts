@@ -10,8 +10,14 @@ export const ROME = 'Europe/Rome';
 export function nextMonday(now: number, hh: number, mm = 0, weeksAhead = 1): number {
   const base = new Date(now + weeksAhead * 7 * 86_400_000);
   const shift = (8 - base.getUTCDay()) % 7;
-  const day = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + shift));
-  return zonedToUtc({ y: day.getUTCFullYear(), m: day.getUTCMonth() + 1, d: day.getUTCDate() }, hh * 60 + mm, ROME);
+  const day = new Date(
+    Date.UTC(base.getUTCFullYear(), base.getUTCMonth(), base.getUTCDate() + shift),
+  );
+  return zonedToUtc(
+    { y: day.getUTCFullYear(), m: day.getUTCMonth() + 1, d: day.getUTCDate() },
+    hh * 60 + mm,
+    ROME,
+  );
 }
 
 export interface FakeCalendars {
@@ -23,7 +29,14 @@ export interface FakeCalendars {
 }
 
 /** BOOKING_CALENDAR stand-in: one `CalendarCore` on node:sqlite per DO name. */
-export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (input: string, init?: RequestInit) => Promise<Response>; now?: number; canWriteEvent?: ConstructorParameters<typeof CalendarCore>[0]['canWriteEvent'] } = {}): FakeCalendars {
+export function fakeCalendars(
+  options: {
+    oauth?: OAuthTokenProvider;
+    fetch?: (input: string, init?: RequestInit) => Promise<Response>;
+    now?: number;
+    canWriteEvent?: ConstructorParameters<typeof CalendarCore>[0]['canWriteEvent'];
+  } = {},
+): FakeCalendars {
   const cores = new Map<string, CalendarCore>();
   const frames = new Map<string, string[]>();
   const sent: EmailSendRequest[] = [];
@@ -55,14 +68,23 @@ export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (in
     get: (name: string) => {
       const c = core(name);
       return {
-        busy: (ref: Parameters<CalendarCore['busy']>[0], from: number, to: number, maxAgeMs?: number) =>
-          c.busy(ref, from, to, maxAgeMs),
+        busy: (
+          ref: Parameters<CalendarCore['busy']>[0],
+          from: number,
+          to: number,
+          maxAgeMs?: number,
+        ) => c.busy(ref, from, to, maxAgeMs),
         sync: (ref: Parameters<CalendarCore['sync']>[0]) => c.sync(ref),
         bookingChanged: (
           id: string,
           jobs: Parameters<CalendarCore['bookingChanged']>[1],
           change?: Parameters<CalendarCore['bookingChanged']>[2],
-        ) => c.bookingChanged(id, structuredClone(jobs), change === undefined ? undefined : structuredClone(change)),
+        ) =>
+          c.bookingChanged(
+            id,
+            structuredClone(jobs),
+            change === undefined ? undefined : structuredClone(change),
+          ),
         eventState: (id: string) => Promise.resolve(c.eventState(id)),
         status: (ref: CalendarDoRef) => c.status(ref),
         touch: () => Promise.resolve(c.bump()),
@@ -71,7 +93,13 @@ export function fakeCalendars(options: { oauth?: OAuthTokenProvider; fetch?: (in
       };
     },
   };
-  return { namespace: namespace as unknown as NonNullable<Env['BOOKING_CALENDAR']>, cores, frames, sent, clock };
+  return {
+    namespace: namespace as unknown as NonNullable<Env['BOOKING_CALENDAR']>,
+    cores,
+    frames,
+    sent,
+    clock,
+  };
 }
 
 /** Captures what is put on the `email-send` queue. */
@@ -90,13 +118,24 @@ export function fakeEmailQueue(): { queue: Env['EMAIL_SEND']; messages: EmailSen
 /** A tenant with two Rome calendars (Mon-Fri 09-12) and a 30-minute event type on the first one. */
 export function seedBooking(t: TestTenant, overrides: Record<string, unknown> = {}) {
   const rules = [1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: '09:00', end: '12:00' }));
-  const alice = t.op('booking.createCalendar', { name: 'Alice', host_user_id: 'user_alice', time_zone: ROME, weekly_rules: rules });
-  const bob = t.op('booking.createCalendar', { name: 'Bob', host_user_id: 'user_bob', time_zone: ROME, weekly_rules: rules });
+  const alice = t.op('booking.createCalendar', {
+    name: 'Alice',
+    host_user_id: 'user_alice',
+    time_zone: ROME,
+    weekly_rules: rules,
+  });
+  const bob = t.op('booking.createCalendar', {
+    name: 'Bob',
+    host_user_id: 'user_bob',
+    time_zone: ROME,
+    weekly_rules: rules,
+  });
+  const { bothHosts, ...eventOverrides } = overrides;
   const eventType = t.op('booking.createEventType', {
     slug: 'intro-call',
     title: 'Intro call',
     duration_minutes: 30,
-    host_calendar_ids: [alice.id],
+    host_calendar_ids: bothHosts === true ? [alice.id, bob.id] : [alice.id],
     min_notice_minutes: 60,
     notifications: [
       { when: 'before', offset_minutes: 1440 },
@@ -105,9 +144,15 @@ export function seedBooking(t: TestTenant, overrides: Record<string, unknown> = 
     questions: [
       { key: 'company', label: 'Company', kind: 'text', map_to: 'company_name' },
       { key: 'budget', label: 'Budget', kind: 'number', map_to: 'custom.budget' },
-      { key: 'topic', label: 'Topic', kind: 'select', options: ['Sales', 'Support'], required: true },
+      {
+        key: 'topic',
+        label: 'Topic',
+        kind: 'select',
+        options: ['Sales', 'Support'],
+        required: true,
+      },
     ],
-    ...overrides,
+    ...eventOverrides,
   });
   return { alice, bob, eventType };
 }

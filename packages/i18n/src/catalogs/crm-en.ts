@@ -268,6 +268,10 @@ export const crmEn = {
   'crm.merge.searchPlaceholder': 'Search by name or email…',
   'crm.merge.removeCandidate': 'Remove {name} from the merge',
   'crm.merge.confirm': 'Merge {count} contact(s)',
+  'crm.merge.salesOwner': 'Seller for the merged contact',
+  'crm.merge.chooseSalesOwner': 'Choose a seller',
+  'crm.merge.unassigned': 'Unassigned',
+  'crm.merge.detailsError': 'Could not load contact owners. Reload and try again.',
   'crm.merge.done': 'Contacts merged',
 
   'crm.timeline.empty': 'No activity yet.',

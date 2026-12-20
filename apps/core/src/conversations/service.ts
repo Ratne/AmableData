@@ -1,8 +1,13 @@
-import { channelTemplateSchema, type ChannelTemplate, type ConversationChannel, type ConversationMessage } from '@amable/api-types';
+import {
+  channelTemplateSchema,
+  type ChannelTemplate,
+  type ConversationChannel,
+  type ConversationMessage,
+} from '@amable/api-types';
 import { callApp } from '../apps/call';
 import { tenantInstalls, type AppInstall } from '../apps/store';
 import { tenantOp } from '../apps/tenant';
-import type { CrmActor } from '../crm/context';
+import { SYSTEM_ACTOR, type CrmActor } from '../crm/context';
 import type { Env } from '../env';
 import type { AddressField, QueuedMessage } from './ops';
 
@@ -38,7 +43,12 @@ export async function tenantChannels(env: Env, tenantId: string): Promise<Conver
   );
 }
 
-export async function findChannel(env: Env, tenantId: string, appId: string, key: string): Promise<FoundChannel | null> {
+export async function findChannel(
+  env: Env,
+  tenantId: string,
+  appId: string,
+  key: string,
+): Promise<FoundChannel | null> {
   const installs = await tenantInstalls(env.DB, tenantId);
   const install = installs.find((i) => i.appId === appId && usable(i));
   const def = install?.manifest.extensions.channels?.find((c) => c.key === key);
@@ -58,11 +68,17 @@ export async function channelTemplates(
   found: FoundChannel,
 ): Promise<{ templates: ChannelTemplate[]; notice: string | null } | null> {
   if (found.def.templates_endpoint === undefined) return { templates: [], notice: null };
-  const result = await callApp(env, found.install, found.def.templates_endpoint, { channel: found.def.key }, {
-    kind: 'channel',
-    timeoutMs: CHANNEL_TEMPLATES_TIMEOUT_MS,
-    maxBytes: 1024 * 1024,
-  });
+  const result = await callApp(
+    env,
+    found.install,
+    found.def.templates_endpoint,
+    { channel: found.def.key },
+    {
+      kind: 'channel',
+      timeoutMs: CHANNEL_TEMPLATES_TIMEOUT_MS,
+      maxBytes: 1024 * 1024,
+    },
+  );
   if (!result.ok) return null;
   const body = result.body as { templates?: unknown; notice?: unknown } | null;
   const list = body?.templates;
@@ -71,7 +87,10 @@ export async function channelTemplates(
     const parsed = channelTemplateSchema.safeParse(item);
     return parsed.success ? [parsed.data] : [];
   });
-  const notice = typeof body?.notice === 'string' && body.notice.trim() !== '' ? body.notice.trim().slice(0, 300) : null;
+  const notice =
+    typeof body?.notice === 'string' && body.notice.trim() !== ''
+      ? body.notice.trim().slice(0, 300)
+      : null;
   return { templates, notice };
 }
 
@@ -84,12 +103,18 @@ export async function deliverMessage(
   env: Env,
   tenantId: string,
   queued: QueuedMessage,
-  actor: CrmActor,
+  _actor: CrmActor,
 ): Promise<ConversationMessage> {
   const delivery = queued.delivery;
   if (delivery === null) return queued.message;
   const fail = (error: string) =>
-    tenantOp<ConversationMessage>(env, tenantId, 'conversations.delivery', { messageId: queued.message.id, status: 'failed', error }, actor);
+    tenantOp<ConversationMessage>(
+      env,
+      tenantId,
+      'conversations.delivery',
+      { messageId: queued.message.id, status: 'failed', error },
+      SYSTEM_ACTOR,
+    );
   const found = await findChannel(env, tenantId, delivery.appId, delivery.channelKey);
   if (found === null) return fail('the channel app is not installed');
   if (found.install.status !== 'active') return fail('the channel app is paused');
@@ -114,13 +139,28 @@ export async function deliverMessage(
     },
     { kind: 'channel', timeoutMs: CHANNEL_SEND_TIMEOUT_MS, idempotencyKey: queued.message.id },
   );
-  const body = (typeof result.body === 'object' && result.body !== null ? result.body : {}) as Record<string, unknown>;
+  const body = (
+    typeof result.body === 'object' && result.body !== null ? result.body : {}
+  ) as Record<string, unknown>;
   if (!result.ok) {
-    const detail = typeof body['error'] === 'string' ? body['error'] : (result.error ?? `HTTP ${String(result.status)}`);
+    const detail =
+      typeof body['error'] === 'string'
+        ? body['error']
+        : (result.error ?? `HTTP ${String(result.status)}`);
     return fail(detail.slice(0, 500));
   }
-  const externalId = typeof body['external_id'] === 'string' && body['external_id'] !== '' ? body['external_id'].slice(0, 200) : null;
-  const status = body['status'] === 'delivered' || body['status'] === 'read' ? body['status'] : 'sent';
+  const externalId =
+    typeof body['external_id'] === 'string' && body['external_id'] !== ''
+      ? body['external_id'].slice(0, 200)
+      : null;
+  const status =
+    body['status'] === 'delivered' || body['status'] === 'read' ? body['status'] : 'sent';
   const text = typeof body['text'] === 'string' ? body['text'] : null;
-  return tenantOp<ConversationMessage>(env, tenantId, 'conversations.delivery', { messageId: queued.message.id, status, externalId, text }, actor);
+  return tenantOp<ConversationMessage>(
+    env,
+    tenantId,
+    'conversations.delivery',
+    { messageId: queued.message.id, status, externalId, text },
+    SYSTEM_ACTOR,
+  );
 }

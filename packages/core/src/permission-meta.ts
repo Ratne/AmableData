@@ -21,6 +21,11 @@ export const PERMISSION_GROUPS = {
     'opportunities:write': 'write',
     'tasks:read': 'read',
     'tasks:write': 'write',
+    'sales:read': 'read',
+    'sales:write': 'write',
+    'sales:manage': 'admin',
+    'sales:report': 'read',
+    'sales:recordings:download': 'export',
   },
   marketing: {
     'templates:write': 'write',

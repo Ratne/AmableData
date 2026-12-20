@@ -62,7 +62,7 @@ it('serves the automation reference as a tool and permission-gated resources', a
   try {
     await connect();
     const listed = await client.listResources();
-    expect(listed.resources).toHaveLength(48);
+    expect(listed.resources).toHaveLength(49);
     expect(listed.resources.map((r) => r.uri)).toEqual(
       expect.arrayContaining(
         ['course_started', 'lesson_completed', 'course_completed', 'lesson_published'].map(
@@ -148,10 +148,7 @@ it('serves the automation reference as a tool and permission-gated resources', a
 
 it('denies draft writes before validating a graph for a read-only key', async () => {
   const { client, connect } = mcpClient(h, key, '2026');
-  const malformedGraph = graph(
-    [seq('sequence', [{ id: 'step', type: 'end' }])],
-    [],
-  );
+  const malformedGraph = graph([seq('sequence', [{ id: 'step', type: 'end' }])], []);
   const invalidStep = { ...malformedGraph.nodes[0], steps: [{ id: 'step', type: 'delay' }] };
   try {
     await connect();
@@ -162,10 +159,13 @@ it('denies draft writes before validating a graph for a read-only key', async ()
       ['save_automation_draft', { id: 'fixture', revision: 1 }],
     ] as const) {
       expect(names).not.toContain(name);
-      const result = await client.callTool({ name, arguments: {
-        ...args,
-        graph: { ...malformedGraph, nodes: [invalidStep] },
-      } });
+      const result = await client.callTool({
+        name,
+        arguments: {
+          ...args,
+          graph: { ...malformedGraph, nodes: [invalidStep] },
+        },
+      });
       expect(result.isError).toBe(true);
       if (!Array.isArray(result.content) || result.content[0]?.['type'] !== 'text')
         throw new Error('Expected the permission error as tool text');
@@ -226,8 +226,9 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
     const lock = `${tenantId}:automations:${id}`;
     editSessions.hold(lock, 'fixture-editor', 'Draft editor');
     try {
-      expect(await call('save_automation_draft', { id, revision: 1, graph: unpositioned }, true))
-        .toMatchObject({ status: 423, error: 'locked', holder: { user_name: 'Draft editor' } });
+      expect(
+        await call('save_automation_draft', { id, revision: 1, graph: unpositioned }, true),
+      ).toMatchObject({ status: 423, error: 'locked', holder: { user_name: 'Draft editor' } });
     } finally {
       editSessions.release(lock);
     }
@@ -240,7 +241,9 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
     expect(
       await call('save_automation_draft', { id, revision: 1, graph: unpositioned }, true),
     ).toMatchObject({
-      status: 409, error: 'conflict', hint: expect.stringContaining('reapply your changes'),
+      status: 409,
+      error: 'conflict',
+      hint: expect.stringContaining('reapply your changes'),
     });
     expect(
       await call('update_automation', { id, settings: { reentry: 'multiple' } }),
@@ -302,20 +305,31 @@ it('creates and saves positioned graphs through MCP and returns a compact revisi
 
     const padded = graph(
       Array.from({ length: 60 }, (_, i) => ({
-        id: `note-${i}`, type: 'note', text: 'a'.repeat(1_900), position: { x: 0, y: i * 120 },
+        id: `note-${i}`,
+        type: 'note',
+        text: 'a'.repeat(1_900),
+        position: { x: 0, y: i * 120 },
       })),
       [],
     );
     const largeReceipt = await call('create_automation', { name: 'Large fixture', graph: padded });
     expect(largeReceipt['truncated']).toBeUndefined();
     expect(largeReceipt).toMatchObject({
-      id: expect.any(String), status: 'draft', draft_revision: 1, draft_graph_omitted: true,
+      id: expect.any(String),
+      status: 'draft',
+      draft_revision: 1,
+      draft_graph_omitted: true,
     });
     expect(largeReceipt).not.toHaveProperty('draft_graph');
     const largeId = String(largeReceipt['id']);
-    expect(await call('update_automation', { id: largeId, name: 'Renamed fixture' })).toMatchObject({
-      id: largeId, name: 'Renamed fixture', draft_revision: 1, draft_graph_omitted: true,
-    });
+    expect(await call('update_automation', { id: largeId, name: 'Renamed fixture' })).toMatchObject(
+      {
+        id: largeId,
+        name: 'Renamed fixture',
+        draft_revision: 1,
+        draft_graph_omitted: true,
+      },
+    );
     const full = await owner.get(`${BASE}/automations/${largeId}`);
     expect(full.status).toBe(200);
     expect(full.body['draft_graph']).toEqual(padded);
@@ -499,7 +513,11 @@ it('preserves the path and stopping reason for a large simulated email sequence'
       { name: 'simulate_automation', arguments: { id, contact_id } },
       {
         name: 'call_operation',
-        arguments: { id: 'crm.post_automations_id_simulate', path_params: { id }, body: { contact_id } },
+        arguments: {
+          id: 'crm.post_automations_id_simulate',
+          path_params: { id },
+          body: { contact_id },
+        },
       },
     ];
     const outputs = [];
@@ -1123,6 +1141,7 @@ it.each(['crm.get_automations_id', 'crm.get_automations_id_versions_version_id']
         },
         tenant: {
           tenant: { id: 'fixture', slug: 'acme', name: 'Fixture' },
+          salesWorkspaceEnabled: false,
           role: 'viewer',
           mcpDisabledAt: null,
           permissions,

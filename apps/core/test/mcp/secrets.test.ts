@@ -286,6 +286,7 @@ describe('MCP secret handling', () => {
       },
       tenant: {
         tenant: { id: 'tenant-id', slug: 'acme', name: 'Acme' },
+        salesWorkspaceEnabled: false,
         mcpDisabledAt: null,
         role: 'owner',
         permissions,
@@ -888,7 +889,10 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
       },
       'email.post_email_preview': {
         subject: '{{ contact.custom.reference }}',
-        body: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Fixture' }] }] },
+        body: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Fixture' }] }],
+        },
         contact_id: contactId,
       },
       'reports.post_reports_run': {
@@ -1015,7 +1019,10 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           subject: expect.stringMatching(/^\*+ence$/),
         });
       }
-      if (call.label === 'simulate_automation' || call.label === 'crm.post_automations_id_simulate') {
+      if (
+        call.label === 'simulate_automation' ||
+        call.label === 'crm.post_automations_id_simulate'
+      ) {
         expect(result.isError).toBe(false);
         expect(JSON.parse(result.content[0].text)).toMatchObject({
           stopped_reason: 'completed',
@@ -1135,6 +1142,33 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
         "403 secret_operation_not_allowed": [
           "crm.get_automations_id_signing_secret",
           "publishing.get_builder_clipboard",
+        ],
+        "403 session_required": [
+          "crm.get_sales_analytics",
+          "crm.get_sales_analytics_calls",
+          "crm.get_sales_analytics_calls_csv",
+          "crm.get_sales_follow_up_rules",
+          "crm.get_sales_follow_up_suggestion",
+          "crm.get_sales_contacts_id_timeline",
+          "crm.get_sales_recordings_id_content",
+          "crm.get_sales_recordings_id_download",
+          "crm.get_sales_contacts_id_email_draft",
+          "crm.get_sales_contacts_id_email_replies",
+          "crm.get_sales_contacts_id_opportunities",
+          "crm.get_sales_contacts_id_calls",
+          "crm.get_sales_bookings_hosted",
+          "crm.get_sales_pool",
+          "crm.get_sales_pipelines",
+          "crm.get_sales_members",
+          "crm.get_sales_tasks",
+          "crm.get_sales_contacts",
+          "crm.get_sales_contacts_id",
+          "crm.get_sales_groups",
+          "crm.get_sales_groups_id",
+          "crm.get_sales_settings",
+          "crm.get_sales_admin_ownership_audit",
+          "crm.get_tasks_mine",
+          "email.get_sales_email_settings",
         ],
         "404 not_found": [
           "crm.get_notes_id",

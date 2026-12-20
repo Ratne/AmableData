@@ -15,6 +15,7 @@ import {
   handleError,
   requireAnyPermission,
   requirePermission,
+  requireSession,
   requireStepUpForSession,
   requireStepUpForSessionWhen,
   tenantDb,
@@ -35,7 +36,9 @@ export class CrmHttpError extends Error {
   }
 }
 
-export function errorBody(shape: Pick<CrmErrorShape, 'code' | 'message' | 'details' | 'addresses'>) {
+export function errorBody(
+  shape: Pick<CrmErrorShape, 'code' | 'message' | 'details' | 'addresses'>,
+) {
   return {
     error: shape.code,
     message: shape.message,
@@ -86,7 +89,11 @@ const ERROR_RESPONSES = {
   422: { description: 'Validation failed', content: errorContent },
 } as const;
 
-export const json = <T extends z.ZodType>(schema: T, description: string, example?: z.output<T>) => ({
+export const json = <T extends z.ZodType>(
+  schema: T,
+  description: string,
+  example?: z.output<T>,
+) => ({
   description,
   content: { 'application/json': { schema, ...(example === undefined ? {} : { example }) } },
 });
@@ -109,16 +116,38 @@ export function crmRoute<const R extends Omit<RouteConfig, 'middleware' | 'secur
     stepUp?: boolean | ((c: Context<AppEnv>) => boolean | Promise<boolean>);
     /** Also requires at least one of these (declared as `x-amable-permission-any`). */
     anyOf?: readonly Permission[];
+    /** Restrict the endpoint to interactive user sessions; API keys and apps are denied. */
+    sessionOnly?: boolean;
+    /** Let the dedicated sales role through a contacts:read endpoint; the handler must scope contact IDs. */
+    salesRead?: boolean;
+    /** The handler uses a scoped domain key and rechecks authorization when replaying. */
+    domainIdempotent?: boolean;
   } = {},
 ) {
-  const { stepUp, anyOf } = options;
-  const middleware: MiddlewareHandler<AppEnv>[] = [requirePermission(permission)];
+  const { stepUp, anyOf, sessionOnly, salesRead, domainIdempotent } = options;
+  const permissionMiddleware: MiddlewareHandler<AppEnv> = salesRead
+    ? async (c, next) => {
+        const tenant = getTenant(c);
+        if (tenant.role === 'sales' && tenant.can('sales:read')) return next();
+        return requirePermission(permission)(c, next);
+      }
+    : requirePermission(permission);
+  const middleware: MiddlewareHandler<AppEnv>[] = [permissionMiddleware];
   if (anyOf !== undefined) middleware.push(requireAnyPermission(anyOf));
+  if (sessionOnly) middleware.push(requireSession());
+  middleware.push(async (c, next) => {
+    const tenant = getTenant(c);
+    if (tenant.role === 'sales' && tenant.salesWorkspaceEnabled) {
+      return requireSession()(c, next);
+    }
+    return next();
+  });
   if (stepUp) {
     middleware.push(
       stepUp === true ? requireStepUpForSession() : requireStepUpForSessionWhen(stepUp),
     );
   }
+  if (config.method === 'post' && !domainIdempotent) middleware.push(idempotency());
   const extra = {
     middleware: middleware.length === 1 ? middleware[0]! : middleware,
     security: [{ apiKey: [] }, { session: [] }] as Array<Record<string, string[]>>,
@@ -139,6 +168,7 @@ export function actorOf(c: Context<AppEnv>): CrmActor {
   return {
     type: auth.kind === 'session' ? 'user' : auth.kind,
     id: auth.user.id,
+    role: tenant.role,
     canReadSensitive: tenant.can('contacts:read_sensitive'),
     ...(c.get('suppressOutbound') === true ? { suppressOutbound: true } : {}),
   };
@@ -160,8 +190,12 @@ const idempotencyClaims = new WeakMap<Request, IdempotencyClaim>();
 
 /** Staff mutations that commit their HTTP receipt and audit intent in the same tenant transaction. */
 type AuditedOp =
-  | 'esign.requests.create' | 'esign.requests.remind' | 'esign.requests.void'
-  | 'booking.book' | 'booking.reschedule' | 'booking.cancel';
+  | 'esign.requests.create'
+  | 'esign.requests.remind'
+  | 'esign.requests.void'
+  | 'booking.book'
+  | 'booking.reschedule'
+  | 'booking.cancel';
 
 export async function callAuditedCrm<K extends AuditedOp>(
   c: Context<AppEnv>,
@@ -185,18 +219,21 @@ export async function callAuditedCrm<K extends AuditedOp>(
     ...(claim === undefined ? {} : { claim }),
     ...(cacheMask === undefined ? {} : { cacheMask }),
   };
-  const result = (await tenantDb(c).crm(op, { ...actorOf(c), auditedWrite: write }, input)) as CrmResult<
-    CrmOpOutput<K>
-  >;
+  const result = (await tenantDb(c).crm(
+    op,
+    { ...actorOf(c), auditedWrite: write },
+    input,
+  )) as CrmResult<CrmOpOutput<K>>;
   if (!result.ok) {
     if (result.error.code === 'idempotency_in_progress') idempotencyClaims.delete(raw);
     throw new CrmHttpError(result.error);
   }
   idempotencyClaims.delete(raw);
   try {
-    const target = options.bookingEffect === undefined
-      ? (result.value as { id: string }).id
-      : (result.value as BookingOutcome).booking.id;
+    const target =
+      options.bookingEffect === undefined
+        ? (result.value as { id: string }).id
+        : (result.value as BookingOutcome).booking.id;
     await insertAudit(c.env.DB, { ...audit, target });
     await callCrm(c, 'idempotency.ackAudit', { id: audit.id });
   } catch {
@@ -219,7 +256,7 @@ export function doNotReplayIdempotentResponse(request: Request): void {
 }
 
 /**
- * `Idempotency-Key` support for every POST: the first request runs and its
+ * `Idempotency-Key` support for POSTs that opt into generic HTTP idempotency: the first request runs and its
  * response is stored for 24 h in the tenant DO; a retry with the same key and
  * body replays it (`Idempotent-Replayed: true`); the same key with a different
  * body is a 422, a concurrent duplicate a 409.
@@ -227,7 +264,12 @@ export function doNotReplayIdempotentResponse(request: Request): void {
 export function idempotency(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const header = c.req.header('idempotency-key');
-    if (c.req.method !== 'POST' || header === undefined || isReadOnlyPreviewPost(c.req.method, c.req.path)) return next();
+    if (
+      c.req.method !== 'POST' ||
+      header === undefined ||
+      isReadOnlyPreviewPost(c.req.method, c.req.path)
+    )
+      return next();
     if (!IDEMPOTENCY_KEY_RE.test(header)) {
       return c.json(
         errorBody({ code: 'bad_request', message: 'invalid Idempotency-Key header' }),

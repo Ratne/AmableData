@@ -20,7 +20,12 @@ export interface OpenApiSource {
 export const OPENAPI_SOURCES: readonly OpenApiSource[] = [
   { id: 'crm', title: 'CRM, automations & commerce', prefix: '', document: crmOpenApiDocument },
   { id: 'email', title: 'Email marketing', prefix: '', document: emailOpenApiDocument },
-  { id: 'analytics', title: 'Web analytics', prefix: '/analytics', document: analyticsOpenApiDocument },
+  {
+    id: 'analytics',
+    title: 'Web analytics',
+    prefix: '/analytics',
+    document: analyticsOpenApiDocument,
+  },
   {
     id: 'publishing',
     title: 'Forms, bookings, landing pages, signatures, short links & courses',
@@ -85,7 +90,9 @@ export function listOperations(
  * (with every `$ref` of that module rewritten); operations get the module tag
  * when they have none, and `x-tagGroups` groups tags by module.
  */
-export function mergedOpenApiDocument(sources: readonly OpenApiSource[] = OPENAPI_SOURCES): JsonObject {
+export function mergedOpenApiDocument(
+  sources: readonly OpenApiSource[] = OPENAPI_SOURCES,
+): JsonObject {
   const paths: JsonObject = {};
   const schemas: JsonObject = {};
   const securitySchemes: JsonObject = {};
@@ -150,7 +157,7 @@ export function mergedOpenApiDocument(sources: readonly OpenApiSource[] = OPENAP
       title: 'amabledata REST API',
       version: '2.0.0',
       description:
-        'Tenant-scoped REST API of an amabledata installation. Authenticate with an API key (`Authorization: Bearer amb_live_…`, created in Settings → API keys) or a browser session. Every operation lists the permission it requires in `x-amable-permission`; an API key works with the intersection of its scopes and the current role of the member who created it. Lists use cursor pagination (`limit`, `cursor` → `next_cursor`); POST requests accept an `Idempotency-Key` header (24 h replay). Errors are JSON: `{ "error": "<code>", "message"?, "details"? }`.',
+        'Tenant-scoped REST API of an amabledata installation. Authenticate with an API key (`Authorization: Bearer amb_live_…`, created in Settings → API keys) or a browser session. Every operation lists the permission it requires in `x-amable-permission`; an API key works with the intersection of its scopes and the current role of the member who created it. Lists use cursor pagination (`limit`, `cursor` → `next_cursor`); POST requests accept an `Idempotency-Key` header (24 h replay), except sales contact transfers. Single and batch transfers use their required `transfer_key` or `batch_key` and recheck current authorization on retry. Errors are JSON: `{ "error": "<code>", "message"?, "details"? }`.',
     },
     servers: [{ url: '/api/v2/t/{slug}', variables: { slug: { default: 'demo' } } }],
     security: [{ apiKey: [] }],

@@ -9,6 +9,7 @@ import { fakeR2 } from '../pages/helpers';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   ORIGIN,
   seedTenant,
@@ -30,11 +31,16 @@ beforeAll(async () => {
   h.env.MAIL_DB = fakeMailDbNamespace().namespace;
   h.env.FILES = fakeR2();
   const acme = await seedTenant(h, 'acme');
+  let ownerId = '';
+  let salesId = '';
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
+    if (role === 'owner') ownerId = user.id;
+    if (role === 'sales') salesId = user.id;
     await addMember(h, user.id, acme.id, role);
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, acme.id, ownerId, [salesId]);
 });
 
 async function byRole(
@@ -51,7 +57,7 @@ const expected = (allowed: readonly Role[], ok: number) =>
 const KINDS = [
   {
     path: 'automationFolders',
-    readers: ROLES,
+    readers: ['owner', 'admin', 'marketer', 'analyst', 'viewer'] as readonly Role[],
     item: async (client: TestClient, name: string) =>
       String((await client.post(`${BASE}/automations`, { name })).body['id']),
     list: (query: string) => `${BASE}/automations?${query}`,
@@ -65,11 +71,16 @@ const KINDS = [
   },
   {
     path: 'emailTemplateFolders',
-    readers: ROLES,
+    readers: ['owner', 'admin', 'marketer', 'analyst', 'viewer'] as readonly Role[],
     item: async (client: TestClient, name: string) =>
       String(
-        (await client.post(`${BASE}/emailTemplates`, { name, subject: 'Hi', body: { type: 'doc' } }))
-          .body['id'],
+        (
+          await client.post(`${BASE}/emailTemplates`, {
+            name,
+            subject: 'Hi',
+            body: { type: 'doc' },
+          })
+        ).body['id'],
       ),
     list: (query: string) => `${BASE}/emailTemplates?${query}`,
   },
@@ -78,7 +89,10 @@ const KINDS = [
     readers: ['owner', 'admin', 'marketer', 'analyst', 'viewer'] as readonly Role[],
     // A one-byte text file of the Files section, sent in one part.
     item: async (client: TestClient, name: string) => {
-      const started = await client.post(`${BASE}/media/uploads`, { filename: `${name}.txt`, size: 1 });
+      const started = await client.post(`${BASE}/media/uploads`, {
+        filename: `${name}.txt`,
+        size: 1,
+      });
       const upload = started.body as { file: string; upload_id: string };
       const cookie = [...client.cookies].map(([k, v]) => `${k}=${v}`).join('; ');
       const part = await app.request(
@@ -264,7 +278,8 @@ describe('folder routes in the OpenAPI document', () => {
         }
         const kind = p.includes('automation') ? 'automations' : 'pages';
         // Folder code and addresses change live pages at once, like publishing.
-        const access = method === 'get' ? 'read' : /\/(code|address)$/.test(p) ? 'publish' : 'write';
+        const access =
+          method === 'get' ? 'read' : /\/(code|address)$/.test(p) ? 'publish' : 'write';
         expect(operation['x-amable-permission']).toBe(`${kind}:${access}`);
       }
     }

@@ -454,7 +454,10 @@ async function renderHttpBody(ctx: StepContext, template: string): Promise<strin
       try {
         return await render(value);
       } catch (error) {
-        throw new StepFailure(`body: ${error instanceof Error ? error.message : String(error)}`, true);
+        throw new StepFailure(
+          `body: ${error instanceof Error ? error.message : String(error)}`,
+          true,
+        );
       }
     }
     if (Array.isArray(value)) {
@@ -575,9 +578,15 @@ async function resolveAppInput(
     }
     vars ??= liquidVars(contact);
     try {
-      out[key] = await renderSandboxed(value, vars, { escapeHtml: false, timezone: await ctx.timeZone() });
+      out[key] = await renderSandboxed(value, vars, {
+        escapeHtml: false,
+        timezone: await ctx.timeZone(),
+      });
     } catch (error) {
-      throw new StepFailure(`input ${key}: ${error instanceof Error ? error.message : String(error)}`, true);
+      throw new StepFailure(
+        `input ${key}: ${error instanceof Error ? error.message : String(error)}`,
+        true,
+      );
     }
   }
   return out;
@@ -585,31 +594,50 @@ async function resolveAppInput(
 
 async function runAppAction(ctx: StepContext, step: StepOf<'app_action'>): Promise<StepOutcome> {
   const port = ctx.host.ports.apps;
-  if (port === undefined) return { kind: 'skip', message: 'apps are not available on this installation' };
+  if (port === undefined)
+    return { kind: 'skip', message: 'apps are not available on this installation' };
   const contact = await crm(() => ctx.contact());
   const input = await resolveAppInput(ctx, step.input, contact);
   let outcome;
   try {
-    outcome = await port.run({
-      appId: step.app_id,
-      actionKey: step.action_key,
-      input,
-      contactId: ctx.contactId,
-      contact: appActionContact(contact),
-      idempotencyKey: ctx.key,
-      automation: { id: ctx.automationId, versionId: ctx.versionId, nodeId: ctx.node.id, stepId: step.id },
-    }, ctx.assertOutbound);
+    outcome = await port.run(
+      {
+        appId: step.app_id,
+        actionKey: step.action_key,
+        input,
+        contactId: ctx.contactId,
+        contact: appActionContact(contact),
+        idempotencyKey: ctx.key,
+        automation: {
+          id: ctx.automationId,
+          versionId: ctx.versionId,
+          nodeId: ctx.node.id,
+          stepId: step.id,
+        },
+      },
+      ctx.assertOutbound,
+    );
   } catch (error) {
     if (error instanceof ScheduledOutboundHold) throw error;
-    throw new StepFailure(`app ${step.app_id}: ${error instanceof Error ? error.message : String(error)}`, false);
+    throw new StepFailure(
+      `app ${step.app_id}: ${error instanceof Error ? error.message : String(error)}`,
+      false,
+    );
   }
   switch (outcome.kind) {
     case 'skipped':
       return { kind: 'skip', message: `app ${step.app_id}: ${outcome.reason.replace('_', ' ')}` };
     case 'ok':
-      return { kind: 'done', message: `${step.app_id}.${step.action_key}: HTTP ${outcome.status}`, result: outcome.output };
+      return {
+        kind: 'done',
+        message: `${step.app_id}.${step.action_key}: HTTP ${outcome.status}`,
+        result: outcome.output,
+      };
     case 'failed':
-      throw new StepFailure(`${step.app_id}.${step.action_key}: ${outcome.error}`, !outcome.transient);
+      throw new StepFailure(
+        `${step.app_id}.${step.action_key}: ${outcome.error}`,
+        !outcome.transient,
+      );
   }
 }
 
@@ -677,18 +705,13 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
       return runSetField(ctx, step);
     case 'assign_owner': {
       const key = `rr:${ctx.automationId}:${step.id}`;
-      const saved =
-        step.strategy === 'round_robin'
-          ? await once(ctx, 'automation.assignOwner', {
-              id: ctx.contactId,
-              key,
-              userIds: step.user_ids,
-              legacyCursor: ctx.host.legacyRoundRobinCursor(key),
-            })
-          : await once(ctx, 'contacts.update', {
-              id: ctx.contactId,
-              data: { owner_id: step.user_ids[0] ?? null },
-            });
+      const saved = await once(ctx, 'automation.assignOwner', {
+        id: ctx.contactId,
+        key,
+        userIds: step.user_ids,
+        legacyCursor: step.strategy === 'round_robin' ? ctx.host.legacyRoundRobinCursor(key) : 0,
+        strategy: step.strategy ?? 'fixed',
+      });
       return { kind: 'done', message: 'owner assigned', result: { owner_id: saved.owner_id } };
     }
     case 'create_opportunity': {
@@ -703,6 +726,32 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
         ...(step.currency === undefined ? {} : { currency: step.currency }),
       });
       return { kind: 'done', message: 'opportunity created', result: { opportunity_id: opp.id } };
+    }
+    case 'start_sales': {
+      const intake = await once(ctx, 'sales.intake.create', {
+        source_key: `automation:${ctx.key}`,
+        source_type: 'automation',
+        source_label: ctx.step.label?.trim() || 'Automazione',
+        contact_id: ctx.contactId,
+        interest_key: step.interest_key,
+        opportunity_title: step.title,
+        ...(step.pipeline_id === undefined ? {} : { pipeline_id: step.pipeline_id }),
+        ...(step.group_id === undefined ? {} : { group_id: step.group_id }),
+        ...(step.first_task_title === undefined ? {} : { first_task_title: step.first_task_title }),
+        ...(step.due_in === undefined
+          ? {}
+          : { first_task_due_at: toIso(ctx.now + durationMs(step.due_in)) }),
+      });
+      return {
+        kind: 'done',
+        message:
+          intake.state === 'waiting' ? 'sales lead added to queue' : 'sales opportunity assigned',
+        result: {
+          opportunity_id: intake.opportunity_id,
+          assignment_request_id: intake.assignment_request_id,
+          state: intake.state,
+        },
+      };
     }
     case 'move_opportunity_stage':
       return runMoveStage(ctx, step);

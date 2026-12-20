@@ -14,6 +14,7 @@ import { decodeCursor, encodeCursor, parseIsoMs, toIso } from '../crm/util';
 import { applyStatus } from './orders';
 import { getOrderRow, orderFacts } from './rows';
 import { isRenewalOrder, onSubscriptionPaymentFailed } from './sub-hooks';
+import { recordFirstSalesPayment } from '../crm/sales-conversions';
 
 interface PaymentRow {
   id: string;
@@ -191,6 +192,16 @@ export function recordPayment(
     },
   );
   applyStatus(ctx, order.id);
+  if (order.contact_id !== null) {
+    recordFirstSalesPayment(ctx, {
+      contactId: order.contact_id,
+      paymentId: id,
+      orderId: order.id,
+      amountMinor: d.amount_minor,
+      currency: order.currency,
+      paidAt: d.paid_at === undefined ? now : parseIsoMs(d.paid_at, 'paid_at'),
+    });
+  }
   return getPayment(ctx, { id });
 }
 

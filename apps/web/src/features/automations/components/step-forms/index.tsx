@@ -1,8 +1,10 @@
 import { emailStepSubject, type Step, type StepOf } from '@amable/api-types';
 import type { JSONContent } from '@amable/editor';
 import { Input } from '@amable/ui/ui/input';
+import { useQuery } from '@tanstack/react-query';
 import { useI18n } from '../../../../i18n';
 import { ChoiceSelect, UserMultiSelect, TagMultiSelect } from '../../../crm/components/inputs';
+import { crmKeys, useCrm } from '../../../crm/api/hooks';
 import { useReferences } from '../../api/hooks';
 import { clean } from '../../lib/clean';
 import { AppActionForm, useAppStepLabel } from '../app-forms';
@@ -271,6 +273,8 @@ export function StepForm({
           </Field>
         </div>
       );
+    case 'start_sales':
+      return <StartSalesForm step={step} onChange={onChange} disabled={disabled} />;
     case 'move_opportunity_stage':
       return (
         <div className="grid gap-3">
@@ -334,6 +338,93 @@ export function StepForm({
     case 'end':
       return <p className="text-xs text-muted-foreground">{t('auto.step.endHint')}</p>;
   }
+}
+
+function StartSalesForm({
+  step,
+  onChange,
+  disabled,
+}: {
+  step: StepOf<'start_sales'>;
+  onChange: (step: Step) => void;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const { slug, api } = useCrm();
+  const pipelines = useQuery({
+    queryKey: [...crmKeys.root(slug), 'sales', 'pipelines'],
+    queryFn: () => api.sales.pipelines.list(),
+  });
+  const groups = useQuery({
+    queryKey: [...crmKeys.root(slug), 'sales', 'groups'],
+    queryFn: () => api.sales.groups.list(),
+  });
+  return (
+    <div className="grid gap-3">
+      <Field label={t('auto.step.title')}>
+        <Input
+          value={step.title}
+          disabled={disabled}
+          className="h-8"
+          onChange={(event) => onChange({ ...step, title: event.target.value })}
+        />
+      </Field>
+      <Field label={t('auto.sales.interest')}>
+        <Input
+          value={step.interest_key}
+          disabled={disabled}
+          className="h-8"
+          onChange={(event) => onChange({ ...step, interest_key: event.target.value })}
+        />
+      </Field>
+      <Field label={t('auto.sales.pipeline')}>
+        <ChoiceSelect
+          value={step.pipeline_id ?? ''}
+          disabled={disabled || pipelines.isPending}
+          className="w-full"
+          emptyLabel={t('auto.sales.defaultPipeline')}
+          choices={[
+            ...(pipelines.data?.data ?? []).map((pipeline) => ({
+              value: pipeline.id,
+              label: pipeline.name,
+            })),
+          ]}
+          onChange={(pipeline_id) =>
+            onChange(clean({ ...step, pipeline_id: pipeline_id || undefined }))
+          }
+        />
+      </Field>
+      <Field label={t('auto.sales.group')}>
+        <ChoiceSelect
+          value={step.group_id ?? ''}
+          disabled={disabled || groups.isPending}
+          className="w-full"
+          emptyLabel={t('auto.sales.defaultGroup')}
+          choices={[
+            ...(groups.data?.data ?? []).map((group) => ({ value: group.id, label: group.name })),
+          ]}
+          onChange={(group_id) => onChange(clean({ ...step, group_id: group_id || undefined }))}
+        />
+      </Field>
+      <Field label={t('auto.sales.firstTask')}>
+        <Input
+          value={step.first_task_title ?? ''}
+          disabled={disabled}
+          className="h-8"
+          onChange={(event) =>
+            onChange(clean({ ...step, first_task_title: event.target.value || undefined }))
+          }
+        />
+      </Field>
+      <Field label={t('auto.step.dueIn')}>
+        <DurationInput
+          value={step.due_in ?? { amount: 1, unit: 'hours' }}
+          disabled={disabled}
+          onChange={(due_in) => onChange({ ...step, due_in })}
+        />
+      </Field>
+    </div>
+  );
 }
 
 /** One-line summary of a step for the canvas and the step list. */

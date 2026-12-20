@@ -1,0 +1,42 @@
+# Decisioni
+
+## 2026-12-20 - Perimetro Venditori e Task
+
+- **Contesto:** evitare più responsabili sulla stessa persona e mantenere una regola chiara fra lead, opportunità, appuntamenti, comunicazioni e report.
+- **Scelta:** un venditore mantiene il contatto e tutte le sue opportunità aperte. Un host diverso svolge l’appuntamento e riferisce l’esito al titolare. Il cliente nasce al primo pagamento positivo confermato, anche un acconto; la data di vittoria commerciale resta distinta.
+- **Alternative scartate:** assegnare venditori diversi allo stesso contatto in base al prodotto; trasferire il contatto all’host dell’appuntamento; definire cliente alla sola chiusura commerciale.
+- **Conseguenze:** chiamate, opportunità, vittorie e pagamenti conservano le proprie date e attribuzioni. I report non inferiscono che una chiamata abbia causato un acquisto.
+
+## 2026-12-20 - Attività e comunicazioni del venditore
+
+- **Contesto:** rendere verificabile il lavoro senza richiedere un sistema di telefonia o sincronizzare intere caselle email.
+- **Scelta:** il CRM apre il telefono del venditore e registra l’esito manuale e la durata dichiarata. SMS e WhatsApp passano dalle app già collegate. Email inviate dal CRM; le risposte arrivano automaticamente nella scheda.
+- **Alternative scartate:** misurare risposta e durata dal solo link `tel:`; acquisire tutte le email personali del venditore.
+- **Conseguenze:** la durata è dichiarata, non misurata dalla telefonia. Le risposte email richiedono dominio e routing per installazione; gli allegati email in ingresso non sono conservati.
+
+## 2026-12-20 - Ingresso, coda e permessi
+
+- **Contesto:** distribuire i lead ai venditori senza esporre dati personali prima della presa.
+- **Scelta:** round robin, assegnazione manuale e coda anonima. Nella coda vince la prima presa atomica. Solo i gruppi attivi in modalità coda sono visibili e prendibili dai venditori; i contatti in attesa di assegnazione manuale restano nel perimetro di assegnazione workspace. Il venditore vede i propri contatti, il responsabile il proprio gruppo, l’admin il workspace.
+- **Alternative scartate:** rendere visibili i dati personali a tutti i membri della coda prima dell’assegnazione; permettere una coda che assegna in modo non atomico.
+- **Conseguenze:** ogni lettura e scrittura ricontrolla ruolo, membership e titolarità. Cambiare modalità a un gruppo applica la nuova modalità anche alle richieste ancora in attesa. Le opportunità dello stesso contatto restano con un solo venditore.
+
+## 2026-12-20 - Prossimo task e apertura del CRM
+
+- **Contesto:** garantire che un venditore sappia cosa fare senza interrompere ogni navigazione.
+- **Scelta:** regole configurabili per pipeline propongono il prossimo task dopo l’esito; il venditore può modificarlo. Il riepilogo si apre a ogni nuovo accesso al CRM solo se esiste almeno un task aperto, inclusi futuri e senza scadenza. La navigazione interna non lo riapre.
+- **Alternative scartate:** popup incondizionato; mostrare soltanto task in scadenza oggi; riaprire a ogni cambio pagina.
+- **Conseguenze:** il riepilogo è personale, paginato e riapribile manualmente; l’assenza di task personali non è sostituita da task di gruppo.
+
+## 2026-12-20 - Analisi V1 e configurazione operativa
+
+- **Contesto:** distinguere subito le metriche basate su eventi verificabili dai dati che richiedono una configurazione esterna o un’estensione analitica.
+- **Scelta:** la V1 espone tentativi/risposte/durate dichiarate, latenza assegnazione-prima chiamata, coorte prima chiamata, conversione al primo pagamento, nuovi clienti, tempo medio ingresso-pagamento e dettaglio/export chiamate.
+- **Alternative scartate:** stimare metriche da dati mancanti o presentare come disponibili report di task, appuntamenti, messaggi, valore/rimborsi, permanenza pipeline, mediana/P90 e relativi drill-down.
+- **Conseguenze:** le estensioni restano definite in `PLAN_VENDITORI_TASK/03-analisi.md`, ma non fanno parte dei report V1; le configurazioni reali di email, app di messaggistica e audio sono per installazione.
+
+## 2026-12-20 - Integrità di assegnazione, registrazioni e privacy
+
+- **Contesto:** trasferimenti, retry concorrenti e cancellazione dei dati devono mantenere coerenti contatto, opportunità, task, registrazioni e riferimenti di prenotazione.
+- **Scelta:** quando il workspace vendite è attivo, cambiare proprietario passa dal trasferimento vendite; le opportunità aperte seguono il contatto e quelle ripristinate riprendono il titolare corrente. Il replay singolo e in lotto usa chiavi di dominio e ricontrolla gruppo e titolarità correnti, senza riprodurre una risposta HTTP memorizzata. Ogni upload audio usa un tentativo atomico e una nuova chiave R2 al retry. L’erasure elimina i metadati personali anche da booking collegati e campi di prossima azione.
+- **Conseguenze:** i task dell’host restano all’host durante il trasferimento, le task delegate non vengono riassegnate per errore e un upload vecchio non può sostituire un retry più recente. Primo pagamento e deduplica restano coerenti anche dopo merge e workspace vendite disattivato. Le regole di seguito sono di workspace e sono configurate dall’admin; responsabile e venditore lavorano sul proprio perimetro.

@@ -1,4 +1,11 @@
-import type { GoalTrigger, GoalTriggerType, GraphNode, Step, StepOf, StepType } from '@amable/api-types';
+import type {
+  GoalTrigger,
+  GoalTriggerType,
+  GraphNode,
+  Step,
+  StepOf,
+  StepType,
+} from '@amable/api-types';
 import { uniqueId } from './ids';
 
 /**
@@ -92,6 +99,7 @@ export const STEP_GROUPS: ReadonlyArray<{
       'set_field',
       'assign_owner',
       'create_opportunity',
+      'start_sales',
       'move_opportunity_stage',
     ],
   },
@@ -149,6 +157,15 @@ export function defaultStep(type: StepType, id: string): Step {
       return { id, type, user_ids: [], strategy: 'round_robin' };
     case 'create_opportunity':
       return { id, type, title: 'New deal' };
+    case 'start_sales':
+      return {
+        id,
+        type,
+        title: 'New sales lead',
+        interest_key: 'default',
+        first_task_title: 'Prima telefonata',
+        due_in: { amount: 1, unit: 'hours' },
+      };
     case 'move_opportunity_stage':
       return { id, type, pipeline_id: '', stage_id: '', if_missing: 'skip' };
     case 'create_order':

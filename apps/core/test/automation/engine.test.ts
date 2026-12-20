@@ -14,6 +14,7 @@ import {
   tagStep,
   type EngineHarness,
 } from './helpers';
+import { leadDefinition } from '../forms/helpers';
 
 function enrollments(
   h: EngineHarness,
@@ -429,11 +430,26 @@ describe('scheduler', () => {
     const h = createEngineHarness();
     const t = h.tag('Go');
     const steps = [
-      { id: 'stale', type: 'send_email' as const, template_id: 'tpl_1', subject: 'Hello {{ contact.first_name }}' },
+      {
+        id: 'stale',
+        type: 'send_email' as const,
+        template_id: 'tpl_1',
+        subject: 'Hello {{ contact.first_name }}',
+      },
       { id: 'chosen', type: 'send_email' as const, template_id: 'tpl_1', subject: 'Chosen here' },
-      { id: 'inline', type: 'send_email' as const, subject: 'Hello {{ contact.first_name }}', body: doc },
+      {
+        id: 'inline',
+        type: 'send_email' as const,
+        subject: 'Hello {{ contact.first_name }}',
+        body: doc,
+      },
     ];
-    await h.publish(graph([goal('g', [{ type: 'tag_applied', tag_ids: [t] }]), seq('s', steps)], [edge('g', 's')]));
+    await h.publish(
+      graph(
+        [goal('g', [{ type: 'tag_applied', tag_ids: [t] }]), seq('s', steps)],
+        [edge('g', 's')],
+      ),
+    );
     h.tenant.op('contacts.applyTags', { id: h.contact(), data: { tag_ids: [t] } });
     await h.flush();
     expect(h.emails.map((m) => [m.content.templateId, m.content.subject])).toEqual([
@@ -752,6 +768,113 @@ describe('steps', () => {
     expect(opps).toEqual([expect.objectContaining({ stage_id: won })]);
   });
 
+  it('starts one sales intake from a real local form-submitted event and replays it safely', async () => {
+    const h = createEngineHarness();
+    const group = h.tenant.op('sales.groups.create', {
+      name: 'Automation sales',
+      mode: 'round_robin',
+      members: [
+        {
+          user_id: 'seller_a',
+          member_role: 'seller',
+          active: true,
+          round_robin: true,
+          position: 0,
+        },
+      ],
+    });
+    h.tenant.op('sales.settings.update', {
+      version: 0,
+      enabled: true,
+      default_group_id: group.id,
+    });
+    const pipeline = h.tenant.op('pipelines.create', { name: 'Automation pipeline' });
+    const form = h.tenant.op('forms.create', {
+      name: 'Sales request',
+      definition: leadDefinition(),
+    });
+    const automationId = await h.publish(
+      graph(
+        [
+          goal('submitted', [{ type: 'form_submitted', form_ids: [form.id] }]),
+          seq('sales', [
+            {
+              id: 'start',
+              type: 'start_sales',
+              title: 'Course inquiry',
+              interest_key: 'course',
+              pipeline_id: pipeline.id,
+              group_id: group.id,
+              first_task_title: 'Call about the course',
+              due_in: { amount: 1, unit: 'hours' },
+            },
+          ]),
+        ],
+        [edge('submitted', 'sales')],
+      ),
+      { reentry: 'multiple' },
+    );
+
+    const submissionId = 'form-sales-intake-001';
+    h.tenant.op('forms.storeSubmission', {
+      id: submissionId,
+      formId: form.id,
+      ciphertext: 'v1.test.test',
+      visitorId: 'visitor_sales_1',
+      country: 'IT',
+      source: {
+        utm_source: null,
+        utm_medium: null,
+        utm_campaign: null,
+        utm_term: null,
+        utm_content: null,
+        referrer: null,
+        page_url: 'https://example.test/sales',
+        page_id: null,
+      },
+    });
+    const applied = h.tenant.op('forms.applySubmission', {
+      id: submissionId,
+      values: { first_name: 'Ada', last_name: 'Rossi', email: 'ada@example.test' },
+      tracking: {},
+      meta: {
+        page_url: 'https://example.test/sales',
+        referrer: '',
+        landing_url: '',
+        first_referrer: '',
+        page_id: '',
+        visitor_id: 'visitor_sales_1',
+        locale: 'it',
+        time_zone: 'Europe/Rome',
+        viewport: '',
+        fbp: '',
+        fbc: '',
+        ttp: '',
+        ip: '',
+        user_agent: '',
+      },
+    });
+    expect(applied.contactId).toBeTruthy();
+    await h.flush();
+
+    const contactId = applied.contactId ?? '';
+    const contact = h.tenant.op('contacts.get', { id: contactId });
+    expect(contact).toMatchObject({ given_name: 'Ada', owner_id: 'seller_a' });
+    expect(h.tenant.op('opportunities.list', { limit: 50, contact_id: contactId }).data).toEqual([
+      expect.objectContaining({ title: 'Course inquiry', owner_id: 'seller_a' }),
+    ]);
+    expect(h.tenant.op('tasks.list', { limit: 50, contact_id: contactId }).data).toEqual([
+      expect.objectContaining({ title: 'Call about the course', assigned_to: 'seller_a' }),
+    ]);
+    expect(enrollments(h, automationId)).toEqual([{ contact_id: contactId, status: 'completed' }]);
+    h.tenant.db.run('UPDATE crm_outbox SET dispatched_at = NULL');
+    await h.flush();
+    expect(
+      h.tenant.op('opportunities.list', { limit: 50, contact_id: contactId }).data,
+    ).toHaveLength(1);
+    expect(h.tenant.op('tasks.list', { limit: 50, contact_id: contactId }).data).toHaveLength(1);
+  });
+
   it('retries transient failures with backoff and never duplicates side effects', async () => {
     const h = createEngineHarness();
     const t = h.tag('Go');
@@ -824,19 +947,24 @@ describe('steps', () => {
     await h.advance(2 * DAY);
     h.tenant.op('idempotency.begin', { key: 'local-rest:2', requestHash: 'second' });
     expect(receipt()).toEqual([]);
-    expect(h.tenant.db.all("SELECT key FROM crm_idempotency_keys WHERE key LIKE 'local-rest:%'"))
-      .toEqual([{ key: 'local-rest:2' }]);
+    expect(
+      h.tenant.db.all("SELECT key FROM crm_idempotency_keys WHERE key LIKE 'local-rest:%'"),
+    ).toEqual([{ key: 'local-rest:2' }]);
   });
 
   it('keeps receipts when a workspace restore starts between Engine inspection and CRM prune', async () => {
     const h = createEngineHarness();
     const tag = h.tag('Fixture trigger');
-    await h.publish(graph(
-      [goal('g', [{ type: 'tag_applied', tag_ids: [tag] }]), seq('s', [tagStep('t', tag)])],
-      [edge('g', 's')],
-    ));
+    await h.publish(
+      graph(
+        [goal('g', [{ type: 'tag_applied', tag_ids: [tag] }]), seq('s', [tagStep('t', tag)])],
+        [edge('g', 's')],
+      ),
+    );
     h.tenant.op('automation.once', {
-      key: 'eng:old-token:0', op: 'contacts.create', input: { given_name: 'CRM fixture' },
+      key: 'eng:old-token:0',
+      op: 'contacts.create',
+      input: { given_name: 'CRM fixture' },
     });
     await h.flush();
     const receipts = () => h.tenant.db.all('SELECT key FROM crm_idempotency_keys');

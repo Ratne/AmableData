@@ -10,6 +10,7 @@ import { archiveDeps, runScheduledArchive } from './archive/scheduler';
 import { DISCOVERY_PATH, handleWellKnown, JWKS_PATH } from './apps/well-known';
 import { backupDeps, runScheduledBackups } from './backup/service';
 import { handleEmailSendBatch } from './email/consumer';
+import { handleSalesEmailReply } from './email/sales-replies';
 import { EMAIL_PUBLIC_PREFIXES, emailPublicApp } from './email/public';
 import type { Env } from './env';
 import { runTranscodeCron } from './courses/transcode/dispatch';
@@ -38,6 +39,10 @@ export { TranscodeGateway, VideoTranscoder } from './courses/transcode/transcode
 export { CourseImporter } from './courses/importer';
 
 const handler = {
+  email(message, env) {
+    return handleSalesEmailReply(message, env);
+  },
+
   // /api/* is handled by Hono. Documents (run_worker_first, everything except
   // hashed /assets/*) go through serveSpa: CSP nonce + preferences before first paint.
   fetch(request, env, ctx) {
@@ -54,7 +59,8 @@ const handler = {
     }
     if (pathname === GOOGLE_OAUTH_CALLBACK_PATH) return handleGoogleOAuthCallback(request, env);
     // Marketplace apps: discovery document and the installation's public keys.
-    if (pathname === DISCOVERY_PATH || pathname === JWKS_PATH) return handleWellKnown(request, env, pathname);
+    if (pathname === DISCOVERY_PATH || pathname === JWKS_PATH)
+      return handleWellKnown(request, env, pathname);
     return serveSpa(request, env);
   },
 
@@ -65,17 +71,25 @@ const handler = {
     // The managed installer prefixes queue names (`amable-email-send`) so they cannot clash
     // with other projects on a shared Cloudflare account.
     const queue = batch.queue.replace(/^amable-/, '');
-    return withErrorReporting(env, 'queue', queue, async () => {
-      if (queue === 'email-send') return handleEmailSendBatch(batch, env);
-      if (queue === FORM_SUBMISSIONS_QUEUE) return consumeFormSubmissions(batch, env);
-      if (queue === WEBHOOKS_QUEUE) return consumeWebhooks(batch, env);
-      if (queue === ESIGN_SEAL_QUEUE) return consumeEsignSeal(batch, env);
-      // Parked in R2, replayed from the operations page of the workspace.
-      if (queue === 'registry-dlq') return parkRegistryDeadLetters(batch as MessageBatch<RegistryMessage>, env);
-      if (queue === 'registry') return consumeRegistry(batch as MessageBatch<RegistryMessage>, env);
-      console.log(`[queue:${batch.queue}] received ${batch.messages.length} message(s) — stub`);
-      batch.ackAll();
-    }, (promise) => ctx.waitUntil(promise));
+    return withErrorReporting(
+      env,
+      'queue',
+      queue,
+      async () => {
+        if (queue === 'email-send') return handleEmailSendBatch(batch, env);
+        if (queue === FORM_SUBMISSIONS_QUEUE) return consumeFormSubmissions(batch, env);
+        if (queue === WEBHOOKS_QUEUE) return consumeWebhooks(batch, env);
+        if (queue === ESIGN_SEAL_QUEUE) return consumeEsignSeal(batch, env);
+        // Parked in R2, replayed from the operations page of the workspace.
+        if (queue === 'registry-dlq')
+          return parkRegistryDeadLetters(batch as MessageBatch<RegistryMessage>, env);
+        if (queue === 'registry')
+          return consumeRegistry(batch as MessageBatch<RegistryMessage>, env);
+        console.log(`[queue:${batch.queue}] received ${batch.messages.length} message(s) — stub`);
+        batch.ackAll();
+      },
+      (promise) => ctx.waitUntil(promise),
+    );
   },
 
   // Cron: platform link (heartbeat, usage blocks, error outbox, grant expiry), then
@@ -84,9 +98,9 @@ const handler = {
     await platformScheduled(env, controller.scheduledTime);
     // Each job runs on its own: one that throws is reported and the next ones still run.
     const job = <R>(name: string, fn: () => Promise<R>): Promise<R | null> =>
-      withErrorReporting(env, 'cron', `${controller.cron} ${name}`, fn, (promise) => ctx.waitUntil(promise)).catch(
-        () => null,
-      );
+      withErrorReporting(env, 'cron', `${controller.cron} ${name}`, fn, (promise) =>
+        ctx.waitUntil(promise),
+      ).catch(() => null);
     // Web analytics: registry → analytics sync of every tenant, daily ad / search integrations.
     await job('analytics', () => runScheduledAnalytics(env));
     // Ad platforms: hourly spend of the current day, daily reconciliation, token refresh.
@@ -102,7 +116,8 @@ const handler = {
     const backups = await job('backups', () => runScheduledBackups(backupDeps(env)));
     // Event archive: rows past the retention window to R2, once a day per tenant.
     // Skipped on ticks that ran backups, so one tick never does both heavy jobs.
-    if (backups?.status !== 'ran') await job('archive', () => runScheduledArchive(archiveDeps(env)));
+    if (backups?.status !== 'ran')
+      await job('archive', () => runScheduledArchive(archiveDeps(env)));
     // Self-hosted: latest public release, once a day.
     await job('update-check', () => runUpdateCheck(env, controller.scheduledTime));
     // Anonymous usage statistics (opt-out), once a day.

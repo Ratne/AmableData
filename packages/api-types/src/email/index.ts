@@ -25,18 +25,33 @@ const emailAddressSchema = z.email().max(254);
 export const createEmailTemplateSchema = z.strictObject({
   name: z.string().trim().min(1).max(200).describe('Template name shown in the workspace.'),
   subject: z.string().trim().max(300).default('').describe('Subject line; supports Liquid.'),
-  body: richTextSchema.describe('Tiptap email document. See describe_email_builder for supported nodes.'),
-  from_name: optText(100).describe('Display name for this template. Null uses the workspace default.'),
-  reply_to: emailAddressSchema.nullable().optional().describe('Reply-to address for this template. Null uses the workspace default.'),
-  folder_id: idSchema.nullable().optional().describe('Folder of the new template. Omitted or null: unfiled.'),
+  body: richTextSchema.describe(
+    'Tiptap email document. See describe_email_builder for supported nodes.',
+  ),
+  from_name: optText(100).describe(
+    'Display name for this template. Null uses the workspace default.',
+  ),
+  reply_to: emailAddressSchema
+    .nullable()
+    .optional()
+    .describe('Reply-to address for this template. Null uses the workspace default.'),
+  folder_id: idSchema
+    .nullable()
+    .optional()
+    .describe('Folder of the new template. Omitted or null: unfiled.'),
 });
 export type CreateEmailTemplateInput = z.infer<typeof createEmailTemplateSchema>;
 
 export const updateEmailTemplateSchema = z.strictObject({
-  if_unused: z.boolean().optional().describe('Require proof the resource has no active or queued uses before changing it.'),
+  if_unused: z
+    .boolean()
+    .optional()
+    .describe('Require proof the resource has no active or queued uses before changing it.'),
   name: createEmailTemplateSchema.shape.name.optional(),
   subject: z.string().trim().max(300).optional().describe('New subject line; supports Liquid.'),
-  body: richTextSchema.optional().describe('Replacement Tiptap document. Omit to keep the current body.'),
+  body: richTextSchema
+    .optional()
+    .describe('Replacement Tiptap document. Omit to keep the current body.'),
   from_name: createEmailTemplateSchema.shape.from_name,
   reply_to: createEmailTemplateSchema.shape.reply_to,
 });
@@ -61,12 +76,16 @@ export type EmailTemplate = z.infer<typeof emailTemplateSchema>;
 
 const emailUsageSchema = z.object({
   broadcasts: z.array(z.object({ broadcast_id: idSchema, name: z.string() })),
-  automations: z.array(z.object({ automation_id: idSchema, name: z.string() })).optional()
+  automations: z
+    .array(z.object({ automation_id: idSchema, name: z.string() }))
+    .optional()
     .describe('Included when the caller can read automations.'),
 });
 
 export const getEmailTemplateResponseSchema = emailTemplateSchema.extend({
-  used_by: emailUsageSchema.describe('Known uses in current broadcast and automation records. Pending queue entries are outside this lookup.'),
+  used_by: emailUsageSchema.describe(
+    'Known uses in current broadcast and automation records. Pending queue entries are outside this lookup.',
+  ),
 });
 
 export const emailTemplateSummarySchema = emailTemplateSchema.omit({ body: true });
@@ -84,7 +103,10 @@ export const snippetKeySchema = z
   .describe('Permanent Liquid name, used as {{ snippets.<key> }}.');
 
 export const createSnippetSchema = z.strictObject({
-  if_unused: z.boolean().optional().describe('Require proof that no active or queued emails reference this key.'),
+  if_unused: z
+    .boolean()
+    .optional()
+    .describe('Require proof that no active or queued emails reference this key.'),
   key: snippetKeySchema,
   name: z.string().trim().min(1).max(200).describe('Display name of the snippet.'),
   body: z.string().max(20_000).describe('Liquid source rendered per recipient as escaped text.'),
@@ -92,9 +114,16 @@ export const createSnippetSchema = z.strictObject({
 export type CreateSnippetInput = z.infer<typeof createSnippetSchema>;
 
 export const updateSnippetSchema = z.strictObject({
-  if_unused: z.boolean().optional().describe('Require proof the resource has no active or queued uses before changing it.'),
+  if_unused: z
+    .boolean()
+    .optional()
+    .describe('Require proof the resource has no active or queued uses before changing it.'),
   name: z.string().trim().min(1).max(200).optional().describe('New display name of the snippet.'),
-  body: z.string().max(20_000).optional().describe('New Liquid source rendered per recipient as escaped text.'),
+  body: z
+    .string()
+    .max(20_000)
+    .optional()
+    .describe('New Liquid source rendered per recipient as escaped text.'),
 });
 export type UpdateSnippetInput = z.infer<typeof updateSnippetSchema>;
 
@@ -108,9 +137,13 @@ export const snippetSchema = z.object({
 });
 export type Snippet = z.infer<typeof snippetSchema>;
 export const getSnippetResponseSchema = snippetSchema.extend({
-  used_by: emailUsageSchema.extend({
-    templates: z.array(z.object({ template_id: idSchema, name: z.string() })),
-  }).describe('Known uses in templates, current broadcasts and automations, including inline email content. Pending queue entries are outside this lookup.'),
+  used_by: emailUsageSchema
+    .extend({
+      templates: z.array(z.object({ template_id: idSchema, name: z.string() })),
+    })
+    .describe(
+      'Known uses in templates, current broadcasts and automations, including inline email content. Pending queue entries are outside this lookup.',
+    ),
 });
 export const snippetListSchema = z.object({ data: z.array(snippetSchema) });
 
@@ -131,7 +164,13 @@ export type Suppression = z.infer<typeof suppressionSchema>;
 export const suppressionPageSchema = pageOf(suppressionSchema);
 
 export const listSuppressionsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50).describe('Maximum suppressions per page.'),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50)
+    .describe('Maximum suppressions per page.'),
   cursor: z.string().max(512).optional().describe('Cursor from the preceding page.'),
   q: z.string().max(254).optional().describe('Search suppressed email addresses.'),
   reason: suppressionReasonSchema.optional().describe('Filter by the recorded suppression reason.'),
@@ -140,7 +179,10 @@ export type ListSuppressionsQuery = z.infer<typeof listSuppressionsQuerySchema>;
 
 export const addSuppressionSchema = z.strictObject({
   email: emailAddressSchema.describe('Email address to exclude from marketing sends.'),
-  reason: z.enum(['manual', 'unsubscribe']).default('manual').describe('Reason for excluding the address.'),
+  reason: z
+    .enum(['manual', 'unsubscribe'])
+    .default('manual')
+    .describe('Reason for excluding the address.'),
 });
 export type AddSuppressionInput = z.infer<typeof addSuppressionSchema>;
 
@@ -193,9 +235,18 @@ export const sendSingleEmailSchema = z.strictObject({
 });
 export type SendSingleEmailInput = z.infer<typeof sendSingleEmailSchema>;
 
+export const salesSendEmailSchema = sendSingleEmailSchema.extend({
+  request_key: z.string().trim().min(1).max(128),
+});
+export type SalesSendEmailInput = z.infer<typeof salesSendEmailSchema>;
+
 export const sendSingleEmailResponseSchema = z.object({
   request_id: idSchema,
   queued: z.literal(true),
+});
+
+export const salesSendEmailResponseSchema = sendSingleEmailResponseSchema.extend({
+  reply_address: z.email(),
 });
 
 // -------------------------------------------------------------- settings
@@ -206,10 +257,22 @@ export const SENDING_STATES = ['verified', 'unverified', 'dev_override'] as cons
 export const EMAIL_BODY_MAX_CHARS = 512 * 1024;
 
 /** Fonts that mail clients have installed: web fonts do not load in most of them. */
-export const EMAIL_BRAND_FONTS = ['system', 'arial', 'verdana', 'trebuchet', 'georgia', 'times'] as const;
+export const EMAIL_BRAND_FONTS = [
+  'system',
+  'arial',
+  'verdana',
+  'trebuchet',
+  'georgia',
+  'times',
+] as const;
 
 const brandColor = (description: string) =>
-  z.string().regex(/^#[0-9a-fA-F]{6}$/).nullable().optional().describe(`${description} Six-digit hex.`);
+  z
+    .string()
+    .regex(/^#[0-9a-fA-F]{6}$/)
+    .nullable()
+    .optional()
+    .describe(`${description} Six-digit hex.`);
 
 /** Look of every email of the workspace; an omitted or null field keeps the default. */
 export const emailBrandSchema = z.strictObject({
@@ -217,12 +280,32 @@ export const emailBrandSchema = z.strictObject({
   soft_color: brandColor('Blocks colored `soft`, a light background.'),
   button_color: brandColor('Button background.'),
   button_text_color: brandColor('Button text.'),
-  button_radius: z.number().int().min(0).max(40).nullable().optional().describe('Button corner radius in pixels.'),
+  button_radius: z
+    .number()
+    .int()
+    .min(0)
+    .max(40)
+    .nullable()
+    .optional()
+    .describe('Button corner radius in pixels.'),
   page_color: brandColor('Background around the email.'),
   text_color: brandColor('Text.'),
   font: z.enum(EMAIL_BRAND_FONTS).nullable().optional(),
-  logo_url: z.url({ protocol: /^https?$/ }).max(2048).regex(/^[^{}]*$/, 'no Liquid').nullable().optional().describe('Public image address, for images with `logo: true`.'),
-  logo_width: z.number().int().min(24).max(536).nullable().optional().describe('Logo width in pixels.'),
+  logo_url: z
+    .url({ protocol: /^https?$/ })
+    .max(2048)
+    .regex(/^[^{}]*$/, 'no Liquid')
+    .nullable()
+    .optional()
+    .describe('Public image address, for images with `logo: true`.'),
+  logo_width: z
+    .number()
+    .int()
+    .min(24)
+    .max(536)
+    .nullable()
+    .optional()
+    .describe('Logo width in pixels.'),
 });
 export type EmailBrandInput = z.infer<typeof emailBrandSchema>;
 
@@ -240,9 +323,7 @@ export const emailSettingsSchema = z.object({
   rate_dedicated: z.boolean(),
   sending: z.object({
     state: z.enum(SENDING_STATES),
-    domains: z.array(
-      z.object({ hostname: z.string(), kind: z.string(), status: z.string() }),
-    ),
+    domains: z.array(z.object({ hostname: z.string(), kind: z.string(), status: z.string() })),
     tracking_origin: z.string(),
     can_send: z.boolean(),
     block_reason: z.string().nullable(),
@@ -278,15 +359,33 @@ export type EmailSettings = z.infer<typeof emailSettingsSchema>;
 
 export const updateEmailSettingsSchema = z.strictObject({
   from_name: optText(100).describe('Default sender display name.'),
-  from_email: emailAddressSchema.nullable().optional().describe('Default sender address, on a verified sending domain.'),
+  from_email: emailAddressSchema
+    .nullable()
+    .optional()
+    .describe('Default sender address, on a verified sending domain.'),
   reply_to: emailAddressSchema.nullable().optional().describe('Default address for replies.'),
   physical_address: optText(500).describe('Postal address printed in the marketing email footer.'),
   brand: emailBrandSchema
     .nullable()
     .optional()
-    .describe('Replaces the whole email style; null restores the defaults. Applies at once, also to scheduled and automatic emails.'),
-  timezone: z.string().min(1).max(64).optional().describe('IANA time zone used for scheduling and rendering dates.'),
-  rate_per_minute: z.number().int().min(1).max(10_000).optional().describe('Sending rate per minute for self-hosted workspaces. Managed plans set this automatically.'),
+    .describe(
+      'Replaces the whole email style; null restores the defaults. Applies at once, also to scheduled and automatic emails.',
+    ),
+  timezone: z
+    .string()
+    .min(1)
+    .max(64)
+    .optional()
+    .describe('IANA time zone used for scheduling and rendering dates.'),
+  rate_per_minute: z
+    .number()
+    .int()
+    .min(1)
+    .max(10_000)
+    .optional()
+    .describe(
+      'Sending rate per minute for self-hosted workspaces. Managed plans set this automatically.',
+    ),
 });
 export type UpdateEmailSettingsInput = z.infer<typeof updateEmailSettingsSchema>;
 
@@ -318,9 +417,15 @@ export const broadcastSegmentSchema = z.discriminatedUnion('type', [
     type: z.literal('audience'),
     include_tag_ids: z.array(idSchema).max(50).describe('Tags that include contacts.'),
     tag_match: z.enum(['any', 'all']).describe('Match any or all included tags.'),
-    include_saved_search_ids: z.array(idSchema).max(10).describe('Shared contact searches that include contacts.'),
+    include_saved_search_ids: z
+      .array(idSchema)
+      .max(10)
+      .describe('Shared contact searches that include contacts.'),
     exclude_tag_ids: z.array(idSchema).max(50).describe('Any of these tags excludes the contact.'),
-    exclude_saved_search_ids: z.array(idSchema).max(10).describe('Shared contact searches that exclude contacts.'),
+    exclude_saved_search_ids: z
+      .array(idSchema)
+      .max(10)
+      .describe('Shared contact searches that exclude contacts.'),
   }),
 ]);
 export type BroadcastSegment = z.infer<typeof broadcastSegmentSchema>;
@@ -336,7 +441,9 @@ export const broadcastScheduleSchema = z.discriminatedUnion('mode', [
   z.strictObject({
     mode: z.literal('contact_tz'),
     local_date: dateSchema.describe('Calendar day in the contact timezone.'),
-    local_time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
+    local_time: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'expected HH:MM')
       .describe('24-hour local time. Uses the workspace timezone when the contact has none.'),
   }),
 ]);
@@ -355,15 +462,33 @@ export type BroadcastStatus = z.infer<typeof broadcastStatusSchema>;
 
 export const createBroadcastSchema = z.strictObject({
   name: z.string().trim().min(1).max(200).describe('Name of the broadcast draft.'),
-  segment: broadcastSegmentSchema.nullable().optional().describe('Target audience. Use shared saved searches.'),
-  template_id: idSchema.nullable().optional().describe('Template used when no inline body is present.'),
+  segment: broadcastSegmentSchema
+    .nullable()
+    .optional()
+    .describe('Target audience. Use shared saved searches.'),
+  template_id: idSchema
+    .nullable()
+    .optional()
+    .describe('Template used when no inline body is present.'),
   subject: z.string().trim().max(300).optional().describe('Subject line. Liquid is supported.'),
-  body: richTextSchema.nullable().optional().describe('Inline Tiptap email document. Takes precedence over template_id.'),
+  body: richTextSchema
+    .nullable()
+    .optional()
+    .describe('Inline Tiptap email document. Takes precedence over template_id.'),
   from_name: optText(100).describe('Optional sender display name.'),
   reply_to: emailAddressSchema.nullable().optional().describe('Optional reply-to address.'),
-  throttle_per_hour: z.number().int().min(10).max(1_000_000).nullable().optional()
+  throttle_per_hour: z
+    .number()
+    .int()
+    .min(10)
+    .max(1_000_000)
+    .nullable()
+    .optional()
     .describe('Requested enqueue rate per hour. Null uses the workspace limit.'),
-  track_opens: z.boolean().optional().describe('Include an open pixel. Defaults to true; click tracking is separate.'),
+  track_opens: z
+    .boolean()
+    .optional()
+    .describe('Include an open pixel. Defaults to true; click tracking is separate.'),
 });
 export type CreateBroadcastInput = z.infer<typeof createBroadcastSchema>;
 
@@ -409,7 +534,13 @@ export type BroadcastSummary = z.infer<typeof broadcastSummarySchema>;
 export const broadcastPageSchema = pageOf(broadcastSummarySchema);
 
 export const listBroadcastsQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(50).describe('Maximum broadcasts per page.'),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(200)
+    .default(50)
+    .describe('Maximum broadcasts per page.'),
   cursor: z.string().max(512).optional().describe('Cursor from the preceding page.'),
   status: broadcastStatusSchema.optional().describe('Filter broadcasts by delivery status.'),
 });
@@ -452,17 +583,27 @@ export const broadcastEstimateSchema = z.object({
   }),
   quota: quotaDecisionSchema,
   can_send: z.boolean(),
-  block_reason: broadcastBlockCodeSchema.nullable().describe('First blocker, in scheduling priority order.'),
-  blockers: z.array(z.object({
-    code: broadcastBlockCodeSchema,
-    message: z.string(),
-    saved_search_id: idSchema.optional(),
-  })).describe('Every blocking condition known to the scheduler.'),
-  checks: z.array(z.object({
-    code: z.string(),
-    severity: z.enum(['error', 'warning', 'info']),
-    message: z.string(),
-  })).describe('Authoring and preview checks for this broadcast.'),
+  block_reason: broadcastBlockCodeSchema
+    .nullable()
+    .describe('First blocker, in scheduling priority order.'),
+  blockers: z
+    .array(
+      z.object({
+        code: broadcastBlockCodeSchema,
+        message: z.string(),
+        saved_search_id: idSchema.optional(),
+      }),
+    )
+    .describe('Every blocking condition known to the scheduler.'),
+  checks: z
+    .array(
+      z.object({
+        code: z.string(),
+        severity: z.enum(['error', 'warning', 'info']),
+        message: z.string(),
+      }),
+    )
+    .describe('Authoring and preview checks for this broadcast.'),
 });
 export type BroadcastEstimate = z.infer<typeof broadcastEstimateSchema>;
 

@@ -1,4 +1,10 @@
-import type { Appointment, Booking, BookingEventType, ListBookingsQuery, Page } from '@amable/api-types';
+import type {
+  Appointment,
+  Booking,
+  BookingEventType,
+  ListBookingsQuery,
+  Page,
+} from '@amable/api-types';
 import { readOutboundHold, requireOutboundHoldGeneration } from '../crm/outbound-hold';
 import { bookingEpoch, bookingVersion } from './revision';
 import type { BookingCalendarVersion } from './calendar-core';
@@ -19,7 +25,15 @@ import {
 } from '@amable/booking';
 import { formDefinitionSchema, type FormFieldInput, type SubmissionValues } from '@amable/forms';
 import type { Locale } from '@amable/i18n/locale';
-import { createAppointment, deleteAppointment, getAppointment, updateAppointment } from '../crm/calendar';
+import {
+  createAppointment,
+  deleteAppointment,
+  getAppointment,
+  updateAppointment,
+} from '../crm/calendar';
+import * as crmCalendar from '../crm/calendar';
+import { createSalesIntake } from '../crm/sales-intakes';
+import { getSalesSettings } from '../crm/sales-groups';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalidMany, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
@@ -133,12 +147,18 @@ function bookingToApi(row: BookingRowWithTitle): Booking {
 const SELECT_BOOKING = `SELECT b.*, e.title AS event_type_title FROM booking_bookings b
   LEFT JOIN booking_event_types e ON e.id = b.event_type_id`;
 
-function bookingRow(ctx: CrmContext, ref: { id?: string; tokenHash?: string }): BookingRowWithTitle {
+function bookingRow(
+  ctx: CrmContext,
+  ref: { id?: string; tokenHash?: string },
+): BookingRowWithTitle {
   const row =
     ref.id !== undefined
       ? ctx.db.all<BookingRowWithTitle>(`${SELECT_BOOKING} WHERE b.id = ?`, ref.id)[0]
       : ref.tokenHash !== undefined && ref.tokenHash !== ''
-        ? ctx.db.all<BookingRowWithTitle>(`${SELECT_BOOKING} WHERE b.manage_token_hash = ?`, ref.tokenHash)[0]
+        ? ctx.db.all<BookingRowWithTitle>(
+            `${SELECT_BOOKING} WHERE b.manage_token_hash = ?`,
+            ref.tokenHash,
+          )[0]
         : undefined;
   if (row === undefined) throw notFound('booking', ref.id ?? 'token');
   return row;
@@ -162,16 +182,28 @@ function hostSchedules(
   to: number,
   excludeBookingId: string | null,
 ): HostSchedule[] {
-  const margin = DAY_MS + (event.duration_minutes + event.buffer_before_minutes + event.buffer_after_minutes) * 60_000;
+  const margin =
+    DAY_MS +
+    (event.duration_minutes + event.buffer_before_minutes + event.buffer_after_minutes) * 60_000;
   const lo = from - margin;
   const hi = to + margin;
   const excluded =
     excludeBookingId === null
       ? null
-      : (ctx.db.all<{ appointment_id: string | null }>(`SELECT appointment_id FROM booking_bookings WHERE id = ?`, excludeBookingId)[0]
-          ?.appointment_id ?? null);
+      : (ctx.db.all<{ appointment_id: string | null }>(
+          `SELECT appointment_id FROM booking_bookings WHERE id = ?`,
+          excludeBookingId,
+        )[0]?.appointment_id ?? null);
   const bookings = ctx.db
-    .all<{ id: string; event_type_id: string; calendar_id: string; calendar_ids: string; starts_at: number; ends_at: number; created_at: number }>(
+    .all<{
+      id: string;
+      event_type_id: string;
+      calendar_id: string;
+      calendar_ids: string;
+      starts_at: number;
+      ends_at: number;
+      created_at: number;
+    }>(
       `SELECT id, event_type_id, calendar_id, calendar_ids, starts_at, ends_at, created_at FROM booking_bookings
        WHERE status = 'confirmed' AND ends_at > ? AND starts_at < ?`,
       Math.min(lo, ctx.now() - LOAD_WINDOW_MS),
@@ -192,7 +224,9 @@ function hostSchedules(
       .filter((a) => a.id !== excluded);
     const mine = bookings.filter((b) => calendarIdsOf(b).includes(calendar.id));
     const sameType = mine.filter((b) => b.event_type_id === event.id);
-    const recent = sameType.filter((b) => b.calendar_id === calendar.id && b.created_at >= ctx.now() - LOAD_WINDOW_MS);
+    const recent = sameType.filter(
+      (b) => b.calendar_id === calendar.id && b.created_at >= ctx.now() - LOAD_WINDOW_MS,
+    );
     return {
       calendarId: calendar.id,
       timeZone: calendar.time_zone,
@@ -200,13 +234,18 @@ function hostSchedules(
       overrides: parseJson(calendar.date_overrides, []),
       busy: [
         ...appointments.map((a) => ({ start: a.start_at, end: a.end_at })),
-        ...mine.filter((b) => b.ends_at > lo && b.starts_at < hi).map((b) => ({ start: b.starts_at, end: b.ends_at })),
+        ...mine
+          .filter((b) => b.ends_at > lo && b.starts_at < hi)
+          .map((b) => ({ start: b.starts_at, end: b.ends_at })),
         ...(external[calendar.id] ?? []),
       ],
       bookedStarts: sameType.map((b) => b.starts_at),
       load: {
         count: recent.length,
-        lastAssignedAt: recent.reduce<number | null>((max, b) => (max === null || b.created_at > max ? b.created_at : max), null),
+        lastAssignedAt: recent.reduce<number | null>(
+          (max, b) => (max === null || b.created_at > max ? b.created_at : max),
+          null,
+        ),
       },
       ...(weight === undefined ? {} : { share: weight / 100 }),
     };
@@ -221,12 +260,28 @@ export interface SlotsResult {
 /** Bookable slots of an event type with a start in `[from, to]` (epoch ms). */
 export function slots(
   ctx: CrmContext,
-  input: { eventTypeId: string; from: number; to: number; externalBusy?: ExternalBusy; publicOnly?: boolean; excludeBookingId?: string },
+  input: {
+    eventTypeId: string;
+    from: number;
+    to: number;
+    externalBusy?: ExternalBusy;
+    publicOnly?: boolean;
+    excludeBookingId?: string;
+  },
 ): SlotsResult {
   const event = getEventTypeRow(ctx, input.eventTypeId);
-  if (input.publicOnly === true && event.active !== 1) throw notFound('event type', input.eventTypeId);
+  if (input.publicOnly === true && event.active !== 1)
+    throw notFound('event type', input.eventTypeId);
   const calendars = calendarRows(ctx, hostIdsOf(event));
-  const hosts = hostSchedules(ctx, event, calendars, input.externalBusy ?? {}, input.from, input.to, input.excludeBookingId ?? null);
+  const hosts = hostSchedules(
+    ctx,
+    event,
+    calendars,
+    input.externalBusy ?? {},
+    input.from,
+    input.to,
+    input.excludeBookingId ?? null,
+  );
   return {
     timeZone: calendars[0]?.time_zone ?? 'UTC',
     slots: computeSlots({
@@ -241,7 +296,9 @@ export function slots(
 }
 
 function rejected(reason: SlotRejection): CrmError {
-  return new CrmError('conflict', `the requested time is not available (${reason})`, [{ path: 'start', message: reason }]);
+  return new CrmError('conflict', `the requested time is not available (${reason})`, [
+    { path: 'start', message: reason },
+  ]);
 }
 
 /** Hosts that get the booking: all of them (collective) or one free host (round robin). */
@@ -252,7 +309,10 @@ function assignHosts(
   now: number,
   preferred: string | null,
 ): string[] {
-  const check = checkSlot({ now, rules: rulesOf(event), assignment: event.assignment, hosts }, start);
+  const check = checkSlot(
+    { now, rules: rulesOf(event), assignment: event.assignment, hosts },
+    start,
+  );
   if (!check.ok) throw rejected(check.reason);
   if (event.assignment === 'collective') return check.calendarIds;
   if (preferred !== null) {
@@ -366,7 +426,11 @@ function contactDefinition(event: EventTypeRow) {
   }
   return formDefinitionSchema.parse({
     fields,
-    crm: { create_contacts: true, tag_ids: parseJson<string[]>(event.tag_ids, []), update_policy: 'fill_empty' },
+    crm: {
+      create_contacts: true,
+      tag_ids: parseJson<string[]>(event.tag_ids, []),
+      update_policy: 'fill_empty',
+    },
   });
 }
 
@@ -377,23 +441,39 @@ function upsertContact(
   answers: BookingAnswers,
   source: BookingSource,
 ): { contactId: string; warnings: string[] } {
-  const values: SubmissionValues = { ...answers, given_name: invitee.given_name, email: invitee.email };
+  const values: SubmissionValues = {
+    ...answers,
+    given_name: invitee.given_name,
+    email: invitee.email,
+  };
   if (invitee.family_name !== '') values['family_name'] = invitee.family_name;
   if (invitee.phone !== '') values['phone'] = invitee.phone;
   const tracking: Record<string, string> = {};
-  for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content'] as const) {
+  for (const key of [
+    'utm_source',
+    'utm_medium',
+    'utm_campaign',
+    'utm_term',
+    'utm_content',
+  ] as const) {
     const value = source[key];
     if (value !== null) tracking[key] = value;
   }
   const result = applyToContact(ctx, contactDefinition(event), values, tracking);
-  if (result.contactId === null) throw new CrmError('validation_failed', 'the invitee email is required', [{ path: 'email', message: 'required' }]);
+  if (result.contactId === null)
+    throw new CrmError('validation_failed', 'the invitee email is required', [
+      { path: 'email', message: 'required' },
+    ]);
   if (result.created) {
     ctx.db.run(`UPDATE crm_contacts SET source_type = 'booking' WHERE id = ?`, result.contactId);
   }
   return { contactId: result.contactId, warnings: result.warnings };
 }
 
-function answersSummary(questions: readonly BookingQuestion[], answers: BookingAnswers): string | null {
+function answersSummary(
+  questions: readonly BookingQuestion[],
+  answers: BookingAnswers,
+): string | null {
   const lines = questions
     .filter((q) => answers[q.key] !== undefined)
     .map((q) => {
@@ -403,12 +483,23 @@ function answersSummary(questions: readonly BookingQuestion[], answers: BookingA
   return lines.length === 0 ? null : lines.join('\n');
 }
 
-function validated(event: EventTypeRow, invitee: InviteeInput, answers: Record<string, unknown>): { invitee: InviteeInput; answers: BookingAnswers } {
+function validated(
+  event: EventTypeRow,
+  invitee: InviteeInput,
+  answers: Record<string, unknown>,
+): { invitee: InviteeInput; answers: BookingAnswers } {
   const person = validateInvitee(invitee, event.phone_mode);
   const checked = validateAnswers(questionsOf(event), answers);
   const details = [
-    ...(person.ok ? [] : Object.entries(person.errors).map(([path, message]) => ({ path, message }))),
-    ...(checked.ok ? [] : Object.entries(checked.errors).map(([key, message]) => ({ path: `answers.${key}`, message }))),
+    ...(person.ok
+      ? []
+      : Object.entries(person.errors).map(([path, message]) => ({ path, message }))),
+    ...(checked.ok
+      ? []
+      : Object.entries(checked.errors).map(([key, message]) => ({
+          path: `answers.${key}`,
+          message,
+        }))),
   ];
   if (!person.ok || !checked.ok) throw invalidMany(details);
   return { invitee: person.value, answers: checked.value };
@@ -430,7 +521,8 @@ function bookingFacts(row: BookingRow) {
 
 export function book(ctx: CrmContext, input: BookInput): BookingOutcome {
   const event = getEventTypeRow(ctx, input.eventTypeId);
-  if (input.channel === 'public' && event.active !== 1) throw notFound('event type', input.eventTypeId);
+  if (input.channel === 'public' && event.active !== 1)
+    throw notFound('event type', input.eventTypeId);
   const { invitee, answers } = validated(event, input.invitee, input.answers);
   const calendars = calendarRows(ctx, hostIdsOf(event));
   const end = input.start + event.duration_minutes * 60_000;
@@ -494,6 +586,41 @@ export function book(ctx: CrmContext, input: BookInput): BookingOutcome {
     now,
   );
   const row = bookingRow(ctx, { id });
+  if (getSalesSettings(ctx).enabled) {
+    try {
+      ctx.db.transaction(() => {
+        const intake = createSalesIntake(ctx, {
+          source_key: `booking:${id}`,
+          source_type: 'booking',
+          source_label: `Calendario: ${event.title}`,
+          contact_id: contactId,
+          interest_key: `booking:${event.id}`,
+          opportunity_title: event.title,
+          first_task_title: 'Prima telefonata',
+        });
+        if (intake.state === 'assigned' && intake.assigned_to !== null) {
+          const task = crmCalendar.createTask(ctx, {
+            title: `Appuntamento: ${event.title}`,
+            type: 'meeting',
+            assigned_to: primary.host_user_id,
+            contact_id: contactId,
+            opportunity_id: intake.opportunity_id,
+            due_at: toIso(input.start),
+          });
+          ctx.db.run(
+            `INSERT INTO crm_sales_booking_tasks (booking_id, task_id, created_at, updated_at)
+             VALUES (?, ?, ?, ?)`,
+            id,
+            task.id,
+            ctx.now(),
+            ctx.now(),
+          );
+        }
+      });
+    } catch (error) {
+      if (!(error instanceof CrmError)) throw error;
+    }
+  }
   emit(
     ctx,
     'appointment.booked',
@@ -520,17 +647,22 @@ export function book(ctx: CrmContext, input: BookInput): BookingOutcome {
 
 function appointmentAlive(ctx: CrmContext, id: string | null): boolean {
   if (id === null) return false;
-  return ctx.db.all(`SELECT 1 FROM crm_appointments WHERE id = ? AND deleted_at IS NULL`, id).length > 0;
+  return (
+    ctx.db.all(`SELECT 1 FROM crm_appointments WHERE id = ? AND deleted_at IS NULL`, id).length > 0
+  );
 }
 
 /** The event type does not let the invitee do this from the manage link. */
 function notAllowed(reason: 'reschedule_disabled' | 'cancel_disabled'): CrmError {
-  return new CrmError('conflict', `the host does not allow this change (${reason})`, [{ path: 'booking', message: reason }]);
+  return new CrmError('conflict', `the host does not allow this change (${reason})`, [
+    { path: 'booking', message: reason },
+  ]);
 }
 
 function assertChangeable(ctx: CrmContext, row: BookingRow, by: 'invitee' | 'staff'): void {
   if (row.status === 'cancelled') throw new CrmError('conflict', 'the booking is cancelled');
-  if (by === 'invitee' && row.starts_at <= ctx.now()) throw new CrmError('conflict', 'the booking has already started');
+  if (by === 'invitee' && row.starts_at <= ctx.now())
+    throw new CrmError('conflict', 'the booking has already started');
 }
 
 export function rescheduleBooking(
@@ -549,18 +681,27 @@ export function rescheduleBooking(
   const row = bookingRow(ctx, input);
   assertChangeable(ctx, row, input.by);
   const event = getEventTypeRow(ctx, row.event_type_id);
-  if (input.by === 'invitee' && event.allow_reschedule !== 1) throw notAllowed('reschedule_disabled');
+  if (input.by === 'invitee' && event.allow_reschedule !== 1)
+    throw notAllowed('reschedule_disabled');
   const current = calendarIdsOf(row);
   const end = input.start + event.duration_minutes * 60_000;
-  const candidates = event.assignment === 'collective' ? current : [...new Set([...current, ...hostIdsOf(event)])];
+  const candidates =
+    event.assignment === 'collective' ? current : [...new Set([...current, ...hostIdsOf(event)])];
   const calendars = calendarRows(ctx, candidates);
   const hosts = hostSchedules(ctx, event, calendars, input.externalBusy, input.start, end, row.id);
-  const check = checkSlot({ now: ctx.now(), rules: rulesOf(event), assignment: event.assignment, hosts }, input.start);
+  const check = checkSlot(
+    { now: ctx.now(), rules: rulesOf(event), assignment: event.assignment, hosts },
+    input.start,
+  );
   if (!check.ok) throw rejected(check.reason);
   const assigned =
     event.assignment === 'collective'
       ? check.calendarIds
-      : [check.calendarIds.includes(row.calendar_id) ? row.calendar_id : (pickRoundRobinHost(hosts, check.calendarIds) ?? '')];
+      : [
+          check.calendarIds.includes(row.calendar_id)
+            ? row.calendar_id
+            : (pickRoundRobinHost(hosts, check.calendarIds) ?? ''),
+        ];
   const primary = calendars.find((c) => c.id === assigned[0]);
   if (primary === undefined) throw rejected('slot_taken');
 
@@ -606,11 +747,38 @@ export function rescheduleBooking(
     row.id,
   );
   const updated = bookingRow(ctx, { id: row.id });
+  const salesTask = ctx.db.all<{ task_id: string }>(
+    `SELECT link.task_id FROM crm_sales_booking_tasks link
+       JOIN crm_tasks task ON task.id = link.task_id AND task.deleted_at IS NULL
+      WHERE link.booking_id = ?`,
+    row.id,
+  )[0];
+  if (salesTask !== undefined) {
+    crmCalendar.reopenTask(ctx, { id: salesTask.task_id });
+    crmCalendar.updateTask(ctx, {
+      id: salesTask.task_id,
+      data: { assigned_to: primary.host_user_id, due_at: toIso(input.start) },
+    });
+    ctx.db.run(
+      `UPDATE crm_sales_booking_tasks SET updated_at = ? WHERE booking_id = ?`,
+      ctx.now(),
+      row.id,
+    );
+  }
   const previous = { startsAt: toIso(row.starts_at), endsAt: toIso(row.ends_at) };
-  emit(ctx, 'appointment.rescheduled', { ...bookingFacts(updated), previousStartsAt: previous.startsAt, previousEndsAt: previous.endsAt }, {
-    title: event.title,
-    startAt: toIso(updated.starts_at),
-  });
+  emit(
+    ctx,
+    'appointment.rescheduled',
+    {
+      ...bookingFacts(updated),
+      previousStartsAt: previous.startsAt,
+      previousEndsAt: previous.endsAt,
+    },
+    {
+      title: event.title,
+      startAt: toIso(updated.starts_at),
+    },
+  );
   return outcome(ctx, 'rescheduled', row.id, true, previous, calendarIdsOf(row));
 }
 
@@ -623,13 +791,28 @@ export function cancelBooking(
   const row = bookingRow(ctx, input);
   if (row.status === 'cancelled') return outcome(ctx, 'cancelled', row.id, false, null);
   assertChangeable(ctx, row, input.by);
-  if (input.by === 'invitee' && getEventTypeRow(ctx, row.event_type_id).allow_cancel !== 1) throw notAllowed('cancel_disabled');
+  if (input.by === 'invitee' && getEventTypeRow(ctx, row.event_type_id).allow_cancel !== 1)
+    throw notAllowed('cancel_disabled');
   if (row.appointment_id !== null && appointmentAlive(ctx, row.appointment_id)) {
     if (getAppointment(ctx, { id: row.appointment_id }).status !== 'cancelled') {
       updateAppointment(ctx, { id: row.appointment_id, data: { status: 'cancelled' } });
     }
   }
   const now = ctx.now();
+  const salesTask = ctx.db.all<{ task_id: string }>(
+    `SELECT link.task_id FROM crm_sales_booking_tasks link
+       JOIN crm_tasks task ON task.id = link.task_id AND task.deleted_at IS NULL
+      WHERE link.booking_id = ?`,
+    row.id,
+  )[0];
+  if (salesTask !== undefined) {
+    crmCalendar.completeTask(ctx, { id: salesTask.task_id });
+    ctx.db.run(
+      `UPDATE crm_sales_booking_tasks SET updated_at = ? WHERE booking_id = ?`,
+      now,
+      row.id,
+    );
+  }
   const reason = input.reason?.trim() ?? '';
   ctx.db.run(
     `UPDATE booking_bookings SET status = 'cancelled', cancelled_at = ?, cancel_reason = ?, cancelled_by = ?, updated_at = ? WHERE id = ?`,
@@ -691,12 +874,21 @@ export function getBooking(ctx: CrmContext, input: { id: string }): Booking {
 /** Use the saved invitee and omit effects belonging to a superseded booking revision. */
 export function bookingEmailRecipient(
   ctx: CrmContext,
-  input: { bookingId: string; contactId: string; deliveryId?: string; outboundHoldGeneration?: number },
+  input: {
+    bookingId: string;
+    contactId: string;
+    deliveryId?: string;
+    outboundHoldGeneration?: number;
+  },
 ): string | null {
   if (input.outboundHoldGeneration !== undefined) {
     requireOutboundHoldGeneration(ctx, input.outboundHoldGeneration);
   }
-  const row = ctx.db.all<{ invitee_email: string; reschedule_count: number; status: Booking['status'] }>(
+  const row = ctx.db.all<{
+    invitee_email: string;
+    reschedule_count: number;
+    status: Booking['status'];
+  }>(
     'SELECT invitee_email, reschedule_count, status FROM booking_bookings WHERE id = ? AND contact_id = ?',
     input.bookingId,
     input.contactId,
@@ -710,8 +902,12 @@ export function bookingEmailRecipient(
   const versioned = last?.startsWith('r') === true;
   const epoch = versioned ? Number(last?.slice(1)) : 0;
   const revision = Number(parts.at(versioned ? -2 : -1));
-  if (epoch !== currentEpoch || revision !== row.reschedule_count ||
-      (kind === 'cancelled') !== (row.status === 'cancelled')) return null;
+  if (
+    epoch !== currentEpoch ||
+    revision !== row.reschedule_count ||
+    (kind === 'cancelled') !== (row.status === 'cancelled')
+  )
+    return null;
   return row.invitee_email;
 }
 
@@ -724,7 +920,8 @@ export function calendarWriteAllowed(
   if (input.version === undefined) return epoch === 0;
   if (input.version.epoch !== epoch) return false;
   const row = ctx.db.all<{ reschedule_count: number; status: Booking['status'] }>(
-    'SELECT reschedule_count, status FROM booking_bookings WHERE id = ?', input.id,
+    'SELECT reschedule_count, status FROM booking_bookings WHERE id = ?',
+    input.id,
   )[0];
   return row === undefined
     ? input.removing
@@ -777,6 +974,9 @@ export function listBookings(ctx: CrmContext, input: ListBookingsQuery): Page<Bo
   const last = page[page.length - 1];
   return {
     data: page.map(bookingToApi),
-    next_cursor: rows.length > input.limit && last !== undefined ? encodeCursor({ v: last.starts_at, id: last.id }) : null,
+    next_cursor:
+      rows.length > input.limit && last !== undefined
+        ? encodeCursor({ v: last.starts_at, id: last.id })
+        : null,
   };
 }

@@ -12,6 +12,7 @@
   "dependencies": {
     "@amable/api-types": "workspace:*",
     "@amable/app-bridge": "workspace:*",
+    "@amable/booking": "workspace:*",
     "@amable/builder": "workspace:*",
     "@amable/checkout": "workspace:*",
     "@amable/core": "workspace:*",

@@ -45,15 +45,35 @@ export interface AuthApp {
 }
 
 export type AuthContext =
-  | { readonly kind: 'session'; readonly user: AuthUser; readonly session: AuthSession; readonly apiKey: null; readonly app?: undefined }
-  | { readonly kind: 'api_key'; readonly user: AuthUser; readonly session: null; readonly apiKey: AuthApiKey; readonly app?: undefined }
-  | { readonly kind: 'app'; readonly user: AuthUser; readonly session: null; readonly apiKey: null; readonly app: AuthApp };
+  | {
+      readonly kind: 'session';
+      readonly user: AuthUser;
+      readonly session: AuthSession;
+      readonly apiKey: null;
+      readonly app?: undefined;
+    }
+  | {
+      readonly kind: 'api_key';
+      readonly user: AuthUser;
+      readonly session: null;
+      readonly apiKey: AuthApiKey;
+      readonly app?: undefined;
+    }
+  | {
+      readonly kind: 'app';
+      readonly user: AuthUser;
+      readonly session: null;
+      readonly apiKey: null;
+      readonly app: AuthApp;
+    };
 
 export interface TenantContext {
   readonly tenant: { readonly id: string; readonly slug: string; readonly name: string };
   readonly mcpDisabledAt: number | null;
   /** Role of the user (for API keys: of the key's creator). */
   readonly role: Role;
+  /** Sales feature flag for the bound tenant, read from its TenantDb. */
+  readonly salesWorkspaceEnabled: boolean;
   /** Effective permissions (for API keys: scopes ∩ creator role). */
   readonly permissions: ReadonlySet<Permission>;
   can(permission: Permission): boolean;

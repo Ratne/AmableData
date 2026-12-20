@@ -270,6 +270,10 @@ export const crmIt: Readonly<Record<CrmMessageKey, string>> = {
   'crm.merge.searchPlaceholder': 'Cerca per nome o email…',
   'crm.merge.removeCandidate': 'Togli {name} dall’unione',
   'crm.merge.confirm': 'Unisci {count} contatti',
+  'crm.merge.salesOwner': 'Venditore del contatto unito',
+  'crm.merge.chooseSalesOwner': 'Scegli il venditore',
+  'crm.merge.unassigned': 'Senza venditore',
+  'crm.merge.detailsError': 'Impossibile leggere i titolari dei contatti. Ricarica e riprova.',
   'crm.merge.done': 'Contatti uniti',
 
   'crm.timeline.empty': 'Ancora nessuna attività.',

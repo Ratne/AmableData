@@ -48,6 +48,7 @@ import {
   hasPendingWriteAudit,
   PENDING_WRITE_AUDIT_PREFIX,
 } from '../crm/write-receipt';
+import { nextSalesRecordingDue } from '../crm/sales-recordings';
 import type { Env } from '../env';
 import { nextEsignDue } from '../esign/due';
 import { runEsignDue } from '../esign/runner';
@@ -76,8 +77,12 @@ function affectsEsignSchedule(op: string, input: unknown): boolean {
     case 'esign.markFinalizeFailed':
       return true;
     case 'automation.once':
-      return input !== null && typeof input === 'object' &&
-        'op' in input && input.op === 'esign.requests.createFromAutomation';
+      return (
+        input !== null &&
+        typeof input === 'object' &&
+        'op' in input &&
+        input.op === 'esign.requests.createFromAutomation'
+      );
     default:
       return false;
   }
@@ -89,6 +94,7 @@ const JOB_WAKE_KEY = 'tenant-alarm.jobs-at';
 const COURSE_RECALC_BATCH = 1000;
 const COURSE_RECALC_BATCHES_PER_WAKE = 5;
 const COURSE_RECALC_RETRY_MS = 60_000;
+const SALES_RECORDING_RETRY_MS = 60_000;
 
 export class TenantDb extends DurableObject<Env> {
   private schemaVersion = 0;
@@ -97,6 +103,7 @@ export class TenantDb extends DurableObject<Env> {
   private initialization?: Promise<void>;
   private auditRetryAt = 0;
   private recalcRetryAt = 0;
+  private salesRecordingRetryAt = 0;
   private readonly bookingEffects = new Map<string, Promise<void>>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -132,19 +139,30 @@ export class TenantDb extends DurableObject<Env> {
     if (audited) await this.ensureAuditWake();
     // A surviving wake must find the delivery deadline even after interruption
     // between the successful SQLite commit and the physical alarm update.
-    const rearmEsign = audited && actor.suppressOutbound !== true &&
+    const rearmEsign =
+      audited &&
+      actor.suppressOutbound !== true &&
       (op === 'esign.requests.create' || op === 'esign.requests.remind');
-    const result = runCrmOp({
-      db: this.crmDb,
-      searchMode: this.searchMode,
-      ...(rearmEsign ? { beforeCommit: () => this.recordJobWake(0) } : {}),
-    }, actor, op, input);
+    const result = runCrmOp(
+      {
+        db: this.crmDb,
+        searchMode: this.searchMode,
+        ...(rearmEsign ? { beforeCommit: () => this.recordJobWake(0) } : {}),
+      },
+      actor,
+      op,
+      input,
+    );
     if (audited) {
       this.scheduleAlarm();
     } else if (
       result.ok &&
-      (op === 'workspace.outboundHold.approve' || queuesCourseRecalc(op) ||
-        affectsBillingSchedule(op) || affectsEsignSchedule(op, input) || affectsChargeSchedule(op))
+      (op === 'workspace.outboundHold.approve' ||
+        op.startsWith('sales.recordings.') ||
+        queuesCourseRecalc(op) ||
+        affectsBillingSchedule(op) ||
+        affectsEsignSchedule(op, input) ||
+        affectsChargeSchedule(op))
     ) {
       this.armAlarm();
     }
@@ -179,15 +197,36 @@ export class TenantDb extends DurableObject<Env> {
       try {
         await drainWriteAudits(this.crmDb, this.env.DB);
       } catch {
-        await reportAlarmFailure(this.env, 'write-audit', this.ctx, new AlarmStepError('D1 audit append failed'));
+        await reportAlarmFailure(
+          this.env,
+          'write-audit',
+          this.ctx,
+          new AlarmStepError('D1 audit append failed'),
+        );
       }
       for (const id of pendingBookingIds(this.crmDb, Date.now())) {
         try {
           await this.flushBookingEffect(id);
         } catch {
-          await reportAlarmFailure(this.env, 'booking-effects', this.ctx,
-            new AlarmStepError('Booking effects remain pending'));
+          await reportAlarmFailure(
+            this.env,
+            'booking-effects',
+            this.ctx,
+            new AlarmStepError('Booking effects remain pending'),
+          );
         }
+      }
+      try {
+        await this.purgeExpiredSalesRecordings();
+        this.salesRecordingRetryAt = 0;
+      } catch {
+        this.salesRecordingRetryAt = Date.now() + SALES_RECORDING_RETRY_MS;
+        await reportAlarmFailure(
+          this.env,
+          'sales-recordings-retention',
+          this.ctx,
+          new AlarmStepError('Sales recording retention cleanup remains pending'),
+        );
       }
       this.auditRetryAt = Date.now() + AUDIT_RETRY_MS;
       this.scheduleAlarm();
@@ -218,7 +257,11 @@ export class TenantDb extends DurableObject<Env> {
     );
     if (!cleanup.ok) console.error('[checkout] session cleanup failed:', cleanup.error);
     // One transaction per batch of enrollments, a bounded number of batches per wake.
-    for (let batch = 0; batch < COURSE_RECALC_BATCHES_PER_WAKE && hasCourseRecalc(this.crmDb); batch += 1) {
+    for (
+      let batch = 0;
+      batch < COURSE_RECALC_BATCHES_PER_WAKE && hasCourseRecalc(this.crmDb);
+      batch += 1
+    ) {
       const recalc = runCrmOp(
         { db: this.crmDb, searchMode: this.searchMode },
         SYSTEM_ACTOR,
@@ -356,9 +399,10 @@ export class TenantDb extends DurableObject<Env> {
     const now = Date.now();
     const billing = nextBillingDue(this.crmDb);
     const chargeDue = nextChargeDue(this.crmDb);
-    const charge = chargeDue !== null && readOutboundHold({ db: this.crmDb }).restoring !== undefined
-      ? Math.max(chargeDue, now + 60_000)
-      : chargeDue;
+    const charge =
+      chargeDue !== null && readOutboundHold({ db: this.crmDb }).restoring !== undefined
+        ? Math.max(chargeDue, now + 60_000)
+        : chargeDue;
     const sessions = nextSessionCleanup(this.crmDb);
     const esign = nextEsignDue(this.crmDb, now);
     const summaries = nextSummaryDue(this.crmDb, now);
@@ -382,9 +426,39 @@ export class TenantDb extends DurableObject<Env> {
     const jobs = this.ctx.storage.kv.get<number | null>(JOB_WAKE_KEY) ?? null;
     const audit = hasPendingWriteAudit(this.crmDb) ? this.auditRetryAt : null;
     const booking = nextBookingEffectDue(this.crmDb);
-    const at = Math.min(jobs ?? Infinity, audit ?? Infinity, booking ?? Infinity);
+    const recordingDue = nextSalesRecordingDue(
+      createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode),
+    );
+    const recording =
+      recordingDue === null ? null : Math.max(recordingDue, this.salesRecordingRetryAt);
+    const at = Math.min(
+      jobs ?? Infinity,
+      audit ?? Infinity,
+      booking ?? Infinity,
+      recording ?? Infinity,
+    );
     if (at === Infinity) void this.ctx.storage.deleteAlarm();
     else void this.ctx.storage.setAlarm(Math.max(at, now));
+  }
+
+  private async purgeExpiredSalesRecordings(): Promise<void> {
+    const due = runCrmOp(
+      { db: this.crmDb, searchMode: this.searchMode },
+      SYSTEM_ACTOR,
+      'sales.recordings.expired',
+      { limit: 98 },
+    );
+    if (!due.ok) throw new AlarmStepError(`sales.recordings.expired ${due.error.code}`);
+    const records = due.value as Array<{ id: string; object_key: string }>;
+    if (records.length === 0) return;
+    await this.env.FILES.delete(records.map(({ object_key }) => object_key));
+    const marked = runCrmOp(
+      { db: this.crmDb, searchMode: this.searchMode },
+      SYSTEM_ACTOR,
+      'sales.recordings.markPurged',
+      { ids: records.map(({ id }) => id) },
+    );
+    if (!marked.ok) throw new AlarmStepError(`sales.recordings.markPurged ${marked.error.code}`);
   }
 
   private armAlarm(): void {
@@ -457,7 +531,8 @@ export class TenantDb extends DurableObject<Env> {
       if (restore !== null) {
         this.crmDb.run(
           'INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-          BOOKING_RESTORE_EPOCH, String(restore),
+          BOOKING_RESTORE_EPOCH,
+          String(restore),
         );
       }
       return restore;

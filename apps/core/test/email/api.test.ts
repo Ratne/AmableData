@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -41,6 +42,7 @@ beforeAll(async () => {
     userIds[role] = user.id;
     await addMember(h, user.id, acme.id, role);
   }
+  await enableSalesWorkspace(h, acme.id, userIds.owner!, [userIds.sales!]);
   owner = await login(h, 'owner@acme.test');
   marketer = await login(h, 'marketer@acme.test');
   sales = await login(h, 'sales@acme.test');
@@ -54,12 +56,14 @@ beforeAll(async () => {
 });
 
 describe('email permissions (role matrix)', () => {
-  it('marketers send broadcasts; sales only single emails; viewers read', () => {
+  it('sales uses scoped routes; marketers send broadcasts; viewers read', () => {
     expect(roleHasPermission('marketer', 'broadcasts:send')).toBe(true);
     expect(roleHasPermission('marketer', 'suppressions:write')).toBe(true);
     expect(roleHasPermission('sales', 'broadcasts:send')).toBe(false);
     expect(roleHasPermission('sales', 'broadcasts:write')).toBe(false);
-    expect(roleHasPermission('sales', 'emails:send_single')).toBe(true);
+    expect(roleHasPermission('sales', 'sales:read')).toBe(true);
+    expect(roleHasPermission('sales', 'sales:write')).toBe(true);
+    expect(roleHasPermission('sales', 'emails:send_single')).toBe(false);
     expect(roleHasPermission('viewer', 'broadcasts:read')).toBe(true);
     expect(roleHasPermission('viewer', 'suppressions:write')).toBe(false);
     expect(roleHasPermission('analyst', 'templates:write')).toBe(false);
@@ -67,20 +71,29 @@ describe('email permissions (role matrix)', () => {
 });
 
 describe('email REST v2', () => {
-  it('enforces permissions on templates, broadcasts, suppressions and single emails', async () => {
+  it('keeps individual email sending out of legacy routes for salesperson role', async () => {
     expect((await h.client().get(`${BASE}/broadcasts`)).status).toBe(401);
     expect((await viewer.get(`${BASE}/broadcasts`)).status).toBe(200);
-    expect((await viewer.post(`${BASE}/emailTemplates`, { name: 'x', body: { type: 'doc' } })).status).toBe(403);
+    expect(
+      (await viewer.post(`${BASE}/emailTemplates`, { name: 'x', body: { type: 'doc' } })).status,
+    ).toBe(403);
     expect((await viewer.post(`${BASE}/suppressions`, { email: 'a@b.test' })).status).toBe(403);
     expect((await sales.post(`${BASE}/broadcasts`, { name: 'Nope' })).status).toBe(403);
 
-    const tpl = await marketer.post(`${BASE}/emailTemplates`, { name: 'Welcome', subject: 'Hi', body: sampleDoc() });
+    const tpl = await marketer.post(`${BASE}/emailTemplates`, {
+      name: 'Welcome',
+      subject: 'Hi',
+      body: sampleDoc(),
+    });
     expect(tpl.status).toBe(201);
     expect(tpl.body['compiled']).toBe(true);
 
-    const single = await sales.post(`${BASE}/contacts/${contactId}/emails`, { template_id: tpl.body['id'] });
-    expect(single.status).toBe(202);
-    expect(world.queue.at(-1)).toMatchObject({ contactId, source: { type: 'single' } });
+    const queued = world.queue.length;
+    const single = await sales.post(`${BASE}/contacts/${contactId}/emails`, {
+      template_id: tpl.body['id'],
+    });
+    expect(single.status).toBe(403);
+    expect(world.queue).toHaveLength(queued);
 
     const created = await marketer.post(`${BASE}/broadcasts`, {
       name: 'Launch',
@@ -89,7 +102,9 @@ describe('email REST v2', () => {
     });
     expect(created.status).toBe(201);
     const id = String(created.body['id']);
-    expect((await sales.post(`${BASE}/broadcasts/${id}/schedule`, { mode: 'now' })).status).toBe(403);
+    expect((await sales.post(`${BASE}/broadcasts/${id}/schedule`, { mode: 'now' })).status).toBe(
+      403,
+    );
     expect((await viewer.post(`${BASE}/broadcasts/${id}/cancel`, {})).status).toBe(403);
     expect((await viewer.get(`${BASE}/broadcasts/${id}/stats`)).status).toBe(200);
   });
@@ -116,14 +131,26 @@ describe('email REST v2', () => {
   });
 
   it('keeps templates and draft broadcasts read-only for everyone but the edit lock holder', async () => {
-    const tpl = await marketer.post(`${BASE}/emailTemplates`, { name: 'Shared', subject: 'Hi', body: sampleDoc() });
+    const tpl = await marketer.post(`${BASE}/emailTemplates`, {
+      name: 'Shared',
+      subject: 'Hi',
+      body: sampleDoc(),
+    });
     const tplId = String(tpl.body['id']);
     sessions.hold(`${tenantId}:templates:${tplId}`, userIds['owner'] ?? '', 'Owner');
-    expect(await marketer.patch(`${BASE}/emailTemplates/${tplId}`, { name: 'X' })).toMatchObject({ status: 423, body: { error: 'locked' } });
+    expect(await marketer.patch(`${BASE}/emailTemplates/${tplId}`, { name: 'X' })).toMatchObject({
+      status: 423,
+      body: { error: 'locked' },
+    });
     expect((await marketer.delete(`${BASE}/emailTemplates/${tplId}`)).status).toBe(423);
     expect((await marketer.get(`${BASE}/emailTemplates/${tplId}`)).status).toBe(200);
-    expect((await owner.patch(`${BASE}/emailTemplates/${tplId}`, { name: 'Owner edit' })).status).toBe(200);
-    expect((await viewer.get(`${BASE}/emailTemplates/${tplId}/lock/status`)).body).toMatchObject({ role: 'waiting', holder: { user_name: 'Owner' } });
+    expect(
+      (await owner.patch(`${BASE}/emailTemplates/${tplId}`, { name: 'Owner edit' })).status,
+    ).toBe(200);
+    expect((await viewer.get(`${BASE}/emailTemplates/${tplId}/lock/status`)).body).toMatchObject({
+      role: 'waiting',
+      holder: { user_name: 'Owner' },
+    });
 
     const tagId = world.crm.op('tags.list', { limit: 10 }).data.find((t) => t.name === 'News')?.id;
     const created = await marketer.post(`${BASE}/broadcasts`, {
@@ -135,10 +162,19 @@ describe('email REST v2', () => {
     const id = String(created.body['id']);
     sessions.hold(`${tenantId}:broadcasts:${id}`, userIds['owner'] ?? '', 'Owner');
     expect((await marketer.patch(`${BASE}/broadcasts/${id}`, { name: 'Y' })).status).toBe(423);
-    expect((await marketer.post(`${BASE}/broadcasts/${id}/schedule`, { mode: 'now' })).status).toBe(423);
+    expect((await marketer.post(`${BASE}/broadcasts/${id}/schedule`, { mode: 'now' })).status).toBe(
+      423,
+    );
     expect((await marketer.delete(`${BASE}/broadcasts/${id}`)).status).toBe(423);
     expect((await marketer.get(`${BASE}/broadcasts/${id}/estimate`)).status).toBe(200);
-    expect((await owner.post(`${BASE}/broadcasts/${id}/schedule`, { mode: 'at', at: '2099-01-01T09:00:00.000Z' })).status).toBe(200);
+    expect(
+      (
+        await owner.post(`${BASE}/broadcasts/${id}/schedule`, {
+          mode: 'at',
+          at: '2099-01-01T09:00:00.000Z',
+        })
+      ).status,
+    ).toBe(200);
     // Operational actions on a scheduled broadcast never wait for the editor.
     expect((await marketer.post(`${BASE}/broadcasts/${id}/pause`)).status).toBe(200);
     expect((await marketer.post(`${BASE}/broadcasts/${id}/cancel`)).status).toBe(200);
@@ -149,6 +185,8 @@ describe('email REST v2', () => {
     const res = await owner.patch(`${BASE}/email/settings`, { timezone: 'Europe/Rome' });
     expect(res.status).toBe(200);
     expect(res.body['timezone']).toBe('Europe/Rome');
-    expect((await owner.patch(`${BASE}/email/settings`, { timezone: 'Nowhere/Land' })).status).toBe(422);
+    expect((await owner.patch(`${BASE}/email/settings`, { timezone: 'Nowhere/Land' })).status).toBe(
+      422,
+    );
   });
 });

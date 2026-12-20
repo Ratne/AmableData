@@ -273,6 +273,10 @@ export const crmEs: Readonly<Record<CrmMessageKey, string>> = {
   'crm.merge.searchPlaceholder': 'Buscar por nombre o correo…',
   'crm.merge.removeCandidate': 'Quitar a {name} de la fusión',
   'crm.merge.confirm': 'Fusionar {count} contacto(s)',
+  'crm.merge.salesOwner': 'Vendedor del contacto fusionado',
+  'crm.merge.chooseSalesOwner': 'Elige un vendedor',
+  'crm.merge.unassigned': 'Sin vendedor',
+  'crm.merge.detailsError': 'No se pudieron cargar los responsables. Recarga e inténtalo de nuevo.',
   'crm.merge.done': 'Contactos fusionados',
 
   'crm.timeline.empty': 'Aún no hay actividad.',

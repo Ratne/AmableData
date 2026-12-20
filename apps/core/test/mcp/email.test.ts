@@ -16,6 +16,7 @@ it('classifies every email operation and limits the test-send exception to the d
   expect(
     operations.filter(({ transport, id }) => transport !== 'websocket' && riskOf(id) === undefined),
   ).toEqual([]);
+  expect(riskOf('email.post_sales_contacts_id_emails')?.class).toBe('outbound');
   for (const id of ['email.post_email_templates_id_test', 'email.post_broadcasts_id_test']) {
     const risk = riskOf(id);
     expect(risk).toBeDefined();

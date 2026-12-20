@@ -44,6 +44,7 @@ const referencePermissions = {
   product: 'products:read',
   checkout: 'checkouts:read',
   pipeline: 'opportunities:read',
+  sales_group: 'sales:read',
   stage: 'opportunities:read',
   event_type: 'booking:read',
   custom_field: 'contacts:read_sensitive',
@@ -139,6 +140,10 @@ function stepReferences(step: Step, add: AddReference): void {
       if (step.type === 'create_opportunity') addUser(add, step.owner, 'owner');
       add('pipeline', step.pipeline_id, 'pipeline_id');
       add('stage', step.stage_id, 'stage_id');
+      break;
+    case 'start_sales':
+      add('pipeline', step.pipeline_id, 'pipeline_id');
+      add('sales_group', step.group_id, 'group_id');
       break;
     case 'create_order':
       step.items.forEach((item, i) => add('product', item.product_id, `items[${i}].product_id`));

@@ -39,7 +39,7 @@ export const membersIt: Readonly<Record<MembersMessageKey, string>> = {
   'members.roleDesc.marketer':
     'Contatti, marketing (email, automazioni, moduli, pagine, prenotazioni) e analitica; vendite ed e-commerce in sola lettura, nessuna impostazione.',
   'members.roleDesc.sales':
-    'Contatti, opportunità, attività, prenotazioni, ordini manuali e abbonamenti, email singole e report vendite; niente esportazioni massive.',
+    'Usa la vista venditore con i contatti assegnati e le attività consentite. Non accede alle altre aree del CRM.',
   'members.roleDesc.analyst':
     'Legge tutto, crea report e dashboard ed esporta CSV; non modifica mai i dati.',
   'members.roleDesc.viewer':

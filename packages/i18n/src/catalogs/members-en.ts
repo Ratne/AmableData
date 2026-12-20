@@ -36,7 +36,7 @@ export const membersEn = {
   'members.roleDesc.marketer':
     'Contacts, marketing (emails, automations, forms, pages, bookings) and analytics; read-only sales and e-commerce, no settings.',
   'members.roleDesc.sales':
-    'Contacts, opportunities, tasks, bookings, manual orders and subscriptions, single emails and sales reports; no bulk export.',
+    'Uses the salesperson workspace for assigned contacts and permitted sales work. Other CRM areas are not available.',
   'members.roleDesc.analyst':
     'Reads everything, creates reports and dashboards and exports CSV; never changes data.',
   'members.roleDesc.viewer':

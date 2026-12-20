@@ -41,6 +41,7 @@ const signatures = { route: 'GET /esignTemplates', permission: 'esign:read' } as
 const fields = { route: 'GET /customFields/contacts', permission: 'contacts:read' } as const;
 const members = { route: 'GET /members', permission: 'contacts:read' } as const;
 const pipelines = { route: 'GET /pipelines', permission: 'opportunities:read' } as const;
+const salesGroups = { route: 'GET /sales/groups', permission: 'sales:read' } as const;
 const courses = { route: 'GET /courses', permission: 'courses:read' } as const;
 const lessons = { route: 'GET /courses/{id}/outline', permission: 'courses:read' } as const;
 const unknownCourse = 'An unknown course or lesson ID is an unknown_reference warning.';
@@ -378,6 +379,25 @@ export const automationSteps = {
       stage_id: 'qualified',
     },
     retry: 'Uses an idempotency receipt for the CRM write.',
+  },
+  start_sales: {
+    purpose: 'Create or reuse an opportunity and assign the contact through a sales group.',
+    gotchas: [
+      'Preserves an existing contact owner. Without an explicit group, uses the sales workspace default group.',
+      'Round-robin groups assign immediately; queue and manual groups leave the lead unassigned until handled.',
+    ],
+    ids_from: [pipelines, salesGroups],
+    example: {
+      type: 'start_sales',
+      id: 'step-sales',
+      title: 'Course inquiry',
+      interest_key: 'course',
+      pipeline_id: 'sales',
+      group_id: 'inbound-sales',
+      first_task_title: 'Call about the course',
+      due_in: { amount: 1, unit: 'hours' },
+    },
+    retry: 'Uses a stable step receipt and source key, including after the HTTP receipt expires.',
   },
   move_opportunity_stage: {
     purpose: 'Move the most recent open opportunity in a pipeline.',

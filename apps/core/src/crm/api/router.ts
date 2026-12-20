@@ -1,6 +1,6 @@
 import type { Hono } from 'hono';
 import { requireAuth, requireTenant, type AppEnv } from '../../middleware';
-import { createCrmRouter, idempotency } from './core';
+import { createCrmRouter } from './core';
 import { registerAddressLookupRoutes } from './address-lookup';
 import { registerContactRoutes } from './contacts';
 import { registerRecordRoutes } from './records';
@@ -17,7 +17,6 @@ import { registerArchiveTimelineRoutes } from '../../archive/api';
 
 /** Every CRM REST v2 route, relative to `/api/v2/t/{slug}`. */
 const crmApi = createCrmRouter();
-crmApi.use('*', idempotency());
 registerContactRoutes(crmApi);
 registerAddressLookupRoutes(crmApi);
 registerRecordRoutes(crmApi);
@@ -52,7 +51,7 @@ export function crmOpenApiDocument(): ReturnType<typeof crmApi.getOpenAPI31Docum
       title: 'amabledata REST API',
       version: '2.0.0',
       description:
-        'Tenant-scoped CRM API. Authenticate with a session or an API key; every operation lists the permission it requires in `x-amable-permission`. Lists use cursor pagination (`limit`, `cursor` → `next_cursor`). POST requests accept an `Idempotency-Key` header (24 h replay).',
+        'Tenant-scoped CRM API. Authenticate with a session or an API key; every operation lists the permission it requires in `x-amable-permission`. Lists use cursor pagination (`limit`, `cursor` → `next_cursor`). POST requests accept an `Idempotency-Key` header (24 h replay), except sales contact transfers. Single and batch transfers use their required `transfer_key` or `batch_key` and recheck current authorization on retry.',
     },
     servers: [{ url: '/api/v2/t/{slug}', variables: { slug: { default: 'demo' } } }],
   });

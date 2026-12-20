@@ -17,6 +17,7 @@ import type { SqlValue } from './db/sql';
 import { invalid, notFound } from './errors';
 import { emit } from './events';
 import { assertRef } from './refs';
+import { assertSalesEnabled, getSalesSettings } from './sales-groups';
 import {
   decodeCursor,
   encodeCursor,
@@ -136,6 +137,96 @@ export function listTasks(ctx: CrmContext, input: ListTasksQuery): Page<Task> {
   };
 }
 
+export function listSalesTasks(
+  ctx: CrmContext,
+  input: Pick<ListTasksQuery, 'limit' | 'cursor'>,
+): Page<Task> & { total: number; time_zone: string } {
+  assertSalesEnabled(ctx);
+  const cursor = input.cursor === undefined ? null : decodeCursor(input.cursor);
+  const parsedCursor = cursor === null ? null : parseSalesTaskCursor(cursor.v);
+  const total =
+    ctx.db.all<{ total: number }>(
+      `SELECT COUNT(*) AS total FROM crm_tasks
+       WHERE deleted_at IS NULL AND status = 'open' AND assigned_to = ?`,
+      ctx.actor.id,
+    )[0]?.total ?? 0;
+  const priorityRank = "CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 ELSE 2 END";
+  const base = `SELECT * FROM crm_tasks
+       WHERE deleted_at IS NULL AND status = 'open' AND assigned_to = ?`;
+  const rows =
+    parsedCursor === null
+      ? ctx.db.all<TaskRow>(
+          `${base} ORDER BY due_at IS NULL, due_at, ${priorityRank}, id LIMIT ?`,
+          ctx.actor.id,
+          input.limit + 1,
+        )
+      : parsedCursor.dueAt === null
+        ? ctx.db.all<TaskRow>(
+            `${base} AND due_at IS NULL AND
+               (${priorityRank} > ? OR (${priorityRank} = ? AND id > ?))
+             ORDER BY due_at IS NULL, due_at, ${priorityRank}, id LIMIT ?`,
+            ctx.actor.id,
+            parsedCursor.priority,
+            parsedCursor.priority,
+            cursor?.id ?? '',
+            input.limit + 1,
+          )
+        : ctx.db.all<TaskRow>(
+            `${base} AND
+               (due_at IS NULL OR due_at > ? OR
+                (due_at = ? AND ${priorityRank} > ?) OR
+                (due_at = ? AND ${priorityRank} = ? AND id > ?))
+             ORDER BY due_at IS NULL, due_at, ${priorityRank}, id LIMIT ?`,
+            ctx.actor.id,
+            parsedCursor.dueAt,
+            parsedCursor.dueAt,
+            parsedCursor.priority,
+            parsedCursor.dueAt,
+            parsedCursor.priority,
+            cursor?.id ?? '',
+            input.limit + 1,
+          );
+  const page = rows.slice(0, input.limit);
+  const last = page[page.length - 1];
+  return {
+    data: page.map(taskToApi),
+    next_cursor:
+      rows.length > input.limit && last !== undefined
+        ? encodeCursor({ v: encodeSalesTaskCursor(last.due_at, last.priority), id: last.id })
+        : null,
+    total,
+    time_zone: getSalesSettings(ctx).time_zone,
+  };
+}
+
+function encodeSalesTaskCursor(dueAt: number | null, priority: Task['priority']): string {
+  const rank = priority === 'high' ? 0 : priority === 'normal' ? 1 : 2;
+  return `${dueAt ?? 'n'}:${rank}`;
+}
+
+function parseSalesTaskCursor(value: string | number | null): {
+  dueAt: number | null;
+  priority: number;
+} {
+  if (typeof value !== 'string') throw invalid('cursor', 'cursor is invalid');
+  const [due, priorityText, extra] = value.split(':');
+  const priority = Number(priorityText);
+  if (extra !== undefined || !Number.isInteger(priority) || priority < 0 || priority > 2) {
+    throw invalid('cursor', 'cursor is invalid');
+  }
+  if (due === 'n') return { dueAt: null, priority };
+  const dueAt = Number(due);
+  if (!Number.isSafeInteger(dueAt)) throw invalid('cursor', 'cursor is invalid');
+  return { dueAt, priority };
+}
+
+export function completeSalesTask(ctx: CrmContext, input: { id: string }): Task {
+  assertSalesEnabled(ctx);
+  const task = getTaskRow(ctx, input.id);
+  if (task.assigned_to !== ctx.actor.id) throw notFound('task', input.id);
+  return completeTask(ctx, input);
+}
+
 export function createTask(ctx: CrmContext, input: CreateTaskInput): Task {
   assertLinks(ctx, input);
   const id = ctx.newId();
@@ -237,7 +328,11 @@ export function deleteTask(ctx: CrmContext, input: { id: string }): { id: string
 
 export function restoreTask(ctx: CrmContext, input: { id: string }): Task {
   getTaskRow(ctx, input.id, true);
-  ctx.db.run(`UPDATE crm_tasks SET deleted_at = NULL, updated_at = ? WHERE id = ?`, ctx.now(), input.id);
+  ctx.db.run(
+    `UPDATE crm_tasks SET deleted_at = NULL, updated_at = ? WHERE id = ?`,
+    ctx.now(),
+    input.id,
+  );
   return getTask(ctx, { id: input.id });
 }
 
@@ -385,10 +480,15 @@ export function createAppointment(
     now,
   );
   const row = getAppointmentRow(ctx, id);
-  emit(ctx, 'appointment.created', { ...appointmentRefs(row), source: row.source }, {
-    title: row.title,
-    startAt: toIso(row.start_at),
-  });
+  emit(
+    ctx,
+    'appointment.created',
+    { ...appointmentRefs(row), source: row.source },
+    {
+      title: row.title,
+      startAt: toIso(row.start_at),
+    },
+  );
   return appointmentToApi(row);
 }
 

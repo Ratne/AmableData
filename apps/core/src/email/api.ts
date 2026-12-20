@@ -1,5 +1,7 @@
 import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
+import { sha256Hex } from '@amable/auth';
+import { ulid } from 'ulid';
 import {
   addSuppressionSchema,
   createEmailTemplateSchema,
@@ -8,6 +10,7 @@ import {
   emailMessagePageSchema,
   emailMessageSchema,
   emailSettingsSchema,
+  emailBrandSchema,
   emailTemplatePageSchema,
   emailTemplateSchema,
   getEmailTemplateResponseSchema,
@@ -20,6 +23,8 @@ import {
   previewContextSchema,
   sendSingleEmailResponseSchema,
   sendSingleEmailSchema,
+  salesSendEmailResponseSchema,
+  salesSendEmailSchema,
   snippetListSchema,
   snippetSchema,
   suppressionPageSchema,
@@ -30,8 +35,12 @@ import {
   updateEmailTemplateSchema,
   updateSnippetSchema,
 } from '@amable/api-types';
-import { findAutomationTemplateUsage, findAutomationUsageForTemplates } from '../automation/references';
-import { crmRoute, json, jsonBody } from '../crm/api/core';
+import {
+  findAutomationTemplateUsage,
+  findAutomationUsageForTemplates,
+} from '../automation/references';
+import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
+import { CrmError } from '../crm/errors';
 import { registerFolderRoutes } from '../folders/routes';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
 import { audit, getAuth, getTenant, type AppEnv } from '../middleware';
@@ -46,9 +55,10 @@ async function visibleAutomationUsage(
   snippetKey?: string,
 ) {
   if (!getTenant(c).permissions.has('automations:read')) return {};
-  const automations = snippetKey === undefined
-    ? await findAutomationTemplateUsage(c, templateIds[0]!)
-    : await findAutomationUsageForTemplates(c, templateIds, snippetKey);
+  const automations =
+    snippetKey === undefined
+      ? await findAutomationTemplateUsage(c, templateIds[0]!)
+      : await findAutomationUsageForTemplates(c, templateIds, snippetKey);
   return { automations };
 }
 
@@ -62,6 +72,18 @@ const usageConflictResponse = json(
   'Active usage or queue usage could not be ruled out',
 );
 type KnownEmailUsage = z.infer<typeof conflictUsage>;
+
+function validSalesReplyDomain(value: string | undefined): string | null {
+  const domain = value?.trim().toLowerCase();
+  if (
+    domain === undefined ||
+    domain.length > 253 ||
+    domain.split('.').some((label) => !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+  ) {
+    return null;
+  }
+  return domain;
+}
 
 async function unusedEmailIssue(
   c: Context<AppEnv>,
@@ -80,7 +102,8 @@ async function unusedEmailIssue(
   if (Object.values(usedBy).some((uses) => uses.length > 0)) {
     return {
       error: 'in_use' as const,
-      message: 'This content has known uses. Create a copy and ask a workspace user to switch the references.',
+      message:
+        'This content has known uses. Create a copy and ask a workspace user to switch the references.',
       used_by: usedBy,
     };
   }
@@ -91,7 +114,8 @@ function usageUnverified(usedBy: KnownEmailUsage = {}) {
   // EMAIL_SEND has no authoritative index of pending content.
   return {
     error: 'usage_unverified' as const,
-    message: 'Queued email references cannot be ruled out. Ask a workspace user to make this change.',
+    message:
+      'Queued email references cannot be ruled out. Ask a workspace user to make this change.',
     used_by: usedBy,
   };
 }
@@ -117,7 +141,9 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: templates,
       summary: 'List email templates',
       request: { query: listEmailTemplatesQuerySchema },
-      responses: { 200: json(emailTemplatePageSchema, 'A page of templates, most recently updated first') },
+      responses: {
+        200: json(emailTemplatePageSchema, 'A page of templates, most recently updated first'),
+      },
     }),
     async (c) => c.json(await callMail(c, 'templates.list', c.req.valid('query')), 200),
   );
@@ -132,7 +158,10 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) =>
       c.json(
-        await callMail(c, 'templates.create', { ...c.req.valid('json'), createdBy: getAuth(c).user.id }),
+        await callMail(c, 'templates.create', {
+          ...c.req.valid('json'),
+          createdBy: getAuth(c).user.id,
+        }),
         201,
       ),
   );
@@ -158,7 +187,11 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: templates,
       summary: 'Update an email template',
       request: { params: idParamSchema, body: jsonBody(updateEmailTemplateSchema) },
-      responses: { 200: json(emailTemplateSchema, 'The template'), ...LOCKED_RESPONSE, 409: usageConflictResponse },
+      responses: {
+        200: json(emailTemplateSchema, 'The template'),
+        ...LOCKED_RESPONSE,
+        409: usageConflictResponse,
+      },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
@@ -166,7 +199,10 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       const { if_unused, ...data } = c.req.valid('json');
       if (if_unused === true) {
         const template = await callMail(c, 'templates.getWithUsage', { id });
-        return c.json(await unusedEmailIssue(c, template.used_by, () => findAutomationTemplateUsage(c, id)), 409);
+        return c.json(
+          await unusedEmailIssue(c, template.used_by, () => findAutomationTemplateUsage(c, id)),
+          409,
+        );
       }
       return c.json(await callMail(c, 'templates.update', { id, data }), 200);
     },
@@ -263,7 +299,11 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const snippet = await callMail(c, 'snippets.getWithUsage', c.req.valid('param'));
-      const automations = await visibleAutomationUsage(c, snippet.used_by.templates.map((item) => item.template_id), snippet.key);
+      const automations = await visibleAutomationUsage(
+        c,
+        snippet.used_by.templates.map((item) => item.template_id),
+        snippet.key,
+      );
       return c.json({ ...snippet, used_by: { ...snippet.used_by, ...automations } }, 200);
     },
   );
@@ -291,13 +331,19 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       summary: 'Delete a snippet',
       request: {
         params: idParamSchema,
-        query: z.object({ if_unused: z.enum(['true', 'false']).optional().describe('Require proof of no active or queued usage.') }),
+        query: z.object({
+          if_unused: z
+            .enum(['true', 'false'])
+            .optional()
+            .describe('Require proof of no active or queued usage.'),
+        }),
       },
       responses: { 200: json(deletedResponseSchema, 'Deleted'), 409: usageConflictResponse },
     }),
     async (c) => {
       const { id } = c.req.valid('param');
-      if (c.req.valid('query').if_unused === 'true') return c.json(await unusedSnippetIssue(c, id), 409);
+      if (c.req.valid('query').if_unused === 'true')
+        return c.json(await unusedSnippetIssue(c, id), 409);
       return c.json(await callMail(c, 'snippets.delete', { id }), 200);
     },
   );
@@ -337,7 +383,9 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       tags: supp,
       summary: 'Remove an address from the suppression list',
       request: { params: z.object({ email: z.string().min(3).max(254) }) },
-      responses: { 200: json(z.object({ email: z.string(), deleted: z.literal(true) }), 'Removed') },
+      responses: {
+        200: json(z.object({ email: z.string(), deleted: z.literal(true) }), 'Removed'),
+      },
     }),
     async (c) => {
       const result = await callMail(c, 'suppressions.remove', c.req.valid('param'));
@@ -349,15 +397,20 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
   // --------------------------------------------------------------- messages
   const messages = ['Email messages'];
   app.openapi(
-    crmRoute('contacts:read', {
-      method: 'get',
-      path: '/contacts/{id}/emails',
-      tags: messages,
-      summary: 'Emails sent to a contact (status, opens, clicks)',
-      request: { params: idParamSchema, query: pageQuerySchema },
-      responses: { 200: json(emailMessagePageSchema, 'A page of messages, newest first') },
-    }),
+    crmRoute(
+      'contacts:read',
+      {
+        method: 'get',
+        path: '/contacts/{id}/emails',
+        tags: messages,
+        summary: 'Emails sent to a contact (status, opens, clicks)',
+        request: { params: idParamSchema, query: pageQuerySchema },
+        responses: { 200: json(emailMessagePageSchema, 'A page of messages, newest first') },
+      },
+      { salesRead: true },
+    ),
     async (c) => {
+      await callCrm(c, 'sales.contacts.get', { id: c.req.valid('param').id });
       const page = await callMail(c, 'messages.byContact', {
         contactId: c.req.valid('param').id,
         ...c.req.valid('query'),
@@ -379,27 +432,138 @@ export function registerEmailRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: idParamSchema, body: jsonBody(sendSingleEmailSchema) },
       responses: { 202: json(sendSingleEmailResponseSchema, 'Queued') },
     }),
-    async (c) =>
-      c.json(
+    async (c) => {
+      await callCrm(c, 'sales.contacts.get', { id: c.req.valid('param').id });
+      return c.json(
         await callMail(c, 'messages.sendSingle', {
           contactId: c.req.valid('param').id,
           userId: getAuth(c).user.id,
           data: c.req.valid('json'),
         }),
         202,
-      ),
+      );
+    },
   );
   app.openapi(
-    crmRoute('contacts:read', {
-      method: 'get',
-      path: '/emailMessages/{id}',
-      tags: messages,
-      summary: 'Get one email message',
-      request: { params: idParamSchema },
-      responses: { 200: json(emailMessageSchema, 'The message') },
-    }),
+    crmRoute(
+      'sales:write',
+      {
+        method: 'post',
+        path: '/sales/contacts/{id}/emails',
+        tags: messages,
+        summary: 'Queue an individual sales email with a private reply address',
+        request: { params: idParamSchema, body: jsonBody(salesSendEmailSchema) },
+        responses: {
+          202: json(salesSendEmailResponseSchema, 'Queued email and reply address'),
+          503: json(
+            z.object({ error: z.string(), message: z.string() }),
+            'Sales email replies are not configured',
+          ),
+        },
+      },
+      { sessionOnly: true },
+    ),
+    async (c) => {
+      const { id: contactId } = c.req.valid('param');
+      const contact = await callCrm(c, 'sales.contacts.get', { id: contactId });
+      if (contact.owner_id === null) {
+        throw new CrmError('conflict', 'assign the contact before sending a sales email');
+      }
+      const domain = validSalesReplyDomain(c.env.SALES_REPLY_DOMAIN);
+      if (domain === null) {
+        return c.json(
+          { error: 'sales_email_unavailable', message: 'Sales email replies are not configured.' },
+          503,
+        );
+      }
+
+      const input = c.req.valid('json');
+      const tokenBytes = crypto.getRandomValues(new Uint8Array(16));
+      const token = Array.from(tokenBytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+      const replyAddress = `crm.${getTenant(c).tenant.id.toUpperCase()}.${token}@${domain}`;
+      const alias = await callCrm(c, 'sales.email.alias.create', {
+        contact_id: contactId,
+        token_hash: await sha256Hex(token),
+        request_key: input.request_key,
+        request_id: ulid(),
+        reply_address: replyAddress,
+      });
+      const { request_key: _requestKey, ...data } = input;
+      const queued = await callMail(c, 'messages.sendSingle', {
+        contactId,
+        userId: getAuth(c).user.id,
+        data,
+        replyTo: alias.reply_address,
+        requestId: alias.request_id,
+        expectedContactOwnerId: contact.owner_id,
+      });
+      await audit(c, 'sales.email.queued', {
+        details: { contact_id: contactId, request_id: queued.request_id },
+      });
+      return c.json({ ...queued, reply_address: alias.reply_address }, 202);
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'sales:read',
+      {
+        method: 'get',
+        path: '/sales/email-settings',
+        tags: messages,
+        summary: 'Read only the sender identity and availability for salesperson email',
+        responses: {
+          200: json(
+            z.object({
+              from_name: z.string().nullable(),
+              from_email: z.string().nullable(),
+              owner_email: z.string().nullable(),
+              can_send: z.boolean(),
+              block_reason: z.string().nullable(),
+              replies_configured: z.boolean(),
+              physical_address: z.string().nullable(),
+              timezone: z.string(),
+              brand: emailBrandSchema.nullable(),
+            }),
+            'Sales email sender and availability',
+          ),
+        },
+      },
+      { sessionOnly: true },
+    ),
+    async (c) => {
+      const settings = await callMail(c, 'settings.get', {});
+      return c.json(
+        {
+          from_name: settings.from_name,
+          from_email: settings.from_email,
+          owner_email: getAuth(c).user.email,
+          can_send: settings.sending.can_send,
+          block_reason: settings.sending.block_reason,
+          replies_configured: validSalesReplyDomain(c.env.SALES_REPLY_DOMAIN) !== null,
+          physical_address: settings.physical_address,
+          timezone: settings.timezone,
+          brand: settings.brand,
+        },
+        200,
+      );
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'contacts:read',
+      {
+        method: 'get',
+        path: '/emailMessages/{id}',
+        tags: messages,
+        summary: 'Get one email message',
+        request: { params: idParamSchema },
+        responses: { 200: json(emailMessageSchema, 'The message') },
+      },
+      { salesRead: true },
+    ),
     async (c) => {
       const message = await callMail(c, 'messages.get', c.req.valid('param'));
+      await callCrm(c, 'sales.contacts.get', { id: message.contact_id });
       return c.json(hideRenderedEmailSubject(c) ? { ...message, subject: null } : message, 200);
     },
   );

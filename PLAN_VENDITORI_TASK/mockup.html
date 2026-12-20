@@ -1,0 +1,2152 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src data:; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"
+    />
+    <title>Vendite · Prototipo</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      :root {
+        --ink: #161616;
+        --bg: #fff;
+        --line: #e7e7e7;
+        --base: #f9f9f9;
+        --muted: #efefef;
+        --sub: #5c5c5c;
+        --subtle: #737373;
+        --blue: #2563eb;
+        --link: #2563eb;
+        --spot: var(--muted);
+        --red: #dc2626;
+        --rose: #fef2f2;
+        --green: #107353;
+        --mint: #e7f7f0;
+        --violet: var(--sub);
+        --lilac: var(--muted);
+        --amber: var(--sub);
+        --sand: var(--muted);
+        --control: 0 0 0 1px rgb(0 0 0 / 8%), 0 1px 2px rgb(0 0 0 / 6%);
+        --accent:
+          0 2px 4px rgb(37 99 235 / 24%), 0 0 0 1px #1d4ed8, inset 0 4px 6px rgb(255 255 255 / 20%),
+          inset 0 0 0 1px rgb(255 255 255 / 15%), inset 0 -8px 14px rgb(0 0 0 / 15%);
+        color-scheme: light;
+      }
+      .dark {
+        --ink: #f9fbff;
+        --bg: #161616;
+        --line: #232323;
+        --base: #1e1e1e;
+        --muted: #2a2a2a;
+        --sub: #b0b0b0;
+        --subtle: #9a9a9a;
+        --link: #97baff;
+        --red: #ffab9d;
+        --rose: #42221e;
+        --green: #6fe1af;
+        --mint: #153931;
+        --control: 0 0 0 1px #393939, inset 0 1px 0 rgb(255 255 255 / 10%);
+        --accent:
+          0 4px 4px rgb(42 42 42 / 32%), 0 0 0 1px #0e0e0e, inset 0 4px 6px rgb(255 255 255 / 20%),
+          inset 0 0 0 1px rgb(255 255 255 / 15%), inset 0 -8px 14px rgb(0 0 0 / 15%);
+        color-scheme: dark;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          14px/20px -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Roboto,
+          'Helvetica Neue',
+          'Noto Sans',
+          Arial,
+          sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+      button,
+      input,
+      textarea,
+      select {
+        font: inherit;
+        color: inherit;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        min-height: 36px;
+        padding: 7px 12px;
+        max-width: 100%;
+      }
+      button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        cursor: pointer;
+        font-size: 12px;
+        line-height: 1;
+        font-weight: 500;
+        min-height: 30px;
+        padding: 0 9px;
+        border-radius: 8px;
+        box-shadow: var(--control);
+        border: none;
+      }
+      button svg {
+        width: 12px;
+        height: 12px;
+      }
+      button:hover {
+        background: var(--muted);
+      }
+      button:active {
+        opacity: 0.8;
+      }
+      button:disabled {
+        opacity: 0.6;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 2px solid #8b8b8b;
+        outline-offset: 2px;
+      }
+      .primary {
+        color: #f9fbff;
+        background: var(--blue);
+        box-shadow: var(--accent);
+      }
+      .primary:hover {
+        background: #3b82f6;
+      }
+      input,
+      textarea,
+      select,
+      output {
+        width: 100%;
+        display: block;
+        margin-top: 6px;
+        min-width: 0;
+      }
+      input[type='checkbox'] {
+        width: 17px;
+        height: 17px;
+        min-height: 0;
+        margin: 0;
+      }
+      input[type='file'] {
+        font-size: 12px;
+      }
+      label {
+        font-weight: 500;
+        display: block;
+      }
+      label > * {
+        font-weight: 400;
+      }
+      textarea {
+        resize: vertical;
+        min-height: 98px;
+      }
+      svg {
+        width: 17px;
+        height: 17px;
+        flex-shrink: 0;
+        vertical-align: middle;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.8;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0;
+      }
+
+      h1,
+      h2,
+      h3,
+      b {
+        font-weight: 500;
+      }
+      h1 {
+        font-size: 16px;
+        line-height: 16px;
+      }
+      h2 {
+        font-size: 18px;
+        line-height: 1.28;
+      }
+      h3 {
+        font-size: 14px;
+      }
+      small,
+      .sub {
+        color: var(--sub);
+        font-weight: 400;
+        font-size: 12px;
+      }
+      small {
+        display: block;
+      }
+      .row,
+      .spread,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .spread {
+        justify-content: space-between;
+      }
+      .actions {
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+      .stack {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 16px;
+        min-width: 0;
+      }
+      .row > *,
+      .spread > *,
+      .split > *,
+      .pair > *,
+      .cols > * {
+        min-width: 0;
+      }
+      .grow {
+        flex: 1;
+      }
+      .wrap {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .tag,
+      .avatar,
+      .icon {
+        background: var(--muted);
+        color: var(--ink);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 6px;
+        font-size: 12px;
+        line-height: 16px;
+        font-weight: 500;
+        gap: 5px;
+        padding: 3px 8px;
+        flex: none;
+      }
+      .avatar,
+      .icon {
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        padding: 0;
+      }
+
+      .green {
+        color: var(--green);
+        background: var(--mint);
+      }
+      .red {
+        color: var(--red);
+        background: var(--rose);
+      }
+      .purple {
+        color: var(--violet);
+        background: var(--lilac);
+      }
+      .gold {
+        color: var(--amber);
+        background: var(--sand);
+      }
+      .grey {
+        color: var(--sub);
+        background: var(--base);
+      }
+      .link {
+        color: var(--link);
+      }
+
+      .plain {
+        background: none;
+        box-shadow: none;
+        padding: 6px 9px;
+      }
+      .plain:hover {
+        background: var(--muted);
+        color: var(--ink);
+      }
+      aside {
+        position: fixed;
+        inset: 0 auto 0 0;
+        background: var(--bg);
+        width: 220px;
+        border-right: 1px solid var(--line);
+        display: flex;
+        flex-direction: column;
+        overflow: auto;
+        z-index: 2;
+      }
+      .brand {
+        height: 57px;
+        line-height: 14px;
+        font-weight: 500;
+        letter-spacing: -0.01em;
+        padding: 12px;
+        gap: 8px;
+        border-bottom: 1px solid var(--line);
+        flex: none;
+      }
+      .brand small {
+        margin-top: 4px;
+        line-height: 12px;
+        color: var(--subtle);
+      }
+      #sidebar {
+        display: contents;
+      }
+      nav {
+        padding: 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      nav button {
+        width: 100%;
+        justify-content: flex-start;
+        gap: 8px;
+        font-size: 14px;
+        min-height: 32px;
+        margin-bottom: 1px;
+        color: var(--sub);
+        border-radius: 10px;
+      }
+      nav button.plain {
+        padding: 0 8px;
+      }
+      nav button svg {
+        width: 16px;
+        height: 16px;
+        color: var(--ink);
+      }
+      nav button.active,
+      .active {
+        color: var(--ink);
+        background: var(--muted);
+        box-shadow: var(--control);
+      }
+      nav .tag {
+        margin-left: auto;
+        background: var(--muted);
+        color: var(--sub);
+        font-size: 11px;
+        padding: 2px 5px;
+      }
+      nav button.group {
+        padding: 0 2px 0 0;
+        color: var(--subtle);
+        min-height: 20px;
+        margin-bottom: 4px;
+        font-size: 12px;
+        letter-spacing: 1px;
+        text-transform: uppercase;
+        justify-content: space-between;
+      }
+      .group svg {
+        width: 13px;
+        height: 13px;
+        color: var(--sub);
+      }
+      nav .group[aria-expanded='false'] svg {
+        transform: rotate(-90deg);
+      }
+      .profile {
+        margin-top: auto;
+        border-top: 1px solid var(--line);
+        padding: 12px;
+        gap: 8px;
+      }
+      .profile small {
+        color: var(--subtle);
+      }
+      header,
+      main {
+        margin-left: 220px;
+      }
+      header {
+        height: 58px;
+        background: var(--bg);
+        padding: 14px 16px;
+      }
+      header .row {
+        gap: 8px;
+        min-width: 0;
+      }
+      header .tools {
+        flex-shrink: 0;
+      }
+      header h1 {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      header button {
+        white-space: nowrap;
+      }
+      header button.square {
+        box-shadow: var(--control);
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        flex-shrink: 0;
+      }
+      header .square svg {
+        width: 16px;
+        height: 16px;
+      }
+      header .search {
+        color: var(--sub);
+      }
+      @media (max-width: 820px) {
+        header .wide,
+        header .search {
+          display: none;
+        }
+      }
+      .mobile {
+        display: none;
+      }
+      main {
+        padding: 0 16px 32px;
+      }
+      .heading {
+        padding: 12px 0 16px;
+      }
+      .heading p {
+        margin: 0;
+      }
+      .panel,
+      dialog {
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+      }
+      .pad {
+        padding: 16px;
+      }
+      .split {
+        display: grid;
+        grid-template-columns: minmax(310px, 0.84fr) minmax(426px, 1.35fr);
+        gap: 16px;
+        align-items: start;
+      }
+      .pair {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+
+      .pills,
+      .tabs {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        flex-wrap: wrap;
+      }
+      .pills button,
+      .tabs button {
+        box-shadow: none;
+        border: 0;
+        background: none;
+        color: var(--subtle);
+        min-height: 28px;
+        padding: 0 10px;
+      }
+      .pills .active,
+      .tabs .active {
+        box-shadow: var(--control);
+        background: var(--muted);
+        color: var(--ink);
+      }
+      .pills button:hover,
+      .tabs button:hover {
+        background: var(--muted);
+        color: var(--ink);
+      }
+      .view-tabs {
+        margin: 0 -16px;
+        padding: 0 12px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .queue > div:first-child {
+        padding: 12px 16px;
+      }
+      .item {
+        border: 0;
+        border-top: 1px solid var(--line);
+        width: 100%;
+        padding: 10px 14px;
+        box-shadow: none;
+        font-size: 14px;
+        gap: 10px;
+        display: flex;
+        text-align: left;
+        justify-content: flex-start;
+        border-radius: 0;
+        font-weight: 400;
+        line-height: 1.55;
+      }
+      .item:hover {
+        background: var(--base);
+        border-color: var(--line);
+      }
+      .item:last-child {
+        border-radius: 0 0 12px 12px;
+      }
+      .item.chosen {
+        box-shadow: none;
+        background: var(--spot);
+      }
+      .item b {
+        font-size: 14px;
+        font-weight: 500;
+      }
+      .item .time {
+        text-align: right;
+        font-size: 12px;
+        line-height: 1.7;
+      }
+      .time b {
+        font-size: 14px;
+      }
+      .item .grow,
+      .sheet h3 {
+        overflow-wrap: anywhere;
+      }
+      .item small svg {
+        width: 14px;
+        height: 14px;
+        margin-right: 5px;
+      }
+
+      .track {
+        height: 5px;
+        background: var(--muted);
+        border-radius: 12px;
+        overflow: hidden;
+      }
+      .track i {
+        display: block;
+        height: 100%;
+        background: var(--blue);
+        border-radius: inherit;
+      }
+      .sheet {
+        overflow: hidden;
+      }
+      .sheet .pad {
+        padding: 16px;
+      }
+      .sheet .actions button {
+        flex: auto;
+      }
+      .next {
+        padding: 12px 14px;
+        border: 1px solid var(--line);
+        background: var(--base);
+        border-radius: 10px;
+        gap: 8px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 500;
+        color: var(--sub);
+        margin-bottom: 2px;
+      }
+      .tabs {
+        padding: 0 16px 10px;
+        border-bottom: 1px solid var(--line);
+      }
+      .avatar,
+      .icon {
+        background: var(--muted);
+        color: var(--sub);
+        width: 30px;
+        height: 30px;
+      }
+      .avatar.big {
+        width: 40px;
+        height: 40px;
+        font-size: 14px;
+      }
+      .board {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(224px, 100%), 1fr));
+        gap: 12px;
+        align-items: start;
+      }
+      .stage {
+        display: grid;
+        background: var(--base);
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        gap: 8px;
+        padding: 0 8px 8px;
+      }
+      .stage h3 {
+        padding: 8px 12px;
+        margin: 0 -8px;
+        border-bottom: 1px solid var(--line);
+      }
+      .stage .tag {
+        color: var(--ink);
+        background: var(--muted);
+        border-radius: 40px;
+        font-weight: 400;
+      }
+      .stage .deal {
+        padding: 10px;
+        gap: 2px;
+        font-size: 14px;
+        line-height: 20px;
+        box-shadow: 0 1px 2px rgb(0 0 0/0.05);
+      }
+      .timeline {
+        display: grid;
+        gap: 20px;
+      }
+      .event {
+        position: relative;
+        display: flex;
+        gap: 10px;
+      }
+      .event:not(:last-child):before {
+        content: '';
+        position: absolute;
+        left: 14px;
+        top: 35px;
+        bottom: -19px;
+        width: 1px;
+        background: var(--line);
+      }
+      .event p {
+        margin-top: 4px;
+        color: var(--sub);
+        font-size: 14px;
+      }
+      .event b {
+        font-weight: 500;
+      }
+      .event small {
+        font-size: 12px;
+        white-space: nowrap;
+      }
+      .empty {
+        text-align: center;
+        padding: 35px 20px;
+        color: var(--sub);
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 16px;
+        align-items: start;
+      }
+      .deal {
+        display: grid;
+        gap: 14px;
+        padding: 16px;
+        text-align: left;
+        width: 100%;
+        justify-content: stretch;
+        font-weight: 400;
+      }
+      .legend {
+        width: 9px;
+        height: 9px;
+        display: inline-block;
+        background: var(--blue);
+        border-radius: 50%;
+        margin-right: 6px;
+      }
+      .chart {
+        display: flex;
+        align-items: end;
+        justify-content: space-around;
+        gap: 8px;
+        background: repeating-linear-gradient(0deg, var(--line) 0 1px, transparent 1px 44px);
+        height: 220px;
+        margin: 12px 0 30px;
+      }
+      .bar {
+        position: relative;
+        width: 9%;
+        background: var(--link);
+        border-radius: 5px 5px 0 0;
+        text-align: center;
+        color: var(--sub);
+      }
+      .bar em,
+      .bar small {
+        position: absolute;
+        top: -23px;
+        left: 0;
+        width: 100%;
+        font-size: 12px;
+        font-style: normal;
+      }
+      .bar small {
+        top: calc(100% + 6px);
+      }
+      .bar i {
+        position: absolute;
+        inset: auto 0 0;
+        background: var(--green);
+      }
+      .stat strong {
+        font-size: 27px;
+        letter-spacing: -0.75px;
+        display: block;
+        margin: 7px 0;
+      }
+      .line {
+        border-top: 1px solid var(--line);
+        padding-top: 14px;
+      }
+      dialog {
+        color: inherit;
+        width: min(528px, calc(100vw - 32px));
+        max-height: 92dvh;
+        padding: 24px;
+        box-shadow:
+          0 10px 15px -3px rgb(0 0 0/0.1),
+          0 4px 6px -4px rgb(0 0 0/0.1);
+      }
+      dialog::backdrop {
+        background: rgb(0 0 0 / 0.5);
+      }
+      dialog form {
+        gap: 15px;
+      }
+      dialog footer {
+        display: flex;
+        justify-content: end;
+        gap: 8px;
+      }
+      output {
+        padding: 15px;
+        background: var(--base);
+        font-weight: 400;
+        border-radius: 8px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #toast {
+        pointer-events: none;
+        display: none;
+        position: fixed;
+        bottom: 22px;
+        left: 50%;
+        transform: translateX(-50%);
+        background: var(--ink);
+        color: var(--bg);
+        border-radius: 9px;
+        padding: 12px 18px;
+        z-index: 4;
+        width: max-content;
+        max-width: 90vw;
+      }
+      #toast.on {
+        display: block;
+      }
+      @media (min-width: 1500px) {
+        .split {
+          grid-template-columns: 410px 1fr;
+        }
+      }
+      @media (max-width: 1120px) {
+        main {
+          padding: 0 16px 32px;
+        }
+        header {
+          padding: 0 16px;
+        }
+        .split {
+          gap: 12px;
+        }
+        .sheet .pad,
+        .pad {
+          padding: 16px;
+        }
+        .item {
+          padding: 15px 11px;
+          gap: 9px;
+        }
+        .sheet .actions button {
+          padding: 8px;
+          gap: 5px;
+        }
+      }
+
+      @media (max-width: 671px) {
+        aside,
+        .desk {
+          display: none;
+        }
+        .mobile {
+          display: inline-flex;
+        }
+        header,
+        main {
+          margin: 0;
+        }
+        header {
+          gap: 4px;
+          padding: 14px 12px;
+        }
+        header .tools {
+          gap: 6px;
+        }
+
+        header .switch {
+          width: 30px;
+        }
+        header .switch svg {
+          width: 16px;
+          height: 16px;
+        }
+
+        .heading {
+          gap: 6px;
+        }
+      }
+      @media (max-width: 997px) {
+        .split,
+        .pair,
+        .cols {
+          grid-template-columns: minmax(0, 1fr);
+        }
+
+        .heading {
+          flex-wrap: wrap;
+        }
+        main button:not(.view-tabs button, .heading button),
+        dialog button,
+        input,
+        select {
+          min-height: 44px;
+        }
+        input,
+        select,
+        textarea {
+          font-size: 16px;
+        }
+        dialog {
+          padding: 16px;
+        }
+        .item {
+          padding: 15px;
+          gap: 10px;
+        }
+        .tabs {
+          gap: 4px;
+          padding: 0 16px;
+        }
+        .tabs button {
+          padding: 0 5px;
+        }
+        .sheet .actions button {
+          flex: 1 0 42%;
+        }
+
+        .stat strong {
+          font-size: 24px;
+        }
+      }
+      @media (max-width: 500px) {
+        header .row {
+          gap: 6px;
+        }
+
+        .heading .actions button {
+          flex: auto;
+        }
+        .view-tabs button {
+          padding: 0 7px;
+        }
+        .heading p {
+          line-height: 16px;
+        }
+        .row.break,
+        .spread.break {
+          flex-wrap: wrap;
+        }
+        .sheet .pad {
+          padding: 16px 14px;
+        }
+        .avatar.big {
+          width: 40px;
+          height: 40px;
+        }
+        h2 {
+          font-size: 18px;
+        }
+        .item b {
+          font-size: 14px;
+        }
+        .timeline .spread {
+          align-items: start;
+        }
+      }
+
+      dialog h2 {
+        font-weight: 600;
+        line-height: 1;
+      }
+      dialog footer button {
+        font-size: 14px;
+        border-radius: 10px;
+        min-height: 36px;
+        padding: 0 16px;
+        box-shadow: none;
+      }
+      dialog footer .primary {
+        background: var(--blue);
+      }
+      dialog button[data-action='close'] {
+        box-shadow: none;
+        color: var(--sub);
+      }
+      dialog:has(.pending) {
+        width: min(688px, calc(100vw - 32px));
+        overflow: hidden;
+      }
+      dialog:has(.pending) form {
+        grid-template-rows: auto auto minmax(0, 1fr) auto;
+        max-height: calc(92dvh - 50px);
+      }
+      @media (max-width: 997px) {
+        dialog:has(.pending) form {
+          max-height: calc(92dvh - 34px);
+        }
+      }
+      .pending {
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        border-block: 1px solid var(--line);
+      }
+      .pending button {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr) 126px 16px;
+        gap: 10px;
+        width: 100%;
+        align-items: center;
+        border-radius: 0;
+        text-align: left;
+        box-shadow: none;
+        min-height: 60px;
+        font-size: 14px;
+        line-height: 20px;
+        padding: 8px;
+      }
+      .pending button + button {
+        border-top: 1px solid var(--line);
+      }
+      .pending button:focus-visible {
+        outline-offset: -2px;
+      }
+      .pending svg {
+        width: 16px;
+        height: 16px;
+        color: var(--sub);
+      }
+      .pending .due {
+        font-size: 12px;
+        text-align: right;
+        font-weight: 400;
+      }
+      .late {
+        color: var(--red);
+      }
+      .pending-note {
+        font-size: 14px;
+        color: var(--sub);
+        margin-top: -6px;
+      }
+      .pending-foot {
+        justify-content: space-between;
+        align-items: center;
+      }
+      body:has(dialog[open]) {
+        overflow: hidden;
+      }
+      #modalHeading {
+        outline: none;
+      }
+      dialog button[aria-label='Chiudi'] {
+        margin: -8px -8px -8px 0;
+      }
+      dialog button[aria-label='Chiudi'] svg {
+        height: 16px;
+        width: 16px;
+      }
+      @media (max-width: 500px) {
+        .pending button {
+          grid-template-columns: 18px minmax(0, 1fr) 14px;
+          column-gap: 8px;
+          row-gap: 0;
+          padding: 6px 2px;
+        }
+        .pending .due {
+          grid-column: 2;
+          text-align: left;
+        }
+        .pending svg:last-child {
+          grid-row: 1/3;
+          grid-column: 3;
+        }
+        .pending-note {
+          font-size: 12px;
+        }
+        .pending-foot button {
+          padding: 0 10px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+
+
+The following Lucide icons are derived from the Feather project:
+
+airplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out
+
+The MIT License (MIT) (for the icons listed above)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+    <svg style="display: none" aria-hidden="true">
+      <symbol id="Phone" viewBox="0 0 24 24">
+        <path
+          d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"
+        ></path>
+      </symbol>
+      <symbol id="Mail" viewBox="0 0 24 24">
+        <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"></path>
+        <rect x="2" y="4" width="20" height="16" rx="2"></rect>
+      </symbol>
+      <symbol id="CalendarDays" viewBox="0 0 24 24">
+        <path d="M8 2v3"></path>
+        <path d="M16 2v3"></path>
+        <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+        <path d="M3 9h18"></path>
+        <path d="M8 13h.01"></path>
+        <path d="M12 13h.01"></path>
+        <path d="M16 13h.01"></path>
+        <path d="M8 17h.01"></path>
+        <path d="M12 17h.01"></path>
+        <path d="M16 17h.01"></path>
+      </symbol>
+      <symbol id="MessageCircle" viewBox="0 0 24 24">
+        <path
+          d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
+        ></path>
+      </symbol>
+      <symbol id="UserRoundCheck" viewBox="0 0 24 24">
+        <path d="M2 21a8 8 0 0 1 13.292-6"></path>
+        <circle cx="10" cy="8" r="5"></circle>
+        <path d="m16 19 2 2 4-4"></path>
+      </symbol>
+      <symbol id="GitPullRequest" viewBox="0 0 24 24">
+        <circle cx="18" cy="18" r="3"></circle>
+        <circle cx="6" cy="6" r="3"></circle>
+        <path d="M13 6h3a2 2 0 0 1 2 2v7"></path>
+        <line x1="6" x2="6" y1="9" y2="21"></line>
+      </symbol>
+      <symbol id="ListChecks" viewBox="0 0 24 24">
+        <path d="M13 5h8"></path>
+        <path d="M13 12h8"></path>
+        <path d="M13 19h8"></path>
+        <path d="m3 17 2 2 4-4"></path>
+        <path d="m3 7 2 2 4-4"></path>
+      </symbol>
+      <symbol id="Users" viewBox="0 0 24 24">
+        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"></path>
+        <path d="M16 3.128a4 4 0 0 1 0 7.744"></path>
+        <path d="M22 21v-2a4 4 0 0 0-3-3.87"></path>
+        <circle cx="9" cy="7" r="4"></circle>
+      </symbol>
+      <symbol id="Columns3" viewBox="0 0 24 24">
+        <rect width="18" height="18" x="3" y="3" rx="2"></rect>
+        <path d="M9 3v18"></path>
+        <path d="M15 3v18"></path>
+      </symbol>
+      <symbol id="Shuffle" viewBox="0 0 24 24">
+        <path d="m18 14 4 4-4 4"></path>
+        <path d="m18 2 4 4-4 4"></path>
+        <path d="M2 18h1.973a4 4 0 0 0 3.3-1.7l5.454-8.6a4 4 0 0 1 3.3-1.7H22"></path>
+        <path d="M2 6h1.972a4 4 0 0 1 3.6 2.2"></path>
+        <path d="M22 18h-6.041a4 4 0 0 1-3.3-1.8l-.359-.45"></path>
+      </symbol>
+      <symbol id="ChartNoAxesCombined" viewBox="0 0 24 24">
+        <path d="M12 16v5"></path>
+        <path d="M16 14.639V21"></path>
+        <path d="M20 10.656V21"></path>
+        <path d="m22 3-8.646 8.646a.5.5 0 0 1-.708 0L9.354 8.354a.5.5 0 0 0-.707 0L2 15"></path>
+        <path d="M4 18.463V21"></path>
+        <path d="M8 14.656V21"></path>
+      </symbol>
+      <symbol id="X" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"></path></symbol>
+      <symbol id="Search" viewBox="0 0 24 24">
+        <circle cx="11" cy="11" r="8"></circle>
+        <path d="m21 21-4.34-4.34"></path>
+      </symbol>
+      <symbol id="Menu" viewBox="0 0 24 24">
+        <path d="M4 5h16"></path>
+        <path d="M4 12h16"></path>
+        <path d="M4 19h16"></path>
+      </symbol>
+      <symbol id="ChevronRight" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"></path></symbol>
+      <symbol id="ArrowLeftRight" viewBox="0 0 24 24">
+        <path d="M8 3 4 7l4 4"></path>
+        <path d="M4 7h16"></path>
+        <path d="m16 21 4-4-4-4"></path>
+        <path d="M20 17H4"></path>
+      </symbol>
+      <symbol id="Sun" viewBox="0 0 24 24">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2v2"></path>
+        <path d="M12 20v2"></path>
+        <path d="m4.93 4.93 1.41 1.41"></path>
+        <path d="m17.66 17.66 1.41 1.41"></path>
+        <path d="M2 12h2"></path>
+        <path d="M20 12h2"></path>
+        <path d="m6.34 17.66-1.41 1.41"></path>
+        <path d="m19.07 4.93-1.41 1.41"></path>
+      </symbol>
+      <symbol id="Moon" viewBox="0 0 24 24">
+        <path
+          d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401"
+        ></path>
+      </symbol>
+      <symbol id="ArrowLeft" viewBox="0 0 24 24">
+        <path d="m12 19-7-7 7-7"></path>
+        <path d="M19 12H5"></path>
+      </symbol>
+      <symbol id="Plus" viewBox="0 0 24 24">
+        <path d="M5 12h14"></path>
+        <path d="M12 5v14"></path>
+      </symbol>
+      <symbol id="Play" viewBox="0 0 24 24">
+        <path
+          d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"
+        ></path>
+      </symbol>
+      <symbol id="ChevronDown" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"></path></symbol>
+      <symbol id="MessageSquare" viewBox="0 0 24 24">
+        <path
+          d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"
+        ></path>
+      </symbol>
+      <symbol id="CalendarClock" viewBox="0 0 24 24">
+        <path d="M16 14v2.2l1.6 1"></path>
+        <path d="M16 2v3"></path>
+        <path d="M21 7.338V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2h2.338"></path>
+        <path d="M3 9h5.859"></path>
+        <path d="M8 2v3"></path>
+        <circle cx="16" cy="16" r="6"></circle>
+      </symbol>
+      <symbol id="PenLine" viewBox="0 0 24 24">
+        <path d="M13 21h8"></path>
+        <path
+          d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+        ></path>
+      </symbol>
+      <symbol id="Check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"></path></symbol>
+      <symbol id="Pause" viewBox="0 0 24 24">
+        <rect x="14" y="3" width="5" height="18" rx="1"></rect>
+        <rect x="5" y="3" width="5" height="18" rx="1"></rect>
+      </symbol>
+      <symbol id="Paperclip" viewBox="0 0 24 24">
+        <path
+          d="m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551"
+        ></path>
+      </symbol>
+      <symbol id="Send" viewBox="0 0 24 24">
+        <path
+          d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"
+        ></path>
+        <path d="m21.854 2.147-10.94 10.939"></path>
+      </symbol>
+    </svg>
+    <aside>
+      <div class="brand row">
+        <img
+          width="32"
+          height="32"
+          alt=""
+          src="data:image/png;base64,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"
+        />
+        <div>Demo Tenant<small>amabledata</small></div>
+      </div>
+      <div id="sidebar"></div>
+    </aside>
+    <header class="spread"></header>
+    <main></main>
+    <dialog aria-labelledby="modalHeading"></dialog>
+    <div id="toast" role="status"></div>
+    <script>
+      const $ = (s) => document.querySelector(s);
+      const modal = $('dialog'),
+        main = $('main'),
+        mobile = matchMedia('(max-width:997px)');
+      const icon = (name) =>
+        name ? `<svg aria-hidden="true" viewBox="0 0 24 24"><use href="#${name}"/></svg>` : '';
+      const escapeText = (value) =>
+        String(value)
+          .replaceAll('&', '&amp;')
+          .replaceAll('<', '&lt;')
+          .replaceAll('>', '&gt;')
+          .replaceAll('"', '&quot;');
+      const btn = (action, text, symbol = '', css = '') =>
+        `<button type="button" class="${css}" ${action.startsWith('go:') ? `aria-label="${action.slice(3)}"` : ''} data-action="${action}">${icon(symbol)}${text}</button>`;
+      const bare = (action, text, symbol, css = '') =>
+        `<button type="button" class="plain ${css}" data-action="${action}" aria-label="${text}" title="${text}">${icon(symbol)}</button>`;
+      const tag = (text, color = '') => `<span class="tag ${color}">${text}</span>`;
+      const avatar = (name, color = '', big = false) =>
+        `<span class="avatar ${color} ${big ? 'big' : ''}">${name
+          .split(' ')
+          .map((s) => s[0])
+          .join('')}</span>`;
+      const me = 'Marco Rinaldi';
+      const tasks = [
+        [
+          'Elena Riva',
+          'Prima chiamata',
+          '16:00',
+          'Phone',
+          'Nuovo',
+          'Form · Programma',
+          '1.200',
+          '',
+          'Posso ricevere il programma prima di scegliere la data?',
+          'WhatsApp',
+        ],
+        [
+          'Davide Conti',
+          'Richiamare',
+          '15:30',
+          'Phone',
+          'In contatto',
+          'Referral',
+          '950',
+          'gold',
+          'Richiamare dopo la riunione del pomeriggio.',
+          'Nota interna',
+        ],
+        [
+          'Irene Sala',
+          'Inviare preventivo',
+          '16:20',
+          'Mail',
+          'Proposta',
+          'Form · Preventivo',
+          '2.400',
+          'purple',
+          'Mi mandi le due opzioni via email?',
+          'Email',
+        ],
+        [
+          'Luca Greco',
+          'Condividere note con Giulia',
+          '16:45',
+          'CalendarDays',
+          'In contatto',
+          'Prenotazione interna',
+          '1.200',
+          'green',
+          'Appuntamento confermato alle 17:00 con Giulia. Marco mantiene il contatto.',
+          'Prenotazione',
+        ],
+        [
+          'Anna Moretti',
+          'Verificare interesse',
+          '17:30',
+          'MessageCircle',
+          'Proposta',
+          'Form · Programma',
+          '1.800',
+          'red',
+          'Ci sentiamo verso sera, grazie.',
+          'SMS',
+        ],
+        [
+          'Paolo Neri',
+          'Prima chiamata',
+          '17:45',
+          'Phone',
+          'Nuovo',
+          'Campagna autunno',
+          '950',
+          'purple',
+          'Preferisce essere contattato nel pomeriggio.',
+          'Nota interna',
+        ],
+      ].map(([name, task, time, symbol, stage, source, price, color, note, via], id) => ({
+        id,
+        name,
+        assignedTo: me,
+        task,
+        time,
+        symbol,
+        stage,
+        source,
+        price,
+        color,
+        day: 0,
+        phone: ' +39 3•• ••• ••' + (20 + id),
+        email: name.split(' ')[0].toLowerCase() + '@example.com',
+        history: [
+          [
+            via,
+            note,
+            id ? '14:20' : '15:42',
+            via === 'WhatsApp' ? 'MessageCircle' : symbol,
+            via === 'WhatsApp' ? 'green' : color,
+          ],
+          [
+            'Assegnata a Marco Rinaldi',
+            id === 3 ? 'Giulia Costa svolge la consulenza' : 'Consulenza · Round robin',
+            id ? '14:00' : '15:00',
+            'UserRoundCheck',
+            '',
+          ],
+          [
+            'Opportunità creata',
+            source + ' · Consulenza',
+            id ? '13:58' : '14:58',
+            'GitPullRequest',
+            'purple',
+          ],
+        ],
+        done: [],
+        drafts: {},
+      }));
+      tasks[2].extra = [
+        { task: 'Confermare incontro', time: '10:00', day: 1, symbol: 'CalendarDays' },
+      ];
+      tasks[5].extra = [{ task: 'Verificare il recapito', time: '', day: 2, symbol: 'ListChecks' }];
+      let manager = location.hash === '#responsabile',
+        view = manager ? 'Assegnazioni' : 'Oggi',
+        focus = 0,
+        detail = false,
+        filter = 0,
+        tab = 0,
+        toastTimer,
+        showReport = false;
+      const pages = [
+        ['Oggi', 'ListChecks'],
+        ['Contatti assegnati', 'Users'],
+        ['Pipeline', 'Columns3'],
+        ['Agenda', 'CalendarDays'],
+      ];
+      const leaders = [
+        ['Assegnazioni', 'Shuffle'],
+        ['Analisi', 'ChartNoAxesCombined'],
+      ];
+      const stages = ['Nuovo', 'In contatto', 'Proposta', 'Vinta', 'Persa'];
+      const activeTask = (t) => t.day !== null;
+      const due = (t) =>
+        t.day === 0
+          ? t.time
+          : t.day === 1
+            ? 'Domani · ' + t.time
+            : t.day === 2
+              ? 'Senza scadenza'
+              : 'Conclusa';
+      const current = () => tasks[focus];
+      const late = (t) => t.day === 0 && t.time < '16:00';
+      const person = () => (manager ? 'Laura Martini' : me);
+      const jobKey = (t) => t.id + (t.extraIndex === undefined ? '' : ',' + t.extraIndex);
+      const sorted = (rows) =>
+        rows.slice().sort((a, b) => a.day - b.day || a.time.localeCompare(b.time));
+      const card = (t, active = false, caption = '', when = '') =>
+        btn(
+          'contact:' + jobKey(t),
+          `${avatar(t.name, t.color)}<span class="grow"><b>${t.name}</b><small>${icon(t.symbol)}${escapeText(caption || t.task)}</small></span><span class="time">${late(t) && !caption ? tag('In ritardo', 'red') + '<br>' : ''}<b>${when || due(t)}</b></span>`,
+          '',
+          'item' + (active ? ' chosen' : ''),
+        );
+      function toast(s) {
+        clearTimeout(toastTimer);
+        $('#toast').textContent = s;
+        $('#toast').className = 'on';
+        toastTimer = setTimeout(() => ($('#toast').className = ''), 2600);
+      }
+      function navigation() {
+        const links = manager ? leaders : [...pages, ['Coda del gruppo', 'Users']];
+        const list = links
+          .map(([name, sym]) => {
+            const count =
+              name === 'Oggi'
+                ? allJobs().filter((t) => t.day === 0).length
+                : name === 'Coda del gruppo'
+                  ? pool.filter((r) => !r.who && r.reason === 'In coda').length
+                  : 0;
+            return btn(
+              'go:' + name,
+              name + (count ? tag(count) : ''),
+              sym,
+              'plain ' + (view === name ? 'active' : ''),
+            );
+          })
+          .join('');
+        return `<nav><button type="button" class="plain group" aria-expanded="true" data-action="group">${manager ? 'Gestione vendite' : 'Vendite'}${icon('ChevronDown')}</button><div>${list}</div></nav>`;
+      }
+      function showPending() {
+        const jobs = sorted(allJobs());
+        if (!jobs.length) return;
+        const delayed = jobs.filter(late).length;
+        const rows = jobs
+          .map((t) => {
+            const prefix = late(t) ? 'In ritardo · ' : t.day === 0 ? 'Oggi · ' : '';
+            return `<button type="button" data-action="job:${jobKey(t)}">${icon(t.symbol)}<span class="wrap">${escapeText(t.task)}<small>${t.name}</small></span><span class="due${late(t) ? ' late' : ''}">${prefix}${due(t)}</span>${icon('ChevronRight')}</button>`;
+          })
+          .join('');
+        dialog(
+          'I miei task',
+          `<p class="pending-note">${person()} · ${jobs.length} da fare${delayed ? ` · <span class="late">${delayed} in ritardo</span>` : ''}</p>
+          <div class="pending">${rows}</div>
+          <footer class="pending-foot">${btn('close', 'Vai al CRM', '', 'plain')}${btn('first', 'Apri il primo task', '', 'primary')}</footer>`,
+        );
+        const heading = $('#modalHeading');
+        heading.tabIndex = -1;
+        heading.focus();
+      }
+      function render() {
+        const role = manager ? 'Responsabile' : 'Venditore';
+        const switchLabel = manager ? 'Vista venditore' : 'Vista responsabile';
+        const count = allJobs().length;
+        $('#sidebar').innerHTML =
+          `${navigation()}<div class="row profile">${avatar(person())}<div><b>${person()}</b><small>${role}</small></div></div>`;
+        $('header').innerHTML =
+          `<div class="row">${bare('menu', 'Menu', 'Menu', 'mobile square')}<h1>${view}</h1></div>
+          <div class="row tools">${manager ? '' : btn('search', 'Cerca…', 'Search', 'plain search')}
+          ${count ? `<button aria-label="Riepilogo task" title="Riepilogo task" data-action="pending">${icon('ListChecks')} ${count}</button>` : ''}
+          <button class="switch" aria-label="${switchLabel}" title="${switchLabel}" data-action="switch">${icon('ArrowLeftRight')}<span class="wide">${switchLabel}</span></button>
+          ${bare('theme', 'Cambia tema', document.documentElement.classList.contains('dark') ? 'Sun' : 'Moon', 'square')}</div>`;
+        const t = current();
+        const head = (subtitle, actions = '') =>
+          `<div class="heading spread"><p class="sub">${subtitle}</p><div class="actions">${actions}</div></div>`;
+        if (detail && (view !== 'Oggi' || mobile.matches)) {
+          main.innerHTML = `<div style="max-width:780px;margin:auto" class="stack"><div>${btn('back', view, 'ArrowLeft', 'plain')}</div>${sheet(t)}</div>`;
+        } else if (view === 'Oggi') {
+          const jobs = allJobs();
+          const list = sorted(
+            jobs.filter((t) =>
+              filter === 1 ? late(t) : t.day === (filter === 0 ? 0 : filter - 1),
+            ),
+          );
+          const n = jobs.filter((t) => t.day === 0).length;
+          const tabs = `<div class="pills view-tabs">${['Oggi ' + n, 'In ritardo ' + jobs.filter(late).length, 'Prossimi', 'Senza scadenza'].map((l, i) => btn('filter:' + i, l, '', i === filter ? 'active' : '')).join('')}</div>`;
+          const done = tasks.reduce((a, t) => a + t.done.length, 3);
+          const queue = `<section class="panel queue"><div class="stack"><div class="spread"><h3>I miei task</h3><span class="sub">${done} di ${done + n} completati oggi</span></div><div class="track"><i style="width:${(100 * done) / (done + n)}%"></i></div></div>${list.map((a) => card(a, a.id === focus && a.extraIndex === undefined && !mobile.matches)).join('') || '<p class="empty">Nessun task in questa vista.</p>'}</section>`;
+          main.innerHTML =
+            tabs +
+            head('Lunedì 14 dicembre 2026 · 16:00', btn('new', 'Nuovo task', 'Plus', 'primary')) +
+            `<div class="split">${queue}${mobile.matches ? '' : sheet(t)}</div>`;
+        } else if (view === 'Contatti assegnati') {
+          main.innerHTML =
+            head(me + ' · ' + tasks.length + ' contatti') +
+            `<section class="panel"><div class="pad"><input type="search" aria-label="Cerca contatto" placeholder="Cerca per nome o email"></div><div id="results"></div></section>`;
+          const field = $('input[type=search]');
+          field.oninput = () =>
+            ($('#results').innerHTML =
+              tasks
+                .filter((t) =>
+                  (t.name + ' ' + t.email).toLowerCase().includes(field.value.trim().toLowerCase()),
+                )
+                .map((t) => card(nextJob(t), false, t.stage + ' · ' + t.source))
+                .join('') || '<p class="empty">Nessun contatto trovato.</p>');
+          field.oninput();
+        } else if (view === 'Pipeline') {
+          main.innerHTML =
+            head('Consulenza · ' + me) +
+            `<div class="board">${stages
+              .map((s, i) => {
+                const rows = tasks.filter((t) => t.stage === s).map(nextJob);
+                return !rows.length && i > 2
+                  ? ''
+                  : `<section class="stage"><h3 class="spread">${s}${tag(rows.length)}</h3>${rows.map((a) => btn('contact:' + jobKey(a), `<span>${a.name}</span><b>${a.price} €</b><small>${escapeText(a.task)} · ${due(a)}</small>`, '', 'panel deal')).join('') || '<p class="sub">Nessuna opportunità</p>'}</section>`;
+              })
+              .join('')}</div>`;
+        } else if (view === 'Agenda') {
+          main.innerHTML =
+            head('14 e 15 dicembre · Ora di Roma', btn('new', 'Nuovo task', 'Plus', 'primary')) +
+            `<div class="pair">${[0, 1]
+              .map((i) => {
+                const list = allJobs().filter((a) => a.day === i);
+                if (i === 0)
+                  list.push({
+                    ...tasks[3],
+                    task: 'Consulenza · Giulia · 30 min',
+                    time: '17:00',
+                    symbol: 'CalendarDays',
+                  });
+                return `<section class="panel"><h3 class="pad">${i ? 'Martedì 15' : 'Lunedì 14'}</h3>${
+                  sorted(list)
+                    .map((a) => card(a, false, '', a.time))
+                    .join('') || '<p class="empty">Agenda libera</p>'
+                }</section>`;
+              })
+              .join('')}</div>`;
+        } else if (view === 'Coda del gruppo') {
+          main.innerHTML =
+            head('Consulenza · Marco Rinaldi') +
+            '<section class="panel pad stack">' +
+            (pool
+              .map((r, i) =>
+                r.who || r.reason !== 'In coda'
+                  ? ''
+                  : `<div class="spread line break"><div><b>Richiesta #${r.id}</b><small>Form Programma · 16:00</small></div>${btn('take:' + i, 'Prendi in carico', 'Check', 'primary')}</div>`,
+              )
+              .join('') || '<p class="empty">Nessun lead disponibile.</p>') +
+            '</section>';
+        } else if (view === 'Assegnazioni') {
+          main.innerHTML =
+            head(
+              'Gruppo Consulenza · Form Programma',
+              btn('rules', 'Regole task', 'ListChecks') +
+                btn('simulate', 'Simula ingresso', 'Play', 'primary'),
+            ) + routing();
+        } else {
+          main.innerHTML =
+            head('Consulenza · 2–8 novembre 2026 · Finestra di 30 giorni') + report();
+        }
+      }
+      function sheet(t) {
+        const events = (
+          tab === 0
+            ? t.history
+            : tab === 1
+              ? t.history.filter((e) => ['WhatsApp', 'Email', 'SMS'].includes(e[0]))
+              : t.done
+        )
+          .slice()
+          .sort((a, b) => b[2].localeCompare(a[2]));
+        return `<section class="panel sheet">
+ <div class="pad stack"><div class="spread break"><div class="row">${avatar(t.name, t.color, true)}<div><h2>${t.name}</h2><small>${t.phone} · ${t.email}</small></div></div>${btn('stage', t.stage + ' ' + icon('ChevronDown'), '', 'plain active')}</div>
+ <div class="actions">${btn('call', 'Chiama', 'Phone', 'primary')}${btn('send:WhatsApp', 'WhatsApp', 'MessageCircle')}${btn('send:SMS', 'SMS', 'MessageSquare')}${btn('send:Email', 'Email', 'Mail')}</div>
+ <div class="next stack"><div class="spread break"><div><div class="eyebrow link">Prossima azione</div><h3>${activeTask(t) ? escapeText(t.task) + ' · ' + due(t) : 'Opportunità chiusa'}</h3></div>${activeTask(t) ? btn('edit', 'Ripianifica', 'CalendarClock') : btn('stage', 'Riapri')}</div>
+ <div class="spread break"><small>Consulenza · ${t.price} €</small><small>${t.id === 0 ? 'Assegnata alle 15:00' : t.id > 5 ? 'Assegnata alle 16:00' : 'Assegnata alle 14:00'}</small></div></div>
+ ${t.id === 3 && !t.reported ? btn('host', 'Simula esito di Giulia', 'CalendarDays') : ''}
+ ${t.paid ? '<div class="spread break"><b>Cliente · Acconto 200 €</b><small>Saldo in attesa</small></div>' : t.stage === 'Vinta' ? btn('paid', 'Simula acconto di 200 €', 'Check') : ''}
+ </div>
+ <div class="tabs">${['Cronologia', 'Conversazioni', 'Task svolti'].map((l, i) => btn('tab:' + i, l, '', tab === i ? 'active' : '')).join('')}</div>
+ <div class="pad timeline">${events.map(([title, text, time, symbol, color]) => `<div class="event"><span class="icon ${color}">${icon(symbol)}</span><div class="grow"><div class="spread"><b>${escapeText(title)}</b><small>${time}</small></div><p class="wrap">${escapeText(text)}</p></div></div>`).join('') || '<p class="sub">Nessuna attività in questa vista.</p>'}
+ <div class="actions line">${t.replyPending ? btn('reply', 'Simula risposta email', 'Mail') : ''}${btn('note', 'Aggiungi nota', 'PenLine', 'plain link')}${activeTask(t) ? btn('finish', 'Concludi task', 'Check', 'plain') : ''}</div></div>
+ </section>`;
+      }
+      const sellers = ['Giulia Costa', me, 'Sara De Luca'];
+      const waiting = ['Nadia Ferri', 'Bruno Galli', 'Emma Ricci', 'Diego Bassi'];
+      const pool = [
+          { id: 101, name: 'Marta Villa', who: null, kind: 'Presa in carico', reason: 'In coda' },
+        ],
+        paused = new Set();
+      const rules = [
+        'Richiamare',
+        'Secondo tentativo di chiamata',
+        'Inviare proposta',
+        'Verificare recapito',
+      ];
+      let cursor = 0,
+        mode = 'Round robin',
+        seq = 0;
+      function nextSeller() {
+        for (let offset = 0; offset < sellers.length; offset++) {
+          const i = (cursor + offset) % sellers.length;
+          if (!paused.has(i)) return i;
+        }
+        return -1;
+      }
+      function routing() {
+        const turn = nextSeller();
+        return `<div class="pair"><section class="panel pad stack"><h2>Distribuzione dei lead</h2>
+ <div class="pills">${['Round robin', 'Presa in carico', 'Manuale'].map((x) => btn('mode:' + x, x, '', mode === x ? 'active' : '')).join('')}</div>
+ ${sellers.map((name, i) => `<div class="row line break">${avatar(name, ['green', '', 'purple'][i])}<div class="grow"><b>${name}</b><small>${paused.has(i) ? 'In pausa' : turn === i && mode === 'Round robin' ? 'Prossimo turno' : 'Disponibile'}</small></div>${btn('pause:' + i, paused.has(i) ? 'Riattiva' : 'Pausa', paused.has(i) ? 'Play' : 'Pause')}</div>`).join('')}
+ <div class="next"><b>${mode === 'Round robin' && turn !== -1 ? 'Prossimo lead a ' + sellers[turn] : mode === 'Presa in carico' && turn !== -1 ? 'In coda al gruppo' : 'Da assegnare'}</b><small>Nuovo · Prima chiamata entro 60 min dalla presa</small></div></section>
+ <section class="panel pad stack"><div class="spread"><h2>Ingressi simulati</h2>${tag(pool.length, 'grey')}</div>
+ ${pool.map((r, i) => `<div class="line spread break"><div><b>${r.who ? r.name : 'Richiesta #' + r.id}</b><small>${r.who || r.reason} · ${r.kind}</small></div>${r.who && !r.second ? btn('second:' + i, 'Altro prodotto') : ''}${r.second ? tag('2 opportunità') : ''}${btn('assign:' + i, r.who ? 'Riassegna' : 'Assegna')}</div>`).join('') || '<div class="empty">Simula un ingresso per provare la regola.</div>'}</section></div>`;
+      }
+      function report() {
+        const counts = [18, 24, 20, 19, 25, 9, 5],
+          answers = [10, 13, 12, 10, 14, 7, 2];
+        return `<div class="stack"><div class="cols">${[
+          ['Chiamate', '120', '68 con risposta'],
+          ['Durata media', '6 min 15 s', '64 durate dichiarate su 68'],
+          ['Nuovi clienti', '20%', '12 primi pagamenti su 60 lead'],
+        ]
+          .map(
+            ([l, v, d]) =>
+              `<div class="panel pad stat"><span class="sub">${l}</span><strong>${v}</strong><small>${d}</small></div>`,
+          )
+          .join('')}</div>
+ <div class="pair"><section class="panel pad stack"><h3>Chiamate nella settimana</h3><div class="actions"><small><i class="legend" style="background:var(--link)"></i>Senza risposta</small><small><i class="legend" style="background:var(--green)"></i>Con risposta</small></div>
+ <div class="chart">${counts.map((n, i) => `<div class="bar" aria-label="${n} chiamate di cui ${answers[i]} con risposta" style="height:${n * 3.4}%"><em>${n}</em><i style="height:${(100 * answers[i]) / n}%"></i><small>${['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'][i]}</small></div>`).join('')}</div>
+ ${btn('numbers', showReport ? 'Chiudi dettaglio' : 'Dettaglio per venditore', 'Users')}
+ ${showReport ? ['Marco Rinaldi · 52 chiamate, 30 risposte', 'Giulia Costa · 40 chiamate, 24 risposte', 'Sara De Luca · 28 chiamate, 14 risposte'].map((s) => `<p class="line">${s}</p>`).join('') : ''}</section>
+ <section class="panel pad stack"><h3>Prima chiamata nella settimana</h3><small>Persone distinte · Nuovi lead · Entro 30 giorni</small>
+ ${[
+   ['Chiamati', 60],
+   ['Raggiunti', 42],
+   ['Con almeno una vittoria', 15],
+   ['Diventati clienti', 12],
+ ]
+   .map(
+     ([l, n]) =>
+       `<div><div class="spread">${l}<b>${n}</b></div><div class="track" style="margin-top:7px"><i style="width:${(n / 60) * 100}%"></i></div></div>`,
+   )
+   .join('')}
+ <div class="spread line">Prima chiamata · mediana<b>38 min</b></div><div class="spread">Da lead a cliente · media<b>4 g 3 h</b></div></section></div></div>`;
+      }
+      function dialog(title, content, submit, save) {
+        modal.innerHTML = `<form class="stack"><div class="spread"><h2 id="modalHeading">${title}</h2>${bare('close', 'Chiudi', 'X')}</div>${content}${submit ? `<footer>${btn('close', 'Annulla')}<button class="primary">${submit}</button></footer>` : ''}</form>`;
+        $('dialog form').onsubmit = (e) => {
+          e.preventDefault();
+          if (!save) return;
+          const msg = save(Object.fromEntries(new FormData(e.target)));
+          modal.close();
+          render();
+          if (msg) toast(msg);
+        };
+        modal.showModal();
+      }
+      const select = (label, key, values, selected) =>
+        `<label>${label}<select name="${key}">${values.map((x) => `<option ${x === selected ? 'selected' : ''}>${x}</option>`).join('')}</select></label>`;
+      const schedule = (name, day = 1, time = '10:00') =>
+        `<label>Prossima azione<input required pattern=".*\\S.*" maxlength="70" name="task" value="${escapeText(name)}"></label><div class="pair">${select('Giorno', 'day', ['Oggi', 'Domani'], day === 0 ? 'Oggi' : 'Domani')}<label>Ora<input type="time" required name="time" value="${time}"></label></div>`;
+      function remember(t, title, text, symbol, color = '', finished = false, when = '16:00') {
+        const ev = [title, text, when, symbol, color];
+        t.history.unshift(ev);
+        if (finished) t.done.unshift(ev);
+        tab = 0;
+      }
+      function plan(t, f) {
+        t.task = f.task.trim();
+        t.day = f.day === 'Oggi' ? 0 : 1;
+        t.time = f.time;
+        t.symbol = /chiam/i.test(t.task)
+          ? 'Phone'
+          : /email|proposta|preventivo/i.test(t.task)
+            ? 'Mail'
+            : 'ListChecks';
+      }
+      function call(t) {
+        const outcomes = ['Richiamare', 'Nessuna risposta', 'Interessata/o', 'Numero errato'];
+        dialog(
+          'Chiama · ' + t.name,
+          `<div class="next spread break"><b>${t.phone}</b>${btn('tel', 'Simula apertura telefono', 'Phone')}</div>
+ <div class="pair"><label>Ora dichiarata<input name="started" type="time" required value="16:00" max="16:00"></label>${select('Esito', 'result', outcomes)}</div>
+ <label>Nota<textarea name="note" maxlength="500" placeholder="Cosa vi siete detti?"></textarea></label>
+ <div class="pair"><label>Durata dichiarata (s)<input name="duration" type="number" min="1" max="86400" placeholder="Facoltativa"></label><label>Registrazione<input name="audio" type="file" accept=".mp3,.m4a,.wav"></label></div><small>Il file resta sul dispositivo.</small>
+ ${activeTask(t) ? schedule(rules[0]) : ''}`,
+          'Salva esito',
+          (f) => {
+            const info = [
+              f.note.trim(),
+              f.duration ? f.duration + ' s dichiarati' : '',
+              f.audio?.name ? 'Allegato simulato · ' + f.audio.name : '',
+            ].filter(Boolean);
+            remember(
+              t,
+              'Chiamata · ' + f.result,
+              info.shift() || 'Tentativo registrato',
+              'Phone',
+              'green',
+              activeTask(t) && t.symbol === 'Phone',
+              f.started,
+            );
+            if (info.length)
+              t.history.splice(1, 0, [
+                'Dettagli chiamata',
+                info.join(' · '),
+                f.started,
+                'Paperclip',
+                'grey',
+              ]);
+            if (activeTask(t)) {
+              if (t.symbol !== 'Phone') keepTask(t);
+              plan(t, f);
+              if (f.result === 'Interessata/o' && t.stage === 'Nuovo') t.stage = 'In contatto';
+            }
+            return 'Esito registrato nella demo';
+          },
+        );
+        const fields = $('dialog form').elements;
+        fields.result.onchange = () => {
+          fields.duration.disabled = ['Nessuna risposta', 'Numero errato'].includes(
+            fields.result.value,
+          );
+          if (fields.task) fields.task.value = rules[fields.result.selectedIndex];
+        };
+      }
+      function compose(t, channel) {
+        const mail = channel === 'Email';
+        const draft = t.drafts[channel] || {};
+        const template = channel === 'WhatsApp' && t.id !== 0;
+        const body = template
+          ? 'Buongiorno, possiamo confermare il nostro appuntamento?'
+          : (draft.text ?? 'Ciao ' + t.name.split(' ')[0] + ',\n');
+        dialog(
+          channel + ' · ' + t.name,
+          `<small>A ${mail ? t.email : t.phone} · ${mail ? 'Marco Rinaldi' : 'Consulenza'}</small>
+ ${mail ? `<label>Oggetto<input name="subject" required pattern=".*\\S.*" maxlength="150" value="${escapeText(draft.subject ?? 'Programma della consulenza')}"></label>` : ''}
+ ${template ? tag('Fuori finestra · Modello approvato', 'gold') : ''}
+ <label>Messaggio<textarea name="text" required maxlength="2000" ${template ? 'readonly' : ''}>${escapeText(body)}</textarea></label>
+ <div><b>Anteprima</b><output></output></div><small>Bozza nella demo · Nessun invio reale</small>`,
+          'Simula invio',
+          (f) => {
+            remember(t, channel, (mail ? f.subject + '\n' : '') + f.text, 'Send', 'green');
+            if (mail) t.replyPending = true;
+            delete t.drafts[channel];
+            tab = 1;
+            return 'Invio simulato';
+          },
+        );
+        const form = $('dialog form');
+        form.oninput = () => {
+          const { subject, text } = form.elements;
+          text.setCustomValidity(text.value.trim() ? '' : 'Scrivi un messaggio');
+          t.drafts[channel] = { subject: subject?.value, text: text.value };
+          $('dialog output').textContent = (mail ? subject.value + '\n\n' : '') + text.value;
+        };
+        form.oninput();
+      }
+      function keepTask(t) {
+        t.extra ??= [];
+        t.extra.push({ task: t.task, time: t.time, day: t.day, symbol: t.symbol });
+      }
+      function jobsFor(t) {
+        return [t, ...(t.extra || []).map((job, i) => ({ ...t, ...job, extraIndex: i }))].filter(
+          activeTask,
+        );
+      }
+      function allJobs() {
+        return tasks.flatMap(jobsFor).filter((t) => t.assignedTo === person());
+      }
+      function nextJob(t) {
+        return sorted(jobsFor(t))[0] ?? t;
+      }
+      function changeStage(t) {
+        dialog(
+          'Fase · ' + t.name,
+          select('Fase', 'stage', stages, t.stage) + `<section id="decision"></section>`,
+          'Conferma',
+          (f) => {
+            if (t.stage === f.stage) return 'Fase invariata';
+            const old = t.stage;
+            t.stage = f.stage;
+            if (stages.indexOf(t.stage) > 2) {
+              t.day = null;
+              t.task = 'Chiusa';
+              t.extra = [];
+            } else if (!activeTask(t)) plan(t, f);
+            remember(
+              t,
+              old + ' → ' + t.stage,
+              f.reason || 'Cambio di fase · ' + me,
+              'GitPullRequest',
+              'purple',
+            );
+            return 'Fase aggiornata';
+          },
+        );
+        const field = $('[name=stage]');
+        field.onchange = () => {
+          $('#decision').innerHTML =
+            field.value === t.stage
+              ? ''
+              : field.selectedIndex > 2
+                ? `<div class="stack">${field.value === 'Persa' ? '<label>Motivo<input required pattern=".*\\S.*" name="reason"></label>' : '<b>' + t.price + (t.paid ? ' € · Acconto ricevuto</b>' : ' € · Pagamento da verificare</b>')}<small>Chiudi anche i task aperti di questa opportunità nella demo. Gli appuntamenti restano in calendario.</small></div>`
+                : activeTask(t)
+                  ? ''
+                  : schedule('Richiamare');
+        };
+        field.onchange();
+      }
+      function includeMine(r) {
+        const id = tasks.length;
+        if (r.saved) {
+          const c = r.saved;
+          c.id = id;
+          r.contactId = id;
+          tasks.push(c);
+          delete r.saved;
+
+          return;
+        }
+        tasks.push({
+          color: '',
+          id,
+          name: r.name,
+          assignedTo: me,
+          email: 'lead' + r.id + '@example.com',
+          phone: ' +39 3•• ••• ••' + r.id,
+          task: 'Prima chiamata',
+          symbol: 'Phone',
+          source: 'Form Programma',
+          time: '17:00',
+          day: 0,
+          stage: 'Nuovo',
+          price: '1.200',
+          extra: [],
+          replyPending: false,
+          paid: false,
+          done: [],
+          drafts: {},
+          history: [['Presa in carico', me + ' · Consulenza', '16:00', 'UserRoundCheck', 'green']],
+        });
+        if (r.second)
+          remember(
+            tasks[id],
+            'Seconda opportunità',
+            'Altro prodotto · ' + me,
+            'GitPullRequest',
+            'purple',
+          );
+        r.contactId = id;
+      }
+      function handler(action) {
+        const [op, key] = action.split(':'),
+          t = current();
+        $('#toast').className = '';
+        switch (op) {
+          case 'group': {
+            const button = $('dialog[open] .group') || $('aside .group');
+            const links = button.nextElementSibling;
+            links.hidden = !links.hidden;
+            button.setAttribute('aria-expanded', String(!links.hidden));
+            return;
+          }
+          case 'search':
+            handler('go:Contatti assegnati');
+            return $('input[type=search]').focus();
+          case 'pending':
+            return showPending();
+          case 'first':
+            return $('.pending button').click();
+          case 'menu':
+            return dialog('Menu', navigation());
+          case 'close':
+            return modal.close();
+          case 'theme':
+            document.documentElement.classList.toggle('dark');
+            break;
+          case 'switch':
+            manager = !manager;
+            history.replaceState(null, '', manager ? '#responsabile' : '#venditore');
+            view = manager ? 'Assegnazioni' : 'Oggi';
+            detail = false;
+            filter = 0;
+            break;
+          case 'go':
+            modal.close();
+            view = key;
+            detail = false;
+            filter = 0;
+            tab = 0;
+            break;
+          case 'back':
+            detail = false;
+            break;
+          case 'filter':
+            filter = Number(key);
+            break;
+          case 'tab':
+            tab = Number(key);
+            break;
+          case 'job':
+          case 'contact': {
+            const [id, index] = key.split(',');
+            focus = Number(id);
+            const c = current();
+            if (index !== undefined) {
+              const [job] = c.extra.splice(Number(index), 1);
+              keepTask(c);
+              Object.assign(c, job);
+            }
+            if (op === 'job') {
+              modal.close();
+              view = 'Oggi';
+              filter = c.day === 0 ? 0 : c.day + 1;
+            }
+            tab = 0;
+            detail = true;
+            break;
+          }
+          case 'call':
+            return call(t);
+          case 'send':
+            return compose(t, key);
+          case 'stage':
+            return changeStage(t);
+          case 'note':
+            return dialog(
+              'Nota interna · ' + t.name,
+              '<label>Nota<textarea required maxlength="500" name="note"></textarea></label>',
+              'Salva nota',
+              (f) => {
+                remember(t, 'Nota interna', f.note, 'PenLine', 'gold');
+                return 'Nota salvata';
+              },
+            );
+          case 'new':
+          case 'edit':
+          case 'finish': {
+            const create = op === 'new',
+              finish = op === 'finish';
+            const list = tasks.filter(activeTask);
+            if (!list.length) return toast('Riapri prima un’opportunità');
+            const choice = create
+              ? select(
+                  'Contatto',
+                  'contact',
+                  list.map((a) => a.name),
+                  t.name,
+                )
+              : '<b>' + t.name + '</b>';
+            return dialog(
+              create ? 'Nuovo task' : finish ? 'Concludi task' : 'Ripianifica',
+              choice +
+                (create || finish ? schedule('Richiamare') : schedule(t.task, t.day, t.time)),
+              finish ? 'Concludi e pianifica' : 'Salva task',
+              (f) => {
+                const c = create ? tasks.find((a) => a.name === f.contact) : t;
+                if (create) keepTask(c);
+                remember(
+                  c,
+                  finish ? 'Task concluso' : create ? 'Nuovo task' : 'Ripianificato',
+                  finish ? c.task : f.task,
+                  'ListChecks',
+                  'purple',
+                  finish,
+                );
+                plan(c, f);
+                focus = c.id;
+                filter = c.day ? 2 : 0;
+                return 'Task aggiornati';
+              },
+            );
+          }
+          case 'paid': {
+            t.paid = true;
+            remember(
+              t,
+              'Primo pagamento confermato',
+              'Acconto di 200 € · Cliente',
+              'Check',
+              'green',
+            );
+            break;
+          }
+          case 'host':
+            return dialog(
+              'Esito di Giulia · Luca Greco',
+              select('Incontro', 'result', ['Svolto', 'Assente', 'Da riprogrammare']) +
+                '<label>Nota per Marco<textarea name="note" placeholder="Chiede una proposta per il gruppo."></textarea></label><small>Simulazione dopo la consulenza delle 17:00.</small>',
+              'Riferisci a Marco',
+              (f) => {
+                t.reported = true;
+                remember(
+                  t,
+                  'Giulia Costa · ' + f.result,
+                  f.note,
+                  'CalendarDays',
+                  'purple',
+                  false,
+                  '17:30',
+                );
+                return 'Esito ricevuto da Marco';
+              },
+            );
+          case 'tel': {
+            const b = $('[data-action=tel]');
+            b.textContent = 'Telefono aperto · Demo';
+            b.disabled = true;
+            return;
+          }
+          case 'take': {
+            const r = pool[+key];
+            if (r.who || paused.has(1)) return toast(r.who ? 'Già assegnato' : 'Sei in pausa');
+            r.who = me;
+            includeMine(r);
+            focus = r.contactId;
+            view = 'Oggi';
+            detail = true;
+            tab = 0;
+            filter = 0;
+            toast('Assegnato a te · ' + r.name);
+            break;
+          }
+          case 'second': {
+            const r = pool[+key];
+            r.second = true;
+            if (r.who === me || r.saved)
+              remember(
+                r.saved || tasks[r.contactId],
+                'Seconda opportunità',
+                'Altro prodotto · ' + r.who,
+                'GitPullRequest',
+                'purple',
+              );
+            toast('Stesso venditore · ' + r.who + ' · turno invariato');
+            break;
+          }
+          case 'reply': {
+            t.replyPending = false;
+            remember(t, 'Email', 'Grazie, possiamo sentirci domani alle 10?', 'Mail', 'green');
+            tab = 1;
+            break;
+          }
+          case 'rules':
+            return dialog(
+              'Regole task · Consulenza',
+              '<small>Prossima azione suggerita per esito · Modificabile dal venditore</small>' +
+                ['Richiamare', 'Nessuna risposta', 'Interessata/o', 'Numero errato']
+                  .map(
+                    (l, i) =>
+                      `<label>${l}<input name="r${i}" maxlength="70" required pattern=".*\\S.*" value="${escapeText(rules[i])}"></label>`,
+                  )
+                  .join(''),
+              'Salva regole',
+              (f) => {
+                for (let i = 0; i < rules.length; i++) rules[i] = f['r' + i].trim();
+                return 'Regole aggiornate nella demo';
+              },
+            );
+          case 'mode':
+            mode = key;
+            break;
+          case 'pause':
+            paused.has(+key) ? paused.delete(+key) : paused.add(+key);
+            break;
+          case 'simulate': {
+            const i = nextSeller();
+            const who = mode === 'Round robin' && i !== -1 ? sellers[i] : null;
+            if (who) cursor = (i + 1) % sellers.length;
+            pool.unshift({
+              id: 102 + seq,
+              name: waiting[seq] || 'Contatto ' + (seq + 1),
+              who,
+              kind: mode,
+              reason: mode === 'Presa in carico' && i !== -1 ? 'In coda' : 'Da assegnare',
+            });
+            if (who === me) includeMine(pool[0]);
+            seq++;
+            break;
+          }
+          case 'assign': {
+            const r = pool[+key];
+            const eligible = sellers.filter((s, i) => !paused.has(i) && s !== r.who);
+            if (!eligible.length) return toast('Nessun altro venditore disponibile');
+            return dialog(
+              r.who ? r.name : 'Richiesta #' + r.id,
+              `<small>${r.who ? 'Tutte le opportunità aperte di ' + r.who + ' per questo contatto seguono il nuovo venditore.' : 'Simulazione della presa in carico del contatto.'}</small>` +
+                select('Venditore', 'who', eligible) +
+                (r.who ? '<label>Motivo<input name="reason" required></label>' : ''),
+              'Conferma',
+              (f) => {
+                if (r.who === me) {
+                  const index = r.contactId;
+                  [r.saved] = tasks.splice(index, 1);
+                  tasks.forEach((v, i) => (v.id = i));
+                  for (const x of pool) if (x.contactId > index) x.contactId--;
+                  focus = 0;
+                  delete r.contactId;
+                }
+                if (r.saved)
+                  remember(
+                    r.saved,
+                    'Assegnazione a ' + f.who,
+                    f.reason || 'Consulenza',
+                    'UserRoundCheck',
+                    'green',
+                  );
+                r.who = f.who;
+                if (r.who === me) includeMine(r);
+                return 'Contatto assegnato';
+              },
+            );
+          }
+          case 'numbers':
+            showReport = !showReport;
+            break;
+        }
+        render();
+        if (op === 'job') {
+          const title = $('.sheet h2');
+          title.tabIndex = -1;
+          title.focus({ preventScroll: true });
+        }
+        if (['go', 'back', 'switch', 'job'].includes(op) || (op === 'contact' && mobile.matches))
+          window.scrollTo(0, 0);
+      }
+      document.addEventListener('click', (e) => {
+        const action = e.target.closest('button[data-action]')?.dataset.action;
+        if (action) handler(action);
+      });
+      mobile.addEventListener('change', render);
+      render();
+      // Una sola apertura automatica per documento, indipendente dalla navigazione interna.
+      showPending();
+    </script>
+  </body>
+</html>

@@ -58,6 +58,7 @@ describe('MCP internal authentication hand-off', () => {
       },
       tenant: {
         tenant: { ...tenant, name: 'Acme' },
+        salesWorkspaceEnabled: false,
         mcpDisabledAt: null,
         role: 'owner',
         permissions,

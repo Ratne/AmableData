@@ -26,6 +26,48 @@ const contactsRoute = createRoute({
   component: lazyRouteComponent(() => import('./pages/contacts-list'), 'ContactsListPage'),
 });
 
+const salesWorkspaceRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales',
+  component: lazyRouteComponent(() => import('./pages/sales'), 'SalesWorkspacePage'),
+});
+
+const salesContactRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales/contacts/$contactId',
+  validateSearch: (search: Record<string, unknown>) => ({
+    ...(typeof search['task_id'] === 'string' ? { task_id: search['task_id'] } : {}),
+    ...(typeof search['opportunity_id'] === 'string'
+      ? { opportunity_id: search['opportunity_id'] }
+      : {}),
+  }),
+  component: lazyRouteComponent(() => import('./pages/sales'), 'SalesContactDetailPage'),
+});
+
+const salesTasksRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales/tasks',
+  component: lazyRouteComponent(() => import('./pages/sales-tasks'), 'SalesTasksPage'),
+});
+
+const salesPoolRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales/pool',
+  component: lazyRouteComponent(() => import('./pages/sales-pool'), 'SalesPoolPage'),
+});
+
+const salesSettingsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales/settings',
+  component: lazyRouteComponent(() => import('./pages/sales-settings'), 'SalesSettingsPage'),
+});
+
+const salesAnalyticsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'sales/analytics',
+  component: lazyRouteComponent(() => import('./pages/sales-analytics'), 'SalesAnalyticsPage'),
+});
+
 const contactImportRoute = createRoute({
   getParentRoute: () => tenantRoute,
   path: 'contacts/import',
@@ -139,6 +181,12 @@ const pipelinesSettingsRoute = createRoute({
 
 /** Every CRM route, for `featureRoutes` in the app router. */
 export const crmRoutes = [
+  salesWorkspaceRoute,
+  salesContactRoute,
+  salesTasksRoute,
+  salesPoolRoute,
+  salesSettingsRoute,
+  salesAnalyticsRoute,
   contactsRoute,
   contactImportRoute,
   contactDetailRoute,

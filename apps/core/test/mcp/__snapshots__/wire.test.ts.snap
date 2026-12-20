@@ -252,7 +252,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Update an opportunity (move stage, value, status)",
     },
-    "inputSchemaSha256": "cf2268964c47072190987f43cec2ccfce3b8058c2907d5bada3d97672220f277",
+    "inputSchemaSha256": "65ed45a5815921ed8c81dc1cc8e8cf13b2512cf8a2efd236c80b14b557a64762",
     "name": "update_opportunity",
   },
   {
@@ -1330,7 +1330,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Automation builder reference",
     },
-    "inputSchemaSha256": "9a23be4a7eda03d76d9b92e1254a46878c96a21de8b4b402bd0495b925d33b26",
+    "inputSchemaSha256": "7e43725c0c863e221bd852e8268136324b4ce22b0947578f0c6f4a05cc8217ee",
     "name": "describe_automation_builder",
   },
   {

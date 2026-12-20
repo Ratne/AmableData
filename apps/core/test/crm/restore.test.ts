@@ -36,4 +36,60 @@ describe('undo of deletes', () => {
     expect(restored.pipeline_id).toBe(sales.id);
     expect(restored.stage_id).toBe(sales.stages.find((s) => s.kind === 'open')?.id);
   });
+
+  it('restores active sales opportunities under the contact’s current owner and blocks bulk stage reopening', () => {
+    const t = createTestTenant();
+    const group = t.op('sales.groups.create', {
+      name: 'Restore sales',
+      mode: 'round_robin',
+      members: ['seller-a', 'seller-b'].map((user_id, position) => ({
+        user_id,
+        member_role: 'seller' as const,
+        active: true,
+        round_robin: true,
+        position,
+      })),
+    });
+    t.op('sales.settings.update', { version: 0, enabled: true, default_group_id: group.id });
+    const pipeline = t.op('pipelines.create', {
+      name: 'Restore pipeline',
+      stages: [{ name: 'New', kind: 'open' as const }],
+    });
+    const stage = pipeline.stages[0]!;
+    const contact = t.op('contacts.create', { given_name: 'Ada', owner_id: 'seller-a' });
+    const opportunity = t.op('opportunities.create', {
+      title: 'Follow-up',
+      pipeline_id: pipeline.id,
+      stage_id: stage.id,
+      contact_id: contact.id,
+      owner_id: 'seller-a',
+    });
+
+    expect(() =>
+      t.op('pipelines.updateStage', {
+        pipelineId: pipeline.id,
+        stageId: stage.id,
+        data: { kind: 'won' },
+      }),
+    ).toThrow(/move the opportunities before changing this stage kind/);
+    expect(t.op('opportunities.get', { id: opportunity.id }).status).toBe('open');
+
+    t.op('opportunities.delete', { id: opportunity.id });
+    t.op(
+      'sales.contacts.transfer',
+      {
+        transfer_key: 'restore-owner-transfer',
+        contact_id: contact.id,
+        expected_owner_id: 'seller-a',
+        new_owner_id: 'seller-b',
+        group_id: group.id,
+        reason: 'Restore ownership test',
+      },
+      { type: 'user', id: 'workspace-owner', role: 'owner', canReadSensitive: true },
+    );
+    expect(t.op('opportunities.restore', { id: opportunity.id })).toMatchObject({
+      owner_id: 'seller-b',
+      status: 'open',
+    });
+  });
 });

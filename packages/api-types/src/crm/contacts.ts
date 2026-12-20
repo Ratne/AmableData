@@ -198,6 +198,8 @@ export type ListContactsQuery = z.infer<typeof listContactsQuerySchema>;
 export const mergeContactsSchema = z.strictObject({
   /** Contacts folded into the target; they are soft-deleted with `merged_into_id`. */
   source_ids: z.array(idSchema).min(1).max(10),
+  /** Required when sales-enabled contacts have different owners; null explicitly leaves it unassigned. */
+  owner_id: idSchema.nullable().optional(),
 });
 export type MergeContactsInput = z.infer<typeof mergeContactsSchema>;
 

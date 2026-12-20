@@ -20,6 +20,7 @@ const RECEIPT_FIELDS: Readonly<Record<string, readonly string[]>> = {
   'notes.create': ['id'],
   'tasks.create': ['id'],
   'appointments.create': ['id'],
+  'sales.intake.create': ['state', 'opportunity_id', 'assignment_request_id'],
 };
 
 /** Keep only the values the Engine needs again after an ambiguous RPC. */
@@ -75,10 +76,7 @@ export function runOnce(
 }
 
 /** Internal page scanned by Engine, the owner of the durable step position. */
-export function onceReceipts(
-  ctx: CrmContext,
-  input: { after: string; before: number },
-): string[] {
+export function onceReceipts(ctx: CrmContext, input: { after: string; before: number }): string[] {
   return ctx.db
     .all<{ key: string }>(
       `SELECT key FROM crm_idempotency_keys

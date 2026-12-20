@@ -13,14 +13,14 @@ import { Label } from '@amable/ui/ui/label';
 import { RadioGroup, RadioGroupItem } from '@amable/ui/ui/radio-group';
 import { useQuery } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { LanguageSelect } from '../../../components/locale/language-select';
 import { isE164 } from '../../../components/locale/phone-countries';
 import { PhoneInput } from '../../../components/locale/phone-input';
 import { useWorkspaceCountry } from '../../workspace/api';
 import { TimeZoneSelect } from '../../../components/locale/timezone-select';
 import { useI18n } from '../../../i18n';
-import { crmKeys, useCrm, useCrmMutation } from '../api/hooks';
+import { crmKeys, useCrm, useCrmMutation, useDirectory } from '../api/hooks';
 import { RequiredCustomFields, useRequiredCustomFields } from '../custom-fields/required-fields';
 import { TagMultiSelect } from './inputs';
 
@@ -253,9 +253,22 @@ export function MergeDialog({
 }) {
   const { t } = useI18n();
   const { slug, api } = useCrm();
+  const { nameOf } = useDirectory();
   const [records, setRecords] = useState<RecordRef[]>([...initial]);
   const [targetId, setTargetId] = useState(initial[0]?.id ?? '');
   const [q, setQ] = useState('');
+  const [ownerChoice, setOwnerChoice] = useState('');
+  const recordKey = records.map((record) => record.id).join('|');
+  useEffect(() => {
+    if (open) setOwnerChoice('');
+  }, [open, recordKey]);
+  const details = useQuery({
+    queryKey: [...crmKeys.contacts(slug), 'mergeDetails', records.map((record) => record.id)],
+    queryFn: () => Promise.all(records.map((record) => api.contacts.get(record.id))),
+    enabled: open && records.length > 0,
+  });
+  const owners = [...new Set((details.data ?? []).map((contact) => contact.owner_id))];
+  const hasOwnerConflict = owners.length > 1;
   const search = useQuery({
     queryKey: [...crmKeys.contacts(slug), 'mergeSearch', q],
     queryFn: () => api.contacts.list({ q, limit: 8 }),
@@ -266,6 +279,11 @@ export function MergeDialog({
       api.contacts.merge(
         targetId,
         records.map((r) => r.id).filter((id) => id !== targetId),
+        hasOwnerConflict
+          ? ownerChoice === '__unassigned__'
+            ? null
+            : ownerChoice || undefined
+          : undefined,
       ),
     success: t('crm.merge.done'),
     onSuccess: onMerged,
@@ -317,6 +335,36 @@ export function MergeDialog({
             </div>
           ))}
         </RadioGroup>
+        {details.isPending ? (
+          <p className="text-sm text-muted-foreground" aria-live="polite">
+            {t('common.loading')}
+          </p>
+        ) : details.isError ? (
+          <p className="text-sm text-destructive" role="alert">
+            {t('crm.merge.detailsError')}
+          </p>
+        ) : null}
+        {hasOwnerConflict ? (
+          <div className="grid gap-1.5">
+            <Label htmlFor="merge-sales-owner">{t('crm.merge.salesOwner')}</Label>
+            <select
+              id="merge-sales-owner"
+              value={ownerChoice}
+              onChange={(event) => setOwnerChoice(event.target.value)}
+              className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+            >
+              <option value="">{t('crm.merge.chooseSalesOwner')}</option>
+              <option value="__unassigned__">{t('crm.merge.unassigned')}</option>
+              {owners
+                .filter((ownerId): ownerId is string => ownerId !== null)
+                .map((ownerId) => (
+                  <option key={ownerId} value={ownerId}>
+                    {nameOf(ownerId)}
+                  </option>
+                ))}
+            </select>
+          </div>
+        ) : null}
         <div className="grid gap-1.5">
           <Label htmlFor="merge-search">{t('crm.merge.add')}</Label>
           <Input
@@ -347,7 +395,14 @@ export function MergeDialog({
             {t('common.cancel')}
           </Button>
           <Button
-            disabled={records.length < 2 || targetId === '' || merge.isPending}
+            disabled={
+              records.length < 2 ||
+              targetId === '' ||
+              merge.isPending ||
+              details.isPending ||
+              details.isError ||
+              (hasOwnerConflict && ownerChoice === '')
+            }
             onClick={() => merge.mutate(undefined)}
           >
             {t('crm.merge.confirm', { count: records.length - 1 })}

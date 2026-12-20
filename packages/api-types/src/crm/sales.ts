@@ -232,6 +232,8 @@ export const updateOpportunitySchema = z.strictObject({
   title: z.string().trim().min(1).max(255).optional(),
   /** Moving to another stage emits `opportunity.stage_changed` (+ won/lost). */
   stage_id: idSchema.optional(),
+  /** Required when moving a terminal opportunity back to an open stage. */
+  reopen_reason: optText(500),
   ...opportunityFields,
 });
 export type UpdateOpportunityInput = z.infer<typeof updateOpportunitySchema>;

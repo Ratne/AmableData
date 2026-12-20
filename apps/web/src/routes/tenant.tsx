@@ -1,7 +1,14 @@
 import type { Permission } from '@amable/core';
 import { AppShell, useTenantBranding, type DashboardShellNavSection } from '@amable/ui';
-import { createRoute, Outlet, useMatches, useParams, useRouterState } from '@tanstack/react-router';
-import { useMemo } from 'react';
+import {
+  createRoute,
+  Outlet,
+  useMatches,
+  useNavigate,
+  useParams,
+  useRouterState,
+} from '@tanstack/react-router';
+import { lazy, Suspense, useEffect, useMemo } from 'react';
 import { AppWindow } from 'lucide-react';
 import { text as localized, useAppScreens } from '../features/apps/api';
 import { OutboundHoldBanner } from '../features/developers/outbound-hold-banner';
@@ -23,6 +30,12 @@ import {
 import { TenantSwitcher, UserMenu } from '../shell/header-actions';
 import { ShellLink } from '../shell/shell-link';
 import { rootRoute } from './root';
+
+const SalesTasksPrompt = lazy(() =>
+  import('../features/crm/pages/sales-tasks').then((module) => ({
+    default: module.SalesTasksPrompt,
+  })),
+);
 
 declare module '@tanstack/react-router' {
   interface StaticDataRouteOption {
@@ -47,6 +60,7 @@ function useActiveModuleId(tenant: string): string {
 /** The workspace layout: Dashboard Shell with the module navigation, workspace switcher and user menu. */
 function TenantLayout() {
   const { tenant } = useParams({ from: tenantRoute.id });
+  const navigate = useNavigate();
   const { t, locale } = useI18n();
   const me = useMe();
   const membership = me.data?.memberships.find((candidate) => candidate.slug === tenant);
@@ -66,9 +80,24 @@ function TenantLayout() {
   const moduleItemId = useActiveModuleId(tenant);
   const appPages = useAppScreens('app.page');
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const activeApp = appPages.find(({ app, ui }) => pathname === `/t/${tenant}/apps/${app.app_id}/${ui.key}`);
-  const activeItemId = activeApp === undefined ? moduleItemId : `app:${activeApp.app.app_id}:${activeApp.ui.key}`;
-  const immersive = useMatches({ select: (matches) => matches.some((m) => m.staticData.immersive === true) });
+  const salesperson = membership?.role === 'sales';
+  const canSeeMyTasks =
+    membership?.permissions.some(
+      (permission) => permission === 'sales:read' || permission === 'tasks:read',
+    ) ?? false;
+  useEffect(() => {
+    if (salesperson && !pathname.startsWith(`/t/${tenant}/sales`)) {
+      void navigate({ to: '/t/$tenant/sales', params: { tenant }, replace: true });
+    }
+  }, [navigate, pathname, salesperson, tenant]);
+  const activeApp = appPages.find(
+    ({ app, ui }) => pathname === `/t/${tenant}/apps/${app.app_id}/${ui.key}`,
+  );
+  const activeItemId =
+    activeApp === undefined ? moduleItemId : `app:${activeApp.app.app_id}:${activeApp.ui.key}`;
+  const immersive = useMatches({
+    select: (matches) => matches.some((m) => m.staticData.immersive === true),
+  });
 
   const toItem = (module: ModuleDef) => ({
     id: module.id,
@@ -84,23 +113,34 @@ function TenantLayout() {
     href: `/t/${tenant}/apps/${app.app_id}/${ui.key}`,
   });
   const groupIds = new Set(NAV_GROUPS.map((group) => group.id));
-  const groupedApps = appPages.filter(({ ui }) => ui.nav_group !== undefined && groupIds.has(ui.nav_group));
+  const groupedApps = appPages.filter(
+    ({ ui }) => ui.nav_group !== undefined && groupIds.has(ui.nav_group),
+  );
   const ungroupedApps = appPages.filter((page) => !groupedApps.includes(page));
+  const visibleGroups = salesperson
+    ? NAV_GROUPS.filter((group) => group.id === 'sales')
+    : NAV_GROUPS;
 
-  const navigation: DashboardShellNavSection[] = sortNavigation([
-    ...NAV_GROUPS.map((group) => ({
-      id: group.id,
-      title: t(group.titleKey),
-      items: [
-        ...group.modules.filter(allowed).map(toItem),
-        ...groupedApps.filter(({ ui }) => ui.nav_group === group.id).map(toAppItem),
-      ],
-    })).filter((section) => section.items.length > 0),
-    ...(ungroupedApps.length === 0
-      ? []
-      : [{ id: 'apps', title: t('nav.group.apps'), items: ungroupedApps.map(toAppItem) }]),
-  ], locale);
-  if (import.meta.env.DEV) navigation.push({ id: 'dev', title: 'Dev', items: DEV_MODULES.map(toItem) });
+  const navigation: DashboardShellNavSection[] = sortNavigation(
+    [
+      ...visibleGroups
+        .map((group) => ({
+          id: group.id,
+          title: t(group.titleKey),
+          items: [
+            ...group.modules.filter(allowed).map(toItem),
+            ...groupedApps.filter(({ ui }) => ui.nav_group === group.id).map(toAppItem),
+          ],
+        }))
+        .filter((section) => section.items.length > 0),
+      ...(salesperson || ungroupedApps.length === 0
+        ? []
+        : [{ id: 'apps', title: t('nav.group.apps'), items: ungroupedApps.map(toAppItem) }]),
+    ],
+    locale,
+  );
+  if (import.meta.env.DEV && !salesperson)
+    navigation.push({ id: 'dev', title: 'Dev', items: DEV_MODULES.map(toItem) });
 
   if (immersive) {
     return (
@@ -115,13 +155,18 @@ function TenantLayout() {
     <AppShell
       brand={{ name: branding.name, description: t('common.appName'), logo: branding.logo }}
       navigation={navigation}
-      secondaryNavigation={SECONDARY_MODULES.map(toItem)}
+      secondaryNavigation={salesperson ? [] : SECONDARY_MODULES.map(toItem)}
       activeItemId={activeItemId}
       navigationLabel={t('nav.label')}
       linkComponent={ShellLink}
       headerActions={
         <>
-          <GlobalSearch tenant={tenant} />
+          {canSeeMyTasks ? (
+            <Suspense fallback={null}>
+              <SalesTasksPrompt salesperson={salesperson} />
+            </Suspense>
+          ) : null}
+          {salesperson ? null : <GlobalSearch tenant={tenant} />}
           <TenantSwitcher me={me.data} tenantSlug={tenant} />
           <UserMenu me={me.data} />
         </>

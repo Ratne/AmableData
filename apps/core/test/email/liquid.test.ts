@@ -7,6 +7,7 @@ import { fakeTenantDbNamespace } from '../crm/helpers';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -26,6 +27,7 @@ let outsider: TestClient;
 let ada: string;
 let bob: string;
 let acmeId: string;
+let ownerId: string;
 
 beforeAll(async () => {
   h = await createHarness();
@@ -36,6 +38,7 @@ beforeAll(async () => {
   const other = await seedTenant(h, 'other');
   for (const role of ['owner', 'marketer', 'viewer'] as const) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
+    if (role === 'owner') ownerId = user.id;
     await addMember(h, user.id, acme.id, role);
   }
   const stranger = await seedUser(h, { email: 'owner@other.test' });
@@ -54,8 +57,17 @@ beforeAll(async () => {
       { value: 'pro', label: 'Pro' },
     ],
   });
-  await owner.post(`${BASE}/customFields/contacts`, { key: 'tax_code', label: 'Tax code', type: 'TEXT', sensitive: true });
-  await owner.post(`${BASE}/customFields/contacts`, { key: 'renewal', label: 'Renewal', type: 'DATE' });
+  await owner.post(`${BASE}/customFields/contacts`, {
+    key: 'tax_code',
+    label: 'Tax code',
+    type: 'TEXT',
+    sensitive: true,
+  });
+  await owner.post(`${BASE}/customFields/contacts`, {
+    key: 'renewal',
+    label: 'Renewal',
+    type: 'DATE',
+  });
   const tag = await owner.post(`${BASE}/tags`, { name: 'VIP' });
   const a = await owner.post(`${BASE}/contacts`, {
     given_name: 'Ada',
@@ -64,7 +76,10 @@ beforeAll(async () => {
     tag_ids: [String(tag.body['id'])],
     custom_fields: { plan: 'pro', tax_code: 'RSSMRA80A01H501U', renewal: '2026-12-01' },
   });
-  const b = await owner.post(`${BASE}/contacts`, { given_name: 'Bob', emails: [{ email: 'bob@example.com' }] });
+  const b = await owner.post(`${BASE}/contacts`, {
+    given_name: 'Bob',
+    emails: [{ email: 'bob@example.com' }],
+  });
   ada = String(a.body['id']);
   bob = String(b.body['id']);
   await owner.post(`${BASE}/emailSnippets`, {
@@ -101,14 +116,22 @@ describe('Liquid context schema', () => {
         if (key !== 'custom') paths.push(`${root}.${key}`);
       }
     }
-    const schemaPaths = STANDARD_LIQUID_FIELDS.map((f) => f.path).filter((p) => p !== 'now' && p !== 'unsubscribe_url');
+    const schemaPaths = STANDARD_LIQUID_FIELDS.map((f) => f.path).filter(
+      (p) => p !== 'now' && p !== 'unsubscribe_url',
+    );
     expect(schemaPaths.sort()).toEqual(paths.sort());
   });
 
   it('includes custom fields with their types, options and masking, and snippets', async () => {
     const res = await marketer.get(`${BASE}/liquid/schema`);
     expect(res.status).toBe(200);
-    const fields = res.body['fields'] as { path: string; kind: string; custom_field_type: string | null; options: string[]; masked: boolean }[];
+    const fields = res.body['fields'] as {
+      path: string;
+      kind: string;
+      custom_field_type: string | null;
+      options: string[];
+      masked: boolean;
+    }[];
     expect(fields.find((f) => f.path === 'contact.custom.plan')).toMatchObject({
       kind: 'string',
       custom_field_type: 'DROPDOWN',
@@ -117,7 +140,9 @@ describe('Liquid context schema', () => {
     expect(fields.find((f) => f.path === 'contact.custom.renewal')).toMatchObject({ kind: 'date' });
     expect(fields.find((f) => f.path === 'snippets.greeting')).toBeDefined();
     expect(fields.find((f) => f.path === 'unsubscribe_url')).toBeDefined();
-    expect(res.body['filters']).toEqual(expect.arrayContaining(['default', 'date', 'truncate', 'capitalize']));
+    expect(res.body['filters']).toEqual(
+      expect.arrayContaining(['default', 'date', 'truncate', 'capitalize']),
+    );
 
     const pure = liquidContextSchema({
       customFields: [],
@@ -132,40 +157,56 @@ describe('GET /email/previewContext', () => {
   const clients = new Map<Role, TestClient>();
 
   beforeAll(async () => {
+    let salesId = '';
     for (const role of ROLES) {
       const email = `ctx-${role}@acme.test`;
       const user = await seedUser(h, { email });
+      if (role === 'sales') salesId = user.id;
       await addMember(h, user.id, acmeId, role);
       clients.set(role, await login(h, email));
     }
+    await enableSalesWorkspace(h, acmeId, ownerId, [salesId]);
   });
 
-  it.each(ROLES.map((role) => [role]))('masks sensitive fields like POST /liquid/preview for %s', async (role) => {
-    const client = clients.get(role);
-    if (client === undefined) throw new Error(role);
-    const permissions = ROLE_PERMISSIONS[role];
-    const res = await client.get(`${BASE}/email/previewContext?contact_id=${ada}`);
-    if (!permissions.includes('contacts:read')) {
-      expect(res.status).toBe(403);
-      return;
-    }
-    expect(res.status).toBe(200);
-    const context = res.body['context'] as { contact: { first_name: string; custom: Record<string, unknown> }; snippets: Record<string, string> };
-    expect(context.contact.first_name).toBe('Ada');
-    expect(context.snippets['greeting']).toBe('Hi Ada & co');
-    const taxCode = String(context.contact.custom['tax_code']);
-    if (permissions.includes('contacts:read_sensitive')) expect(taxCode).toBe('RSSMRA80A01H501U');
-    else expect(taxCode).toMatch(/^\*+501U$/);
-    if (permissions.includes('broadcasts:read')) {
-      const preview = await client.post(`${BASE}/liquid/preview`, { template: '{{ contact.custom.tax_code }}', contact_id: ada });
-      expect(preview.body['output']).toBe(taxCode);
-    }
-  });
+  it.each(ROLES.map((role) => [role]))(
+    'masks sensitive fields like POST /liquid/preview for %s',
+    async (role) => {
+      const client = clients.get(role);
+      if (client === undefined) throw new Error(role);
+      const permissions = ROLE_PERMISSIONS[role];
+      const res = await client.get(`${BASE}/email/previewContext?contact_id=${ada}`);
+      if (!permissions.includes('contacts:read')) {
+        expect(res.status).toBe(403);
+        return;
+      }
+      expect(res.status).toBe(200);
+      const context = res.body['context'] as {
+        contact: { first_name: string; custom: Record<string, unknown> };
+        snippets: Record<string, string>;
+      };
+      expect(context.contact.first_name).toBe('Ada');
+      expect(context.snippets['greeting']).toBe('Hi Ada & co');
+      const taxCode = String(context.contact.custom['tax_code']);
+      if (permissions.includes('contacts:read_sensitive')) expect(taxCode).toBe('RSSMRA80A01H501U');
+      else expect(taxCode).toMatch(/^\*+501U$/);
+      if (permissions.includes('broadcasts:read')) {
+        const preview = await client.post(`${BASE}/liquid/preview`, {
+          template: '{{ contact.custom.tax_code }}',
+          contact_id: ada,
+        });
+        expect(preview.body['output']).toBe(taxCode);
+      }
+    },
+  );
 
   it('requires auth and the right tenant', async () => {
-    expect((await h.client().get(`${BASE}/email/previewContext?contact_id=${ada}`)).status).toBe(401);
+    expect((await h.client().get(`${BASE}/email/previewContext?contact_id=${ada}`)).status).toBe(
+      401,
+    );
     expect((await outsider.get(`${BASE}/email/previewContext?contact_id=${ada}`)).status).toBe(404);
-    expect((await outsider.get(`/api/v2/t/other/email/previewContext?contact_id=${ada}`)).status).toBe(404);
+    expect(
+      (await outsider.get(`/api/v2/t/other/email/previewContext?contact_id=${ada}`)).status,
+    ).toBe(404);
   });
 });
 
@@ -173,26 +214,37 @@ describe('tenant timezone in previews', () => {
   it('formats dates in the tenant timezone like the send pipeline, keeping explicit zones and calendar dates', async () => {
     const template =
       '{{ "2026-10-16T07:00:00Z" | date: "%H:%M" }}|{{ contact.custom.renewal | date: "%d/%m/%Y" }}|{{ "2026-10-16T07:00:00Z" | date: "%H:%M", "Asia/Tokyo" }}|{{ "2026-10-16T07:00:00Z" | date: "%H:%M", contact.time_zone }}|{{ snippets.when }}';
-    await owner.post(`${BASE}/emailSnippets`, { key: 'when', name: 'When', body: '{{ "2026-10-16T07:00:00Z" | date: "%H:%M" }}' });
+    await owner.post(`${BASE}/emailSnippets`, {
+      key: 'when',
+      name: 'When',
+      body: '{{ "2026-10-16T07:00:00Z" | date: "%H:%M" }}',
+    });
 
     const utc = await marketer.post(`${BASE}/liquid/preview`, { template, contact_id: ada });
     expect(utc.body['output']).toBe('07:00|01/12/2026|16:00|07:00|07:00');
 
-    expect((await owner.patch(`${BASE}/email/settings`, { timezone: 'America/New_York' })).status).toBe(200);
+    expect(
+      (await owner.patch(`${BASE}/email/settings`, { timezone: 'America/New_York' })).status,
+    ).toBe(200);
     const ny = await marketer.post(`${BASE}/liquid/preview`, { template, contact_id: ada });
     expect(ny.body['output']).toBe('03:00|01/12/2026|16:00|03:00|03:00');
-    const sample = await marketer.post(`${BASE}/liquid/preview`, { template: '{{ "2026-10-16T07:00:00Z" | date: "%H:%M" }}' });
+    const sample = await marketer.post(`${BASE}/liquid/preview`, {
+      template: '{{ "2026-10-16T07:00:00Z" | date: "%H:%M" }}',
+    });
     expect(sample.body['output']).toBe('03:00');
     const ctx = await marketer.get(`${BASE}/email/previewContext?contact_id=${ada}`);
     expect(ctx.body['timezone']).toBe('America/New_York');
-    expect((ctx.body['context'] as { snippets: Record<string, string> }).snippets['when']).toBe('03:00');
+    expect((ctx.body['context'] as { snippets: Record<string, string> }).snippets['when']).toBe(
+      '03:00',
+    );
 
     expect((await owner.patch(`${BASE}/email/settings`, { timezone: 'UTC' })).status).toBe(200);
   });
 });
 
 describe('POST /liquid/preview', () => {
-  const template = 'Hello {{ contact.first_name }}{% if contact.tags contains "VIP" %} (VIP){% endif %}';
+  const template =
+    'Hello {{ contact.first_name }}{% if contact.tags contains "VIP" %} (VIP){% endif %}';
 
   it('renders for each contact, with the same context as sending', async () => {
     const forAda = await marketer.post(`${BASE}/liquid/preview`, { template, contact_id: ada });
@@ -205,7 +257,10 @@ describe('POST /liquid/preview', () => {
   });
 
   it('renders referenced snippets for the contact, escaping once in html', async () => {
-    const text = await marketer.post(`${BASE}/liquid/preview`, { template: '{{ snippets.greeting }}', contact_id: bob });
+    const text = await marketer.post(`${BASE}/liquid/preview`, {
+      template: '{{ snippets.greeting }}',
+      contact_id: bob,
+    });
     expect(text.body['output']).toBe('Hi Bob & co');
     const html = await marketer.post(`${BASE}/liquid/preview`, {
       template: '{{ snippets.greeting }}',
@@ -216,8 +271,14 @@ describe('POST /liquid/preview', () => {
   });
 
   it('uses sample data without a contact', async () => {
-    const res = await owner.post(`${BASE}/liquid/preview`, { template: '{{ contact.email }}|{{ unsubscribe_url }}' });
-    expect(res.body).toMatchObject({ ok: true, output: 'owner@acme.test|https://example.com/unsub/preview', contact_id: null });
+    const res = await owner.post(`${BASE}/liquid/preview`, {
+      template: '{{ contact.email }}|{{ unsubscribe_url }}',
+    });
+    expect(res.body).toMatchObject({
+      ok: true,
+      output: 'owner@acme.test|https://example.com/unsub/preview',
+      contact_id: null,
+    });
   });
 
   it('reports syntax errors with line and column, and unknown or missing variables', async () => {
@@ -228,21 +289,30 @@ describe('POST /liquid/preview', () => {
     expect(broken.body['ok']).toBe(false);
     expect((broken.body['errors'] as unknown[])[0]).toMatchObject({ line: 2, column: 1 });
 
-    const filter = await marketer.post(`${BASE}/liquid/preview`, { template: 'x\n  {{ contact.city | shout }}' });
+    const filter = await marketer.post(`${BASE}/liquid/preview`, {
+      template: 'x\n  {{ contact.city | shout }}',
+    });
     expect((filter.body['errors'] as unknown[])[0]).toMatchObject({ line: 2, column: 3 });
 
     const vars = await marketer.post(`${BASE}/liquid/preview`, {
-      template: '{{ contact.frist_name }}{{ contact.custom.plan }}{{ contact.custom.renewal | date: "%d/%m/%Y" }}{{ owner.name | default: "team" }}',
+      template:
+        '{{ contact.frist_name }}{{ contact.custom.plan }}{{ contact.custom.renewal | date: "%d/%m/%Y" }}{{ owner.name | default: "team" }}',
       contact_id: bob,
     });
     expect(vars.body['ok']).toBe(true);
     expect(vars.body['unknown']).toEqual(['contact.frist_name']);
-    expect(vars.body['missing']).toEqual(['contact.custom.plan', 'contact.custom.renewal', 'owner.name']);
+    expect(vars.body['missing']).toEqual([
+      'contact.custom.plan',
+      'contact.custom.renewal',
+      'owner.name',
+    ]);
     expect(vars.body['output']).toBe('team');
   });
 
   it('respects the sandbox: no file includes, render time limit, no prototype access', async () => {
-    const include = await marketer.post(`${BASE}/liquid/preview`, { template: '{% render "secrets" %}' });
+    const include = await marketer.post(`${BASE}/liquid/preview`, {
+      template: '{% render "secrets" %}',
+    });
     expect(include.body['ok']).toBe(false);
     const started = Date.now();
     const slow = await marketer.post(`${BASE}/liquid/preview`, {
@@ -274,21 +344,42 @@ describe('POST /liquid/preview', () => {
 
   it('requires auth, both permissions and the right tenant', async () => {
     expect((await h.client().post(`${BASE}/liquid/preview`, { template: 'x' })).status).toBe(401);
-    expect((await outsider.post(`${BASE}/liquid/preview`, { template: 'x', contact_id: ada })).status).toBe(404);
+    expect(
+      (await outsider.post(`${BASE}/liquid/preview`, { template: 'x', contact_id: ada })).status,
+    ).toBe(404);
     // The other tenant cannot see acme's contacts through its own workspace either.
-    const cross = await outsider.post('/api/v2/t/other/liquid/preview', { template: '{{ contact.first_name }}', contact_id: ada });
+    const cross = await outsider.post('/api/v2/t/other/liquid/preview', {
+      template: '{{ contact.first_name }}',
+      contact_id: ada,
+    });
     expect(cross.status).toBe(404);
 
     await stepUp(h, owner);
-    const onlyTemplates = await owner.post('/api/t/acme/api-keys', { name: 'tpl', scopes: ['broadcasts:read'] });
-    const both = await owner.post('/api/t/acme/api-keys', { name: 'both', scopes: ['broadcasts:read', 'contacts:read'] });
+    const onlyTemplates = await owner.post('/api/t/acme/api-keys', {
+      name: 'tpl',
+      scopes: ['broadcasts:read'],
+    });
+    const both = await owner.post('/api/t/acme/api-keys', {
+      name: 'both',
+      scopes: ['broadcasts:read', 'contacts:read'],
+    });
     const bearer = (key: unknown) => ({ authorization: `Bearer ${String(key)}`, origin: '' });
     const anon = h.client();
-    const denied = await anon.post(`${BASE}/liquid/preview`, { template: 'x' }, bearer(onlyTemplates.body['key']));
+    const denied = await anon.post(
+      `${BASE}/liquid/preview`,
+      { template: 'x' },
+      bearer(onlyTemplates.body['key']),
+    );
     expect(denied.status).toBe(403);
     expect(denied.body['missing']).toEqual(['contacts:read']);
-    expect((await anon.get(`${BASE}/liquid/schema`, bearer(onlyTemplates.body['key']))).status).toBe(200);
-    const allowed = await anon.post(`${BASE}/liquid/preview`, { template: '{{ contact.first_name }}', contact_id: ada }, bearer(both.body['key']));
+    expect(
+      (await anon.get(`${BASE}/liquid/schema`, bearer(onlyTemplates.body['key']))).status,
+    ).toBe(200);
+    const allowed = await anon.post(
+      `${BASE}/liquid/preview`,
+      { template: '{{ contact.first_name }}', contact_id: ada },
+      bearer(both.body['key']),
+    );
     expect(allowed.body['output']).toBe('Ada');
   });
 

@@ -3,11 +3,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { formsGatewayHandlers } from '../../src/forms/gateway';
 import { overrideFormsRuntime } from '../../src/forms/runtime';
 import { fakeMailDbNamespace } from '../email/helpers';
-import { collectWaits, gatewayCtx, inspectableTenantDb, leadDefinition, useFormsFakes } from '../forms/helpers';
+import {
+  collectWaits,
+  gatewayCtx,
+  inspectableTenantDb,
+  leadDefinition,
+  useFormsFakes,
+} from '../forms/helpers';
 import { edge, fakeEngineNamespace, goal, graph, seq } from '../automation/helpers';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -31,7 +38,11 @@ let formId = '';
 let contactId = '';
 const submissionIds: string[] = [];
 
-async function submit(values: Record<string, unknown>, pageUrl: string, pageId?: string): Promise<string> {
+async function submit(
+  values: Record<string, unknown>,
+  pageUrl: string,
+  pageId?: string,
+): Promise<string> {
   const waits = collectWaits();
   const result = (await formsGatewayHandlers['forms.submit']?.(gatewayCtx(h.env, waits.ctx, acme), {
     formId,
@@ -54,11 +65,16 @@ beforeAll(async () => {
   acme = await seedTenant(h, 'acme');
   acmeDb = tenants.tenant(acme.id);
   const globex = await seedTenant(h, 'globex');
+  let ownerId = '';
+  let salesId = '';
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@acme.test` });
+    if (role === 'owner') ownerId = user.id;
+    if (role === 'sales') salesId = user.id;
     await addMember(h, user.id, acme.id, role);
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, acme.id, ownerId, [salesId]);
   const outsider = await seedUser(h, { email: 'owner@globex.test' });
   await addMember(h, outsider.id, globex.id, 'owner');
   other = await login(h, 'owner@globex.test');
@@ -96,7 +112,9 @@ describe('GET /contacts/{id}/submissions', () => {
     let pages = 0;
     do {
       const query: string = cursor === null ? '' : `&cursor=${cursor}`;
-      const res = await clients.viewer.get(`${BASE}/contacts/${contactId}/submissions?limit=12${query}`);
+      const res = await clients.viewer.get(
+        `${BASE}/contacts/${contactId}/submissions?limit=12${query}`,
+      );
       expect(res.status).toBe(200);
       seen.push(...(res.body['data'] as Row[]));
       cursor = res.body['next_cursor'] as string | null;
@@ -126,8 +144,12 @@ describe('GET /contacts/{id}/submissions', () => {
     );
     expect(plan.map((p) => p.detail).join(' ')).toContain('form_submissions_contact_created');
 
-    expect((await clients.viewer.get(`${BASE}/contacts/${contactId}/submissions?limit=101`)).status).toBe(422);
-    expect((await clients.viewer.get(`${BASE}/contacts/01JZZZZZZZZZZZZZZZZZZZZZZZ/submissions`)).status).toBe(404);
+    expect(
+      (await clients.viewer.get(`${BASE}/contacts/${contactId}/submissions?limit=101`)).status,
+    ).toBe(422);
+    expect(
+      (await clients.viewer.get(`${BASE}/contacts/01JZZZZZZZZZZZZZZZZZZZZZZZ/submissions`)).status,
+    ).toBe(404);
   });
 
   it('is readable with forms:read only; the decrypted detail needs forms:submissions_read', async () => {
@@ -136,26 +158,42 @@ describe('GET /contacts/{id}/submissions', () => {
     for (const role of ROLES) {
       list[role] = (await clients[role].get(`${BASE}/contacts/${contactId}/submissions`)).status;
       detail[role] = (
-        await clients[role].get(`${BASE}/contacts/${contactId}/submissions/${submissionIds[0] ?? ''}`)
+        await clients[role].get(
+          `${BASE}/contacts/${contactId}/submissions/${submissionIds[0] ?? ''}`,
+        )
       ).status;
     }
-    const expected = { owner: 200, admin: 200, marketer: 200, sales: 403, analyst: 200, viewer: 200 };
+    const expected = {
+      owner: 200,
+      admin: 200,
+      marketer: 200,
+      sales: 403,
+      analyst: 200,
+      viewer: 200,
+    };
     expect(list).toEqual(expected);
     expect(detail).toEqual(expected);
 
     await stepUp(h, clients.owner);
-    const key = await clients.owner.post('/api/t/acme/api-keys', { name: 'forms only', scopes: ['forms:read'] });
-    const viaKey = await h.client().request('GET', `${BASE}/contacts/${contactId}/submissions`, undefined, {
-      authorization: `Bearer ${String(key.body['key'])}`,
+    const key = await clients.owner.post('/api/t/acme/api-keys', {
+      name: 'forms only',
+      scopes: ['forms:read'],
     });
+    const viaKey = await h
+      .client()
+      .request('GET', `${BASE}/contacts/${contactId}/submissions`, undefined, {
+        authorization: `Bearer ${String(key.body['key'])}`,
+      });
     expect(viaKey.status).toBe(403);
 
     const doc = await h.client().get('/api/v2/openapi/publishing.json');
     const paths = doc.body['paths'] as Record<string, Record<string, Record<string, unknown>>>;
-    expect(paths['/contacts/{id}/submissions']?.['get']?.['x-amable-permission']).toBe('forms:read');
-    expect(paths['/contacts/{id}/submissions/{submissionId}']?.['get']?.['x-amable-permission']).toBe(
-      'forms:submissions_read',
+    expect(paths['/contacts/{id}/submissions']?.['get']?.['x-amable-permission']).toBe(
+      'forms:read',
     );
+    expect(
+      paths['/contacts/{id}/submissions/{submissionId}']?.['get']?.['x-amable-permission'],
+    ).toBe('forms:submissions_read');
   });
 
   it('decrypts the values in field order and masks sensitive ones without contacts:read_sensitive', async () => {
@@ -176,9 +214,15 @@ describe('GET /contacts/{id}/submissions', () => {
   });
 
   it('keeps tenants apart', async () => {
-    expect((await other.get(`/api/v2/t/globex/contacts/${contactId}/submissions`)).status).toBe(404);
+    expect((await other.get(`/api/v2/t/globex/contacts/${contactId}/submissions`)).status).toBe(
+      404,
+    );
     expect(
-      (await other.get(`/api/v2/t/globex/contacts/${contactId}/submissions/${submissionIds[0] ?? ''}`)).status,
+      (
+        await other.get(
+          `/api/v2/t/globex/contacts/${contactId}/submissions/${submissionIds[0] ?? ''}`,
+        )
+      ).status,
     ).toBe(404);
     expect((await other.get(`${BASE}/contacts/${contactId}/submissions`)).status).toBe(404);
     const stranger = await clients.owner.post(`${BASE}/contacts`, { given_name: 'Stranger' });
@@ -204,7 +248,12 @@ describe('GET /contacts/{id}/counts across Durable Objects', () => {
       [edge('g', 's')],
     );
     expect(
-      (await clients.owner.request('PUT', `${BASE}/automations/${id}/draft`, { graph: draft, revision: 1 })).status,
+      (
+        await clients.owner.request('PUT', `${BASE}/automations/${id}/draft`, {
+          graph: draft,
+          revision: 1,
+        })
+      ).status,
     ).toBe(200);
     expect((await clients.owner.post(`${BASE}/automations/${id}/publish`)).status).toBe(200);
     return id;
@@ -232,23 +281,40 @@ describe('GET /contacts/{id}/counts across Durable Objects', () => {
     const first = await publishedAutomation('First');
     const second = await publishedAutomation('Second');
     for (const id of [first, second]) {
-      expect((await clients.owner.post(`${BASE}/automations/${id}/enrollments`, { contact_id: contactId })).status).toBe(201);
+      expect(
+        (
+          await clients.owner.post(`${BASE}/automations/${id}/enrollments`, {
+            contact_id: contactId,
+          })
+        ).status,
+      ).toBe(201);
     }
-    expect((await clients.owner.delete(`${BASE}/automations/${second}/contacts/${contactId}`)).status).toBe(200);
+    expect(
+      (await clients.owner.delete(`${BASE}/automations/${second}/contacts/${contactId}`)).status,
+    ).toBe(200);
 
     const owner = await clients.owner.get(`${BASE}/contacts/${contactId}/counts`);
     expect(owner.status).toBe(200);
-    expect(owner.body).toMatchObject({ submissions: 30, emails: 3, automations_active: 1, automations_total: 2 });
+    expect(owner.body).toMatchObject({
+      submissions: 30,
+      emails: 3,
+      automations_active: 1,
+      automations_total: 2,
+    });
 
     const sales = await clients.sales.get(`${BASE}/contacts/${contactId}/counts`);
-    expect(sales.body['submissions']).toBeUndefined();
-    expect(sales.body).toMatchObject({ emails: 3, automations_active: 1, automations_total: 2 });
+    expect(sales.status).toBe(403);
 
     await stepUp(h, clients.owner);
-    const key = await clients.owner.post('/api/t/acme/api-keys', { name: 'contacts', scopes: ['contacts:read'] });
-    const viaKey = await h.client().request('GET', `${BASE}/contacts/${contactId}/counts`, undefined, {
-      authorization: `Bearer ${String(key.body['key'])}`,
+    const key = await clients.owner.post('/api/t/acme/api-keys', {
+      name: 'contacts',
+      scopes: ['contacts:read'],
     });
+    const viaKey = await h
+      .client()
+      .request('GET', `${BASE}/contacts/${contactId}/counts`, undefined, {
+        authorization: `Bearer ${String(key.body['key'])}`,
+      });
     expect(viaKey.body).toEqual({ tags: 0, notes: 0, emails: 3 });
   });
 

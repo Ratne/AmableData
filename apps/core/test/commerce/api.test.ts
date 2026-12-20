@@ -3,6 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -23,11 +24,16 @@ beforeAll(async () => {
   h = await createHarness();
   h.env.TENANT_DB = fakeTenantDbNamespace();
   const shop = await seedTenant(h, 'shop');
+  let ownerId = '';
+  let salesId = '';
   for (const role of ROLES) {
     const user = await seedUser(h, { email: `${role}@shop.test` });
+    if (role === 'owner') ownerId = user.id;
+    if (role === 'sales') salesId = user.id;
     await addMember(h, user.id, shop.id, role);
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, shop.id, ownerId, [salesId]);
   const owner = clients.owner;
   contactId = String((await owner.post(`${BASE}/contacts`, { given_name: 'Buyer' })).body['id']);
   const product = await owner.post(`${BASE}/products`, {
@@ -44,7 +50,7 @@ beforeAll(async () => {
 });
 
 describe('e-commerce REST v2 permissions by role', () => {
-  it('lets every role read the catalog, orders, subscriptions and invoices', async () => {
+  it('lets every non-sales role read the catalog, orders, subscriptions and invoices', async () => {
     for (const role of ROLES) {
       for (const path of [
         '/products',
@@ -55,7 +61,7 @@ describe('e-commerce REST v2 permissions by role', () => {
         '/promoCodes',
       ]) {
         const res = await clients[role].get(`${BASE}${path}`);
-        expect([role, path, res.status]).toEqual([role, path, 200]);
+        expect([role, path, res.status]).toEqual([role, path, role === 'sales' ? 403 : 200]);
       }
     }
   });
@@ -78,27 +84,46 @@ describe('e-commerce REST v2 permissions by role', () => {
     }
   });
 
-  it('lets sales create manual orders, payments and subscriptions, but not refunds', async () => {
-    const sales = clients.sales;
-    const order = await sales.post(`${BASE}/orders`, {
+  it('keeps sellers out of unscoped commerce reads and mutations', async () => {
+    const owner = clients.owner;
+    const order = await owner.post(`${BASE}/orders`, {
       contact_id: contactId,
       items: [{ product_id: productId }],
     });
     expect(order.status).toBe(201);
     expect(order.body).toMatchObject({ source: 'manual', total_minor: 12_200, status: 'unpaid' });
     const orderId = String(order.body['id']);
-    const payment = await sales.post(`${BASE}/orders/${orderId}/payments`, {
+    const payment = await owner.post(`${BASE}/orders/${orderId}/payments`, {
       amount_minor: 12_200,
       method: 'bank_transfer',
       transaction_id: 'wire-42',
     });
     expect(payment.status).toBe(201);
-    expect((await sales.get(`${BASE}/orders/${orderId}`)).body['status']).toBe('paid');
+    const sales = clients.sales;
+    expect((await sales.get(`${BASE}/orders/${orderId}`)).status).toBe(403);
+    expect(
+      (
+        await sales.post(`${BASE}/orders`, {
+          contact_id: contactId,
+          items: [{ product_id: productId }],
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await sales.post(`${BASE}/orders/${orderId}/payments`, {
+          amount_minor: 12_200,
+          method: 'bank_transfer',
+          transaction_id: 'wire-43',
+        })
+      ).status,
+    ).toBe(403);
     expect((await sales.post(`${BASE}/orders/${orderId}/refunds`, {})).status).toBe(403);
     expect(
       (await sales.post(`${BASE}/subscriptions`, { contact_id: contactId, plan_id: planId }))
         .status,
-    ).toBe(201);
+    ).toBe(403);
+    expect((await owner.get(`${BASE}/orders/${orderId}`)).body['status']).toBe('paid');
 
     for (const role of ['marketer', 'analyst', 'viewer'] as const) {
       const denied = await clients[role].post(`${BASE}/orders`, {

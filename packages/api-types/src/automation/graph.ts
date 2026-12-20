@@ -255,6 +255,7 @@ export const STEP_TYPES = [
   'set_field',
   'assign_owner',
   'create_opportunity',
+  'start_sales',
   'move_opportunity_stage',
   'create_order',
   'cancel_subscription',
@@ -385,6 +386,16 @@ export const stepSchema = z.discriminatedUnion('type', [
       .regex(/^[A-Z]{3}$/)
       .optional(),
     owner: userRefSchema.optional(),
+  }),
+  z.strictObject({
+    ...stepBase,
+    type: z.literal('start_sales'),
+    title: z.string().trim().min(1).max(255),
+    interest_key: z.string().trim().min(1).max(128),
+    pipeline_id: idSchema.optional(),
+    group_id: idSchema.optional(),
+    first_task_title: z.string().trim().min(1).max(255).optional(),
+    due_in: durationSchema.optional(),
   }),
   /** Moves the contact's most recent open opportunity in the pipeline. */
   z.strictObject({
@@ -577,10 +588,15 @@ export const EMPTY_GRAPH: AutomationGraph = { schema_version: 1, nodes: [], edge
 /** Automation-level settings (copied into every published version). */
 export const automationSettingsSchema = z.strictObject({
   /** `once` (default): a contact enters at most once; `multiple`: again after leaving. */
-  reentry: z.enum(['once', 'multiple']).optional().describe('Whether a contact may re-enter after a previous enrollment. Defaults to once.'),
+  reentry: z
+    .enum(['once', 'multiple'])
+    .optional()
+    .describe('Whether a contact may re-enter after a previous enrollment. Defaults to once.'),
   /** Default send window of every email step without its own window. */
   send_window: sendWindowSchema.optional().describe('Default send window for email steps.'),
   /** Overrides the tenant time zone as the fallback for contacts without one. */
-  time_zone: timeZoneRefSchema.optional().describe('Fallback time zone for contacts without a time zone.'),
+  time_zone: timeZoneRefSchema
+    .optional()
+    .describe('Fallback time zone for contacts without a time zone.'),
 });
 export type AutomationSettings = z.infer<typeof automationSettingsSchema>;

@@ -53,7 +53,50 @@ import type {
   UpdateTagInput,
   UpdateTaskInput,
 } from '@amable/api-types/crm';
-import type { ArchivedTimeline } from '@amable/api-types';
+import type {
+  ArchivedTimeline,
+  EmailBrandInput,
+  EmailMessage,
+  SalesSendEmailInput,
+} from '@amable/api-types';
+import type {
+  CreateSalesIntakeInput,
+  CreateSalesCallIntentInput,
+  SalesCallIntent,
+  RecordSalesCallInput,
+  SalesCallRecordResult,
+  SalesCallsPage,
+  ClaimSalesPoolInput,
+  ClaimSalesPoolResult,
+  SalesPoolPage,
+  SalesPoolQueryInput,
+  CreateSalesGroupInput,
+  SalesGroup,
+  SalesIntakeResult,
+  SalesOpportunityStageUpdateInput,
+  SalesSettings,
+  UpdateSalesGroupInput,
+  UpdateSalesSettingsInput,
+  SalesFollowUpRulesPage,
+  UpdateSalesFollowUpRulesInput,
+  SalesFollowUpSuggestion,
+  TransferSalesContactResult,
+  TransferSalesBatchInput,
+  TransferSalesBatchResult,
+  SalesAnalytics,
+  SalesHostBookingsPage,
+  RecordSalesBookingOutcomeInput,
+  SalesBookingOutcomeResult,
+  SalesAnalyticsQuery,
+  SalesCallReportPage,
+  SalesCallReportQuery,
+  SalesEmailReplyPage,
+  SalesEmailDraft,
+  SalesRecording,
+  SalesTimelinePage,
+  CreateSalesNoteInput,
+  SaveSalesEmailDraftInput,
+} from '@amable/api-types';
 import { request, tenantRest } from '../../../lib/tenant-api';
 
 export { TenantApiError as CrmApiError } from '../../../lib/tenant-api';
@@ -81,12 +124,23 @@ export interface ListParams {
   readonly cursor?: string;
 }
 
+export interface SalesContactPage {
+  readonly data: Contact[];
+  readonly next_cursor: string | null;
+  readonly total: number;
+}
+
+export interface SalesTaskPage extends Page<Task> {
+  readonly total: number;
+  readonly time_zone: string;
+}
+
 /** Saved search body as sent (the query keeps its optional defaults, e.g. sort direction). */
 export type SavedSearchWrite = Omit<CreateSavedSearchInput, 'query'> & { query: SearchQueryInput };
 
 /** Every endpoint the CRM pages use, bound to one tenant. */
 export function crmClient(slug: string) {
-  const { base, get, post, patch, del, me, directory } = tenantRest(slug);
+  const { base, get, post, patch, put, del, me, directory } = tenantRest(slug);
   const id = (value: string) => encodeURIComponent(value);
 
   return {
@@ -102,8 +156,11 @@ export function crmClient(slug: string) {
         patch<Contact>(`/contacts/${id(contactId)}`, input),
       remove: (contactId: string) => del(`/contacts/${id(contactId)}`),
       restore: (contactId: string) => post<Contact>(`/contacts/${id(contactId)}/restore`),
-      merge: (contactId: string, sourceIds: string[]) =>
-        post<Contact>(`/contacts/${id(contactId)}/merge`, { source_ids: sourceIds }),
+      merge: (contactId: string, sourceIds: string[], ownerId?: string | null) =>
+        post<Contact>(`/contacts/${id(contactId)}/merge`, {
+          source_ids: sourceIds,
+          ...(ownerId === undefined ? {} : { owner_id: ownerId }),
+        }),
       applyTags: (contactId: string, tagIds: string[]) =>
         post<Contact>(`/contacts/${id(contactId)}/tags`, { tag_ids: tagIds }),
       removeTag: (contactId: string, tagId: string) =>
@@ -111,7 +168,147 @@ export function crmClient(slug: string) {
       timeline: (contactId: string, params: ListParams = {}) =>
         get<Page<Activity>>(`/contacts/${id(contactId)}/timeline`, params),
       archivedTimeline: (contactId: string, before?: string) =>
-        get<ArchivedTimeline>(`/contacts/${id(contactId)}/timeline/archive`, before === undefined ? {} : { before }),
+        get<ArchivedTimeline>(
+          `/contacts/${id(contactId)}/timeline/archive`,
+          before === undefined ? {} : { before },
+        ),
+    },
+    sales: {
+      timeline: {
+        list: (contactId: string, params: ListParams = {}) =>
+          get<SalesTimelinePage>(`/sales/contacts/${id(contactId)}/timeline`, params),
+        createNote: (contactId: string, input: CreateSalesNoteInput) =>
+          post<Note>(`/sales/contacts/${id(contactId)}/notes`, input),
+      },
+      calls: {
+        start: (input: CreateSalesCallIntentInput) =>
+          post<SalesCallIntent>('/sales/calls/intents', input),
+        cancel: (intentId: string, version: number) =>
+          post<SalesCallIntent>(`/sales/calls/intents/${id(intentId)}/cancel`, { version }),
+        record: (intentId: string, input: RecordSalesCallInput) =>
+          post<SalesCallRecordResult>(`/sales/calls/intents/${id(intentId)}/record`, input),
+        list: (contactId: string, params: ListParams = {}) =>
+          get<SalesCallsPage>(`/sales/contacts/${id(contactId)}/calls`, params),
+      },
+      recordings: {
+        upload: (callId: string, file: Blob, contentType: SalesRecording['content_type']) =>
+          request<SalesRecording>(`${base}/sales/calls/${id(callId)}/recording`, {
+            method: 'PUT',
+            raw: file,
+            contentType,
+          }),
+        archive: (recordingId: string) =>
+          del<SalesRecording>(`/sales/recordings/${id(recordingId)}`),
+        restore: (recordingId: string) =>
+          post<SalesRecording>(`/sales/recordings/${id(recordingId)}/restore`),
+        contentUrl: (recordingId: string) => `${base}/sales/recordings/${id(recordingId)}/content`,
+        downloadUrl: (recordingId: string) =>
+          `${base}/sales/recordings/${id(recordingId)}/download`,
+      },
+      pool: {
+        list: (params: SalesPoolQueryInput = {}) => get<SalesPoolPage>('/sales/pool', params),
+        claim: (ticketId: string, input: ClaimSalesPoolInput) =>
+          post<ClaimSalesPoolResult>(`/sales/pool/${id(ticketId)}/claim`, input),
+      },
+      intakes: {
+        create: (input: CreateSalesIntakeInput) => post<SalesIntakeResult>('/sales/intakes', input),
+      },
+      pipelines: {
+        list: () => get<{ data: Pipeline[] }>('/sales/pipelines'),
+      },
+      opportunities: {
+        list: (contactId: string, params: ListParams = {}) =>
+          get<Page<Opportunity>>(`/sales/contacts/${id(contactId)}/opportunities`, params),
+        updateStage: (opportunityId: string, input: SalesOpportunityStageUpdateInput) =>
+          patch<Opportunity>(`/sales/opportunities/${id(opportunityId)}/stage`, input),
+      },
+      members: {
+        list: () => get<{ data: Array<{ id: string; name: string | null }> }>('/sales/members'),
+      },
+      groups: {
+        list: () => get<{ data: SalesGroup[] }>('/sales/groups'),
+        get: (groupId: string) => get<SalesGroup>(`/sales/groups/${id(groupId)}`),
+        create: (input: CreateSalesGroupInput) => post<SalesGroup>('/sales/groups', input),
+        update: (groupId: string, input: UpdateSalesGroupInput) =>
+          patch<SalesGroup>(`/sales/groups/${id(groupId)}`, input),
+      },
+      settings: {
+        get: () => get<SalesSettings>('/sales/settings'),
+        update: (input: UpdateSalesSettingsInput) => patch<SalesSettings>('/sales/settings', input),
+      },
+      followUp: {
+        list: () => get<SalesFollowUpRulesPage>('/sales/follow-up-rules'),
+        update: (input: UpdateSalesFollowUpRulesInput) =>
+          put<SalesFollowUpRulesPage>('/sales/follow-up-rules', input),
+        suggest: (input: { opportunity_id: string; outcome: string }) =>
+          get<SalesFollowUpSuggestion>('/sales/follow-up-suggestion', input),
+      },
+      analytics: {
+        summary: (params: SalesAnalyticsQuery) => get<SalesAnalytics>('/sales/analytics', params),
+        calls: (params: SalesCallReportQuery) =>
+          get<SalesCallReportPage>('/sales/analytics/calls', params),
+        callsCsvUrl: (params: SalesCallReportQuery) => {
+          const query = new URLSearchParams();
+          for (const [key, value] of Object.entries(params)) {
+            if (value !== undefined) query.set(key, String(value));
+          }
+          return `${base}/sales/analytics/calls.csv?${query.toString()}`;
+        },
+      },
+      bookings: {
+        hosted: (params: ListParams = {}) =>
+          get<SalesHostBookingsPage>('/sales/bookings/hosted', params),
+        reportOutcome: (bookingId: string, input: RecordSalesBookingOutcomeInput) =>
+          post<SalesBookingOutcomeResult>(`/sales/bookings/${id(bookingId)}/outcome`, input),
+      },
+      contacts: {
+        list: (params: ListParams & { q?: string } = {}) =>
+          get<SalesContactPage>('/sales/contacts', params),
+        get: (contactId: string) => get<Contact>(`/sales/contacts/${id(contactId)}`),
+        transfer: (
+          contactId: string,
+          input: {
+            transfer_key: string;
+            expected_owner_id: string | null;
+            new_owner_id: string;
+            group_id: string;
+            reason: string;
+          },
+        ) => post<TransferSalesContactResult>(`/sales/contacts/${id(contactId)}/transfer`, input),
+        transferBatch: (input: TransferSalesBatchInput) =>
+          post<TransferSalesBatchResult>('/sales/transfers/batch', input),
+      },
+      emails: {
+        settings: () =>
+          get<{
+            from_name: string | null;
+            from_email: string | null;
+            owner_email: string | null;
+            can_send: boolean;
+            block_reason: string | null;
+            replies_configured: boolean;
+            physical_address: string | null;
+            timezone: string;
+            brand: EmailBrandInput | null;
+          }>('/sales/email-settings'),
+        send: (contactId: string, input: SalesSendEmailInput) =>
+          post<{ request_id: string; queued: true; reply_address: string }>(
+            `/sales/contacts/${id(contactId)}/emails`,
+            input,
+          ),
+        outbound: (contactId: string, params: ListParams = {}) =>
+          get<Page<EmailMessage>>(`/contacts/${id(contactId)}/emails`, params),
+        replies: (contactId: string, params: ListParams = {}) =>
+          get<SalesEmailReplyPage>(`/sales/contacts/${id(contactId)}/email-replies`, params),
+        draft: (contactId: string) =>
+          get<SalesEmailDraft>(`/sales/contacts/${id(contactId)}/email-draft`),
+        saveDraft: (contactId: string, input: SaveSalesEmailDraftInput) =>
+          put<SalesEmailDraft>(`/sales/contacts/${id(contactId)}/email-draft`, input),
+      },
+      tasks: {
+        list: (params: ListParams = {}) => get<SalesTaskPage>('/sales/tasks', params),
+        complete: (taskId: string) => post<Task>(`/sales/tasks/${id(taskId)}/complete`),
+      },
     },
     leadSources: {
       list: () => get<{ data: LeadSource[] }>('/leadSources'),
@@ -127,7 +324,10 @@ export function crmClient(slug: string) {
       timeline: (companyId: string, params: ListParams = {}) =>
         get<Page<Activity>>(`/companies/${id(companyId)}/timeline`, params),
       archivedTimeline: (companyId: string, before?: string) =>
-        get<ArchivedTimeline>(`/companies/${id(companyId)}/timeline/archive`, before === undefined ? {} : { before }),
+        get<ArchivedTimeline>(
+          `/companies/${id(companyId)}/timeline/archive`,
+          before === undefined ? {} : { before },
+        ),
     },
     tags: {
       list: (
@@ -187,6 +387,7 @@ export function crmClient(slug: string) {
       remove: (noteId: string) => del(`/notes/${id(noteId)}`),
     },
     tasks: {
+      mine: (params: ListParams = {}) => get<SalesTaskPage>('/tasks/mine', params),
       list: (
         params: ListParams & {
           status?: 'open' | 'completed';
@@ -245,7 +446,10 @@ export function crmClient(slug: string) {
       timeline: (opportunityId: string, params: ListParams = {}) =>
         get<Page<Activity>>(`/opportunities/${id(opportunityId)}/timeline`, params),
       archivedTimeline: (opportunityId: string, before?: string) =>
-        get<ArchivedTimeline>(`/opportunities/${id(opportunityId)}/timeline/archive`, before === undefined ? {} : { before }),
+        get<ArchivedTimeline>(
+          `/opportunities/${id(opportunityId)}/timeline/archive`,
+          before === undefined ? {} : { before },
+        ),
     },
     search: {
       query: (query: SearchQueryInput) => post<SearchResult>('/search', query),

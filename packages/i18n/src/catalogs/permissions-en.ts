@@ -23,6 +23,17 @@ export const permissionsEn = {
   'perm.tasks:read.desc': 'View tasks and their status.',
   'perm.tasks:write.label': 'Manage tasks',
   'perm.tasks:write.desc': 'Create, update and complete tasks.',
+  'perm.sales:read.label': 'Read sales workspace',
+  'perm.sales:read.desc': 'View contacts and work assigned through the dedicated sales workspace.',
+  'perm.sales:write.label': 'Work sales assignments',
+  'perm.sales:write.desc': 'Update assigned sales work through the dedicated sales workspace.',
+  'perm.sales:manage.label': 'Manage sales workspace',
+  'perm.sales:manage.desc': 'Configure sales groups, members and assignment rules.',
+  'perm.sales:report.label': 'Read scoped sales reports',
+  'perm.sales:report.desc':
+    'View sales activity and conversion reports within the permitted scope.',
+  'perm.sales:recordings:download.label': 'Download sales recordings',
+  'perm.sales:recordings:download.desc': 'Download authorized call audio files.',
   'perm.templates:write.label': 'Edit templates',
   'perm.templates:write.desc': 'Prepare and edit email templates.',
   'perm.broadcasts:read.label': 'Read broadcasts',
@@ -52,7 +63,8 @@ export const permissionsEn = {
   'perm.pages:write.label': 'Edit pages',
   'perm.pages:write.desc': 'Prepare drafts and manage media, including email images.',
   'perm.pages:publish.label': 'Publish pages',
-  'perm.pages:publish.desc': 'Publish pages, change public paths or domains, and edit folder CSS and scripts.',
+  'perm.pages:publish.desc':
+    'Publish pages, change public paths or domains, and edit folder CSS and scripts.',
   'perm.shortlinks:read.label': 'Read short links',
   'perm.shortlinks:read.desc': 'View short links and destinations.',
   'perm.shortlinks:write.label': 'Manage short links',
@@ -171,7 +183,7 @@ export const permissionsEn = {
   'agentPreset.marketing.desc':
     'Manage campaigns with Publish and Send and act externally enabled.',
   'agentPreset.sales.label': 'Sales operations',
-  'agentPreset.sales.desc': 'Manage deals and appointments with Send and act externally enabled.',
+  'agentPreset.sales.desc': 'Use dedicated sales APIs with Send and act externally enabled.',
   'agentPreset.full.label': 'Full',
   'agentPreset.full.desc':
     'Use the permissions your role can grant to agent keys. Enable each class separately.',

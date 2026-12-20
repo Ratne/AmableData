@@ -46,6 +46,24 @@ import { t0044Portal } from './0044_portal';
 import { t0045CourseProgress } from './0045_course_progress';
 import { t0046CourseStats } from './0046_course_stats';
 import { t0047FolderAddresses } from './0047_folder_addresses';
+import { t0048SalesGroups } from './0048_sales_groups';
+import { t0049SalesIntakes } from './0049_sales_intakes';
+import { t0050SalesQueueTasks } from './0050_sales_queue_tasks';
+import { t0051SalesCalls } from './0051_sales_calls';
+import { t0052SalesFollowUp } from './0052_sales_follow_up';
+import { t0053SalesTransfers } from './0053_sales_transfers';
+import { t0054SalesStageHistory } from './0054_sales_stage_history';
+import { t0055SalesCustomers } from './0055_sales_customers';
+import { t0056SalesBookingTasks } from './0056_sales_booking_tasks';
+import { t0057SalesEmailReplies } from './0057_sales_email_replies';
+import { t0058SalesEmailDrafts } from './0058_sales_email_drafts';
+import { t0059SalesBookingOutcomes } from './0059_sales_booking_outcomes';
+import { t0060SalesRecordings } from './0060_sales_recordings';
+import { t0061SalesAnalyticsIndexes } from './0061_sales_analytics_indexes';
+import { t0062SalesLatencyIndex } from './0062_sales_latency_index';
+import { t0063SalesFirstPaymentBackfill } from './0063_sales_first_payment_backfill';
+import { t0064SalesStageGroup } from './0064_sales_stage_group';
+import { t0065SalesRecordingAttempts } from './0065_sales_recording_attempts';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -99,4 +117,22 @@ export const tenantMigrations: readonly Migration[] = [
   t0045CourseProgress,
   t0046CourseStats,
   t0047FolderAddresses,
+  t0048SalesGroups,
+  t0049SalesIntakes,
+  t0050SalesQueueTasks,
+  t0051SalesCalls,
+  t0052SalesFollowUp,
+  t0053SalesTransfers,
+  t0054SalesStageHistory,
+  t0055SalesCustomers,
+  t0056SalesBookingTasks,
+  t0057SalesEmailReplies,
+  t0058SalesEmailDrafts,
+  t0059SalesBookingOutcomes,
+  t0060SalesRecordings,
+  t0061SalesAnalyticsIndexes,
+  t0062SalesLatencyIndex,
+  t0063SalesFirstPaymentBackfill,
+  t0064SalesStageGroup,
+  t0065SalesRecordingAttempts,
 ];

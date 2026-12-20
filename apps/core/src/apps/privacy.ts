@@ -24,15 +24,37 @@ export async function eraseContactEverywhere(
   nowMs: number,
 ): Promise<{ facts: ContactPrivacyFacts; apps: string[]; request_id: string }> {
   const facts = await tenantOp<ContactPrivacyFacts>(env, tenantId, 'contacts.erase', { contactId });
+  const salesRecordings = await tenantOp<Array<{ id: string; object_key: string }>>(
+    env,
+    tenantId,
+    'sales.recordings.contactKeys',
+    { contact_id: contactId },
+  );
+  if (salesRecordings.length > 0) {
+    await env.FILES.delete(salesRecordings.map(({ object_key }) => object_key));
+    await tenantOp(env, tenantId, 'sales.recordings.purgeContact', { contact_id: contactId });
+  }
   await eraseContactFromArchive(archiveDeps(env), tenantId, contactId);
   const requestId = `prv_${crypto.randomUUID()}`;
   const apps: string[] = [];
   for (const install of await personalDataInstalls(env, tenantId)) {
     // The event is the reliable path (retries, replay); the endpoint gets an immediate copy.
-    await sendAppEvent(env, install, 'privacy.erasure_requested', { request_id: requestId, ...facts }, nowMs);
+    await sendAppEvent(
+      env,
+      install,
+      'privacy.erasure_requested',
+      { request_id: requestId, ...facts },
+      nowMs,
+    );
     const endpoint = install.manifest.privacy.erasure_endpoint;
     if (endpoint !== undefined) {
-      await callApp(env, install, endpoint, { request_id: requestId, ...facts }, { kind: 'hook', timeoutMs: 5000 });
+      await callApp(
+        env,
+        install,
+        endpoint,
+        { request_id: requestId, ...facts },
+        { kind: 'hook', timeoutMs: 5000 },
+      );
     }
     apps.push(install.appId);
   }
@@ -53,16 +75,40 @@ export async function collectAppData(
   contactId: string,
   nowMs: number,
 ): Promise<{ stored: unknown; apps: AppDataExport[]; request_id: string }> {
-  const facts = await tenantOp<ContactPrivacyFacts>(env, tenantId, 'apps.privacy.facts', { contactId });
-  const stored = await tenantOp(env, tenantId, 'apps.entity.get', { entity: 'contact', entityId: contactId });
+  const facts = await tenantOp<ContactPrivacyFacts>(env, tenantId, 'apps.privacy.facts', {
+    contactId,
+  });
+  const stored = await tenantOp(env, tenantId, 'apps.entity.get', {
+    entity: 'contact',
+    entityId: contactId,
+  });
   const requestId = `prv_${crypto.randomUUID()}`;
   const installs = await personalDataInstalls(env, tenantId);
   const apps = await Promise.all(
     installs.map(async (install): Promise<AppDataExport> => {
-      await sendAppEvent(env, install, 'privacy.data_requested', { request_id: requestId, ...facts }, nowMs);
+      await sendAppEvent(
+        env,
+        install,
+        'privacy.data_requested',
+        { request_id: requestId, ...facts },
+        nowMs,
+      );
       const endpoint = install.manifest.privacy.data_request_endpoint;
-      if (endpoint === undefined) return { app_id: install.appId, name: install.manifest.name, ok: true, data: null, error: null };
-      const result = await callApp(env, install, endpoint, { request_id: requestId, ...facts }, { kind: 'hook', timeoutMs: 8000 });
+      if (endpoint === undefined)
+        return {
+          app_id: install.appId,
+          name: install.manifest.name,
+          ok: true,
+          data: null,
+          error: null,
+        };
+      const result = await callApp(
+        env,
+        install,
+        endpoint,
+        { request_id: requestId, ...facts },
+        { kind: 'hook', timeoutMs: 8000 },
+      );
       return {
         app_id: install.appId,
         name: install.manifest.name,

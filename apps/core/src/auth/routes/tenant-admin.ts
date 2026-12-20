@@ -5,7 +5,13 @@ import {
   scopesExceedingRole,
   sha256Hex,
 } from '@amable/auth';
-import { AGENT_FORBIDDEN_SCOPES, PERMISSIONS, ROLE_PERMISSIONS, ROLES, type Role } from '@amable/core';
+import {
+  AGENT_FORBIDDEN_SCOPES,
+  PERMISSIONS,
+  ROLE_PERMISSIONS,
+  ROLES,
+  type Role,
+} from '@amable/core';
 import { resolveLocale, t } from '@amable/i18n';
 import { Hono, type Context, type MiddlewareHandler } from 'hono';
 import { isValid as isUlid } from 'ulid';
@@ -100,11 +106,8 @@ const requireOutboundHoldOwner: MiddlewareHandler<AppEnv> = async (c, next) => {
 const outboundHoldPath = '/mcp-outbound-hold';
 const outboundHoldApproval = z.strictObject({ generation: z.int().nonnegative() });
 
-tenantAdminRoutes.get(
-  outboundHoldPath,
-  requireSession(),
-  requireOutboundHoldOwner,
-  async (c) => c.json(await callCrm(c, 'workspace.outboundHold.status', {})),
+tenantAdminRoutes.get(outboundHoldPath, requireSession(), requireOutboundHoldOwner, async (c) =>
+  c.json(await callCrm(c, 'workspace.outboundHold.status', {})),
 );
 
 tenantAdminRoutes.post(
@@ -168,6 +171,9 @@ tenantAdminRoutes.patch(
     if (current === null) return jsonError(c, 404, 'member_not_found');
     if (!canManageRole(actorRole, current, body.role)) return jsonError(c, 403, 'forbidden');
     if (current === body.role) return c.json({ ok: true });
+    if (current === 'sales' && body.role !== 'sales') {
+      await callCrm(c, 'sales.membership.deactivate', { user_id: userId });
+    }
     if (!(await updateMembershipRole(c.env.DB, tenant.id, userId, body.role))) {
       return jsonError(c, 409, 'last_owner');
     }
@@ -200,6 +206,9 @@ tenantAdminRoutes.delete(
     const current = await findMembership(c.env.DB, userId, tenant.id);
     if (current === null) return jsonError(c, 404, 'member_not_found');
     if (!canManageRole(actorRole, current, null)) return jsonError(c, 403, 'forbidden');
+    if (current === 'sales') {
+      await callCrm(c, 'sales.membership.deactivate', { user_id: userId });
+    }
     if (!(await removeMembership(c.env.DB, tenant.id, userId))) {
       return jsonError(c, 409, 'last_owner');
     }
@@ -212,6 +221,9 @@ tenantAdminRoutes.delete(
 tenantAdminRoutes.post('/leave', requireSession(), async (c) => {
   const { tenant } = getTenant(c);
   const auth = getSessionAuth(c);
+  if (getTenant(c).role === 'sales') {
+    await callCrm(c, 'sales.membership.deactivate', { user_id: auth.user.id });
+  }
   if (!(await removeMembership(c.env.DB, tenant.id, auth.user.id))) {
     return jsonError(c, 409, 'last_owner');
   }
@@ -286,15 +298,20 @@ tenantAdminRoutes.post(
   },
 );
 
-tenantAdminRoutes.delete('/invites/:id', requirePermission('users:manage'), requireStepUpForSession(), async (c) => {
-  const { tenant } = getTenant(c);
-  const id = c.req.param('id');
-  if (!(await revokeInvite(c.env.DB, tenant.id, id, c.get('services').now()))) {
-    return jsonError(c, 404, 'invite_not_found');
-  }
-  await audit(c, 'tenant.invite_revoked', { target: id });
-  return c.json({ ok: true });
-});
+tenantAdminRoutes.delete(
+  '/invites/:id',
+  requirePermission('users:manage'),
+  requireStepUpForSession(),
+  async (c) => {
+    const { tenant } = getTenant(c);
+    const id = c.req.param('id');
+    if (!(await revokeInvite(c.env.DB, tenant.id, id, c.get('services').now()))) {
+      return jsonError(c, 404, 'invite_not_found');
+    }
+    await audit(c, 'tenant.invite_revoked', { target: id });
+    return c.json({ ok: true });
+  },
+);
 
 // --- API keys -----------------------------------------------------------------------------
 
@@ -339,11 +356,7 @@ function keyStatus(key: ApiKeyRow, creatorActive: boolean, now: number) {
   return creatorActive ? 'active' : 'creator_inactive';
 }
 
-function keyAudit(
-  c: Context<AppEnv>,
-  action: string,
-  details: AuditEntry['details'],
-): AuditEntry {
+function keyAudit(c: Context<AppEnv>, action: string, details: AuditEntry['details']): AuditEntry {
   return {
     tenantId: getTenant(c).tenant.id,
     actorUserId: getSessionAuth(c).user.id,
@@ -489,26 +502,33 @@ tenantAdminRoutes.patch(
   },
 );
 
-tenantAdminRoutes.delete('/api-keys/:id', requirePermission('api_keys:manage'), requireStepUp(), async (c) => {
-  const { tenant } = getTenant(c);
-  const id = c.req.param('id');
-  const revoked = await revokeApiKey(
-    c.env.DB,
-    tenant.id,
-    id,
-    c.get('services').now(),
-    getSessionAuth(c).user.id,
-  );
-  if (!revoked) {
-    return jsonError(c, 404, 'api_key_not_found');
-  }
-  await audit(c, 'tenant.api_key_revoked', { target: id });
-  return c.json({ ok: true });
-});
+tenantAdminRoutes.delete(
+  '/api-keys/:id',
+  requirePermission('api_keys:manage'),
+  requireStepUp(),
+  async (c) => {
+    const { tenant } = getTenant(c);
+    const id = c.req.param('id');
+    const revoked = await revokeApiKey(
+      c.env.DB,
+      tenant.id,
+      id,
+      c.get('services').now(),
+      getSessionAuth(c).user.id,
+    );
+    if (!revoked) {
+      return jsonError(c, 404, 'api_key_not_found');
+    }
+    await audit(c, 'tenant.api_key_revoked', { target: id });
+    return c.json({ ok: true });
+  },
+);
 
 const callFiltersSchema = z.object({
   outcome: z.enum(['ok', 'error', 'denied', 'declined']).optional(),
-  risk_class: z.enum(['read', 'write', 'publish', 'outbound', 'irreversible', 'money', 'admin', 'secret']).optional(),
+  risk_class: z
+    .enum(['read', 'write', 'publish', 'outbound', 'irreversible', 'money', 'admin', 'secret'])
+    .optional(),
 });
 
 tenantAdminRoutes.get('/api-keys/:id/calls', requirePermission('api_keys:manage'), async (c) => {

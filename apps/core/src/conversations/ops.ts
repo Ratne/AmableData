@@ -18,6 +18,7 @@ import { CrmError, invalid, notFound } from '../crm/errors';
 import { emit } from '../crm/events';
 import { decodeCursor, encodeCursor, toIso } from '../crm/util';
 import { findContactByEmail, findContactByPhone } from '../forms/mapping';
+import { getSalesSettings, isSalesContactVisible, salesContactScope } from '../crm/sales-groups';
 
 /**
  * Shared inbox inside the TenantDb. Delivery itself happens in the core
@@ -76,7 +77,9 @@ function normalizeAddress(field: AddressField, value: string): string {
   const trimmed = value.trim();
   if (field === 'phone') {
     const digits = trimmed.replace(/\D/g, '');
-    return trimmed.startsWith('+') || trimmed.startsWith('00') ? `+${digits.replace(/^00/, '')}` : digits;
+    return trimmed.startsWith('+') || trimmed.startsWith('00')
+      ? `+${digits.replace(/^00/, '')}`
+      : digits;
   }
   if (field === 'email') return trimmed.toLowerCase();
   return trimmed;
@@ -87,7 +90,12 @@ const SELECT_CONVERSATION = `SELECT v.*, c.given_name AS contact_given_name, c.f
   FROM conv_conversations v LEFT JOIN crm_contacts c ON c.id = v.contact_id AND c.deleted_at IS NULL`;
 
 function toConversation(row: ConversationRow): Conversation {
-  const hasContact = row.contact_id !== null && row.contact_given_name !== undefined && (row.contact_given_name !== null || row.contact_family_name !== null || row.contact_primary_email !== null);
+  const hasContact =
+    row.contact_id !== null &&
+    row.contact_given_name !== undefined &&
+    (row.contact_given_name !== null ||
+      row.contact_family_name !== null ||
+      row.contact_primary_email !== null);
   return {
     id: row.id,
     channel: row.channel,
@@ -100,7 +108,11 @@ function toConversation(row: ConversationRow): Conversation {
         : {
             id: row.contact_id,
             name: hasContact
-              ? displayName({ given_name: row.contact_given_name ?? null, family_name: row.contact_family_name ?? null, primary_email: row.contact_primary_email ?? null }) || row.address
+              ? displayName({
+                  given_name: row.contact_given_name ?? null,
+                  family_name: row.contact_family_name ?? null,
+                  primary_email: row.contact_primary_email ?? null,
+                }) || row.address
               : row.address,
           },
     status: row.status,
@@ -144,7 +156,26 @@ function toMessage(row: MessageRow): ConversationMessage {
 function getRow(ctx: CrmContext, id: string): ConversationRow {
   const row = ctx.db.all<ConversationRow>(`${SELECT_CONVERSATION} WHERE v.id = ?`, id)[0];
   if (row === undefined) throw notFound('conversation', id);
+  assertSalesConversationVisible(ctx, row);
   return row;
+}
+
+function assertSalesConversationVisible(
+  ctx: CrmContext,
+  row: Pick<ConversationRow, 'id' | 'contact_id'>,
+): void {
+  if (ctx.actor.role !== 'sales' || !getSalesSettings(ctx).enabled) return;
+  if (row.contact_id === null || !isSalesContactVisible(ctx, row.contact_id)) {
+    throw notFound('conversation', row.id);
+  }
+}
+
+function salesOwnerScope(
+  ctx: CrmContext,
+  contactAlias: string,
+): { sql: string; params: string[] } | null {
+  if (ctx.actor.role !== 'sales' || !getSalesSettings(ctx).enabled) return null;
+  return salesContactScope(ctx, contactAlias);
 }
 
 function getMessageRow(ctx: CrmContext, id: string): MessageRow {
@@ -153,13 +184,23 @@ function getMessageRow(ctx: CrmContext, id: string): MessageRow {
   return row;
 }
 
-const refs = (row: ConversationRow) => ({ conversationId: row.id, contactId: row.contact_id, channel: row.channel });
+const refs = (row: ConversationRow) => ({
+  conversationId: row.id,
+  contactId: row.contact_id,
+  channel: row.channel,
+});
 
 // ------------------------------------------------------------------- reads
 
-function listConversations(ctx: CrmContext, input: ListConversationsQuery & { me: string | null }): Page<Conversation> {
+function listConversations(
+  ctx: CrmContext,
+  input: ListConversationsQuery & { me: string | null },
+): Page<Conversation> {
   const after = input.cursor === undefined ? null : decodeCursor(input.cursor);
   const assigned = input.assigned_to === 'me' ? input.me : input.assigned_to;
+  const salesScope = salesOwnerScope(ctx, 'c');
+  const salesFilter =
+    salesScope === null ? '' : `AND v.contact_id IS NOT NULL AND ${salesScope.sql}`;
   const rows = ctx.db.all<ConversationRow>(
     `${SELECT_CONVERSATION}
      WHERE (? IS NULL OR v.status = ?)
@@ -167,6 +208,7 @@ function listConversations(ctx: CrmContext, input: ListConversationsQuery & { me
        AND (? IS NULL OR v.channel = ?)
        AND (? IS NULL OR v.contact_id = ?)
        AND (? IS NULL OR v.last_message_at < ? OR (v.last_message_at = ? AND v.id < ?))
+       ${salesFilter}
      ORDER BY v.last_message_at DESC, v.id DESC LIMIT ?`,
     input.status ?? null,
     input.status ?? null,
@@ -181,13 +223,17 @@ function listConversations(ctx: CrmContext, input: ListConversationsQuery & { me
     after === null ? null : Number(after.v),
     after === null ? null : Number(after.v),
     after?.id ?? null,
+    ...(salesScope?.params ?? []),
     input.limit + 1,
   );
   const page = rows.slice(0, input.limit);
   const last = page[page.length - 1];
   return {
     data: page.map(toConversation),
-    next_cursor: rows.length > input.limit && last !== undefined ? encodeCursor({ v: last.last_message_at, id: last.id }) : null,
+    next_cursor:
+      rows.length > input.limit && last !== undefined
+        ? encodeCursor({ v: last.last_message_at, id: last.id })
+        : null,
   };
 }
 
@@ -196,7 +242,10 @@ function getConversation(ctx: CrmContext, input: { id: string }): Conversation {
 }
 
 /** Newest first; the next page holds older messages. */
-function listMessages(ctx: CrmContext, input: ListMessagesQuery & { id: string }): Page<ConversationMessage> {
+function listMessages(
+  ctx: CrmContext,
+  input: ListMessagesQuery & { id: string },
+): Page<ConversationMessage> {
   getRow(ctx, input.id);
   const before = input.cursor === undefined ? null : decodeCursor(input.cursor).id;
   const rows = ctx.db.all<MessageRow>(
@@ -210,33 +259,70 @@ function listMessages(ctx: CrmContext, input: ListMessagesQuery & { id: string }
   const last = page[page.length - 1];
   return {
     data: page.map(toMessage),
-    next_cursor: rows.length > input.limit && last !== undefined ? encodeCursor({ v: null, id: last.id }) : null,
+    next_cursor:
+      rows.length > input.limit && last !== undefined
+        ? encodeCursor({ v: null, id: last.id })
+        : null,
   };
 }
 
-function conversationCounts(ctx: CrmContext, input: { me: string | null }): { open: number; unassigned: number; mine: number; unread: number } {
+function conversationCounts(
+  ctx: CrmContext,
+  input: { me: string | null },
+): { open: number; unassigned: number; mine: number; unread: number } {
+  const salesScope = salesOwnerScope(ctx, 'sc');
+  const salesFilter =
+    salesScope === null
+      ? ''
+      : salesScope.sql === '0'
+        ? 'WHERE 0'
+        : `JOIN crm_contacts sc ON sc.id = v.contact_id AND sc.deleted_at IS NULL
+           WHERE v.contact_id IS NOT NULL AND ${salesScope.sql}`;
   const row = ctx.db.all<{ open: number; unassigned: number; mine: number; unread: number }>(
     `SELECT
-       COALESCE(SUM(status = 'open'), 0) AS open,
-       COALESCE(SUM(status = 'open' AND assigned_to IS NULL), 0) AS unassigned,
-       COALESCE(SUM(status != 'closed' AND assigned_to IS NOT NULL AND assigned_to = ?), 0) AS mine,
-       COALESCE(SUM(status != 'closed' AND unread > 0), 0) AS unread
-     FROM conv_conversations`,
+       COALESCE(SUM(v.status = 'open'), 0) AS open,
+       COALESCE(SUM(v.status = 'open' AND v.assigned_to IS NULL), 0) AS unassigned,
+       COALESCE(SUM(v.status != 'closed' AND v.assigned_to IS NOT NULL AND v.assigned_to = ?), 0) AS mine,
+       COALESCE(SUM(v.status != 'closed' AND v.unread > 0), 0) AS unread
+     FROM conv_conversations v ${salesFilter}`,
     input.me,
+    ...(salesScope?.params ?? []),
   )[0];
   return row ?? { open: 0, unassigned: 0, mine: 0, unread: 0 };
 }
 
 // ----------------------------------------------------------------- updates
 
-function updateConversation(ctx: CrmContext, input: { id: string; data: UpdateConversationInput }): Conversation {
+function updateConversation(
+  ctx: CrmContext,
+  input: { id: string; data: UpdateConversationInput },
+): Conversation {
   const current = getRow(ctx, input.id);
+  if (
+    ctx.actor.role === 'sales' &&
+    getSalesSettings(ctx).enabled &&
+    input.data.assigned_to !== undefined &&
+    input.data.assigned_to !== ctx.actor.id &&
+    input.data.assigned_to !== null
+  ) {
+    throw new CrmError('forbidden', 'sales users can only assign a conversation to themselves');
+  }
   const status = input.data.status ?? current.status;
-  const assignedTo = input.data.assigned_to === undefined ? current.assigned_to : input.data.assigned_to;
-  ctx.db.run(`UPDATE conv_conversations SET status = ?, assigned_to = ?, updated_at = ? WHERE id = ?`, status, assignedTo, ctx.now(), input.id);
-  if (assignedTo !== current.assigned_to) emit(ctx, 'conversation.assigned', { ...refs(current), assignedTo });
-  if (status !== current.status && status === 'closed') emit(ctx, 'conversation.closed', refs(current));
-  if (status !== current.status && current.status === 'closed') emit(ctx, 'conversation.reopened', refs(current));
+  const assignedTo =
+    input.data.assigned_to === undefined ? current.assigned_to : input.data.assigned_to;
+  ctx.db.run(
+    `UPDATE conv_conversations SET status = ?, assigned_to = ?, updated_at = ? WHERE id = ?`,
+    status,
+    assignedTo,
+    ctx.now(),
+    input.id,
+  );
+  if (assignedTo !== current.assigned_to)
+    emit(ctx, 'conversation.assigned', { ...refs(current), assignedTo });
+  if (status !== current.status && status === 'closed')
+    emit(ctx, 'conversation.closed', refs(current));
+  if (status !== current.status && current.status === 'closed')
+    emit(ctx, 'conversation.reopened', refs(current));
   return getConversation(ctx, input);
 }
 
@@ -300,9 +386,16 @@ function insertMessage(
   return getMessageRow(ctx, id);
 }
 
-function windowOpen(ctx: CrmContext, conversation: ConversationRow, hours: number | null | undefined): boolean {
+function windowOpen(
+  ctx: CrmContext,
+  conversation: ConversationRow,
+  hours: number | null | undefined,
+): boolean {
   if (hours === null || hours === undefined) return true;
-  return conversation.last_inbound_at !== null && ctx.now() - conversation.last_inbound_at < hours * 3_600_000;
+  return (
+    conversation.last_inbound_at !== null &&
+    ctx.now() - conversation.last_inbound_at < hours * 3_600_000
+  );
 }
 
 export interface QueuedMessage {
@@ -326,8 +419,15 @@ function addMessage(
 ): QueuedMessage {
   const conversation = getRow(ctx, input.id);
   const note = input.note === true;
-  if (!note && input.template === undefined && !windowOpen(ctx, conversation, input.replyWindowHours)) {
-    throw invalid('template', 'the reply window of this channel is closed: send a template to reopen the conversation');
+  if (
+    !note &&
+    input.template === undefined &&
+    !windowOpen(ctx, conversation, input.replyWindowHours)
+  ) {
+    throw invalid(
+      'template',
+      'the reply window of this channel is closed: send a template to reopen the conversation',
+    );
   }
   const text = input.text ?? (input.template === undefined ? '' : `[${input.template.id}]`);
   if (text === '') throw invalid('text', 'text or template is required');
@@ -348,7 +448,14 @@ function addMessage(
   return {
     conversation: getConversation(ctx, input),
     message: toMessage(row),
-    delivery: note ? null : { appId: conversation.app_id, channelKey: conversation.channel_key, to: conversation.address, contactId: conversation.contact_id },
+    delivery: note
+      ? null
+      : {
+          appId: conversation.app_id,
+          channelKey: conversation.channel_key,
+          to: conversation.address,
+          contactId: conversation.contact_id,
+        },
   };
 }
 
@@ -368,7 +475,11 @@ function findOrCreateThread(
   input: { appId: string; channelKey: string; address: string; contactId: string | null },
 ): { row: ConversationRow; created: boolean } {
   const channel = channelId(input.appId, input.channelKey);
-  const existing = ctx.db.all<{ id: string }>(`SELECT id FROM conv_conversations WHERE channel = ? AND address = ?`, channel, input.address)[0];
+  const existing = ctx.db.all<{ id: string }>(
+    `SELECT id FROM conv_conversations WHERE channel = ? AND address = ?`,
+    channel,
+    input.address,
+  )[0];
   if (existing !== undefined) return { row: getRow(ctx, existing.id), created: false };
   const id = ctx.newId();
   const now = ctx.now();
@@ -404,9 +515,19 @@ function startConversation(
     replyWindowHours?: number | null | undefined;
   },
 ): QueuedMessage {
+  if (ctx.actor.role === 'sales' && getSalesSettings(ctx).enabled) {
+    if (!isSalesContactVisible(ctx, input.contactId)) {
+      throw notFound('contact', input.contactId);
+    }
+  }
   const raw = contactAddress(ctx, input.contactId, input.addressField);
   if (raw === null || raw === '') {
-    throw invalid('contact_id', input.addressField === 'email' ? 'the contact has no email address' : 'the contact has no phone number');
+    throw invalid(
+      'contact_id',
+      input.addressField === 'email'
+        ? 'the contact has no email address'
+        : 'the contact has no phone number',
+    );
   }
   const { row } = findOrCreateThread(ctx, {
     appId: input.appId,
@@ -414,25 +535,54 @@ function startConversation(
     address: normalizeAddress(input.addressField, raw),
     contactId: input.contactId,
   });
-  if (row.contact_id === null) ctx.db.run(`UPDATE conv_conversations SET contact_id = ? WHERE id = ?`, input.contactId, row.id);
-  return addMessage(ctx, { id: row.id, text: input.text, template: input.template, replyWindowHours: input.replyWindowHours });
+  if (row.contact_id === null)
+    ctx.db.run(
+      `UPDATE conv_conversations SET contact_id = ? WHERE id = ?`,
+      input.contactId,
+      row.id,
+    );
+  return addMessage(ctx, {
+    id: row.id,
+    text: input.text,
+    template: input.template,
+    replyWindowHours: input.replyWindowHours,
+  });
 }
 
 /** Outcome of a send attempt (worker) or a delivery update (app). */
 function recordDelivery(
   ctx: CrmContext,
-  input: { messageId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; externalId?: string | null; error?: string | null; text?: string | null },
+  input: {
+    messageId: string;
+    status: 'sent' | 'delivered' | 'read' | 'failed';
+    externalId?: string | null;
+    error?: string | null;
+    text?: string | null;
+  },
 ): ConversationMessage {
   const message = getMessageRow(ctx, input.messageId);
-  if (message.direction !== 'out') throw new CrmError('conflict', 'only outbound messages have a delivery status');
+  if (message.direction !== 'out')
+    throw new CrmError('conflict', 'only outbound messages have a delivery status');
   const conversation = getRow(ctx, message.conversation_id);
   const externalId = input.externalId ?? message.external_id;
   const error = input.status === 'failed' ? (input.error ?? 'failed').slice(0, 500) : null;
   if (externalId !== message.external_id && externalId !== null) {
-    const taken = ctx.db.all(`SELECT 1 FROM conv_messages WHERE channel = ? AND external_id = ? AND id != ?`, message.channel, externalId, message.id);
-    if (taken.length > 0) throw new CrmError('conflict', 'external_id already used by another message');
+    const taken = ctx.db.all(
+      `SELECT 1 FROM conv_messages WHERE channel = ? AND external_id = ? AND id != ?`,
+      message.channel,
+      externalId,
+      message.id,
+    );
+    if (taken.length > 0)
+      throw new CrmError('conflict', 'external_id already used by another message');
   }
-  ctx.db.run(`UPDATE conv_messages SET status = ?, error = ?, external_id = ? WHERE id = ?`, input.status, error, externalId, message.id);
+  ctx.db.run(
+    `UPDATE conv_messages SET status = ?, error = ?, external_id = ? WHERE id = ?`,
+    input.status,
+    error,
+    externalId,
+    message.id,
+  );
   // The app may return the final text of a template message.
   if (typeof input.text === 'string' && input.text.trim() !== '' && message.template !== null) {
     const finalText = input.text.slice(0, 4096);
@@ -445,15 +595,23 @@ function recordDelivery(
     );
   }
   const base = { ...refs(conversation), messageId: message.id };
-  if (message.status === 'queued' && input.status !== 'failed') emit(ctx, 'message.sent', { ...base, preview: preview(message.text) });
-  if (input.status !== 'sent' && input.status !== message.status) emit(ctx, 'message.status_changed', { ...base, status: input.status, error });
+  if (message.status === 'queued' && input.status !== 'failed')
+    emit(ctx, 'message.sent', { ...base, preview: preview(message.text) });
+  if (input.status !== 'sent' && input.status !== message.status)
+    emit(ctx, 'message.status_changed', { ...base, status: input.status, error });
   return toMessage(getMessageRow(ctx, message.id));
 }
 
 /** Delivery update reported by the app, by provider id. Unknown ids are ignored (`null`). */
 function recordDeliveryByExternalId(
   ctx: CrmContext,
-  input: { appId: string; channelKey: string; externalId: string; status: 'sent' | 'delivered' | 'read' | 'failed'; error?: string | undefined },
+  input: {
+    appId: string;
+    channelKey: string;
+    externalId: string;
+    status: 'sent' | 'delivered' | 'read' | 'failed';
+    error?: string | undefined;
+  },
 ): ConversationMessage | null {
   const row = ctx.db.all<{ id: string; status: MessageStatus }>(
     `SELECT id, status FROM conv_messages WHERE channel = ? AND external_id = ? AND direction = 'out'`,
@@ -463,26 +621,46 @@ function recordDeliveryByExternalId(
   if (row === undefined) return null;
   // Updates can arrive out of order: never step back (read → delivered).
   const rank: Record<string, number> = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
-  if (input.status !== 'failed' && (rank[row.status] ?? 0) >= rank[input.status]!) return toMessage(getMessageRow(ctx, row.id));
-  return recordDelivery(ctx, { messageId: row.id, status: input.status, error: input.error ?? null });
+  if (input.status !== 'failed' && (rank[row.status] ?? 0) >= rank[input.status]!)
+    return toMessage(getMessageRow(ctx, row.id));
+  return recordDelivery(ctx, {
+    messageId: row.id,
+    status: input.status,
+    error: input.error ?? null,
+  });
 }
 
-function inboundContact(ctx: CrmContext, field: AddressField, address: string, input: InboundMessageInput): string | null {
-  const byAddress = field === 'phone' ? findContactByPhone(ctx, address) : field === 'email' ? findContactByEmail(ctx, address) : null;
+function inboundContact(
+  ctx: CrmContext,
+  field: AddressField,
+  address: string,
+  input: InboundMessageInput,
+): string | null {
+  const byAddress =
+    field === 'phone'
+      ? findContactByPhone(ctx, address)
+      : field === 'email'
+        ? findContactByEmail(ctx, address)
+        : null;
   if (byAddress !== null) return byAddress;
   const email = field === 'email' ? address : input.contact?.email;
   const byEmail = email === undefined || field === 'email' ? null : findContactByEmail(ctx, email);
   if (byEmail !== null) return byEmail;
   const given = input.contact?.given_name;
   const family = input.contact?.family_name;
-  if (field === 'external_id' && email === undefined && given === undefined && family === undefined) return null;
-  return createContact(ctx, {
-    ...(given === undefined ? {} : { given_name: given }),
-    ...(family === undefined ? {} : { family_name: family }),
-    ...(email === undefined ? {} : { emails: [{ email }] }),
-    ...(field === 'phone' ? { phones: [{ number: address }] } : {}),
-    source_type: 'other',
-  }, { requireAll: false }).id;
+  if (field === 'external_id' && email === undefined && given === undefined && family === undefined)
+    return null;
+  return createContact(
+    ctx,
+    {
+      ...(given === undefined ? {} : { given_name: given }),
+      ...(family === undefined ? {} : { family_name: family }),
+      ...(email === undefined ? {} : { emails: [{ email }] }),
+      ...(field === 'phone' ? { phones: [{ number: address }] } : {}),
+      source_type: 'other',
+    },
+    { requireAll: false },
+  ).id;
 }
 
 /** A message an app received from a contact. The same `external_id` twice is stored once. */
@@ -491,15 +669,28 @@ function receiveMessage(
   input: { appId: string; addressField: AddressField; message: InboundMessageInput },
 ): { conversation: Conversation; message: ConversationMessage; duplicate: boolean } {
   const channel = channelId(input.appId, input.message.channel);
-  const duplicate = ctx.db.all<MessageRow>(`SELECT * FROM conv_messages WHERE channel = ? AND external_id = ?`, channel, input.message.external_id)[0];
+  const duplicate = ctx.db.all<MessageRow>(
+    `SELECT * FROM conv_messages WHERE channel = ? AND external_id = ?`,
+    channel,
+    input.message.external_id,
+  )[0];
   if (duplicate !== undefined) {
-    return { conversation: getConversation(ctx, { id: duplicate.conversation_id }), message: toMessage(duplicate), duplicate: true };
+    return {
+      conversation: getConversation(ctx, { id: duplicate.conversation_id }),
+      message: toMessage(duplicate),
+      duplicate: true,
+    };
   }
   const address = normalizeAddress(input.addressField, input.message.from);
   if (address === '' || (input.addressField === 'phone' && address.replace(/\D/g, '').length < 6)) {
     throw invalid('from', 'not a valid address for this channel');
   }
-  const thread = findOrCreateThread(ctx, { appId: input.appId, channelKey: input.message.channel, address, contactId: null });
+  const thread = findOrCreateThread(ctx, {
+    appId: input.appId,
+    channelKey: input.message.channel,
+    address,
+    contactId: null,
+  });
   let row = thread.row;
   if (row.contact_id === null) {
     const contactId = inboundContact(ctx, input.addressField, address, input.message);
@@ -513,7 +704,10 @@ function receiveMessage(
     ctx.db.run(`UPDATE conv_conversations SET status = 'open' WHERE id = ?`, row.id);
     if (row.status === 'closed') emit(ctx, 'conversation.reopened', refs(row));
   }
-  const sentAt = input.message.sent_at === undefined ? ctx.now() : Math.min(Date.parse(input.message.sent_at), ctx.now());
+  const sentAt =
+    input.message.sent_at === undefined
+      ? ctx.now()
+      : Math.min(Date.parse(input.message.sent_at), ctx.now());
   const message = insertMessage(ctx, row, {
     direction: 'in',
     text: input.message.text,
@@ -523,8 +717,16 @@ function receiveMessage(
     authorId: row.contact_id,
     sentAt,
   });
-  emit(ctx, 'message.received', { ...refs(row), messageId: message.id, preview: preview(message.text) });
-  return { conversation: getConversation(ctx, { id: row.id }), message: toMessage(message), duplicate: false };
+  emit(ctx, 'message.received', {
+    ...refs(row),
+    messageId: message.id,
+    preview: preview(message.text),
+  });
+  return {
+    conversation: getConversation(ctx, { id: row.id }),
+    message: toMessage(message),
+    duplicate: false,
+  };
 }
 
 /**
@@ -537,27 +739,51 @@ function recordOutbound(
   input: { appId: string; addressField: AddressField; message: OutboundMessageInput },
 ): { conversation: Conversation; message: ConversationMessage; duplicate: boolean } {
   const channel = channelId(input.appId, input.message.channel);
-  const duplicate = ctx.db.all<MessageRow>(`SELECT * FROM conv_messages WHERE channel = ? AND external_id = ?`, channel, input.message.external_id)[0];
+  const duplicate = ctx.db.all<MessageRow>(
+    `SELECT * FROM conv_messages WHERE channel = ? AND external_id = ?`,
+    channel,
+    input.message.external_id,
+  )[0];
   if (duplicate !== undefined) {
-    return { conversation: getConversation(ctx, { id: duplicate.conversation_id }), message: toMessage(duplicate), duplicate: true };
+    return {
+      conversation: getConversation(ctx, { id: duplicate.conversation_id }),
+      message: toMessage(duplicate),
+      duplicate: true,
+    };
   }
   const address = normalizeAddress(input.addressField, input.message.to);
   if (address === '' || (input.addressField === 'phone' && address.replace(/\D/g, '').length < 6)) {
     throw invalid('to', 'not a valid address for this channel');
   }
-  const thread = findOrCreateThread(ctx, { appId: input.appId, channelKey: input.message.channel, address, contactId: null });
+  const thread = findOrCreateThread(ctx, {
+    appId: input.appId,
+    channelKey: input.message.channel,
+    address,
+    contactId: null,
+  });
   let row = thread.row;
   if (row.contact_id === null) {
-    const contactId = input.addressField === 'phone' ? findContactByPhone(ctx, address) : input.addressField === 'email' ? findContactByEmail(ctx, address) : null;
+    const contactId =
+      input.addressField === 'phone'
+        ? findContactByPhone(ctx, address)
+        : input.addressField === 'email'
+          ? findContactByEmail(ctx, address)
+          : null;
     if (contactId !== null) {
       ctx.db.run(`UPDATE conv_conversations SET contact_id = ? WHERE id = ?`, contactId, row.id);
       row = getRow(ctx, row.id);
     }
   }
-  const sentAt = input.message.sent_at === undefined ? ctx.now() : Math.min(Date.parse(input.message.sent_at), ctx.now());
+  const sentAt =
+    input.message.sent_at === undefined
+      ? ctx.now()
+      : Math.min(Date.parse(input.message.sent_at), ctx.now());
   const message = insertMessage(ctx, row, {
     direction: 'out',
-    text: input.message.text === '' ? `[${input.message.template?.id ?? 'message'}]` : input.message.text,
+    text:
+      input.message.text === ''
+        ? `[${input.message.template?.id ?? 'message'}]`
+        : input.message.text,
     status: input.message.status,
     externalId: input.message.external_id,
     template: input.message.template ?? null,
@@ -566,22 +792,41 @@ function recordOutbound(
     sentAt,
     keepUnread: true,
   });
-  emit(ctx, 'message.sent', { ...refs(row), messageId: message.id, preview: preview(message.text) });
-  return { conversation: getConversation(ctx, { id: row.id }), message: toMessage(message), duplicate: false };
+  emit(ctx, 'message.sent', {
+    ...refs(row),
+    messageId: message.id,
+    preview: preview(message.text),
+  });
+  return {
+    conversation: getConversation(ctx, { id: row.id }),
+    message: toMessage(message),
+    duplicate: false,
+  };
 }
 
 // ------------------------------------------------------- contact lifecycle
 
 /** Threads of merged contacts move to the survivor. */
-export function mergeConversations(ctx: CrmContext, survivorId: string, sourceIds: readonly string[]): void {
+export function mergeConversations(
+  ctx: CrmContext,
+  survivorId: string,
+  sourceIds: readonly string[],
+): void {
   for (const sourceId of sourceIds) {
-    ctx.db.run(`UPDATE conv_conversations SET contact_id = ? WHERE contact_id = ?`, survivorId, sourceId);
+    ctx.db.run(
+      `UPDATE conv_conversations SET contact_id = ? WHERE contact_id = ?`,
+      survivorId,
+      sourceId,
+    );
   }
 }
 
 /** Right to erasure: the contact's threads and messages go away. */
 export function eraseConversationsOf(ctx: CrmContext, contactId: string): void {
-  ctx.db.run(`DELETE FROM conv_messages WHERE conversation_id IN (SELECT id FROM conv_conversations WHERE contact_id = ?)`, contactId);
+  ctx.db.run(
+    `DELETE FROM conv_messages WHERE conversation_id IN (SELECT id FROM conv_conversations WHERE contact_id = ?)`,
+    contactId,
+  );
   ctx.db.run(`DELETE FROM conv_conversations WHERE contact_id = ?`, contactId);
 }
 

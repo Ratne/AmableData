@@ -147,7 +147,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.put_imports_id_csv': { class: 'irreversible', reason: 'Upload the CSV (streamed).' },
 
   // Automations
-  'crm.post_automations_validate': { class: 'read', reason: 'Validate an inline graph without running its steps.' },
+  'crm.post_automations_validate': {
+    class: 'read',
+    reason: 'Validate an inline graph without running its steps.',
+  },
   'crm.post_automations': {
     class: 'write',
     reason: 'Create an automation (draft).',
@@ -429,7 +432,90 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'crm.post_conversations_id_read': { class: 'write', reason: 'Mark a conversation as read.' },
 
+  // Dedicated sales workspace
+  'crm.post_sales_transfers_batch': {
+    class: 'admin',
+    reason: 'Assign several sales contacts and their open opportunities to another seller.',
+  },
+  'crm.post_sales_contacts_id_transfer': {
+    class: 'admin',
+    reason: 'Transfer a sales contact and its open opportunities to another seller.',
+  },
+  'crm.put_sales_follow_up_rules': {
+    class: 'admin',
+    reason: 'Change the task rules applied to sales outcomes in the pipeline.',
+  },
+  'crm.post_sales_calls_intents': {
+    class: 'write',
+    reason: 'Record a seller call intent before opening the phone app.',
+  },
+  'crm.post_sales_calls_intents_id_cancel': {
+    class: 'write',
+    reason: 'Cancel a call intent that was not completed.',
+  },
+  'crm.post_sales_contacts_id_notes': {
+    class: 'write',
+    reason: 'Add a note to a sales contact.',
+  },
+  'crm.put_sales_calls_id_recording': {
+    class: 'write',
+    reason: 'Attach a private call recording to a completed sales call.',
+  },
+  'crm.delete_sales_recordings_id': {
+    class: 'write',
+    reason: 'Archive a sales call recording.',
+  },
+  'crm.post_sales_recordings_id_restore': {
+    class: 'write',
+    reason: 'Restore an archived sales call recording.',
+  },
+  'crm.post_sales_calls_intents_id_record': {
+    class: 'write',
+    reason: 'Record the seller-reported outcome of a call.',
+  },
+  'crm.put_sales_contacts_id_email_draft': {
+    class: 'write',
+    reason: 'Save a sales email draft for a contact.',
+  },
+  'crm.post_sales_bookings_id_outcome': {
+    class: 'write',
+    reason: 'Record an appointment outcome for the contact owner.',
+  },
+  'crm.post_sales_pool_id_claim': {
+    class: 'write',
+    reason: 'Claim an anonymous contact from the sales assignment queue.',
+  },
+  'crm.post_sales_intakes': {
+    class: 'write',
+    reason: 'Create a sales intake and assign its contact to the sales workspace.',
+  },
+  'crm.post_sales_tasks_id_complete': {
+    class: 'write',
+    reason: 'Complete a sales task and apply its configured next step.',
+  },
+  'crm.post_sales_groups': {
+    class: 'admin',
+    reason: 'Create a sales group and configure its assignment members.',
+  },
+  'crm.patch_sales_groups_id': {
+    class: 'admin',
+    reason: 'Change sales group membership, assignment mode or status.',
+  },
+  'crm.patch_sales_opportunities_id_stage': {
+    class: 'write',
+    reason: 'Move a sales opportunity to a different stage.',
+  },
+  'crm.patch_sales_settings': {
+    class: 'admin',
+    reason: 'Change default sales workspace settings.',
+  },
+
   // Email
+  'email.post_sales_contacts_id_emails': {
+    class: 'outbound',
+    reason: 'Queue an individual sales email to a contact.',
+    external: true,
+  },
   'email.post_email_templates': {
     class: 'write',
     reason: 'Create an email template (Tiptap JSON; the compiled HTML is cached).',
@@ -461,7 +547,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'email.post_email_snippets': {
     class: 'outbound',
-    reason: 'Create a snippet key that existing email may reference. Guarded creation requires proof of no active or queued use.',
+    reason:
+      'Create a snippet key that existing email may reference. Guarded creation requires proof of no active or queued use.',
     when: [{ field: 'if_unused', is: { equals: true }, class: 'write' }],
   },
   'email.delete_email_snippets_id': {
@@ -896,7 +983,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_booking_event_types': {
     class: 'publish',
-    reason: 'The event type can immediately take bookings unless disabled explicitly. A redirect also requires outbound.',
+    reason:
+      'The event type can immediately take bookings unless disabled explicitly. A redirect also requires outbound.',
     when: [{ field: 'active', is: { equals: false }, class: 'write' }],
     external: { nonEmptyString: 'redirect_url' },
   },
@@ -944,7 +1032,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.delete_page_folders_id': {
     class: 'irreversible',
-    reason: 'Delete a folder. Live pages that had its CSS and scripts lose them: that needs pages:publish.',
+    reason:
+      'Delete a folder. Live pages that had its CSS and scripts lose them: that needs pages:publish.',
   },
   'publishing.patch_page_folders_id': {
     class: 'write',
@@ -963,9 +1052,13 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_media_folders_move_items': {
     class: 'write',
-    reason: 'Move files into a folder (or unfile them with folder_id null). Their URLs do not change.',
+    reason:
+      'Move files into a folder (or unfile them with folder_id null). Their URLs do not change.',
   },
-  'publishing.delete_media_folders_id': { class: 'irreversible', reason: 'Delete a folder of files.' },
+  'publishing.delete_media_folders_id': {
+    class: 'irreversible',
+    reason: 'Delete a folder of files.',
+  },
   'publishing.patch_media_folders_id': {
     class: 'write',
     reason: 'Rename, move (reparent) or reorder a folder of files.',
@@ -982,7 +1075,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_page_templates': {
     class: 'write',
-    reason: 'Create a synced template (a block pages show by reference); pages show it once it is published.',
+    reason:
+      'Create a synced template (a block pages show by reference); pages show it once it is published.',
   },
   'publishing.post_pages_id_update_pages': {
     class: 'publish',
@@ -1015,8 +1109,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.put_pages_id_draft': {
     class: 'write',
-    reason:
-      'Save the draft at the expected revision, subject to the edit lock.',
+    reason: 'Save the draft at the expected revision, subject to the edit lock.',
   },
   'publishing.post_pages_id_draft_ops': {
     class: 'write',
@@ -1024,7 +1117,8 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   },
   'publishing.post_pages_id_publish': {
     class: 'publish',
-    reason: 'Publish the current draft. Publishing a synced template changes every published page that uses it. External browser resources and native Form, Booking and Checkout widgets also require outbound.',
+    reason:
+      'Publish the current draft. Publishing a synced template changes every published page that uses it. External browser resources and native Form, Booking and Checkout widgets also require outbound.',
   },
   'publishing.post_pages_id_unpublish': {
     class: 'publish',
@@ -1520,9 +1614,8 @@ export function classDenial(
 
 function requiresOutbound(external: RiskEntry['external'], body: unknown): boolean {
   if (external === true) return true;
-  if (
-    external === undefined || body === null || typeof body !== 'object' || Array.isArray(body)
-  ) return false;
+  if (external === undefined || body === null || typeof body !== 'object' || Array.isArray(body))
+    return false;
   const field = external.nonEmptyString;
   if (!Object.hasOwn(body, field)) return false;
   const value = (body as Record<string, unknown>)[field];

@@ -11,6 +11,7 @@ const referenceSources = {
   product: ['crm_products', 'id', ''],
   checkout: ['crm_checkouts', 'id', ''],
   pipeline: ['crm_pipelines', 'id', ''],
+  sales_group: ['crm_sales_groups', 'id', 'AND enabled = 1'],
   stage: ['crm_pipeline_stages', 'id', ''],
   event_type: ['booking_event_types', 'id', ''],
   custom_field: ['crm_custom_fields', 'key', "AND entity = 'contact'"],

@@ -18,6 +18,7 @@ export {
   optionalAuth,
   getAuth,
   getSessionAuth,
+  requireSession,
   getTenant,
   tenantDb,
 } from './access';

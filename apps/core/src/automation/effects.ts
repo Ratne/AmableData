@@ -15,6 +15,7 @@ const effects = {
   set_field: ['outbound', 'Update a contact field and emit CRM events'],
   assign_owner: ['outbound', 'Assign a contact owner and emit CRM events'],
   create_opportunity: ['outbound', 'Create an opportunity and emit a CRM event'],
+  start_sales: ['outbound', 'Create or assign a sales opportunity and follow-up task'],
   move_opportunity_stage: ['outbound', 'Move an open opportunity and emit CRM events'],
   create_order: ['irreversible', 'Create a commerce order'],
   cancel_subscription: ['money', 'Cancel matching subscriptions'],

@@ -151,6 +151,8 @@ export interface Env {
   EMAIL_TOKEN_SECRET_PREVIOUS?: string;
   /** "true" lets an unverified tenant send — honored only with ENVIRONMENT=dev. */
   EMAIL_ALLOW_UNVERIFIED_DOMAIN?: string;
+  /** Dedicated inbound reply domain for sales email aliases, e.g. replies.example.com. */
+  SALES_REPLY_DOMAIN?: string;
 
   // --- Developers & domains (apps/core/src/webhooks, apps/core/src/domains) ----
   /** "true" allows loopback webhook receivers (local testing) — honored only with ENVIRONMENT=dev. */

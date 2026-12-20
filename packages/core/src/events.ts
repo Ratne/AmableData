@@ -48,6 +48,65 @@ export interface CrmEventPayloads {
   'opportunity.won': OpportunityRefs;
   'opportunity.lost': OpportunityRefs;
   'opportunity.deleted': OpportunityRefs;
+  'sales.intake.created': {
+    contactId: string;
+    opportunityId: string;
+    assignedTo: string | null;
+    state: 'assigned' | 'waiting';
+    sourceType: 'manual' | 'form' | 'tag' | 'booking' | 'import' | 'api' | 'automation';
+  };
+  'sales.queue.claimed': {
+    contactId: string;
+    opportunityId: string;
+    assignedTo: string;
+    assignmentRequestId: string;
+  };
+  'sales.contact.transferred': {
+    contactId: string;
+    previousOwnerId: string | null;
+    ownerId: string;
+    groupId: string;
+    opportunityCount: number;
+    taskCount: number;
+  };
+  'sales.customer.converted': {
+    contactId: string;
+    paymentId: string;
+    orderId: string;
+    amountMinor: number;
+    currency: string;
+    paidAt: number;
+    sellerId: string | null;
+    groupId: string | null;
+  };
+  'sales.customer.conversion_corrected': {
+    contactId: string;
+    previousPaymentId: string;
+    paymentId: string;
+    paidAt: number;
+    sellerId: string | null;
+    groupId: string | null;
+  };
+  'sales.call.recorded': {
+    callId: string;
+    contactId: string;
+    opportunityId: string | null;
+    taskId: string | null;
+    sellerId: string;
+    outcome: 'answered' | 'callback' | 'no_answer' | 'voicemail' | 'busy' | 'invalid_number';
+    durationSeconds: number | null;
+  };
+  'sales.email.reply.received': {
+    contactId: string;
+    replyId: string;
+  };
+  'sales.booking.outcome': {
+    bookingId: string;
+    contactId: string;
+    hostId: string;
+    ownerId: string | null;
+    outcome: 'attended' | 'no_show' | 'reschedule';
+  };
   'import.completed': {
     importId: string;
     created: number;
@@ -115,6 +174,14 @@ export const CRM_EVENT_TYPES = [
   'opportunity.won',
   'opportunity.lost',
   'opportunity.deleted',
+  'sales.intake.created',
+  'sales.queue.claimed',
+  'sales.contact.transferred',
+  'sales.customer.converted',
+  'sales.customer.conversion_corrected',
+  'sales.call.recorded',
+  'sales.email.reply.received',
+  'sales.booking.outcome',
   'import.completed',
 ] as const satisfies readonly CrmEventType[];
 

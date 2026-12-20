@@ -79,6 +79,7 @@ const STEP_ICONS: Record<StepType, LucideIcon> = {
   set_field: PencilLine,
   assign_owner: UserCheck,
   create_opportunity: Handshake,
+  start_sales: UserCheck,
   move_opportunity_stage: KanbanSquare,
   create_order: ShoppingCart,
   cancel_subscription: XCircle,

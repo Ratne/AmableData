@@ -40,6 +40,9 @@ it('documents the MCP tools in registry order', () => {
 it('publishes the new authoring examples in OpenAPI', () => {
   const media = (example: unknown) => ({ content: { 'application/json': { example } } });
   const doc = mergedOpenApiDocument();
+  expect((doc['info'] as Record<string, unknown>)['description']).toContain(
+    'except sales contact transfers',
+  );
   expect(doc['paths']).toMatchObject({
     '/pageHosts': {
       get: { responses: { '200': media({ data: [{ hostname: 'www.example.test' }] }) } },

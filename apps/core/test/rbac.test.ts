@@ -7,6 +7,7 @@ import { getTenant, requirePermission, type AppEnv } from '../src/middleware';
 import {
   addMember,
   createHarness,
+  enableSalesWorkspace,
   login,
   seedTenant,
   seedUser,
@@ -60,6 +61,7 @@ async function world(): Promise<World> {
     users[role] = user.id;
     clients[role] = await login(h, user.email);
   }
+  await enableSalesWorkspace(h, acme.id, users.owner, [users.sales]);
   const stranger = await seedUser(h, { email: 'owner@other.test' });
   await addMember(h, stranger.id, other.id, 'owner');
   return { h, clients, users, outsider: await login(h, stranger.email) };
@@ -95,7 +97,11 @@ describe('role matrix', () => {
       for (const permission of PERMISSIONS) {
         const res = await clients[role].get(`/api/t/acme/__probe/${permission}`);
         const expected = ROLE_PERMISSIONS[role].includes(permission) ? 200 : 403;
-        expect({ role, permission, status: res.status }).toEqual({ role, permission, status: expected });
+        expect({ role, permission, status: res.status }).toEqual({
+          role,
+          permission,
+          status: expected,
+        });
       }
     }
   });
@@ -147,17 +153,28 @@ describe('membership management', () => {
   it('admins cannot touch owners or grant ownership; the last owner stays', async () => {
     const { h, clients, users } = await world();
     await stepUp(h, clients.admin);
-    const demoteOwner = await clients.admin.patch(`/api/t/acme/members/${users.owner}`, { role: 'viewer' });
+    const demoteOwner = await clients.admin.patch(`/api/t/acme/members/${users.owner}`, {
+      role: 'viewer',
+    });
     expect(demoteOwner.status).toBe(403);
-    const promote = await clients.admin.patch(`/api/t/acme/members/${users.viewer}`, { role: 'owner' });
+    const promote = await clients.admin.patch(`/api/t/acme/members/${users.viewer}`, {
+      role: 'owner',
+    });
     expect(promote.status).toBe(403);
-    const inviteOwner = await clients.admin.post('/api/t/acme/invites', { email: 'x@acme.test', role: 'owner' });
+    const inviteOwner = await clients.admin.post('/api/t/acme/invites', {
+      email: 'x@acme.test',
+      role: 'owner',
+    });
     expect(inviteOwner.status).toBe(403);
-    const ok = await clients.admin.patch(`/api/t/acme/members/${users.viewer}`, { role: 'analyst' });
+    const ok = await clients.admin.patch(`/api/t/acme/members/${users.viewer}`, {
+      role: 'analyst',
+    });
     expect(ok.status).toBe(200);
 
     await stepUp(h, clients.owner);
-    const lastOwner = await clients.owner.patch(`/api/t/acme/members/${users.owner}`, { role: 'admin' });
+    const lastOwner = await clients.owner.patch(`/api/t/acme/members/${users.owner}`, {
+      role: 'admin',
+    });
     expect(lastOwner.status).toBe(409);
     expect((await clients.owner.post('/api/t/acme/leave')).status).toBe(409);
   });
@@ -182,7 +199,8 @@ describe('membership management', () => {
     expect((await clients.viewer.get('/api/t/acme/__probe/contacts:write')).status).toBe(403);
     await stepUp(h, clients.admin);
     await clients.admin.patch(`/api/t/acme/members/${users.viewer}`, { role: 'sales' });
-    expect((await clients.viewer.get('/api/t/acme/__probe/contacts:write')).status).toBe(200);
+    expect((await clients.viewer.get('/api/t/acme/__probe/contacts:write')).status).toBe(403);
+    expect((await clients.viewer.get('/api/t/acme/__probe/sales:read')).status).toBe(200);
   });
 });
 
@@ -196,7 +214,10 @@ describe('tenant switcher', () => {
     await addMember(h, user.id, b.id, 'viewer');
     const client = await login(h, user.email);
     const list = await client.get('/api/me/tenants');
-    expect((list.body.tenants as Array<{ slug: string }>).map((t) => t.slug).sort()).toEqual(['alpha', 'beta']);
+    expect((list.body.tenants as Array<{ slug: string }>).map((t) => t.slug).sort()).toEqual([
+      'alpha',
+      'beta',
+    ]);
     expect((await client.post('/api/me/tenants/switch', { slug: 'beta' })).body).toEqual({
       slug: 'beta',
       path: '/t/beta',

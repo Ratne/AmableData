@@ -1,4 +1,9 @@
-import { APP_ENTITY_KINDS, appCustomFieldKey, type AppCustomField, type AppEntityKind } from '@amable/core/apps';
+import {
+  APP_ENTITY_KINDS,
+  appCustomFieldKey,
+  type AppCustomField,
+  type AppEntityKind,
+} from '@amable/core/apps';
 import type { CrmContext } from '../crm/context';
 import { CrmError, notFound } from '../crm/errors';
 import { purgeContactSatellites, updateContact } from '../crm/contacts';
@@ -50,7 +55,10 @@ const toEntry = (row: DataRow): AppDataEntry => ({
 
 function assertValueSize(value: string): void {
   if (new TextEncoder().encode(value).length > APP_DATA_MAX_VALUE_BYTES) {
-    throw new CrmError('payload_too_large', `value larger than ${String(APP_DATA_MAX_VALUE_BYTES)} bytes`);
+    throw new CrmError(
+      'payload_too_large',
+      `value larger than ${String(APP_DATA_MAX_VALUE_BYTES)} bytes`,
+    );
   }
 }
 
@@ -74,12 +82,22 @@ function getData(ctx: CrmContext, input: { appId: string; key: string }): AppDat
   return toEntry(row);
 }
 
-function setData(ctx: CrmContext, input: { appId: string; key: string; value: string; secret: boolean }): AppDataEntry {
+function setData(
+  ctx: CrmContext,
+  input: { appId: string; key: string; value: string; secret: boolean },
+): AppDataEntry {
   assertValueSize(input.value);
-  const exists = ctx.db.all(`SELECT 1 FROM app_data WHERE app_id = ? AND key = ?`, input.appId, input.key).length > 0;
+  const exists =
+    ctx.db.all(`SELECT 1 FROM app_data WHERE app_id = ? AND key = ?`, input.appId, input.key)
+      .length > 0;
   if (!exists) {
-    const count = ctx.db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM app_data WHERE app_id = ?`, input.appId)[0]?.n ?? 0;
-    if (count >= APP_DATA_MAX_KEYS) throw new CrmError('conflict', `at most ${String(APP_DATA_MAX_KEYS)} keys per app`);
+    const count =
+      ctx.db.all<{ n: number }>(
+        `SELECT COUNT(*) AS n FROM app_data WHERE app_id = ?`,
+        input.appId,
+      )[0]?.n ?? 0;
+    if (count >= APP_DATA_MAX_KEYS)
+      throw new CrmError('conflict', `at most ${String(APP_DATA_MAX_KEYS)} keys per app`);
   }
   ctx.db.run(
     `INSERT INTO app_data (app_id, key, value, secret, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -100,7 +118,12 @@ function deleteData(ctx: CrmContext, input: { appId: string; key?: string }): { 
     input.key ?? null,
     input.key ?? null,
   )[0]?.n;
-  ctx.db.run(`DELETE FROM app_data WHERE app_id = ? AND (? IS NULL OR key = ?)`, input.appId, input.key ?? null, input.key ?? null);
+  ctx.db.run(
+    `DELETE FROM app_data WHERE app_id = ? AND (? IS NULL OR key = ?)`,
+    input.appId,
+    input.key ?? null,
+    input.key ?? null,
+  );
   return { deleted: before ?? 0 };
 }
 
@@ -114,7 +137,8 @@ export interface AppEntityValue {
 }
 
 function assertEntity(ctx: CrmContext, entity: AppEntityKind, entityId: string): void {
-  if (!APP_ENTITY_KINDS.includes(entity)) throw new CrmError('validation_failed', `unknown entity ${entity}`);
+  if (!APP_ENTITY_KINDS.includes(entity))
+    throw new CrmError('validation_failed', `unknown entity ${entity}`);
   const found = ctx.db.all(`SELECT 1 FROM ${ENTITY_TABLES[entity]} WHERE id = ?`, entityId);
   if (found.length === 0) throw notFound(entity, entityId);
 }
@@ -152,7 +176,12 @@ function getEntityData(
 
 function setEntityData(
   ctx: CrmContext,
-  input: { appId: string; entity: AppEntityKind; entityId: string; values: Record<string, unknown> },
+  input: {
+    appId: string;
+    entity: AppEntityKind;
+    entityId: string;
+    values: Record<string, unknown>;
+  },
 ): AppEntityValue[] {
   assertEntity(ctx, input.entity, input.entityId);
   const now = ctx.now();
@@ -188,13 +217,20 @@ function setEntityData(
       input.entityId,
     )[0]?.n ?? 0;
   if (count > APP_ENTITY_MAX_KEYS) {
-    throw new CrmError('conflict', `at most ${String(APP_ENTITY_MAX_KEYS)} keys per app and record`);
+    throw new CrmError(
+      'conflict',
+      `at most ${String(APP_ENTITY_MAX_KEYS)} keys per app and record`,
+    );
   }
   return getEntityData(ctx, input);
 }
 
 /** Moves app values of merged contacts onto the survivor (survivor values win). */
-export function mergeAppEntityData(ctx: CrmContext, survivorId: string, sourceIds: readonly string[]): void {
+export function mergeAppEntityData(
+  ctx: CrmContext,
+  survivorId: string,
+  sourceIds: readonly string[],
+): void {
   for (const sourceId of sourceIds) {
     ctx.db.run(
       `INSERT OR IGNORE INTO app_entity_data (app_id, entity, entity_id, key, value, updated_at)
@@ -235,7 +271,12 @@ function ensureFields(
     if (existing !== undefined) {
       if (existing.owner_app_id === input.appId) continue;
       if (existing.owner_app_id === null) {
-        ctx.db.run(`UPDATE crm_custom_fields SET owner_app_id = ?, updated_at = ? WHERE id = ?`, input.appId, now, existing.id);
+        ctx.db.run(
+          `UPDATE crm_custom_fields SET owner_app_id = ?, updated_at = ? WHERE id = ?`,
+          input.appId,
+          now,
+          existing.id,
+        );
         adopted.push(key);
       } else {
         conflicts.push(key);
@@ -264,20 +305,34 @@ function ensureFields(
  * Final step of an uninstall: drops the app's key/value data, then either
  * deletes its fields and record values or hands them over to the workspace.
  */
-function cleanup(ctx: CrmContext, input: { appId: string; keepData: boolean }): { fields: number; values: number } {
+function cleanup(
+  ctx: CrmContext,
+  input: { appId: string; keepData: boolean },
+): { fields: number; values: number } {
   ctx.db.run(`DELETE FROM app_data WHERE app_id = ?`, input.appId);
   const fields = ctx.db.all<{ id: string }>(
     `SELECT id FROM crm_custom_fields WHERE owner_app_id = ? AND deleted_at IS NULL`,
     input.appId,
   );
   const values =
-    ctx.db.all<{ n: number }>(`SELECT COUNT(*) AS n FROM app_entity_data WHERE app_id = ?`, input.appId)[0]?.n ?? 0;
+    ctx.db.all<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM app_entity_data WHERE app_id = ?`,
+      input.appId,
+    )[0]?.n ?? 0;
   const now = ctx.now();
   if (input.keepData) {
-    ctx.db.run(`UPDATE crm_custom_fields SET owner_app_id = NULL, updated_at = ? WHERE owner_app_id = ?`, now, input.appId);
+    ctx.db.run(
+      `UPDATE crm_custom_fields SET owner_app_id = NULL, updated_at = ? WHERE owner_app_id = ?`,
+      now,
+      input.appId,
+    );
   } else {
     for (const field of fields) {
-      ctx.db.run(`UPDATE crm_custom_fields SET deleted_at = ?, owner_app_id = NULL WHERE id = ?`, now, field.id);
+      ctx.db.run(
+        `UPDATE crm_custom_fields SET deleted_at = ?, owner_app_id = NULL WHERE id = ?`,
+        now,
+        field.id,
+      );
       ctx.db.run(`DELETE FROM crm_custom_field_values WHERE field_id = ?`, field.id);
     }
     ctx.db.run(`DELETE FROM app_entity_data WHERE app_id = ?`, input.appId);
@@ -309,8 +364,14 @@ interface AppValidationEffects {
   readonly entityData: Readonly<Record<string, unknown>>;
 }
 
-function applyValidation(ctx: CrmContext, input: AppValidationEffects): { fields: string[]; tags: string[] } {
-  const exists = ctx.db.all(`SELECT 1 FROM crm_contacts WHERE id = ? AND deleted_at IS NULL`, input.contactId);
+function applyValidation(
+  ctx: CrmContext,
+  input: AppValidationEffects,
+): { fields: string[]; tags: string[] } {
+  const exists = ctx.db.all(
+    `SELECT 1 FROM crm_contacts WHERE id = ? AND deleted_at IS NULL`,
+    input.contactId,
+  );
   if (exists.length === 0) throw notFound('contact', input.contactId);
   const owned = new Set(
     ctx.db
@@ -335,13 +396,21 @@ function applyValidation(ctx: CrmContext, input: AppValidationEffects): { fields
     .map((name) => findOrCreateTagByName(ctx, name));
   if (tagIds.length > 0) applyTagsToContact(ctx, input.contactId, tagIds);
   if (Object.keys(input.entityData).length > 0) {
-    setEntityData(ctx, { appId: input.appId, entity: 'contact', entityId: input.contactId, values: { ...input.entityData } });
+    setEntityData(ctx, {
+      appId: input.appId,
+      entity: 'contact',
+      entityId: input.contactId,
+      values: { ...input.entityData },
+    });
   }
   return { fields: Object.keys(custom), tags: tagIds };
 }
 
 function addTimeline(ctx: CrmContext, input: AppTimelineInput): { id: string } {
-  const exists = ctx.db.all(`SELECT 1 FROM crm_contacts WHERE id = ? AND deleted_at IS NULL`, input.contactId);
+  const exists = ctx.db.all(
+    `SELECT 1 FROM crm_contacts WHERE id = ? AND deleted_at IS NULL`,
+    input.contactId,
+  );
   if (exists.length === 0) throw notFound('contact', input.contactId);
   const id = ctx.newId();
   ctx.db.run(
@@ -375,10 +444,16 @@ function privacyFacts(ctx: CrmContext, input: { contactId: string }): ContactPri
   const contact = ctx.db.all(`SELECT 1 FROM crm_contacts WHERE id = ?`, input.contactId);
   if (contact.length === 0) throw notFound('contact', input.contactId);
   const emails = ctx.db
-    .all<{ email: string }>(`SELECT email FROM crm_contact_emails WHERE contact_id = ?`, input.contactId)
+    .all<{ email: string }>(
+      `SELECT email FROM crm_contact_emails WHERE contact_id = ?`,
+      input.contactId,
+    )
     .map((r) => r.email);
   const phones = ctx.db
-    .all<{ number: string }>(`SELECT number FROM crm_contact_phones WHERE contact_id = ?`, input.contactId)
+    .all<{ number: string }>(
+      `SELECT number FROM crm_contact_phones WHERE contact_id = ?`,
+      input.contactId,
+    )
     .map((r) => r.number);
   return { contact_id: input.contactId, emails, phones };
 }
@@ -413,6 +488,7 @@ const ERASED_COLUMNS = [
  */
 function eraseContact(ctx: CrmContext, input: { contactId: string }): ContactPrivacyFacts {
   const facts = privacyFacts(ctx, input);
+  eraseSalesContactData(ctx, input.contactId);
   purgeContactSatellites(ctx, input.contactId);
   erasePortalOf(ctx, input.contactId);
   deleteAppEntityDataOf(ctx, 'contact', input.contactId);
@@ -430,6 +506,57 @@ function eraseContact(ctx: CrmContext, input: { contactId: string }): ContactPri
   removeDocument(ctx, 'contact', input.contactId);
   emit(ctx, 'contact.deleted', { contactId: input.contactId }, { erased: true });
   return facts;
+}
+
+/** Keep auditable sales counts while removing free text and email content tied to a person. */
+function eraseSalesContactData(ctx: CrmContext, contactId: string): void {
+  ctx.db.run(`DELETE FROM crm_sales_email_replies WHERE contact_id = ?`, contactId);
+  ctx.db.run(`DELETE FROM crm_sales_email_drafts WHERE contact_id = ?`, contactId);
+  ctx.db.run(`DELETE FROM crm_sales_email_aliases WHERE contact_id = ?`, contactId);
+  ctx.db.run(`UPDATE crm_sales_calls SET note = NULL WHERE contact_id = ?`, contactId);
+  ctx.db.run(
+    `UPDATE crm_sales_call_intents
+        SET status = CASE WHEN status = 'open' THEN 'cancelled' ELSE status END,
+            record_json = NULL, version = version + 1, updated_at = ?
+      WHERE contact_id = ? AND (status = 'open' OR record_json IS NOT NULL)`,
+    ctx.now(),
+    contactId,
+  );
+  ctx.db.run(`UPDATE crm_sales_booking_outcomes SET note = NULL WHERE contact_id = ?`, contactId);
+  ctx.db.run(
+    `UPDATE crm_opportunities
+        SET lost_reason = NULL, next_action = NULL, next_action_at = NULL
+      WHERE contact_id = ?`,
+    contactId,
+  );
+  ctx.db.run(
+    `UPDATE crm_appointments
+        SET title = '[erased]', description = NULL, location = NULL, attendees = '[]'
+      WHERE contact_id = ?`,
+    contactId,
+  );
+  ctx.db.run(
+    `UPDATE booking_bookings
+        SET invitee_name = '', invitee_email = '', answers = '{}', manage_token_hash = NULL,
+            visitor_id = NULL, referrer = NULL, page_url = NULL, cancel_reason = NULL
+      WHERE contact_id = ?`,
+    contactId,
+  );
+  ctx.db.run(`UPDATE crm_sales_transfers SET reason = '[erased]' WHERE contact_id = ?`, contactId);
+  ctx.db.run(
+    `UPDATE crm_sales_assignment_history SET reason = '[erased]' WHERE contact_id = ? AND reason IS NOT NULL`,
+    contactId,
+  );
+  ctx.db.run(
+    `UPDATE crm_sales_assignment_requests
+        SET source_label = '[erased]', first_task_title = NULL WHERE contact_id = ?`,
+    contactId,
+  );
+  ctx.db.run(
+    `UPDATE crm_tasks SET title = '[erased]', description_json = NULL
+      WHERE contact_id = ?`,
+    contactId,
+  );
 }
 
 export const appTenantOps = {

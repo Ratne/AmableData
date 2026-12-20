@@ -216,6 +216,15 @@ export function updateStage(
   input: { pipelineId: string; stageId: string; data: UpdateStageInput },
 ): Pipeline {
   const stage = getStage(ctx, input.pipelineId, input.stageId);
+  if (input.data.kind !== undefined && input.data.kind !== stage.kind) {
+    const inUse = ctx.db.all(
+      `SELECT 1 FROM crm_opportunities WHERE stage_id = ? AND deleted_at IS NULL LIMIT 1`,
+      stage.id,
+    )[0];
+    if (inUse !== undefined) {
+      throw new CrmError('conflict', 'move the opportunities before changing this stage kind');
+    }
+  }
   ctx.db.run(
     `UPDATE crm_pipeline_stages SET name = ?, probability = ?, kind = ?, position = ?, updated_at = ? WHERE id = ?`,
     input.data.name ?? stage.name,
@@ -225,13 +234,6 @@ export function updateStage(
     ctx.now(),
     stage.id,
   );
-  if (input.data.kind !== undefined && input.data.kind !== stage.kind) {
-    ctx.db.run(
-      `UPDATE crm_opportunities SET status = ? WHERE stage_id = ? AND deleted_at IS NULL`,
-      input.data.kind,
-      stage.id,
-    );
-  }
   return getPipeline(ctx, { id: input.pipelineId });
 }
 
@@ -422,7 +424,7 @@ export function createOpportunity(ctx: CrmContext, input: CreateOpportunityInput
     stage.kind,
     input.contact_id ?? null,
     input.company_id ?? null,
-    input.owner_id ?? ctx.actor.id,
+    input.owner_id === undefined ? ctx.actor.id : input.owner_id,
     input.value_minor ?? 0,
     input.currency ?? 'EUR',
     input.expected_close_date ?? null,
@@ -456,6 +458,14 @@ export function updateOpportunity(
     data.stage_id !== undefined && data.stage_id !== current.stage_id
       ? resolveStage(ctx, current.pipeline_id, data.stage_id)
       : null;
+  if (
+    newStage !== null &&
+    current.status !== 'open' &&
+    newStage.kind === 'open' &&
+    (data.reopen_reason == null || data.reopen_reason.trim() === '')
+  ) {
+    throw invalid('reopen_reason', 'a reason is required to reopen an opportunity');
+  }
   const now = ctx.now();
   const pick = <T>(value: T | undefined, fallback: T): T =>
     value === undefined ? fallback : value;
@@ -518,15 +528,41 @@ export function updateOpportunity(
   );
   const row = getOpportunityRow(ctx, input.id);
   if (newStage !== null) {
+    const salesGroupId =
+      row.contact_id === null || values.owner_id === null
+        ? null
+        : (ctx.db.all<{ group_id: string | null }>(
+            `SELECT group_id FROM crm_sales_assignment_history
+              WHERE contact_id = ? AND user_id = ? AND started_at <= ?
+                AND (ended_at IS NULL OR ended_at > ?)
+              ORDER BY started_at DESC, id DESC LIMIT 1`,
+            row.contact_id,
+            values.owner_id,
+            now,
+            now,
+          )[0]?.group_id ?? null);
     ctx.db.run(
-      `INSERT INTO crm_opportunity_stage_history (id, opportunity_id, from_stage_id, to_stage_id, changed_by, changed_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO crm_opportunity_stage_history
+       (id, opportunity_id, from_stage_id, to_stage_id, changed_by, changed_at,
+        from_status, to_status, reason, owner_id, value_minor, currency, sales_group_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ctx.newId(),
       row.id,
       current.stage_id,
       newStage.id,
       ctx.actor.id,
       now,
+      current.status,
+      newStage.kind,
+      newStage.kind === 'open'
+        ? data.reopen_reason?.trim() || null
+        : newStage.kind === 'lost'
+          ? (values.lost_reason ?? null)
+          : null,
+      values.owner_id,
+      values.value_minor,
+      values.currency,
+      salesGroupId,
     );
     emit(
       ctx,
@@ -578,10 +614,22 @@ export function restoreOpportunity(ctx: CrmContext, input: { id: string }): Oppo
     }
     target = { pipelineId: fallback.pipeline_id, stageId: fallback.id };
   }
+  const salesEnabled =
+    ctx.db.all<{ enabled: number }>(
+      `SELECT enabled FROM crm_sales_settings WHERE id = 'workspace'`,
+    )[0]?.enabled === 1;
+  const ownerId =
+    salesEnabled && row.status === 'open' && row.contact_id !== null
+      ? (ctx.db.all<{ owner_id: string | null }>(
+          `SELECT owner_id FROM crm_contacts WHERE id = ? AND deleted_at IS NULL`,
+          row.contact_id,
+        )[0]?.owner_id ?? null)
+      : row.owner_id;
   ctx.db.run(
-    `UPDATE crm_opportunities SET deleted_at = NULL, pipeline_id = ?, stage_id = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE crm_opportunities SET deleted_at = NULL, pipeline_id = ?, stage_id = ?, owner_id = ?, updated_at = ? WHERE id = ?`,
     target.pipelineId,
     target.stageId,
+    ownerId,
     ctx.now(),
     input.id,
   );
