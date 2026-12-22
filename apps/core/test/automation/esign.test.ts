@@ -32,7 +32,7 @@ function activeTemplate(h: EngineHarness, parties: string[]): string {
       status: 'active',
       fields: parties.map((party, i) => ({
         id: `sig_${party}`,
-        type: 'signature',
+        type: 'signature' as const,
         party_id: party,
         page: 0,
         x: 0.1,
