@@ -1,4 +1,4 @@
-import type { Order, Payment, Refund } from '@amable/api-types';
+import type { FattureInCloudDocument, Order, Payment, Refund } from '@amable/api-types';
 import {
   DashboardButton,
   DashboardConfirmDialog,
@@ -6,12 +6,13 @@ import {
   PageToolbar,
   usePageChrome,
 } from '@amable/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import {
   Ban,
   CheckCircle2,
   CircleDollarSign,
+  Download,
   FileText,
   Plus,
   Repeat,
@@ -29,7 +30,7 @@ import {
   useMoney,
   usePermissions,
 } from '../api/hooks';
-import { OrderStatusPill, PageState, Pill, SectionCard } from '../components/common';
+import { ErrorNotice, OrderStatusPill, PageState, Pill, SectionCard } from '../components/common';
 import {
   canRecordPayment,
   RecordPaymentDialog,
@@ -116,11 +117,25 @@ export function OrderDetailPage() {
     queryKey: [...commerceKeys.order(slug, orderId), 'refunds'],
     queryFn: async () => (await api.orders.refunds(orderId)).data,
   });
+  const fattureInCloudDocuments = useInfiniteQuery({
+    queryKey: [...commerceKeys.order(slug, orderId), 'fattureincloudDocuments'],
+    queryFn: ({ pageParam }) =>
+      api.orders.fattureInCloudDocuments(orderId, {
+        limit: 50,
+        ...(pageParam === null ? {} : { cursor: pageParam }),
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
   const contacts = useContactNames(order.data ? [order.data.contact_id] : []);
 
   const [paying, setPaying] = useState(false);
   const [refunding, setRefunding] = useState(false);
   const [confirm, setConfirm] = useState<'cancel' | 'delete' | null>(null);
+  const [confirmFattureInCloudRetry, setConfirmFattureInCloudRetry] =
+    useState<FattureInCloudDocument | null>(null);
+  const [confirmFattureInCloudCorrection, setConfirmFattureInCloudCorrection] =
+    useState<FattureInCloudDocument | null>(null);
 
   const finalize = useCommerceMutation({
     mutationFn: () => api.orders.finalize(orderId),
@@ -134,6 +149,24 @@ export function OrderDetailPage() {
     mutationFn: () => api.orders.remove(orderId),
     success: t('commerce.order.deleted'),
     onSuccess: () => void navigate({ to: '/t/$tenant/orders', params: { tenant: slug } }),
+  });
+  const retryFattureInCloudDocument = useCommerceMutation({
+    mutationFn: (input: {
+      documentId: string;
+      confirmNoMatch: boolean;
+      confirmRemoteCorrection?: boolean;
+    }) =>
+      api.orders.retryFattureInCloudDocument(
+        orderId,
+        input.documentId,
+        input.confirmNoMatch,
+        input.confirmRemoteCorrection ?? false,
+      ),
+    success: t('commerce.fic.retryScheduled'),
+  });
+  const refreshFattureInCloudSdi = useCommerceMutation({
+    mutationFn: (documentId: string) => api.orders.refreshFattureInCloudSdi(orderId, documentId),
+    success: t('commerce.fic.retryScheduled'),
   });
 
   usePageChrome({
@@ -158,6 +191,12 @@ export function OrderDetailPage() {
         if (!o) return null;
         const paymentRows = payments.data ?? [];
         const refundRows = refunds.data ?? [];
+        const fattureInCloudRows =
+          fattureInCloudDocuments.data?.pages.flatMap((page) => page.data) ?? [];
+        const showFattureInCloud =
+          fattureInCloudDocuments.isPending ||
+          fattureInCloudDocuments.error !== null ||
+          fattureInCloudRows.length > 0;
         const retainsMoney = refundableMinor(o) > 0;
         const canCancel = o.status !== 'draft' && o.status !== 'cancelled' && !retainsMoney;
         const timeline = buildTimeline(
@@ -225,7 +264,11 @@ export function OrderDetailPage() {
                     </DashboardButton>
                   ) : null}
                   {retainsMoney && can('orders:refund') ? (
-                    <DashboardButton variant="secondary" onClick={() => setRefunding(true)}>
+                    <DashboardButton
+                      variant="secondary"
+                      disabled={!payments.isSuccess}
+                      onClick={() => setRefunding(true)}
+                    >
                       <RotateCcw aria-hidden /> {t('commerce.refund.title')}
                     </DashboardButton>
                   ) : null}
@@ -277,6 +320,182 @@ export function OrderDetailPage() {
                     </ul>
                   )}
                 </SectionCard>
+
+                {showFattureInCloud ? (
+                  <SectionCard title={t('commerce.fic.title')}>
+                    {fattureInCloudDocuments.isPending ? (
+                      <p role="status" className="text-sm text-muted-foreground">
+                        {t('commerce.fic.loading')}
+                      </p>
+                    ) : fattureInCloudDocuments.error ? (
+                      <ErrorNotice error={fattureInCloudDocuments.error} />
+                    ) : fattureInCloudRows.length === 0 ? (
+                      <p className="text-sm text-muted-foreground">
+                        {t('commerce.fic.noDocuments')}
+                      </p>
+                    ) : (
+                      <>
+                        <ul className="divide-y text-sm">
+                          {fattureInCloudRows.map((document) => {
+                            const canRetry =
+                              can('orders:write') &&
+                              ['pending', 'failed', 'held', 'uncertain'].includes(
+                                document.status,
+                              ) &&
+                              document.reconciliation_error === null &&
+                              document.last_error !== 'duplicate_remote_documents' &&
+                              document.last_error !== 'uncertain_create_no_match';
+                            const canConfirmNoMatch =
+                              can('orders:write') &&
+                              document.reconciliation_error === null &&
+                              document.last_error === 'uncertain_create_no_match';
+                            const canConfirmRemoteCorrection =
+                              can('orders:write') &&
+                              document.kind === 'invoice' &&
+                              document.status === 'held' &&
+                              document.remote_number !== null &&
+                              document.reconciliation_error === null &&
+                              ['sdi_xml_invalid', 'remote_document_mismatch'].includes(
+                                document.last_error ?? '',
+                              );
+                            return (
+                              <li
+                                key={document.id}
+                                className="flex flex-wrap items-center gap-3 py-3"
+                              >
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="font-medium">
+                                      {t(`commerce.fic.kind.${document.kind}`)}
+                                    </span>
+                                    <Pill
+                                      tone={
+                                        document.status === 'created'
+                                          ? 'success'
+                                          : document.status === 'failed'
+                                            ? 'danger'
+                                            : document.status === 'held' ||
+                                                document.status === 'uncertain'
+                                              ? 'warning'
+                                              : document.status === 'claimed'
+                                                ? 'info'
+                                                : 'neutral'
+                                      }
+                                    >
+                                      {t(`commerce.fic.status.${document.status}`)}
+                                    </Pill>
+                                  </div>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    {money(document.amount_minor, document.currency)}
+                                    {document.remote_number
+                                      ? ` · ${t('commerce.fic.number', {
+                                          number:
+                                            document.remote_number +
+                                            (document.remote_numeration ?? ''),
+                                          year: document.remote_year ?? '',
+                                        })}`
+                                      : ''}
+                                    {' · '}
+                                    {dateTime(document.created_at)}
+                                  </p>
+                                  <p className="mt-1 text-xs text-muted-foreground">
+                                    {t('commerce.fic.vies', {
+                                      status: t(`commerce.fic.viesStatus.${document.vies_status}`),
+                                    })}
+                                    {document.sdi_status
+                                      ? ` · ${t('commerce.fic.sdi', { status: document.sdi_status })}`
+                                      : ''}
+                                  </p>
+                                  {document.last_error ? (
+                                    <p className="mt-1 text-xs text-muted-foreground">
+                                      {t('commerce.fic.issue')}: <code>{document.last_error}</code>
+                                    </p>
+                                  ) : null}
+                                  {document.reconciliation_error !== null ? (
+                                    <p className="mt-1 text-xs text-destructive" role="alert">
+                                      {t('commerce.fic.refundReconciliation')}
+                                    </p>
+                                  ) : null}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {document.pdf_available ? (
+                                    <DashboardButton
+                                      variant="ghost"
+                                      onClick={() =>
+                                        window.open(
+                                          `/api/v2/t/${encodeURIComponent(slug)}/orders/${encodeURIComponent(o.id)}/fattureincloud-documents/${encodeURIComponent(document.id)}/pdf`,
+                                          '_blank',
+                                          'noopener,noreferrer',
+                                        )
+                                      }
+                                    >
+                                      <Download aria-hidden /> {t('commerce.fic.pdf')}
+                                    </DashboardButton>
+                                  ) : null}
+                                  {can('orders:write') &&
+                                  document.kind === 'invoice' &&
+                                  document.status === 'created' &&
+                                  document.sdi_status !== null ? (
+                                    <DashboardButton
+                                      variant="ghost"
+                                      disabled={refreshFattureInCloudSdi.isPending}
+                                      onClick={() => refreshFattureInCloudSdi.mutate(document.id)}
+                                    >
+                                      <RotateCcw aria-hidden /> {t('commerce.fic.refreshSdi')}
+                                    </DashboardButton>
+                                  ) : null}
+                                  {canRetry ? (
+                                    <DashboardButton
+                                      variant="ghost"
+                                      disabled={retryFattureInCloudDocument.isPending}
+                                      onClick={() =>
+                                        retryFattureInCloudDocument.mutate({
+                                          documentId: document.id,
+                                          confirmNoMatch: false,
+                                        })
+                                      }
+                                    >
+                                      {t('commerce.fic.retry')}
+                                    </DashboardButton>
+                                  ) : null}
+                                  {canConfirmNoMatch ? (
+                                    <DashboardButton
+                                      variant="ghost"
+                                      onClick={() => setConfirmFattureInCloudRetry(document)}
+                                    >
+                                      {t('commerce.fic.confirmNoMatch')}
+                                    </DashboardButton>
+                                  ) : null}
+                                  {canConfirmRemoteCorrection ? (
+                                    <DashboardButton
+                                      variant="ghost"
+                                      onClick={() => setConfirmFattureInCloudCorrection(document)}
+                                    >
+                                      {t('commerce.fic.confirmCorrection')}
+                                    </DashboardButton>
+                                  ) : null}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                        {fattureInCloudDocuments.hasNextPage ? (
+                          <div className="pt-3">
+                            <DashboardButton
+                              variant="ghost"
+                              disabled={fattureInCloudDocuments.isFetchingNextPage}
+                              onClick={() => void fattureInCloudDocuments.fetchNextPage()}
+                            >
+                              {fattureInCloudDocuments.isFetchingNextPage
+                                ? t('commerce.fic.loading')
+                                : t('commerce.fic.loadMore')}
+                            </DashboardButton>
+                          </div>
+                        ) : null}
+                      </>
+                    )}
+                  </SectionCard>
+                ) : null}
 
                 {refundRows.length > 0 ? (
                   <SectionCard title={t('commerce.order.refunds')}>
@@ -375,10 +594,24 @@ export function OrderDetailPage() {
               </div>
             </PageBody>
 
-            {paying ? <RecordPaymentDialog order={o} open onOpenChange={setPaying} /> : null}
-            {refunding ? (
-              <RefundDialog order={o} payments={paymentRows} open onOpenChange={setRefunding} />
-            ) : null}
+            <RecordPaymentDialog
+              key={`${o.id}:record-payment`}
+              order={o}
+              open={paying}
+              onOpenChange={setPaying}
+            />
+            <RefundDialog
+              key={`${o.id}:refund`}
+              order={o}
+              payments={paymentRows}
+              billingEnabled={
+                fattureInCloudDocuments.isPending ||
+                fattureInCloudDocuments.error !== null ||
+                fattureInCloudRows.length > 0
+              }
+              open={refunding}
+              onOpenChange={setRefunding}
+            />
             <DashboardConfirmDialog
               open={confirm !== null}
               onOpenChange={(open) => (open ? undefined : setConfirm(null))}
@@ -401,6 +634,48 @@ export function OrderDetailPage() {
                 if (confirm === 'delete') remove.mutate(undefined);
                 else cancel.mutate(undefined);
                 setConfirm(null);
+              }}
+            />
+            <DashboardConfirmDialog
+              open={confirmFattureInCloudCorrection !== null}
+              onOpenChange={(open) => (open ? undefined : setConfirmFattureInCloudCorrection(null))}
+              title={t('commerce.fic.confirmCorrectionTitle')}
+              description={t('commerce.fic.confirmCorrectionBody')}
+              confirmLabel={t('commerce.fic.confirmCorrection')}
+              cancelLabel={t('common.cancel')}
+              tone="danger"
+              onConfirm={() => {
+                if (confirmFattureInCloudCorrection !== null) {
+                  retryFattureInCloudDocument.mutate({
+                    documentId: confirmFattureInCloudCorrection.id,
+                    confirmNoMatch: false,
+                    confirmRemoteCorrection: true,
+                  });
+                }
+                setConfirmFattureInCloudCorrection(null);
+              }}
+            />
+            <DashboardConfirmDialog
+              open={confirmFattureInCloudRetry !== null}
+              onOpenChange={(open) => (open ? undefined : setConfirmFattureInCloudRetry(null))}
+              title={t('commerce.fic.confirmNoMatchTitle')}
+              description={t('commerce.fic.confirmNoMatchBody', {
+                marker:
+                  confirmFattureInCloudRetry === null
+                    ? ''
+                    : `${confirmFattureInCloudRetry.kind === 'invoice' ? 'AMABLE-FIC' : 'AMABLE-FIC-CN'}:${confirmFattureInCloudRetry.id}`,
+              })}
+              confirmLabel={t('commerce.fic.confirmNoMatch')}
+              cancelLabel={t('common.cancel')}
+              tone="danger"
+              onConfirm={() => {
+                if (confirmFattureInCloudRetry !== null) {
+                  retryFattureInCloudDocument.mutate({
+                    documentId: confirmFattureInCloudRetry.id,
+                    confirmNoMatch: true,
+                  });
+                }
+                setConfirmFattureInCloudRetry(null);
               }}
             />
           </>

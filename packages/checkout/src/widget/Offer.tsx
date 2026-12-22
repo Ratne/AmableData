@@ -2,15 +2,10 @@ import { formatLocale } from '@amable/i18n/locale';
 import { useEffect, useState } from 'preact/hooks';
 import { OFFER_RETURN_PARAM, SESSION_PARAM } from '../gateway';
 import type { BankTransferDetails, NextStep, OfferActionResult, OfferView } from '../public';
-import {
-  everyLabel,
-  fill,
-  formatMoney,
-  type CheckoutLocale,
-  type CheckoutStrings,
-} from '../strings';
+import type { CheckoutLocale, CheckoutStrings } from '../strings';
 import type { CheckoutApi } from './api';
 import { BankDetails } from './BankDetails';
+import { everyLabel, fill, formatMoney } from './format';
 import { followNext, navigate, widgetNavigated, withParam } from './nav';
 import { loadStripe } from './stripe';
 
@@ -212,7 +207,8 @@ export function Offer({
     );
   }
   const offer = state.offer;
-  const money = (minor: number) => formatMoney(minor, offer.currency, formatLocale(locale, navigator.languages));
+  const money = (minor: number) =>
+    formatMoney(minor, offer.currency, formatLocale(locale, navigator.languages));
   const price =
     offer.recurring === null
       ? money(offer.amount_minor)

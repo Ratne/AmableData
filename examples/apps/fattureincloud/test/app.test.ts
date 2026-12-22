@@ -8,13 +8,15 @@ import {
   type Fixture,
 } from '@amable/app-sdk/testing';
 import { memoryD1 } from '@amable/app-sdk/testing/d1';
-import { it, expect, describe } from 'vitest';
+import { it, expect, describe, vi } from 'vitest';
 import { runConformance } from '../../../../packages/app-cli/src/conformance';
 import manifest from '../manifest.json';
 import companies from './fixtures/fattureincloud/companies.json';
+import countries from './fixtures/fattureincloud/countries.json';
 import info from './fixtures/fattureincloud/info.json';
 import invoice from './fixtures/fattureincloud/invoice.json';
 import { createWorker } from '../src/app';
+import { provider as fattureInCloud } from '../src/catalog';
 
 const token = 'test-only-token';
 const connect = { action: 'connect', company: 12345, token, revision: null };
@@ -23,12 +25,27 @@ async function setup(status = 'active') {
     crm = fakeCrm(),
     install = testInstall();
   await d1InstallStore(DB).put(install);
-  const provider = fixtureFetch([companies, info, invoice] as Fixture[]);
+  const provider = fixtureFetch([companies, info, invoice, countries] as Fixture[]);
+  let installationLookups = 0;
+  crm.on('PUT', /^\/apps\/fattureincloud\/config$/, (call) => {
+    const body = call.body as { revision: string };
+    return Response.json({ revision: body.revision });
+  });
+  crm.on('DELETE', /^\/apps\/fattureincloud\/config$/, () => Response.json({ disabled: true }));
+  crm.on('POST', /^\/apps\/fattureincloud\/privacy\/data$/, () => Response.json({ data: [] }));
   const worker = createWorker({
     fetch: routeFetch(
       async (url) =>
         url === install.origin + '/api/apps/v1/installation'
-          ? Response.json({ status, id: install.id, tenant: install.tenant, app_id: manifest.id })
+          ? (() => {
+              installationLookups += 1;
+              return Response.json({
+                status,
+                id: install.id,
+                tenant: install.tenant,
+                app_id: manifest.id,
+              });
+            })()
           : null,
       crm.fetch,
       provider.fetch,
@@ -62,9 +79,39 @@ async function setup(status = 'active') {
     expect(text).not.toContain(token);
     return { status: res.status, data: JSON.parse(text) };
   };
-  return { fetch, call, install, screen, crm, provider, DB };
+  return {
+    fetch,
+    call,
+    install,
+    screen,
+    crm,
+    provider,
+    DB,
+    scheduled: () => worker.scheduled({ DB }),
+    installationLookups: () => installationLookups,
+  };
 }
 describe('fattureincloud', () => {
+  it('uses the API reference issued_documents totals endpoint', async () => {
+    const calls: string[] = [];
+    const api = fattureInCloud(token, async (input) => {
+      calls.push(String(input));
+      return Response.json({
+        data: {
+          amount_net: 10,
+          amount_vat: 2.2,
+          amount_gross: 12.2,
+          amount_due: 12.2,
+          payments_sum: 0,
+        },
+      });
+    });
+
+    await api.totals(12345, { type: 'invoice' });
+
+    expect(calls).toEqual(['https://api-v2.fattureincloud.it/c/12345/issued_documents/totals']);
+  });
+
   it('passes signed catalog conformance and removes the installation on uninstall', async () => {
     const a = await setup();
     const results = await runConformance({
@@ -77,6 +124,20 @@ describe('fattureincloud', () => {
     expect((await a.fetch(manifest.base_url + '/api/settings')).status).toBe(401);
     expect((await a.call('/webhooks', { type: 'app.uninstalled' })).status).toBe(200);
     expect((await a.screen()).status).toBe(401);
+  });
+  it('acknowledges CRM-owned privacy erasure without starting another cleanup', async () => {
+    const a = await setup();
+    const callsBefore = a.crm.calls.length;
+
+    expect(await a.call('/privacy/erasure', { contact_id: 'contact-1' })).toMatchObject({
+      status: 200,
+      body: { erased: true },
+    });
+    expect(await a.call('/privacy/erasure', { contact_id: 'contact-1' })).toMatchObject({
+      status: 200,
+      body: { erased: true },
+    });
+    expect(a.crm.calls.slice(callsBefore)).toEqual([]);
   });
   it('rejects unauthorized screens before looking up credentials', async () => {
     const a = await setup();
@@ -115,13 +176,20 @@ describe('fattureincloud', () => {
     ).toBe(true);
   });
   it('checks mappings against current company and rejects stale edits', async () => {
-    const { screen } = await setup();
+    const { screen, crm } = await setup();
     const { data } = await screen(connect);
     const payment = { method: 123321, account: 21, code: 'MP05' };
     const change = {
       action: 'save',
       revision: data.revision,
-      settings: { payments: { bank_transfer: payment }, vat: { EU_B2B: 1332 }, template: 680 },
+      settings: {
+        payments: { bank_transfer: payment },
+        vat: { EU_B2B: 1332 },
+        template: 680,
+        autoSendSdi: false,
+        foreignRulesConfirmed: false,
+        issuerTimezone: 'Europe/Rome',
+      },
     };
     for (const settings of [
       { vat: { IT: 1332 } },
@@ -129,11 +197,15 @@ describe('fattureincloud', () => {
       { payments: { other: { ...payment, code: 'bad' } } },
       { template: 999 },
       { autoSend: true },
+      { issuerTimezone: 'Not/A_Timezone' },
     ])
       expect(
         (await screen({ ...change, settings: { ...change.settings, ...settings } })).status,
       ).toBe(422);
     expect((await screen(change)).status).toBe(200);
+    expect(
+      crm.calls.find((call) => call.url.endsWith('/apps/fattureincloud/config'))?.body,
+    ).toMatchObject({ config: { issuer_timezone: 'Europe/Rome' } });
     expect((await screen(change)).status).toBe(409);
     const reloaded = await screen();
     expect(reloaded.data.settings).toEqual(change.settings);
@@ -204,6 +276,69 @@ describe('fattureincloud', () => {
     expect((await screen(connect)).data).toEqual({ error: 'busy' });
     expect((await screen({ ...connect, token: 'a'.repeat(8193) })).status).toBe(422);
     expect(provider.calls).toEqual([]);
+  });
+  it('skips scheduled work while settings holds the shared installation lock', async () => {
+    const { DB, install, scheduled, installationLookups, crm, provider } = await setup();
+    await DB.prepare(
+      'CREATE TABLE settings_access (id TEXT PRIMARY KEY, holder TEXT, until_ms INTEGER, window INTEGER, hits INTEGER)',
+    ).run();
+    await DB.prepare('INSERT INTO settings_access VALUES(?,?,?,?,?)')
+      .bind(install.id, 'settings-request', Date.now() + 60_000, Math.floor(Date.now() / 60_000), 3)
+      .run();
+
+    await scheduled();
+
+    expect(installationLookups()).toBe(0);
+    expect(crm.calls).toEqual([]);
+    expect(provider.calls).toEqual([]);
+    expect(
+      await DB.prepare('SELECT hits FROM settings_access WHERE id=?').bind(install.id).first(),
+    ).toEqual({ hits: 3 });
+  });
+  it('does not count scheduled lock acquisition against the settings quota', async () => {
+    const { DB, install, scheduled, screen } = await setup();
+    await DB.prepare(
+      'CREATE TABLE settings_access (id TEXT PRIMARY KEY, holder TEXT, until_ms INTEGER, window INTEGER, hits INTEGER)',
+    ).run();
+    const now = Date.now();
+    await DB.prepare('INSERT INTO settings_access VALUES(?,?,?,?,?)')
+      .bind(install.id, null, 0, Math.floor(now / 60_000), 29)
+      .run();
+
+    await scheduled();
+
+    expect((await screen()).status).toBe(200);
+    expect(
+      await DB.prepare('SELECT hits FROM settings_access WHERE id=?').bind(install.id).first(),
+    ).toEqual({ hits: 30 });
+  });
+  it('keeps scheduled access locked beyond the settings request window', async () => {
+    const { screen, scheduled, crm } = await setup();
+    expect((await screen(connect)).status).toBe(200);
+    let started!: () => void;
+    let resume!: () => void;
+    const startedRequest = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const blocked = new Promise<void>((resolve) => {
+      resume = resolve;
+    });
+    crm.on('POST', /^\/apps\/fattureincloud\/jobs\/claim$/, async () => {
+      started();
+      await blocked;
+      return Response.json({ jobs: [] });
+    });
+    const running = scheduled();
+    await startedRequest;
+    const start = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start + 90_000);
+    try {
+      expect(await screen()).toMatchObject({ status: 409, data: { error: 'busy' } });
+    } finally {
+      clock.mockRestore();
+      resume();
+      await running;
+    }
   });
   it('rotates a token without discarding settings or retaining old browser write access', async () => {
     const { screen, crm } = await setup();
@@ -293,9 +428,27 @@ describe('fattureincloud', () => {
         action === 'save'
           ? { action, revision: data.revision, settings: { ...data.settings, template: 680 } }
           : { action, revision: data.revision };
+      const writesBefore = crm.calls.filter(
+        (c) => c.method === 'PUT' || c.method === 'DELETE',
+      ).length;
       expect((await screen(operation)).status).toBe(409);
       expect(crm.data.get('connection')?.value).toMatchObject({ revision: data.revision });
-      expect(crm.calls.filter((c) => c.method === 'PUT' || c.method === 'DELETE')).toHaveLength(1);
+      expect(crm.calls.filter((c) => c.method === 'PUT' || c.method === 'DELETE')).toHaveLength(
+        writesBefore,
+      );
     },
   );
+  it('continues past the first 500 installations across scheduled runs', async () => {
+    const { DB, scheduled, installationLookups } = await setup();
+    const installs = d1InstallStore(DB);
+    for (let index = 0; index < 500; index += 1) {
+      await installs.put(testInstall({ id: String(index).padStart(3, '0') }));
+    }
+
+    await scheduled();
+    expect(installationLookups()).toBe(8);
+
+    for (let run = 1; run < 63; run += 1) await scheduled();
+    expect(installationLookups()).toBe(501);
+  });
 });

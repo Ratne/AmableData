@@ -395,6 +395,13 @@ describe('tenant backups', () => {
 
   it('keeps recovery locked if a database cannot acknowledge its fence', async () => {
     seedDos(acme.id, 2);
+    const { crm: seedCrm } = dos.get(acme.id);
+    const revision = crypto.randomUUID();
+    seedCrm.db.run(
+      `INSERT INTO crm_fic_config_revisions (revision, company_id, config_json, created_at)
+       VALUES (?, 12345, '{}', 1)`,
+      revision,
+    );
     const backup = await createTenantBackup(deps, acme, 'manual');
     const before = counts(acme.id);
     const failure = new Error('fixture fence unavailable');
@@ -415,6 +422,14 @@ describe('tenant backups', () => {
       held: true,
       restoring: 1,
     });
+    expect(
+      crm.db.all<{ value: string }>(
+        `SELECT value FROM tenant_meta WHERE key = 'fattureincloud.restore_authorized'`,
+      ),
+    ).toEqual([]);
+    expect(() =>
+      crm.db.run('DELETE FROM crm_fic_config_revisions WHERE revision = ?', revision),
+    ).toThrow(/immutable/);
     expect(() => crm.op('workspace.outboundHold.approve', { generation: 1 })).toThrow(
       'Workspace backup restore in progress.',
     );
@@ -477,6 +492,13 @@ describe('tenant backups', () => {
 
   it('keeps scheduled effects held after a known restore error without rearming DOs', async () => {
     seedDos(acme.id, 2);
+    const { crm } = dos.get(acme.id);
+    const revision = crypto.randomUUID();
+    crm.db.run(
+      `INSERT INTO crm_fic_config_revisions (revision, company_id, config_json, created_at)
+       VALUES (?, 12345, '{}', 1)`,
+      revision,
+    );
     const backup = await createTenantBackup(deps, acme, 'manual');
     const error = new Error('restore write interrupted');
     const failing: BackupDeps = {
@@ -488,15 +510,43 @@ describe('tenant backups', () => {
       },
     };
     await expect(restoreTenantBackup(failing, acme, backup.id)).rejects.toBe(error);
-    const { crm, restoredCalls } = dos.get(acme.id);
+    const { crm: restoredCrm, restoredCalls } = dos.get(acme.id);
     expect(restoredCalls).toBe(0);
-    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 2, held: true });
-    expect(() => crm.op('workspace.outboundHold.approve', { generation: 1 })).toThrow(
+    expect(restoredCrm.op('workspace.outboundHold.status', {})).toEqual({ generation: 2, held: true });
+    expect(
+      restoredCrm.db.all<{ value: string }>(
+        `SELECT value FROM tenant_meta WHERE key = 'fattureincloud.restore_authorized'`,
+      ),
+    ).toEqual([]);
+    const interruptedRevision = crypto.randomUUID();
+    restoredCrm.db.run(
+      `INSERT INTO crm_fic_config_revisions (revision, company_id, config_json, created_at)
+       VALUES (?, 12345, '{}', 2)`,
+      interruptedRevision,
+    );
+    expect(() =>
+      restoredCrm.db.run(
+        'DELETE FROM crm_fic_config_revisions WHERE revision = ?',
+        interruptedRevision,
+      ),
+    ).toThrow(/immutable/);
+    expect(() => restoredCrm.op('workspace.outboundHold.approve', { generation: 1 })).toThrow(
       'Workspace outbound hold generation changed.',
     );
     await restoreTenantBackup(deps, acme, backup.id);
     expect(counts(acme.id).contacts).toBe(2);
-    expect(crm.op('workspace.outboundHold.status', {})).toEqual({ generation: 4, held: true });
+    expect(
+      restoredCrm.db.all<{ revision: string }>(
+        'SELECT revision FROM crm_fic_config_revisions WHERE revision = ?',
+        revision,
+      ),
+    ).toEqual([{ revision }]);
+    expect(
+      restoredCrm.db.all<{ value: string }>(
+        `SELECT value FROM tenant_meta WHERE key = 'fattureincloud.restore_authorized'`,
+      ),
+    ).toEqual([]);
+    expect(restoredCrm.op('workspace.outboundHold.status', {})).toEqual({ generation: 4, held: true });
   });
 
   it('rejects foreign, mismatched and truncated backups before touching data', async () => {

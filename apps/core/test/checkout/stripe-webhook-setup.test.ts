@@ -56,6 +56,16 @@ async function fakeFetch(url: string, init: RequestInit = {}): Promise<Response>
     account.endpoints.push(endpoint);
     return json({ id: endpoint.id, object: 'webhook_endpoint', url: endpoint.url, secret: `whsec_secret${String(created)}` });
   }
+  const update = /^\/v1\/webhook_endpoints\/(.+)$/.exec(path);
+  if (method === 'POST' && update !== null) {
+    const endpoint = account.endpoints.find((e) => e.id === update[1]);
+    if (endpoint === undefined)
+      return json({ error: { type: 'invalid_request_error', message: 'No such webhook endpoint' } }, 404);
+    endpoint.events = [...body.entries()]
+      .filter(([k]) => k.startsWith('enabled_events['))
+      .map(([, value]) => value);
+    return json({ id: endpoint.id, object: 'webhook_endpoint', url: endpoint.url });
+  }
   const del = /^\/v1\/webhook_endpoints\/(.+)$/.exec(path);
   if (method === 'DELETE' && del !== null) {
     const index = account.endpoints.findIndex((e) => e.id === del[1]);
@@ -111,10 +121,14 @@ describe('Stripe webhook set up from the secret key', () => {
   });
 
   it('keeps the endpoint when only the publishable key is saved again', async () => {
+    const endpoint = endpointsOf(KEYS.a).find((e) => e.url === WEBHOOK_URL);
+    if (endpoint === undefined) throw new Error('test webhook endpoint missing');
+    endpoint.events = endpoint.events.filter((event) => event !== 'refund.updated');
     const res = await owner.request('PUT', `${BASE}/commerce/stripe`, { publishable_key: 'pk_test_0123456789abcdef' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ webhook_managed: true, webhook_secret_hint: '…ret1' });
     expect(endpointsOf(KEYS.a).map((e) => e.id)).toEqual(['we_other', 'we_1']);
+    expect(endpoint.events).toEqual([...STRIPE_WEBHOOK_EVENTS]);
   });
 
   it('moves the endpoint to the new account and removes it from the old one', async () => {

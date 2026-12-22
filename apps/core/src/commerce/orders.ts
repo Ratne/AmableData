@@ -47,6 +47,8 @@ export interface LineDraft {
 export interface CreateOrderOptions {
   source?: OrderRow['source'];
   subscriptionId?: string;
+  /** Checkout totals keep the advertised gross price fixed and extract VAT from it. */
+  pricesIncludeVat?: boolean;
   billingPeriod?: { start: number; end: number };
   /** Pre-resolved lines (subscription renewals bill a plan snapshot, not the catalog price). */
   lines?: LineDraft[];
@@ -135,6 +137,7 @@ function priceLines(
     orderId: string | null;
     at: number;
     discount?: DiscountRule | undefined;
+    pricesIncludeVat?: boolean;
   },
 ): { totals: OrderTotals; promo: AppliedPromo | null } {
   if (input.discount !== undefined) {
@@ -148,6 +151,7 @@ function priceLines(
       })),
       input.discount,
       input.shippingMinor,
+      input.pricesIncludeVat === true,
     );
     return { totals, promo: null };
   }
@@ -175,6 +179,7 @@ function priceLines(
     })),
     promo === null ? null : promo.rule,
     input.shippingMinor,
+    input.pricesIncludeVat === true,
   );
   return { totals, promo };
 }
@@ -333,6 +338,7 @@ export function createOrderRow(
     orderId: null,
     at: orderDate,
     discount: options.discount?.rule,
+    pricesIncludeVat: options.pricesIncludeVat,
   });
   const settings = getSettings(ctx);
   const id = ctx.newId();
@@ -340,10 +346,10 @@ export function createOrderRow(
   const source = options.source ?? (ctx.actor.type === 'api_key' ? 'api' : 'manual');
   ctx.db.run(
     `INSERT INTO crm_orders (id, number, contact_id, company_id, owner_id, status, source, currency,
-       subtotal_minor, discount_minor, tax_minor, shipping_minor, total_minor, promo_code_id, promo_code,
+       subtotal_minor, discount_minor, tax_minor, shipping_minor, total_minor, prices_include_vat, promo_code_id, promo_code,
        notes, subscription_id, billing_period_start, billing_period_end, analytics_visitor_id, order_date,
        due_at, checkout_id, checkout_session_id, parent_order_id, attribution, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     number,
     input.contact_id,
@@ -356,6 +362,7 @@ export function createOrderRow(
     totals.taxMinor,
     totals.shippingMinor,
     totals.totalMinor,
+    options.pricesIncludeVat === true ? 1 : 0,
     promo?.id ?? null,
     promo?.code ?? options.discount?.code ?? null,
     input.notes ?? null,
@@ -412,7 +419,7 @@ function finalizeRow(ctx: CrmContext, draft: OrderRow): OrderRow {
     draft.id,
   );
   const row = getOrderRow(ctx, draft.id);
-  issueInvoice(ctx, row, now);
+  if (row.total_minor > 0) issueInvoice(ctx, row, now);
   emit(
     ctx,
     'order.created',
@@ -484,6 +491,7 @@ export function updateOrder(ctx: CrmContext, input: { id: string; data: UpdateOr
       shippingMinor: d.shipping_minor ?? row.shipping_minor,
       orderId: row.id,
       at: orderDate,
+      pricesIncludeVat: row.prices_include_vat === 1,
     });
     ctx.db.run(
       `UPDATE crm_orders SET currency = ?, subtotal_minor = ?, discount_minor = ?, tax_minor = ?, shipping_minor = ?,
@@ -550,6 +558,7 @@ function repriceDraft(ctx: CrmContext, row: OrderRow, lines: LineDraft[]): Order
     shippingMinor: row.shipping_minor,
     orderId: row.id,
     at: row.order_date,
+    pricesIncludeVat: row.prices_include_vat === 1,
   });
   ctx.db.run(
     `UPDATE crm_orders SET subtotal_minor = ?, discount_minor = ?, tax_minor = ?, total_minor = ?,
@@ -571,7 +580,12 @@ function repriceDraft(ctx: CrmContext, row: OrderRow, lines: LineDraft[]): Order
 export function replaceDraftLines(
   ctx: CrmContext,
   row: OrderRow,
-  input: { lines: LineDraft[]; promoCode: string | null; contactId: string },
+  input: {
+    lines: LineDraft[];
+    promoCode: string | null;
+    contactId: string;
+    pricesIncludeVat: boolean;
+  },
 ): OrderRow {
   if (row.status !== 'draft') throw new CrmError('conflict', `order ${row.number} is finalized`);
   const now = ctx.now();
@@ -583,15 +597,17 @@ export function replaceDraftLines(
     shippingMinor: row.shipping_minor,
     orderId: row.id,
     at: now,
+    pricesIncludeVat: input.pricesIncludeVat,
   });
   ctx.db.run(
     `UPDATE crm_orders SET contact_id = ?, subtotal_minor = ?, discount_minor = ?, tax_minor = ?, total_minor = ?,
-       promo_code_id = ?, promo_code = ?, order_date = ?, updated_at = ? WHERE id = ?`,
+       prices_include_vat = ?, promo_code_id = ?, promo_code = ?, order_date = ?, updated_at = ? WHERE id = ?`,
     input.contactId,
     totals.subtotalMinor,
     totals.discountMinor,
     totals.taxMinor,
     totals.totalMinor,
+    input.pricesIncludeVat ? 1 : 0,
     promo?.id ?? null,
     promo?.code ?? null,
     now,
@@ -606,7 +622,14 @@ export function replaceDraftLines(
 /** Totals of lines without writing anything (checkout quotes). */
 export function quoteLines(
   ctx: CrmContext,
-  input: { lines: LineDraft[]; currency: string; contactId: string; promoCode: string | null; at: number },
+  input: {
+    lines: LineDraft[];
+    currency: string;
+    contactId: string;
+    promoCode: string | null;
+    at: number;
+    pricesIncludeVat?: boolean;
+  },
 ): { totals: OrderTotals; promo: AppliedPromo | null } {
   return priceLines(ctx, { ...input, shippingMinor: 0, orderId: null });
 }

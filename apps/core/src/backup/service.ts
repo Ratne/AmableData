@@ -43,7 +43,7 @@ import {
 export interface BackupDoStub {
   /** TenantDb alone serializes restores and holds scheduled outbound effects. */
   backupBeginRestore?(previous?: number): Promise<number | null>;
-  backupEndRestore?(restore: number): Promise<boolean>;
+  backupEndRestore?(restore: number, completed?: boolean): Promise<boolean>;
   /** MailDb and Engine reject generations superseded by a recovery. */
   backupFenceRestore?(restore: number): Promise<void>;
   backupInfo(restore?: number): Promise<BackupDbInfo>;
@@ -801,6 +801,7 @@ export async function restoreTenantBackup(
   // still reach a peer that did not acknowledge the new generation.
   await mailDb.backupFenceRestore(restore);
   await engine.backupFenceRestore(restore);
+  let completed = false;
   try {
     const safety = await createTenantBackup(deps, tenant, 'manual', { prune: false, restore });
     for (const stub of stubs.values()) await stub.backupWipe(restore);
@@ -848,11 +849,12 @@ export async function restoreTenantBackup(
       await ensureVideoJob(deps.db, { tenantId: tenant.id, videoId, now: deps.now() });
     }
     // Let scheduled retention prune. A superseded worker must not delete recovery backups.
+    completed = true;
     return { rows: counts, skippedD1Rows, safetyBackupId: safety.id };
   } finally {
     // A failed RPC can invalidate the working stub for the remainder of the restore.
     const cleanup = deps.stub(tenant.id, 'tenant_db');
-    if (!(await cleanup.backupEndRestore?.(restore))) {
+    if (!(await cleanup.backupEndRestore?.(restore, completed))) {
       throw new BackupError('backup_restore_generation_changed');
     }
   }

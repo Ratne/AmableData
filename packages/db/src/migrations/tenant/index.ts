@@ -64,6 +64,12 @@ import { t0062SalesLatencyIndex } from './0062_sales_latency_index';
 import { t0063SalesFirstPaymentBackfill } from './0063_sales_first_payment_backfill';
 import { t0064SalesStageGroup } from './0064_sales_stage_group';
 import { t0065SalesRecordingAttempts } from './0065_sales_recording_attempts';
+import { t0066FattureInCloud } from './0066_fattureincloud';
+import { t0067FattureInCloudRefundReconciliation } from './0067_fattureincloud_refund_reconciliation';
+import { t0068FattureInCloudRemoteCorrection } from './0068_fattureincloud_remote_correction';
+import { t0069FattureInCloudPdfErasure } from './0069_fattureincloud_pdf_erasure';
+import { t0070FattureInCloudPdfUploadReservation } from './0070_fattureincloud_pdf_upload_reservation';
+import { t0071FattureInCloudPdfErasureGeneration } from './0071_fattureincloud_pdf_erasure_generation';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -135,4 +141,10 @@ export const tenantMigrations: readonly Migration[] = [
   t0063SalesFirstPaymentBackfill,
   t0064SalesStageGroup,
   t0065SalesRecordingAttempts,
+  t0066FattureInCloud,
+  t0067FattureInCloudRefundReconciliation,
+  t0068FattureInCloudRemoteCorrection,
+  t0069FattureInCloudPdfErasure,
+  t0070FattureInCloudPdfUploadReservation,
+  t0071FattureInCloudPdfErasureGeneration,
 ];

@@ -38,6 +38,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'forms:connections_manage',
     'forms:write',
     'orders:refund',
+    'orders:write',
     'pages:publish',
     'pages:write',
     'saved_searches:write',
@@ -71,7 +72,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'shortlinks:write',
     'templates:write',
   ],
-  money: ['orders:refund', 'subscriptions:write'],
+  money: ['orders:refund', 'orders:write', 'subscriptions:write'],
   admin: [
     'analytics:configure',
     'analytics:read',

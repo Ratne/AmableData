@@ -2,6 +2,7 @@ import type { CrmContext } from '../crm/context';
 import * as bank from './bank-accounts';
 import * as catalog from './catalog';
 import * as invoices from './invoices';
+import * as fattureInCloud from './fattureincloud';
 import * as orders from './orders';
 import * as payments from './payments';
 import * as promo from './promo';
@@ -71,6 +72,10 @@ export const commerceOps = {
   // invoices
   'invoices.list': invoices.listInvoices,
   'invoices.get': invoices.getInvoice,
+  'fattureincloud.orderDocuments': fattureInCloud.listFattureInCloudOrderDocuments,
+  'fattureincloud.orderPdf': fattureInCloud.getFattureInCloudOrderPdf,
+  'fattureincloud.retryDocument': fattureInCloud.retryFattureInCloudOrderDocument,
+  'fattureincloud.refreshSdi': fattureInCloud.refreshFattureInCloudOrderSdi,
 } satisfies Record<string, (ctx: CrmContext, input: never) => unknown>;
 
 /** Ops after which the billing alarm of the DO must be re-armed. */

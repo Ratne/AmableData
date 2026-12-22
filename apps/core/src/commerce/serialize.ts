@@ -52,6 +52,7 @@ export function ordersToApi(ctx: CrmContext, rows: OrderRow[]): Order[] {
     status: row.status,
     source: row.source,
     currency: row.currency,
+    prices_include_vat: row.prices_include_vat === 1,
     subtotal_minor: row.subtotal_minor,
     discount_minor: row.discount_minor,
     tax_minor: row.tax_minor,

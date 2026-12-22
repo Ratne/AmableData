@@ -2,7 +2,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { OAUTH_SCOPES } from '@amable/core';
 import { getAuthServices } from '../../src/auth/services';
 import type { BackupRow } from '../../src/backup/format';
-import { BOOKING_EFFECT_PREFIX, bookingTokenContext, nextBookingEffectDue } from '../../src/booking/effects';
+import {
+  BOOKING_EFFECT_PREFIX,
+  bookingTokenContext,
+  nextBookingEffectDue,
+} from '../../src/booking/effects';
 import { newManageToken } from '../../src/booking/flow';
 import { SYSTEM_ACTOR } from '../../src/crm/context';
 import type { CrmResult } from '../../src/crm/ops';
@@ -198,211 +202,218 @@ it('keeps audit-only alarms from running legacy jobs before the previous deadlin
   expect(runRenewal).toHaveBeenCalledTimes(1);
 });
 
-it.each(['unstarted', 'calendar-retry', 'mail-pending'])('preserves pending Booking across restore: %s', async (stage) => {
-  const partlyApplied = stage === 'calendar-retry';
-  const queued = stage !== 'unstarted';
-  const now = Date.now();
-  vi.spyOn(Date, 'now').mockReturnValue(now);
-  const { h, db, tenant } = await fixture();
-  const stub = tenant();
-  const providerCalls: string[] = [];
-  let googleHasEvent = false;
-  const calendars = fakeCalendars({
-    now,
-    canWriteEvent: async (id, change) => {
-      const result = await stub.crm('booking.calendarWriteAllowed', USER_ACTOR, {
-        id, version: change.version, removing: change.event === null,
-      });
-      return result.ok && result.value === true;
-    },
-    oauth: {
-      available: true,
-      startConnect: () => Promise.reject(new Error('unused')),
-      finishConnect: () => Promise.reject(new Error('unused')),
-      getAccessToken: async () => ({
-        accessToken: 'restore-provider-fixture',
-        expiresAt: now + 60_000,
-        scopes: [OAUTH_SCOPES.calendar],
-        stub: false,
+it.each(['unstarted', 'calendar-retry', 'mail-pending'])(
+  'preserves pending Booking across restore: %s',
+  async (stage) => {
+    const partlyApplied = stage === 'calendar-retry';
+    const queued = stage !== 'unstarted';
+    const now = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(now);
+    const { h, db, tenant } = await fixture();
+    const stub = tenant();
+    const providerCalls: string[] = [];
+    let googleHasEvent = false;
+    const calendars = fakeCalendars({
+      now,
+      canWriteEvent: async (id, change) => {
+        const result = await stub.crm('booking.calendarWriteAllowed', USER_ACTOR, {
+          id,
+          version: change.version,
+          removing: change.event === null,
+        });
+        return result.ok && result.value === true;
+      },
+      oauth: {
+        available: true,
+        startConnect: () => Promise.reject(new Error('unused')),
+        finishConnect: () => Promise.reject(new Error('unused')),
+        getAccessToken: async () => ({
+          accessToken: 'restore-provider-fixture',
+          expiresAt: now + 60_000,
+          scopes: [OAUTH_SCOPES.calendar],
+          stub: false,
+        }),
+        revoke: async () => {},
+      },
+      fetch: async (_url, init) => {
+        providerCalls.push(init?.method ?? 'GET');
+        if (init?.method === 'PUT') {
+          return googleHasEvent ? Response.json({}) : new Response(null, { status: 404 });
+        }
+        googleHasEvent = true;
+        return partlyApplied ? new Response(null, { status: 503 }) : Response.json({});
+      },
+    });
+    const mail = fakeEmailQueue();
+    h.env.BOOKING_CALENDAR = calendars.namespace;
+    h.env.EMAIL_SEND = mail.queue;
+    const tenantId = 'booking-restore-fixture';
+    const calendar = (await stub.crm('booking.createCalendar', USER_ACTOR, {
+      name: 'Restore host fixture',
+      host_user_id: 'fixture-host',
+      time_zone: ROME,
+    })) as CrmResult<{ id: string }>;
+    if (!calendar.ok) throw new Error('test calendar was not created');
+    expect(
+      await stub.crm('booking.setCalendarGoogle', USER_ACTOR, {
+        id: calendar.value.id,
+        accountId: 'fixture-calendar-account',
+        email: 'fixture-host@example.test',
       }),
-      revoke: async () => {},
-    },
-    fetch: async (_url, init) => {
-      providerCalls.push(init?.method ?? 'GET');
-      if (init?.method === 'PUT') {
-        return googleHasEvent ? Response.json({}) : new Response(null, { status: 404 });
-      }
-      googleHasEvent = true;
-      return partlyApplied ? new Response(null, { status: 503 }) : Response.json({});
-    },
-  });
-  const mail = fakeEmailQueue();
-  h.env.BOOKING_CALENDAR = calendars.namespace;
-  h.env.EMAIL_SEND = mail.queue;
-  const tenantId = 'booking-restore-fixture';
-  const calendar = (await stub.crm('booking.createCalendar', USER_ACTOR, {
-    name: 'Restore host fixture',
-    host_user_id: 'fixture-host',
-    time_zone: ROME,
-  })) as CrmResult<{ id: string }>;
-  if (!calendar.ok) throw new Error('test calendar was not created');
-  expect(
-    await stub.crm('booking.setCalendarGoogle', USER_ACTOR, {
-      id: calendar.value.id,
-      accountId: 'fixture-calendar-account',
-      email: 'fixture-host@example.test',
-    }),
-  ).toMatchObject({ ok: true });
-  const event = (await stub.crm('booking.createEventType', USER_ACTOR, {
-    slug: 'restore-fixture',
-    title: 'Restore fixture',
-    duration_minutes: 30,
-    host_calendar_ids: [calendar.value.id],
-    notifications: [{ when: 'before', offset_minutes: 60 }],
-  })) as CrmResult<{ id: string }>;
-  if (!event.ok) throw new Error('test event type was not created');
-  const { token, hash } = await newManageToken();
-  const encryptedToken = await (
-    await getAuthServices(h.env)
-  ).secretBox.encrypt(token, bookingTokenContext(tenantId));
-  const result = (await stub.crm(
-    'booking.book',
-    {
-      ...USER_ACTOR,
-      auditedWrite: {
-        audit: record('booking-restore-audit'),
-        status: 201,
-        bookingEffect: { tenantId, tenantSlug: 'fixture', encryptedToken, notify: true },
+    ).toMatchObject({ ok: true });
+    const event = (await stub.crm('booking.createEventType', USER_ACTOR, {
+      slug: 'restore-fixture',
+      title: 'Restore fixture',
+      duration_minutes: 30,
+      host_calendar_ids: [calendar.value.id],
+      notifications: [{ when: 'before', offset_minutes: 60 }],
+    })) as CrmResult<{ id: string }>;
+    if (!event.ok) throw new Error('test event type was not created');
+    const { token, hash } = await newManageToken();
+    const encryptedToken = await (
+      await getAuthServices(h.env)
+    ).secretBox.encrypt(token, bookingTokenContext(tenantId));
+    const result = (await stub.crm(
+      'booking.book',
+      {
+        ...USER_ACTOR,
+        auditedWrite: {
+          audit: record('booking-restore-audit'),
+          status: 201,
+          bookingEffect: { tenantId, tenantSlug: 'fixture', encryptedToken, notify: true },
+        },
       },
-    },
-    {
-      eventTypeId: event.value.id,
-      start: nextMonday(now, 10),
-      timeZone: ROME,
-      locale: 'en',
-      invitee: {
-        given_name: 'Guest',
-        family_name: '',
-        email: 'booking-restore@example.test',
-        phone: '',
+      {
+        eventTypeId: event.value.id,
+        start: nextMonday(now, 10),
+        timeZone: ROME,
+        locale: 'en',
+        invitee: {
+          given_name: 'Guest',
+          family_name: '',
+          email: 'booking-restore@example.test',
+          phone: '',
+        },
+        answers: {},
+        source: SOURCE,
+        visitorId: null,
+        manageTokenHash: hash,
+        externalBusy: {},
+        channel: 'staff',
       },
-      answers: {},
-      source: SOURCE,
-      visitorId: null,
-      manageTokenHash: hash,
-      externalBusy: {},
-      channel: 'staff',
-    },
-  )) as CrmResult<{ booking: { id: string; contact_id: string } }>;
-  if (!result.ok) throw new Error('test booking was not created');
-  const { id, contact_id: contactId } = result.value.booking;
-  const pending = () =>
-    db.all<{ value: string }>(
-      'SELECT value FROM tenant_meta WHERE key = ?',
-      BOOKING_EFFECT_PREFIX + id,
-    )[0];
-  const receipt = () =>
-    stub.crm('booking.emailRecipient', USER_ACTOR, {
-      bookingId: id,
-      contactId,
-      deliveryId: `booking:${id}:confirmation:0`,
-    });
-  expect(await receipt()).toMatchObject({ ok: true, value: 'booking-restore@example.test' });
-  if (queued) {
-    await stub.flushBookingEffect(id);
-    const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
-    expect(calendarCore?.eventState(id)).toMatchObject({
-      pending: partlyApplied,
-      lastError: partlyApplied ? 'Google answered 503' : null,
-    });
-    expect(providerCalls).toEqual(['PUT', 'POST']);
-    expect(mail.messages).toHaveLength(1);
-    expect(pending()).toBeDefined();
-    if (!partlyApplied) expect(nextBookingEffectDue(db)).toBeNull();
-    vi.mocked(Date.now).mockReturnValue(now + 60_001);
-    await stub.flushBookingEffect(id);
-    expect(providerCalls).toEqual(['PUT', 'POST']);
-    expect(mail.messages).toHaveLength(1);
-  }
-  const restore = await stub.backupBeginRestore();
-  if (restore === null) throw new Error('test restore not started');
-  const exported = new Map<string, BackupRow[]>();
-  let cursor = null;
-  do {
-    const page = await stub.backupDump(cursor, restore);
-    for (const { table, row } of page.rows) {
-      const rows = exported.get(table) ?? [];
-      rows.push(row);
-      exported.set(table, rows);
+    )) as CrmResult<{ booking: { id: string; contact_id: string } }>;
+    if (!result.ok) throw new Error('test booking was not created');
+    const { id, contact_id: contactId } = result.value.booking;
+    const pending = () =>
+      db.all<{ value: string }>(
+        'SELECT value FROM tenant_meta WHERE key = ?',
+        BOOKING_EFFECT_PREFIX + id,
+      )[0];
+    const receipt = () =>
+      stub.crm('booking.emailRecipient', USER_ACTOR, {
+        bookingId: id,
+        contactId,
+        deliveryId: `booking:${id}:confirmation:0`,
+      });
+    expect(await receipt()).toMatchObject({ ok: true, value: 'booking-restore@example.test' });
+    if (queued) {
+      await stub.flushBookingEffect(id);
+      const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
+      expect(calendarCore?.eventState(id)).toMatchObject({
+        pending: partlyApplied,
+        lastError: partlyApplied ? 'Google answered 503' : null,
+      });
+      expect(providerCalls).toEqual(['PUT', 'POST']);
+      expect(mail.messages).toHaveLength(1);
+      expect(pending()).toBeDefined();
+      if (!partlyApplied) expect(nextBookingEffectDue(db)).toBeNull();
+      vi.mocked(Date.now).mockReturnValue(now + 60_001);
+      await stub.flushBookingEffect(id);
+      expect(providerCalls).toEqual(['PUT', 'POST']);
+      expect(mail.messages).toHaveLength(1);
     }
-    cursor = page.next;
-  } while (cursor !== null);
-  const dump = JSON.stringify([...exported]);
-  expect(dump.includes(encryptedToken) || dump.includes(token)).toBe(false);
-  await stub.backupWipe(restore);
-  for (const [table, rows] of exported) await stub.backupRestore(table, rows, restore);
-  await stub.backupRestore(
-    'tenant_meta',
-    [{ key: BOOKING_EFFECT_PREFIX + 'fixture-stale', value: JSON.stringify({ encryptedToken }) }],
-    restore,
-  );
-  await stub.backupRestored(restore);
-  await stub.backupEndRestore(restore);
-  expect(
-    db.all('SELECT key FROM tenant_meta WHERE key GLOB ?', BOOKING_EFFECT_PREFIX + '*'),
-  ).toEqual([{ key: BOOKING_EFFECT_PREFIX + id }]);
-  expect(await receipt()).toMatchObject({ ok: true, value: null });
-  const mailWorld = createMailWorld({ tenantId });
-  await configureSender(mailWorld);
-  const callCrm = async <T>(op: string, input: unknown): Promise<T> => {
-    const reply = (await stub.crm(op, SYSTEM_ACTOR, input)) as CrmResult<T>;
-    if (!reply.ok) throw new Error(reply.error.code);
-    return reply.value;
-  };
-  mailWorld.deps.crm.outboundHold = () => callCrm('workspace.outboundHold.status', {});
-  mailWorld.deps.crm.contactsForSend = (ids) => callCrm('mail.contactsForSend', { ids });
-  mailWorld.deps.crm.bookingEmailRecipient = (bookingId, contactId, deliveryId) =>
-    callCrm('booking.emailRecipient', { bookingId, contactId, deliveryId });
-  mailWorld.deps.crm.bookingEmailFinished = (bookingId, deliveryId) =>
-    callCrm('booking.emailFinished', { bookingId, deliveryId });
-  const waiting = mail.messages.map((request) => ({ request, queueAttempts: 1 }));
-  if (queued) {
-    expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'parked' }]);
-  }
-  calendars.clock.now += 60_001;
-  const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
-  await calendarCore?.fireDue();
-  await tenant().flushBookingEffect(id);
-  expect(nextBookingEffectDue(db)).toBeNull();
-  expect(mailWorld.provider.sent).toEqual([]);
-  expect(mail.messages).toHaveLength(queued ? 1 : 0);
-  expect(calendars.cores.size).toBe(queued ? 1 : 0);
-  expect(providerCalls).toEqual(queued ? ['PUT', 'POST'] : []);
+    const restore = await stub.backupBeginRestore();
+    if (restore === null) throw new Error('test restore not started');
+    const exported = new Map<string, BackupRow[]>();
+    let cursor = null;
+    do {
+      const page = await stub.backupDump(cursor, restore);
+      for (const { table, row } of page.rows) {
+        const rows = exported.get(table) ?? [];
+        rows.push(row);
+        exported.set(table, rows);
+      }
+      cursor = page.next;
+    } while (cursor !== null);
+    const dump = JSON.stringify([...exported]);
+    expect(dump.includes(encryptedToken) || dump.includes(token)).toBe(false);
+    await stub.backupWipe(restore);
+    for (const [table, rows] of exported) await stub.backupRestore(table, rows, restore);
+    await stub.backupRestore(
+      'tenant_meta',
+      [{ key: BOOKING_EFFECT_PREFIX + 'fixture-stale', value: JSON.stringify({ encryptedToken }) }],
+      restore,
+    );
+    await stub.backupRestored(restore);
+    await stub.backupEndRestore(restore);
+    expect(
+      db.all('SELECT key FROM tenant_meta WHERE key GLOB ?', BOOKING_EFFECT_PREFIX + '*'),
+    ).toEqual([{ key: BOOKING_EFFECT_PREFIX + id }]);
+    expect(await receipt()).toMatchObject({ ok: true, value: null });
+    const mailWorld = createMailWorld({ tenantId });
+    await configureSender(mailWorld);
+    const callCrm = async <T>(op: string, input: unknown): Promise<T> => {
+      const reply = (await stub.crm(op, SYSTEM_ACTOR, input)) as CrmResult<T>;
+      if (!reply.ok) throw new Error(reply.error.code);
+      return reply.value;
+    };
+    mailWorld.deps.crm.outboundHold = () => callCrm('workspace.outboundHold.status', {});
+    mailWorld.deps.crm.contactsForSend = (ids) => callCrm('mail.contactsForSend', { ids });
+    mailWorld.deps.crm.bookingEmailRecipient = (bookingId, contactId, deliveryId) =>
+      callCrm('booking.emailRecipient', { bookingId, contactId, deliveryId });
+    mailWorld.deps.crm.bookingEmailFinished = (bookingId, deliveryId) =>
+      callCrm('booking.emailFinished', { bookingId, deliveryId });
+    const waiting = mail.messages.map((request) => ({ request, queueAttempts: 1 }));
+    if (queued) {
+      expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'parked' }]);
+    }
+    calendars.clock.now += 60_001;
+    const calendarCore = calendars.cores.get(`${tenantId}:${calendar.value.id}`);
+    await calendarCore?.fireDue();
+    await tenant().flushBookingEffect(id);
+    expect(nextBookingEffectDue(db)).toBeNull();
+    expect(mailWorld.provider.sent).toEqual([]);
+    expect(mail.messages).toHaveLength(queued ? 1 : 0);
+    expect(calendars.cores.size).toBe(queued ? 1 : 0);
+    expect(providerCalls).toEqual(queued ? ['PUT', 'POST'] : []);
 
-  const state = (await stub.crm('workspace.outboundHold.status', USER_ACTOR, {})) as CrmResult<{
-    generation: number;
-  }>;
-  if (!state.ok) throw new Error('test restore hold status unavailable');
-  expect(
-    await stub.crm('workspace.outboundHold.approve', USER_ACTOR, {
-      generation: state.value.generation,
-    }),
-  ).toMatchObject({ ok: true });
-  if (queued) {
-    expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'skipped' }]);
-    expect(pending()).toBeDefined();
-  }
-  vi.mocked(Date.now).mockReturnValue(now + 120_002);
-  await tenant().alarm();
-  await tenant().alarm();
-  expect(pending()).toBeUndefined();
-  expect(mailWorld.provider.sent).toEqual([]);
-  expect(mail.messages).toHaveLength(queued ? 1 : 0);
-  expect(providerCalls).toEqual(queued ? ['PUT', 'POST', 'PUT'] : ['PUT', 'POST']);
-  expect(calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.eventState(id)).toMatchObject({ pending: false });
-  const reminders = calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.pendingReminders();
-  expect(reminders).toMatchObject([{ bookingId: id, id: expect.stringMatching(/:r\d+$/) }]);
-});
+    const state = (await stub.crm('workspace.outboundHold.status', USER_ACTOR, {})) as CrmResult<{
+      generation: number;
+    }>;
+    if (!state.ok) throw new Error('test restore hold status unavailable');
+    expect(
+      await stub.crm('workspace.outboundHold.approve', USER_ACTOR, {
+        generation: state.value.generation,
+      }),
+    ).toMatchObject({ ok: true });
+    if (queued) {
+      expect(await processSends(mailWorld.deps, waiting)).toMatchObject([{ status: 'skipped' }]);
+      expect(pending()).toBeDefined();
+    }
+    vi.mocked(Date.now).mockReturnValue(now + 120_002);
+    await tenant().alarm();
+    await tenant().alarm();
+    expect(pending()).toBeUndefined();
+    expect(mailWorld.provider.sent).toEqual([]);
+    expect(mail.messages).toHaveLength(queued ? 1 : 0);
+    expect(providerCalls).toEqual(queued ? ['PUT', 'POST', 'PUT'] : ['PUT', 'POST']);
+    expect(calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.eventState(id)).toMatchObject({
+      pending: false,
+    });
+    const reminders = calendars.cores.get(`${tenantId}:${calendar.value.id}`)?.pendingReminders();
+    expect(reminders).toMatchObject([{ bookingId: id, id: expect.stringMatching(/:r\d+$/) }]);
+  },
+);
 
 it('keeps the portal secrets out of backups and signs every student out on restore', async () => {
   const { db, tenant } = await fixture();
@@ -526,4 +537,175 @@ it('lists the lesson videos a restore leaves queued or processing, only inside t
   if (restore === null) throw new Error('test restore not started');
   expect(await stub.backupPendingVideos(restore)).toEqual(['en', 'it']);
   await stub.backupEndRestore(restore);
+});
+
+it('preserves Fatture in Cloud ledger rows through an authorized tenant restore', async () => {
+  const { db, tenant } = await fixture();
+  const stub = tenant();
+  const call = async <T>(op: string, input: unknown): Promise<T> => {
+    const result = (await stub.crm(op, USER_ACTOR, input)) as CrmResult<T>;
+    if (!result.ok) throw new Error(`${op}: ${result.error.message}`);
+    return result.value;
+  };
+  const contact = await call<{ id: string }>('contacts.create', { given_name: 'Fiscal' });
+  const product = await call<{ id: string; plans: Array<{ id: string }> }>('products.create', {
+    name: 'FIC restore fixture',
+    price_minor: 1_000,
+    currency: 'EUR',
+    plans: [{ name: 'Monthly', interval: 'month', price_minor: 1_000 }],
+  });
+  const planId = product.plans[0]?.id;
+  if (planId === undefined) throw new Error('test plan not created');
+  const order = await call<{ id: string; total_minor: number; currency: string }>('orders.create', {
+    contact_id: contact.id,
+    items: [{ product_id: product.id }],
+  });
+  const payment = await call<{ id: string; amount_minor: number; currency: string }>(
+    'payments.record',
+    {
+      orderId: order.id,
+      data: { amount_minor: order.total_minor, method: 'bank_transfer' },
+    },
+  );
+  const refund = await call<{ id: string }>('refunds.record', {
+    orderId: order.id,
+    data: { amount_minor: 100, payment_id: payment.id },
+  });
+  const subscription = await call<{ id: string }>('subscriptions.create', {
+    contact_id: contact.id,
+    plan_id: planId,
+  });
+  const revision = crypto.randomUUID();
+  const now = Date.now();
+  db.run(
+    `INSERT INTO crm_fic_config_revisions (revision, company_id, config_json, created_at)
+     VALUES (?, 12345, '{}', 1)`,
+    revision,
+  );
+  db.run(
+    `INSERT INTO crm_fic_order_profiles (order_id, config_revision, tax_country, customer_type, created_at)
+     VALUES (?, ?, 'IT', 'private', ?)`,
+    order.id,
+    revision,
+    now,
+  );
+  db.run(
+    `INSERT INTO crm_fic_order_private_data (order_id, ad_key, protected_data, created_at)
+     VALUES (?, 'order-fixture', '{}', ?)`,
+    order.id,
+    now,
+  );
+  db.run(
+    `INSERT INTO crm_fic_subscription_profiles (subscription_id, config_revision, tax_country, customer_type, created_at)
+     VALUES (?, ?, 'IT', 'private', ?)`,
+    subscription.id,
+    revision,
+    now,
+  );
+  db.run(
+    `INSERT INTO crm_fic_subscription_private_data (subscription_id, ad_key, protected_data, created_at)
+     VALUES (?, 'subscription-fixture', '{}', ?)`,
+    subscription.id,
+    now,
+  );
+  db.run(
+    `INSERT INTO crm_fic_refund_allocations (refund_id, payment_id, order_id, amount_minor, currency, created_at)
+     VALUES (?, ?, ?, 100, ?, ?)`,
+    refund.id,
+    payment.id,
+    order.id,
+    payment.currency,
+    now,
+  );
+  const documentId = crypto.randomUUID();
+  db.run(
+    `INSERT INTO crm_fic_documents
+       (id, kind, order_id, payment_id, config_revision, payment_amount_minor, amount_minor, currency,
+        status, created_at, updated_at)
+     VALUES (?, 'invoice', ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+    documentId,
+    order.id,
+    payment.id,
+    revision,
+    payment.amount_minor,
+    payment.amount_minor,
+    payment.currency,
+    now,
+    now,
+  );
+  db.run(
+    `INSERT INTO crm_fic_refund_reconciliation_events
+       (id, document_id, refund_id, stripe_refund_id, payment_id, currency, provider_reason, created_at)
+     VALUES (?, ?, ?, 're_restore_fixture', ?, ?, 'test failure', ?)`,
+    crypto.randomUUID(),
+    documentId,
+    refund.id,
+    payment.id,
+    payment.currency,
+    now,
+  );
+
+  const exported: Array<{ table: string; row: BackupRow }> = [];
+  let cursor: { table: string; after: number } | null = null;
+  do {
+    const page = await stub.backupDump(cursor);
+    exported.push(...page.rows);
+    cursor = page.next;
+  } while (cursor !== null);
+  expect(exported).toContainEqual({
+    table: 'crm_fic_config_revisions',
+    row: expect.objectContaining({ revision }),
+  });
+  expect(
+    new Set(
+      exported.filter((entry) => entry.table.startsWith('crm_fic_')).map((entry) => entry.table),
+    ),
+  ).toEqual(
+    new Set([
+      'crm_fic_config_revisions',
+      'crm_fic_order_profiles',
+      'crm_fic_order_private_data',
+      'crm_fic_subscription_profiles',
+      'crm_fic_subscription_private_data',
+      'crm_fic_refund_allocations',
+      'crm_fic_documents',
+      'crm_fic_refund_reconciliation_events',
+    ]),
+  );
+  expect(() => db.run('DELETE FROM crm_fic_config_revisions WHERE revision = ?', revision)).toThrow(
+    /immutable/,
+  );
+
+  const restore = await stub.backupBeginRestore();
+  if (restore === null) throw new Error('test restore not started');
+  await stub.backupWipe(restore);
+  const rows = new Map<string, BackupRow[]>();
+  for (const entry of exported) {
+    const tableRows = rows.get(entry.table) ?? [];
+    tableRows.push(entry.row);
+    rows.set(entry.table, tableRows);
+  }
+  for (const [table, tableRows] of rows) await stub.backupRestore(table, tableRows, restore);
+  await stub.backupRestored(restore);
+  expect(await stub.backupEndRestore(restore)).toBe(true);
+  expect(
+    db.all<{ revision: string }>(
+      'SELECT revision FROM crm_fic_config_revisions WHERE revision = ?',
+      revision,
+    ),
+  ).toEqual([{ revision }]);
+  for (const table of [
+    'crm_fic_order_profiles',
+    'crm_fic_order_private_data',
+    'crm_fic_subscription_profiles',
+    'crm_fic_subscription_private_data',
+    'crm_fic_refund_allocations',
+    'crm_fic_documents',
+    'crm_fic_refund_reconciliation_events',
+  ]) {
+    expect(db.all<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table}`)[0]?.count).toBe(1);
+  }
+  expect(() => db.run('DELETE FROM crm_fic_config_revisions WHERE revision = ?', revision)).toThrow(
+    /immutable/,
+  );
 });

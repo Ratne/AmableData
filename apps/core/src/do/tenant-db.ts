@@ -56,6 +56,8 @@ import { AlarmStepError, reportAlarmFailure, withAlarmReporting } from '../platf
 import { tenantUsageCounts, type TenantUsageCounts } from '../platform/usage-counts';
 import { armPointInTime } from './point-in-time';
 
+const FIC_RESTORE_AUTHORIZATION_KEY = 'fattureincloud.restore_authorized';
+
 /**
  * TenantDb — one SQLite-backed Durable Object per tenant (addressed by tenant id).
  * Holds all CRM data of that tenant; total isolation, no noisy neighbors.
@@ -493,9 +495,18 @@ export class TenantDb extends DurableObject<Env> {
 
   private readonly backup = createSqlBackup(backupSqlFromStorage(this.ctx.storage), {
     metaTable: 'tenant_meta',
-    preservedMetaKeys: [OUTBOUND_HOLD_META_KEY, BOOKING_RESTORE_EPOCH],
+    preservedMetaKeys: [
+      OUTBOUND_HOLD_META_KEY,
+      BOOKING_RESTORE_EPOCH,
+      FIC_RESTORE_AUTHORIZATION_KEY,
+    ],
     preservedMetaPrefixes: [PENDING_WRITE_AUDIT_PREFIX, BOOKING_EFFECT_PREFIX],
-    exclude: ['do_migrations', 'mcp_outbound_hold_periods', 'stripe_renewal_attempts'],
+    exclude: [
+      'do_migrations',
+      'mcp_outbound_hold_periods',
+      'stripe_renewal_attempts',
+      'crm_stripe_refund_requests',
+    ],
     cleared: PORTAL_SECRET_TABLES,
   });
 
@@ -539,10 +550,20 @@ export class TenantDb extends DurableObject<Env> {
     });
   }
 
-  async backupEndRestore(restore: number): Promise<boolean> {
+  async backupEndRestore(restore: number, completed = true): Promise<boolean> {
     await this.initialize();
     const crm = createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode);
-    return this.crmDb.transaction(() => finishOutboundHoldRestore(crm, restore));
+    return this.crmDb.transaction(() => {
+      const finished = finishOutboundHoldRestore(crm, restore);
+      if (finished && completed) {
+        this.crmDb.run(
+          'DELETE FROM tenant_meta WHERE key = ? AND value = ?',
+          FIC_RESTORE_AUTHORIZATION_KEY,
+          String(restore),
+        );
+      }
+      return finished;
+    });
   }
 
   private requireBackupRestore(restore: number): void {
@@ -555,7 +576,20 @@ export class TenantDb extends DurableObject<Env> {
   async backupWipe(restore: number): Promise<void> {
     await this.initialize();
     this.requireBackupRestore(restore);
-    this.backup.wipe();
+    this.backup.wipe({
+      beforeWipe: () =>
+        this.crmDb.run(
+          'INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+          FIC_RESTORE_AUTHORIZATION_KEY,
+          String(restore),
+        ),
+      afterWipe: () =>
+        this.crmDb.run(
+          'DELETE FROM tenant_meta WHERE key = ? AND value = ?',
+          FIC_RESTORE_AUTHORIZATION_KEY,
+          String(restore),
+        ),
+    });
   }
 
   async backupRestore(table: string, rows: BackupRow[], restore: number): Promise<number> {

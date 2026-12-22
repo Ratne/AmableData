@@ -91,6 +91,7 @@ function toApi(ctx: CrmContext, row: InvoiceRow): Invoice {
     tax_minor: order?.tax_minor ?? 0,
     shipping_minor: order?.shipping_minor ?? 0,
     total_minor: row.total_minor,
+    prices_include_vat: order?.prices_include_vat === 1,
     items: itemsOf(ctx, row.order_id).map(itemToApi),
     issued_at: toIso(row.issued_at),
     due_at: toIso(row.due_at),

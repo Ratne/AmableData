@@ -308,6 +308,9 @@ importers:
 
   examples/apps/fattureincloud:
     dependencies:
+      '@amable/api-types':
+        specifier: workspace:*
+        version: link:../../../packages/api-types
       '@amable/app-bridge':
         specifier: workspace:*
         version: link:../../../packages/app-bridge

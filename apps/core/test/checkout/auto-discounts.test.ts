@@ -98,6 +98,7 @@ describe('automatic discounts', () => {
       checkoutId: c.id,
       payload: { buyer: { email: 'buyer@example.com', given_name: 'Mary', family_name: 'Shelley' }, selection },
       tokenHash: 'h1',
+      fallbackTokenHash: 'h1',
       existingTokenHash: null,
     });
     const expected = quote(w, c.id, selection);

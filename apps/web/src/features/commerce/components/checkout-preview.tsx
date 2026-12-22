@@ -1,16 +1,24 @@
 import type { Product } from '@amable/api-types';
 import type {
+  CheckoutStrings,
   CheckoutDefinition,
   PublicCheckoutConfig,
   PublicCheckoutItem,
+  CheckoutLocale,
 } from '@amable/checkout';
+import { CHECKOUT_STRINGS } from '@amable/checkout';
 import { CHECKOUT_WIDGET_BUNDLE } from '@amable/checkout/bundle';
+import { WIDGET_STRINGS, type WidgetStrings } from '@amable/forms/strings';
 import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { sanitizePreviewHtml } from '../../forms/components/preview';
 
 interface WidgetApi {
-  mount(el: HTMLElement, config: PublicCheckoutConfig, options: { preview: boolean }): void;
+  mount(
+    el: HTMLElement,
+    config: PublicCheckoutConfig,
+    options: { preview: boolean; strings: CheckoutStrings; fieldStrings: WidgetStrings },
+  ): void;
 }
 
 declare global {
@@ -156,7 +164,7 @@ export function previewCheckoutConfig(
 
 /** Live preview: the embed widget itself, mounted in preview mode (no network, no payment). */
 export function CheckoutPreview({ config }: { config: PublicCheckoutConfig }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const host = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState(false);
   const serialized = JSON.stringify(config);
@@ -169,6 +177,8 @@ export function CheckoutPreview({ config }: { config: PublicCheckoutConfig }) {
           if (!cancelled && host.current !== null) {
             widget.mount(host.current, JSON.parse(serialized) as PublicCheckoutConfig, {
               preview: true,
+              strings: CHECKOUT_STRINGS[locale as CheckoutLocale],
+              fieldStrings: WIDGET_STRINGS[locale],
             });
           }
         })

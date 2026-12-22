@@ -10,6 +10,8 @@ import type {
   SessionPayloadInput,
   SessionResult,
 } from '../public';
+import type { CheckoutLocale, CheckoutStrings } from '../strings';
+import type { WidgetStrings } from '@amable/forms/strings';
 
 /** HTTP client of the edge checkout routes (same origin as the script). */
 
@@ -21,6 +23,11 @@ export interface ApiFailure {
 }
 
 export type ApiResult<T> = { ok: true; value: T } | { ok: false; failure: ApiFailure };
+
+export interface CheckoutWidgetStrings {
+  checkout: CheckoutStrings;
+  forms: WidgetStrings;
+}
 
 async function call<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
   try {
@@ -67,6 +74,10 @@ export class CheckoutApi {
 
   config(id: string): Promise<ApiResult<PublicCheckoutConfig>> {
     return call(this.checkoutUrl(id, 'config'));
+  }
+
+  strings(locale: CheckoutLocale): Promise<ApiResult<CheckoutWidgetStrings>> {
+    return call(this.url(`strings?locale=${encodeURIComponent(locale)}`));
   }
 
   quote(

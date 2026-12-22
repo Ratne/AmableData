@@ -22,6 +22,13 @@ export function storeToken(checkoutId: string, token: string | null): void {
   }
 }
 
+/** A client-created idempotency token lets the server recognize a retry before its first reply. */
+export function createSessionToken(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
 export function withParam(url: string, key: string, value: string): string {
   try {
     const target = new URL(url, location.href);
@@ -37,7 +44,11 @@ export function withParam(url: string, key: string, value: string): string {
  * in `amb_cs`), the thank-you page, or `null` when the built-in confirmation
  * should be shown in place.
  */
-export function followNext(api: CheckoutApi, next: NextStep, token: string): 'navigating' | 'show_success' {
+export function followNext(
+  api: CheckoutApi,
+  next: NextStep,
+  token: string,
+): 'navigating' | 'show_success' {
   if (next.kind === 'offer') {
     navigate(withParam(next.url ?? api.offerPage(), SESSION_PARAM, token));
     return 'navigating';

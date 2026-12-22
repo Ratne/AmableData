@@ -24,7 +24,10 @@ export const MAX_MONEY_MINOR = 100_000_000_000;
 export const currencySchema = z
   .string()
   .regex(/^[A-Z]{3}$/, 'expected an ISO 4217 code')
-  .refine((code: string): boolean => isCurrencyCode(code), 'unknown or withdrawn ISO 4217 currency');
+  .refine(
+    (code: string): boolean => isCurrencyCode(code),
+    'unknown or withdrawn ISO 4217 currency',
+  );
 export const moneySchema = z.number().int().min(0).max(MAX_MONEY_MINOR);
 export const taxRateBpsSchema = z.number().int().min(0).max(10_000);
 
@@ -321,6 +324,7 @@ export const orderSchema = z.object({
   status: orderStatusSchema,
   source: z.enum(ORDER_SOURCES),
   currency: z.string(),
+  prices_include_vat: z.boolean(),
   subtotal_minor: z.number().int(),
   discount_minor: z.number().int(),
   tax_minor: z.number().int(),
@@ -359,6 +363,39 @@ export const orderSchema = z.object({
 });
 export type Order = z.infer<typeof orderSchema>;
 
+export const fattureInCloudDocumentSchema = z.object({
+  id: idSchema,
+  kind: z.enum(['invoice', 'credit_note']),
+  payment_id: idSchema,
+  refund_id: idSchema.nullable(),
+  status: z.enum(['pending', 'claimed', 'created', 'uncertain', 'failed', 'held']),
+  amount_minor: z.number().int(),
+  currency: currencySchema,
+  vies_status: z.enum(['not_required', 'pending', 'valid', 'invalid', 'unavailable']),
+  vies_checked_at: timestampSchema.nullable(),
+  vat_rate_bps: z.number().int().nullable(),
+  remote_number: z.string().nullable(),
+  remote_numeration: z.string().nullable(),
+  remote_year: z.number().int().nullable(),
+  sdi_status: z.string().nullable(),
+  pdf_available: z.boolean(),
+  attempts: z.number().int().nonnegative(),
+  next_attempt_at: timestampSchema,
+  last_error: z.string().nullable(),
+  reconciliation_error: z.string().nullable(),
+  created_at: timestampSchema,
+  updated_at: timestampSchema,
+});
+export type FattureInCloudDocument = z.infer<typeof fattureInCloudDocumentSchema>;
+
+export const listFattureInCloudDocumentsQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  cursor: z.string().max(512).optional(),
+});
+export type ListFattureInCloudDocumentsQuery = z.infer<
+  typeof listFattureInCloudDocumentsQuerySchema
+>;
+
 export const listOrdersQuerySchema = z.object({
   ...listQuery,
   q: z.string().trim().max(200).optional(),
@@ -394,6 +431,8 @@ export const createPaymentSchema = z.strictObject({
   status: z.enum(PAYMENT_STATUSES).optional(),
   /** External reference; recording the same id twice returns the first payment. */
   transaction_id: z.string().trim().min(1).max(255).nullable().optional(),
+  /** Stable request key for safe retries of manually recorded payments. */
+  idempotency_key: z.string().uuid().optional(),
   paid_at: dateTimeSchema.optional(),
   failure_reason: optText(500),
   notes: optText(2000),
@@ -429,21 +468,35 @@ export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
 
 // ---------------------------------------------------------------- refunds
 
-export const createRefundSchema = z.strictObject({
-  /** Defaults to the whole refundable amount (full refund). */
-  amount_minor: z.number().int().min(1).max(MAX_MONEY_MINOR).optional(),
-  /** Refund against one payment (bounded by its unrefunded amount). */
-  payment_id: idSchema.nullable().optional(),
-  reason: optText(500),
-  /** External reference; recording the same id twice returns the first refund. */
-  transaction_id: z.string().trim().min(1).max(255).nullable().optional(),
-  refunded_at: dateTimeSchema.optional(),
-  /**
-   * Also sends the money back through Stripe (payments settled by the
-   * workspace Stripe account only). Stripe sets the transaction id and date.
-   */
-  stripe: z.boolean().optional(),
-});
+export const createRefundSchema = z
+  .strictObject({
+    /** Defaults to the whole refundable amount (full refund). */
+    amount_minor: z.number().int().min(1).max(MAX_MONEY_MINOR).optional(),
+    /** Balance shown at confirmation; the server rejects a changed balance. */
+    expected_refundable_minor: z.number().int().min(0).max(MAX_MONEY_MINOR).optional(),
+    /** Refund against one payment (bounded by its unrefunded amount). */
+    payment_id: idSchema.nullable().optional(),
+    reason: optText(500),
+    /** External reference; recording the same id twice returns the first refund. */
+    transaction_id: z.string().trim().min(1).max(255).nullable().optional(),
+    /** Stable request key for safe retries of manually recorded refunds. */
+    idempotency_key: z.string().uuid().optional(),
+    refunded_at: dateTimeSchema.optional(),
+    /**
+     * Also sends the money back through Stripe (payments settled by the
+     * workspace Stripe account only). Stripe sets the transaction id and date.
+     */
+    stripe: z.boolean().optional(),
+  })
+  .superRefine((refund, ctx) => {
+    if (refund.stripe === true && refund.idempotency_key === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['idempotency_key'],
+        message: 'A stable idempotency key is required for Stripe refunds',
+      });
+    }
+  });
 export type CreateRefundInput = z.infer<typeof createRefundSchema>;
 
 export const refundSchema = z.object({
@@ -459,6 +512,23 @@ export const refundSchema = z.object({
   created_at: timestampSchema,
 });
 export type Refund = z.infer<typeof refundSchema>;
+
+export const stripeRefundPendingSchema = z.strictObject({
+  status: z.literal('pending'),
+  amount_minor: z.number().int().positive(),
+  currency: z.string(),
+  pending_refund_ids: z.array(z.string().min(1)),
+});
+export const stripeRefundSuccessSchema = z.strictObject({
+  status: z.literal('succeeded'),
+  refund: refundSchema,
+});
+export const stripeRefundResultSchema = z.discriminatedUnion('status', [
+  stripeRefundSuccessSchema,
+  stripeRefundPendingSchema,
+]);
+export type StripeRefundResult = z.infer<typeof stripeRefundResultSchema>;
+export const createRefundResultSchema = z.union([refundSchema, stripeRefundSuccessSchema]);
 
 export const listRefundsQuerySchema = z.object({
   ...listQuery,
@@ -578,6 +648,7 @@ export const invoiceSchema = z.object({
   tax_minor: z.number().int(),
   shipping_minor: z.number().int(),
   total_minor: z.number().int(),
+  prices_include_vat: z.boolean().default(false),
   items: z.array(orderItemSchema),
   issued_at: timestampSchema,
   due_at: timestampSchema.nullable(),
@@ -705,12 +776,16 @@ export const createCheckoutConnectionSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('facebook_capi'),
     ...checkoutConnectionCommon,
-    config: facebookCapiConfigSchema.extend({ event_name: adConversionEventSchema.default('Purchase') }),
+    config: facebookCapiConfigSchema.extend({
+      event_name: adConversionEventSchema.default('Purchase'),
+    }),
   }),
   z.strictObject({
     type: z.literal('tiktok_events'),
     ...checkoutConnectionCommon,
-    config: tiktokEventsConfigSchema.extend({ event_name: adConversionEventSchema.default('Purchase') }),
+    config: tiktokEventsConfigSchema.extend({
+      event_name: adConversionEventSchema.default('Purchase'),
+    }),
   }),
 ]);
 export type CreateCheckoutConnectionInput = z.infer<typeof createCheckoutConnectionSchema>;
@@ -756,7 +831,7 @@ export const stripeSettingsSchema = z.object({
   webhook_secret_hint: z.string().nullable(),
   /** The CRM created the webhook endpoint in the Stripe account itself (with the secret key). */
   webhook_managed: z.boolean(),
-  /** Endpoint receiving the Stripe events (payment_intent.*, setup_intent.*, charge.refunded). */
+  /** Endpoint receiving Stripe payment and refund events. */
   webhook_url: z.string().nullable(),
   updated_at: timestampSchema.nullable(),
   /** Live subscriptions renewed automatically on a card saved in this Stripe account. */
@@ -787,7 +862,10 @@ export const updateStripeSettingsSchema = z.strictObject({
   publishable_key: z
     .string()
     .trim()
-    .regex(/^pk_(test|live)_[A-Za-z0-9]{10,250}$/, 'expected a publishable key (pk_test_… / pk_live_…)'),
+    .regex(
+      /^pk_(test|live)_[A-Za-z0-9]{10,250}$/,
+      'expected a publishable key (pk_test_… / pk_live_…)',
+    ),
   /** Secret or restricted key; omitted keeps the stored one. */
   secret_key: z
     .string()

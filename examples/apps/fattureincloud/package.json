@@ -1,6 +1,6 @@
 {
   "name": "@amable/example-app-fattureincloud",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "license": "MIT",
@@ -15,6 +15,7 @@
   "dependencies": {
     "@amable/app-bridge": "workspace:*",
     "@amable/app-sdk": "workspace:*",
+    "@amable/api-types": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {

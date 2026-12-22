@@ -202,6 +202,21 @@ export function registerStripeRoutes(app: OpenAPIHono<AppEnv>): void {
       });
       const saved = await callCrm(c, 'stripe.account', {});
       if (saved !== null) {
+        if (
+          saved.webhook_endpoint_id !== null &&
+          webhook?.endpointId !== saved.webhook_endpoint_id
+        ) {
+          try {
+            const stripe = await openStripe(runtime, saved);
+            await stripe.client.updateWebhookEndpoint(
+              saved.webhook_endpoint_id,
+              STRIPE_WEBHOOK_EVENTS,
+            );
+          } catch (error) {
+            webhookSetupError ??=
+              error instanceof Error ? error.message : 'webhook update failed';
+          }
+        }
         // Best effort, like the webhook: a domain Stripe refuses must not block the keys.
         await registerWalletDomains(c, saved).catch((error: unknown) =>
           console.error('[checkout] wallet domains not registered', error),

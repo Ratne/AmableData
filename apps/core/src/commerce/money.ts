@@ -17,6 +17,11 @@ export function taxOf(amountMinor: number, rateBps: number): number {
   return mulDivRound(amountMinor, rateBps, 10_000);
 }
 
+/** VAT already contained in a gross amount at `rateBps`. */
+export function includedTaxOf(amountMinor: number, rateBps: number): number {
+  return mulDivRound(amountMinor, rateBps, 10_000 + rateBps);
+}
+
 /**
  * Splits `total` across `weights` proportionally, exactly (largest remainder):
  * the shares always sum to `total`; ties go to the earliest line.
@@ -92,6 +97,7 @@ export function computeTotals(
   lines: LineInput[],
   discount: DiscountRule | null,
   shippingMinor: number,
+  pricesIncludeVat = false,
 ): OrderTotals {
   const subtotals = lines.map((l) => l.quantity * l.unitPriceMinor);
   const own = lines.map((l, i) => Math.min(Math.max(l.lineDiscountMinor ?? 0, 0), subtotals[i] ?? 0));
@@ -109,12 +115,15 @@ export function computeTotals(
   const lineTotals = lines.map((line, i) => {
     const subtotalMinor = subtotals[i] ?? 0;
     const discountShare = (shares[i] ?? 0) + (own[i] ?? 0);
-    const taxMinor = taxOf(subtotalMinor - discountShare, line.taxRateBps);
+    const grossOrNet = subtotalMinor - discountShare;
+    const taxMinor = pricesIncludeVat
+      ? includedTaxOf(grossOrNet, line.taxRateBps)
+      : taxOf(grossOrNet, line.taxRateBps);
     return {
       subtotalMinor,
       discountMinor: discountShare,
       taxMinor,
-      totalMinor: subtotalMinor - discountShare + taxMinor,
+      totalMinor: pricesIncludeVat ? grossOrNet : grossOrNet + taxMinor,
     };
   });
   const subtotalMinor = subtotals.reduce((a, b) => a + b, 0);
@@ -126,7 +135,9 @@ export function computeTotals(
     discountMinor,
     taxMinor,
     shippingMinor,
-    totalMinor: subtotalMinor - discountMinor + taxMinor + shippingMinor,
+    totalMinor: pricesIncludeVat
+      ? subtotalMinor - discountMinor + shippingMinor
+      : subtotalMinor - discountMinor + taxMinor + shippingMinor,
   };
 }
 

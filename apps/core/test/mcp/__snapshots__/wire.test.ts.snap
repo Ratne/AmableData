@@ -296,7 +296,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Record a payment on an order",
     },
-    "inputSchemaSha256": "198f278974925b6b7d55a8f2e26fcc151cbac5172a4118bc4fa98a9d30283d63",
+    "inputSchemaSha256": "6db8cb71bfc4682f3bd5d74b12dd29c92b995e4f62162994d86ff4e88f959682",
     "name": "record_payment",
   },
   {
@@ -307,7 +307,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": false,
       "title": "Refund an order (full or partial)",
     },
-    "inputSchemaSha256": "e2bbd2e733ecfbeec9cf8d010191c4172dca39e96742842ff21750c600c59eb8",
+    "inputSchemaSha256": "b5a7066b96bb1bf8422d44896c2076d8b2aad480329a4f1e598b635beb5601d9",
     "name": "refund_order",
   },
   {

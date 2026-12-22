@@ -17,13 +17,62 @@ import type { ContactPrivacyFacts } from './tenant-ops';
 const personalDataInstalls = async (env: Env, tenantId: string) =>
   (await activeInstalls(env.DB, tenantId)).filter((i) => i.manifest.privacy.handles_personal_data);
 
+async function deleteFattureInCloudPrivatePdfKeys(
+  env: Env,
+  tenantId: string,
+  keys: string[],
+): Promise<void> {
+  const prefix = `tenants/${tenantId}/fattureincloud/`;
+  if (keys.some((key) => !key.startsWith(prefix))) {
+    throw new Error('Fatture in Cloud PDF key escaped its tenant prefix');
+  }
+  for (let offset = 0; offset < keys.length; offset += 1000) {
+    await env.FILES.delete(keys.slice(offset, offset + 1000));
+  }
+}
+
+export async function beginFattureInCloudPrivatePdfErasure(
+  env: Env,
+  tenantId: string,
+  contactId: string,
+): Promise<number> {
+  const prepared = await tenantOp<{ keys: string[]; generation: number }>(
+    env,
+    tenantId,
+    'fic.privacy.beginPdfErasure',
+    { contactId },
+  );
+  await deleteFattureInCloudPrivatePdfKeys(env, tenantId, prepared.keys);
+  return prepared.generation;
+}
+
+export async function sweepFattureInCloudPrivatePdfErasure(
+  env: Env,
+  tenantId: string,
+  contactId: string,
+  generation: number,
+): Promise<void> {
+  const prepared = await tenantOp<{ keys: string[] }>(
+    env,
+    tenantId,
+    'fic.privacy.preparePdfErasure',
+    { contactId, generation },
+  );
+  await deleteFattureInCloudPrivatePdfKeys(env, tenantId, prepared.keys);
+}
+
 export async function eraseContactEverywhere(
   env: Env,
   tenantId: string,
   contactId: string,
   nowMs: number,
 ): Promise<{ facts: ContactPrivacyFacts; apps: string[]; request_id: string }> {
-  const facts = await tenantOp<ContactPrivacyFacts>(env, tenantId, 'contacts.erase', { contactId });
+  const generation = await beginFattureInCloudPrivatePdfErasure(env, tenantId, contactId);
+  await sweepFattureInCloudPrivatePdfErasure(env, tenantId, contactId, generation);
+  const facts = await tenantOp<ContactPrivacyFacts>(env, tenantId, 'contacts.erase', {
+    contactId,
+    pdfErasureGeneration: generation,
+  });
   const salesRecordings = await tenantOp<Array<{ id: string; object_key: string }>>(
     env,
     tenantId,

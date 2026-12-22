@@ -1,0 +1,21 @@
+{
+  "provider": "fattureincloud",
+  "source": "docs",
+  "docs_url": "https://github.com/fattureincloud/openapi-fattureincloud/blob/master/openapi.yaml",
+  "description": "Reduced country catalog example",
+  "request": {
+    "method": "GET",
+    "url": "https://api-v2.fattureincloud.it/info/detailed_countries",
+    "match_query": true
+  },
+  "response": {
+    "status": 200,
+    "body": {
+      "data": [
+        { "iso": "IT", "name": "Italia" },
+        { "iso": "FR", "name": "France" },
+        { "iso": "US", "name": "United States" }
+      ]
+    }
+  }
+}

@@ -9,6 +9,7 @@ import {
   type SessionPayloadInput,
 } from '@amable/checkout';
 import { CHECKOUT_WIDGET_BUNDLE, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
+import { WIDGET_STRINGS } from '@amable/forms/strings';
 import { acceptLanguageTags } from '@amable/i18n/locale';
 import { Hono, type Context } from 'hono';
 import type { Env } from '../env';
@@ -307,6 +308,20 @@ checkoutEdgeRoutes.get('/c/:slug/offer', (c) => {
   if (!TOKEN_RE.test(token)) return message(c, 404, strings.offerExpired);
   const body = `<div data-amable-offer data-amable-tenant="${escapeHtml(slug)}"></div>\n${scriptTag}`;
   return c.body(page(locale(c), strings.summaryTitle, body), 200, htmlHeaders('no-store'));
+});
+
+checkoutEdgeRoutes.options(
+  '/c/:slug/strings',
+  () => new Response(null, { status: 204, headers: OPEN_CORS }),
+);
+checkoutEdgeRoutes.get('/c/:slug/strings', (c) => {
+  const slug = c.req.param('slug') ?? '';
+  if (!SLUG_RE.test(slug)) return errorJson(404, 'not_found', 'checkout strings not found');
+  const selected = locale(c, c.req.query('locale') ?? 'auto');
+  return okJson(
+    { checkout: CHECKOUT_STRINGS[selected], forms: WIDGET_STRINGS[selected] },
+    'public, max-age=3600',
+  );
 });
 
 // ---------------------------------------------------------------- checkouts

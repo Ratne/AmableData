@@ -8,7 +8,11 @@ const TOKEN = 'a'.repeat(43);
 const post = (path: string, body: unknown, contentType = 'application/json') =>
   checkoutEdgeRoutes.request(
     path,
-    { method: 'POST', headers: { 'content-type': contentType }, body: typeof body === 'string' ? body : JSON.stringify(body) },
+    {
+      method: 'POST',
+      headers: { 'content-type': contentType },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    },
     env,
   );
 
@@ -18,9 +22,24 @@ describe('edge checkout routes', () => {
     expect(script.status).toBe(200);
     expect(script.headers.get('content-type')).toContain('javascript');
     expect(script.headers.get('access-control-allow-origin')).toBe('*');
-    const preflight = await checkoutEdgeRoutes.request('/c/acme/co_1/session', { method: 'OPTIONS' }, env);
+    const preflight = await checkoutEdgeRoutes.request(
+      '/c/acme/co_1/session',
+      { method: 'OPTIONS' },
+      env,
+    );
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*');
+  });
+
+  it('serves checkout and form strings for the selected visitor locale', async () => {
+    const response = await checkoutEdgeRoutes.request('/c/acme/strings?locale=it', {}, env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('public, max-age=3600');
+    expect(response.headers.get('access-control-allow-origin')).toBe('*');
+    await expect(response.json()).resolves.toMatchObject({
+      checkout: { billingTitle: 'Dati di fatturazione', loading: 'Caricamento del checkout…' },
+      forms: { submit: 'Invia' },
+    });
   });
 
   it('rejects malformed references and payloads without calling core', async () => {
@@ -90,12 +109,18 @@ describe('edge checkout routes', () => {
     expect(html).toContain('/checkout.js?v=');
     expect(offer.headers.get('content-security-policy')).toBe(CHECKOUT_CSP);
     expect(CHECKOUT_CSP).toContain('https://js.stripe.com');
-    expect(offer.headers.get('permissions-policy')).toContain('payment=(self "https://js.stripe.com")');
+    expect(offer.headers.get('permissions-policy')).toContain(
+      'payment=(self "https://js.stripe.com")',
+    );
     expect(offer.headers.get('x-robots-tag')).toBe('noindex, nofollow');
 
     const expired = await checkoutEdgeRoutes.request('/c/acme/offer', {}, env);
     expect(expired.status).toBe(404);
-    const missing = await checkoutEdgeRoutes.request('/c/acme/bad%20id', { headers: { 'accept-language': 'it' } }, env);
+    const missing = await checkoutEdgeRoutes.request(
+      '/c/acme/bad%20id',
+      { headers: { 'accept-language': 'it' } },
+      env,
+    );
     expect(missing.status).toBe(404);
     expect(await missing.text()).toContain('lang="it"');
   });

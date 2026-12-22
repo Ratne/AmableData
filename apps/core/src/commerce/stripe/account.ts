@@ -1,6 +1,6 @@
 import type { StripeSettings } from '@amable/api-types';
 import type { CrmContext } from '../../crm/context';
-import { invalid } from '../../crm/errors';
+import { CrmError, invalid } from '../../crm/errors';
 import { parseJson, toIso } from '../../crm/util';
 
 /**
@@ -251,6 +251,20 @@ export function setManagedPayments(
 ): Omit<StripeSettings, 'webhook_url'> {
   const current = readStripeAccount(ctx);
   if (current === null) throw invalid('managed_payments', 'connect Stripe first');
+  if (input.managed === true && !current.managed) {
+    const billingCheckout = ctx.db.all<{ id: string }>(
+      `SELECT id FROM crm_checkouts
+       WHERE deleted_at IS NULL AND status = 'active'
+         AND json_extract(definition, '$.settings.billing_enabled') = 1
+       LIMIT 1`,
+    )[0];
+    if (billingCheckout !== undefined) {
+      throw new CrmError(
+        'conflict',
+        'Stripe Managed Payments cannot be enabled while Fatture in Cloud billing is active on a checkout',
+      );
+    }
+  }
   const value: StoredStripeAccount = {
     ...current,
     managed: input.managed ?? current.managed,

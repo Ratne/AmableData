@@ -14,12 +14,15 @@ import {
 import { z } from 'zod';
 import { suggestAddresses } from '../crm/api/address-lookup';
 import { GatewayError, type GatewayContext, type GatewayHandlers } from '../public/context';
+import { installFor } from '../apps/store';
 import type { StoredStripeAccount } from '../commerce/stripe/account';
 import {
   StripeApiError,
+  stripeChargeSettlementFacts,
   sameMethods,
   type StripeCheckoutSession,
   type StripePaymentIntent,
+  type StripeRefund,
   type StripeSetupIntent,
 } from '../commerce/stripe/client';
 import { registerPaymentDomains, walletHost } from '../commerce/stripe/payment-domains';
@@ -28,6 +31,7 @@ import {
   asCharge,
   asCheckoutSession,
   asPaymentIntent,
+  asRefund,
   asSetupIntent,
   parseStripeEvent,
   verifyStripeSignature,
@@ -118,6 +122,16 @@ function hostOf(url: string): string | null {
   }
 }
 
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (typeof value !== 'object' || value === null) return JSON.stringify(value);
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record)
+    .sort()
+    .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+    .join(',')}}`;
+}
+
 function domainAllowed(
   allowed: readonly string[],
   pageUrl: string,
@@ -142,6 +156,20 @@ async function publicConfig(
   const { config, allowedDomains, paymentDomains } = await ctx.crm('checkout.public', {
     checkoutId,
   });
+  if (config.settings.billing_enabled) {
+    const install = await installFor(ctx.env.DB, ctx.tenant.id, 'fattureincloud');
+    if (
+      install?.status !== 'active' ||
+      install.source !== 'catalog' ||
+      !install.scopes.includes('orders:read')
+    ) {
+      throw new GatewayError(
+        409,
+        'billing_app_unavailable',
+        'Fatture in Cloud must be active with order access to use this checkout',
+      );
+    }
+  }
   return { config: { ...config, tenant: ctx.tenant.slug }, allowedDomains, paymentDomains };
 }
 
@@ -293,6 +321,116 @@ async function closePreviousCheckout(
   );
 }
 
+/** A reused card session may change only after its old intent is terminal. */
+async function closePreviousPaymentIntent(
+  ctx: GatewayContext,
+  account: Awaited<CrmOpOutput<'stripe.account'>>,
+  tokenHash: string,
+  attemptFingerprint: string,
+): Promise<void> {
+  let state: Awaited<CrmOpOutput<'checkout.completion'>>;
+  try {
+    state = await ctx.crm('checkout.completion', { tokenHash });
+  } catch (error) {
+    if (error instanceof GatewayError && error.code === 'not_found') return;
+    throw error;
+  }
+  if (state.intentId === null || (state.intentKind !== 'payment' && state.intentKind !== 'setup')) {
+    return;
+  }
+  if (state.attemptFingerprint === attemptFingerprint) return;
+  if (account === null) {
+    throw new GatewayError(
+      409,
+      'stripe_not_configured',
+      'reconnect Stripe before changing a purchase with an existing payment attempt',
+    );
+  }
+  const stripe = await openStripe(await commerceRuntime(ctx.env), account);
+  const settleSucceeded = async (facts: IntentFacts) => {
+    await ctx.crm('checkout.settleIntent', facts);
+    throw new GatewayError(
+      409,
+      'conflict',
+      'this purchase already has a successful payment attempt',
+    );
+  };
+  const stillActive = () =>
+    new GatewayError(
+      409,
+      'payment_in_progress',
+      'the previous payment is still in progress; wait before retrying',
+    );
+
+  if (state.intentKind === 'payment') {
+    const intent = await stripe.client.retrievePaymentIntent(state.intentId);
+    if (intent.status === 'succeeded')
+      await settleSucceeded(await paymentFacts(intent, stripe.client));
+    if (intent.status === 'canceled') return;
+    if (
+      intent.status !== 'requires_payment_method' &&
+      intent.status !== 'requires_confirmation' &&
+      intent.status !== 'requires_action'
+    )
+      throw stillActive();
+    let canceled: StripePaymentIntent;
+    try {
+      canceled = await stripe.client.cancelPaymentIntent(intent.id);
+    } catch {
+      canceled = await stripe.client.retrievePaymentIntent(intent.id);
+    }
+    if (canceled.status === 'succeeded')
+      await settleSucceeded(await paymentFacts(canceled, stripe.client));
+    if (canceled.status !== 'canceled') throw stillActive();
+    return;
+  }
+
+  const intent = await stripe.client.retrieveSetupIntent(state.intentId);
+  if (intent.status === 'succeeded') await settleSucceeded(setupFacts(intent));
+  if (intent.status === 'canceled') return;
+  if (
+    intent.status !== 'requires_payment_method' &&
+    intent.status !== 'requires_confirmation' &&
+    intent.status !== 'requires_action'
+  )
+    throw stillActive();
+  let canceled: StripeSetupIntent;
+  try {
+    canceled = await stripe.client.cancelSetupIntent(intent.id);
+  } catch {
+    canceled = await stripe.client.retrieveSetupIntent(intent.id);
+  }
+  if (canceled.status === 'succeeded') await settleSucceeded(setupFacts(canceled));
+  if (canceled.status !== 'canceled') throw stillActive();
+}
+
+async function releaseCheckoutAttempt(ctx: GatewayContext, prepared: Prepared): Promise<void> {
+  await ctx
+    .crm('checkout.releaseIntentLock', {
+      sessionId: prepared.sessionId,
+      attemptId: prepared.attemptId,
+    })
+    .catch(() => undefined);
+}
+
+async function settleFreeCheckout(
+  ctx: GatewayContext,
+  prepared: Prepared,
+  customerId: string | null,
+): Promise<void> {
+  try {
+    await ctx.crm('checkout.settleFree', {
+      sessionId: prepared.sessionId,
+      attemptId: prepared.attemptId,
+      contactId: prepared.contactId,
+      customerId,
+    });
+  } catch (error) {
+    await releaseCheckoutAttempt(ctx, prepared);
+    throw error;
+  }
+}
+
 /** Stripe-hosted page (managed accounts); the previous one is closed already. Returns its URL. */
 async function openHostedCheckout(
   ctx: GatewayContext,
@@ -316,6 +454,7 @@ async function openHostedCheckout(
   );
   await ctx.crm('checkout.attachIntent', {
     sessionId: prepared.sessionId,
+    attemptId: prepared.attemptId,
     contactId: prepared.contactId,
     customerId: null,
     intentKind: 'checkout',
@@ -326,6 +465,7 @@ async function openHostedCheckout(
 
 /** The session's payment intent: the previous one while still confirmable (amount updated), else a new one. */
 async function paymentIntentFor(
+  ctx: GatewayContext,
   stripe: OpenStripe,
   prepared: Prepared,
   customerId: string,
@@ -333,19 +473,52 @@ async function paymentIntentFor(
 ): Promise<StripePaymentIntent> {
   if (prepared.intentId !== null && prepared.previousIntentKind === 'payment') {
     const current = await stripe.client.retrievePaymentIntent(prepared.intentId);
+    if (current.status === 'succeeded') {
+      await ctx.crm('checkout.settleIntent', await paymentFacts(current, stripe.client));
+      throw new GatewayError(
+        409,
+        'conflict',
+        'this purchase already has a successful payment attempt',
+      );
+    }
     const confirmable =
       current.status === 'requires_payment_method' || current.status === 'requires_confirmation';
-    if (confirmable && sameMethods(current, prepared.methodTypes)) {
-      return fromStripeAmount(current.amount, prepared.currency) === prepared.amountMinor
-        ? current
-        : await stripe.client.updatePaymentIntent(current.id, {
-            amount: prepared.amountMinor,
-            currency: prepared.currency,
-            save: prepared.save,
-            receiptEmail: prepared.email,
-            description: prepared.description,
-            metadata,
-          });
+    if (
+      confirmable &&
+      sameMethods(current, prepared.methodTypes) &&
+      fromStripeAmount(current.amount, current.currency) === prepared.amountMinor &&
+      current.currency.toUpperCase() === prepared.currency.toUpperCase()
+    )
+      return current;
+    if (current.status !== 'canceled') {
+      if (!confirmable) {
+        throw new GatewayError(
+          409,
+          'payment_in_progress',
+          'the previous payment is still in progress; wait before retrying',
+        );
+      }
+      let canceled: StripePaymentIntent;
+      try {
+        canceled = await stripe.client.cancelPaymentIntent(current.id);
+      } catch {
+        canceled = await stripe.client.retrievePaymentIntent(current.id);
+      }
+      if (canceled.status === 'succeeded') {
+        await ctx.crm('checkout.settleIntent', await paymentFacts(canceled, stripe.client));
+        throw new GatewayError(
+          409,
+          'conflict',
+          'this purchase already has a successful payment attempt',
+        );
+      }
+      if (canceled.status !== 'canceled') {
+        throw new GatewayError(
+          409,
+          'payment_in_progress',
+          'the previous payment is still in progress; wait before retrying',
+        );
+      }
     }
   }
   return stripe.client.createPaymentIntent(
@@ -365,6 +538,7 @@ async function paymentIntentFor(
 
 /** The session's setup intent (card saved for later): the previous one while still confirmable, else a new one. */
 async function setupIntentFor(
+  ctx: GatewayContext,
   stripe: OpenStripe,
   prepared: Prepared,
   customerId: string,
@@ -372,9 +546,47 @@ async function setupIntentFor(
 ): Promise<StripeSetupIntent> {
   if (prepared.intentId !== null && prepared.previousIntentKind === 'setup') {
     const current = await stripe.client.retrieveSetupIntent(prepared.intentId);
+    if (current.status === 'succeeded') {
+      await ctx.crm('checkout.settleIntent', setupFacts(current));
+      throw new GatewayError(
+        409,
+        'conflict',
+        'this purchase already has a successful payment attempt',
+      );
+    }
     const confirmable =
       current.status === 'requires_payment_method' || current.status === 'requires_confirmation';
     if (confirmable && sameMethods(current, prepared.methodTypes)) return current;
+    if (current.status !== 'canceled') {
+      if (!confirmable) {
+        throw new GatewayError(
+          409,
+          'payment_in_progress',
+          'the previous payment is still in progress; wait before retrying',
+        );
+      }
+      let canceled: StripeSetupIntent;
+      try {
+        canceled = await stripe.client.cancelSetupIntent(current.id);
+      } catch {
+        canceled = await stripe.client.retrieveSetupIntent(current.id);
+      }
+      if (canceled.status === 'succeeded') {
+        await ctx.crm('checkout.settleIntent', setupFacts(canceled));
+        throw new GatewayError(
+          409,
+          'conflict',
+          'this purchase already has a successful payment attempt',
+        );
+      }
+      if (canceled.status !== 'canceled') {
+        throw new GatewayError(
+          409,
+          'payment_in_progress',
+          'the previous payment is still in progress; wait before retrying',
+        );
+      }
+    }
   }
   return stripe.client.createSetupIntent(
     { customer: customerId, metadata, methodTypes: prepared.methodTypes },
@@ -426,7 +638,24 @@ async function lead(ctx: GatewayContext, input: unknown): Promise<Output<'checko
 
 async function session(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.session'>> {
   const { checkoutId, payload: raw } = parse(sessionSchema, input);
-  const payload = parse(sessionPayloadSchema, raw);
+  const parsedPayload = parse(sessionPayloadSchema, raw);
+  const payload =
+    parsedPayload.billing === undefined
+      ? parsedPayload
+      : {
+          ...parsedPayload,
+          billing: {
+            ...parsedPayload.billing,
+            vat_country:
+              parsedPayload.billing.vat_country || parsedPayload.buyer.address.country,
+            ...(parsedPayload.billing.customer_type === 'business' &&
+            parsedPayload.buyer.address.country === 'IT'
+              ? parsedPayload.billing.delivery_method === 'pec'
+                ? { sdi_code: '0000000' }
+                : { pec: '' }
+              : {}),
+          },
+        };
   if (payload.hp !== '') throw new GatewayError(422, 'validation_failed', 'invalid input');
   await limit(ctx, SESSION_RATE);
   const { config: cfg, allowedDomains } = await publicConfig(ctx, checkoutId);
@@ -454,29 +683,69 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
       ? returnUrlOf(payload.return_url, payload.meta.page_url)
       : null;
   const reuse = payload.session_token === '' ? null : await sha256Hex(payload.session_token);
-  if (reuse !== null) await closePreviousCheckout(ctx, account, reuse);
   const freshToken = randomToken(32);
+  const fallbackTokenHash = await sha256Hex(freshToken);
+  const tokenHash = reuse ?? fallbackTokenHash;
+  const preparedPayload = {
+    ...payload,
+    meta: {
+      ...payload.meta,
+      visitor_id:
+        payload.meta.visitor_id !== '' ? payload.meta.visitor_id : (ctx.client.visitorId ?? ''),
+      ip: (ctx.client.ip ?? '').slice(0, 64),
+      user_agent: (ctx.client.userAgent ?? '').slice(0, 1024),
+    },
+  };
+  const { session_token: _sessionToken, ...fingerprintPayload } = preparedPayload;
+  const attemptFingerprint = await sha256Hex(
+    `${tokenHash}\n${stableJson({ checkoutId, config: cfg, payload: fingerprintPayload })}`,
+  );
+  if (reuse !== null) {
+    await closePreviousPaymentIntent(ctx, account, reuse, attemptFingerprint);
+    await closePreviousCheckout(ctx, account, reuse);
+  }
+  let protectedBilling: { adKey: string; ciphertext: string } | null = null;
+  if (cfg.settings.billing_enabled && payload.billing !== undefined) {
+    const adKey = `checkout:${tokenHash}`;
+    const runtime = await commerceRuntime(ctx.env);
+    protectedBilling = {
+      adKey,
+      ciphertext: await runtime.secretBox.encrypt(
+        JSON.stringify({
+          billing: payload.billing,
+          buyer: {
+            given_name: payload.buyer.given_name,
+            family_name: payload.buyer.family_name,
+            email: payload.buyer.email,
+            company_name: payload.buyer.company_name,
+            address: payload.buyer.address,
+          },
+        }),
+        `appdata:${ctx.tenant.id}:fattureincloud:${adKey}`,
+      ),
+    };
+  }
   const prepared = await ctx.crm('checkout.prepare', {
     checkoutId,
-    payload: {
-      ...payload,
-      meta: {
-        ...payload.meta,
-        visitor_id:
-          payload.meta.visitor_id !== '' ? payload.meta.visitor_id : (ctx.client.visitorId ?? ''),
-        ip: (ctx.client.ip ?? '').slice(0, 64),
-        user_agent: (ctx.client.userAgent ?? '').slice(0, 1024),
-      },
-    },
-    tokenHash: await sha256Hex(freshToken),
+    payload: preparedPayload,
+    tokenHash,
+    fallbackTokenHash,
     existingTokenHash: reuse,
+    attemptFingerprint,
+    billingPrivateData: protectedBilling,
   });
-  const activeToken = prepared.reused ? payload.session_token : freshToken;
+  const activeToken = prepared.keepProvidedToken ? payload.session_token : freshToken;
   if (prepared.intentKind === 'bank_transfer') {
-    await ctx.crm('checkout.settleBankTransfer', {
-      sessionId: prepared.sessionId,
-      tenantId: ctx.tenant.id,
-    });
+    try {
+      await ctx.crm('checkout.settleBankTransfer', {
+        sessionId: prepared.sessionId,
+        attemptId: prepared.attemptId,
+        tenantId: ctx.tenant.id,
+      });
+    } catch (error) {
+      await releaseCheckoutAttempt(ctx, prepared);
+      throw error;
+    }
     return {
       session_token: activeToken,
       intent: { kind: 'bank_transfer', client_secret: null, redirect_url: null },
@@ -485,22 +754,23 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
   }
   if (account === null) {
     // Nothing to pay (a free order chosen with bank transfer).
-    await ctx.crm('checkout.attachIntent', {
-      sessionId: prepared.sessionId,
-      contactId: prepared.contactId,
-      customerId: null,
-      intentKind: null,
-      intentId: null,
-    });
-    await ctx.crm('checkout.settleFree', { sessionId: prepared.sessionId });
+    await settleFreeCheckout(ctx, prepared, prepared.customerId);
     return {
       session_token: activeToken,
       intent: { kind: 'none', client_secret: null, redirect_url: null },
       quote: prepared.quote,
     };
   }
-  const stripe = await openStripe(await commerceRuntime(ctx.env), account);
+  if (prepared.intentKind === 'none') {
+    await settleFreeCheckout(ctx, prepared, prepared.customerId);
+    return {
+      session_token: activeToken,
+      intent: { kind: 'none', client_secret: null, redirect_url: null },
+      quote: prepared.quote,
+    };
+  }
   try {
+    const stripe = await openStripe(await commerceRuntime(ctx.env), account);
     if (prepared.intentKind === 'redirect') {
       if (back === null)
         throw new GatewayError(422, 'validation_failed', 'invalid input', [
@@ -531,33 +801,36 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
     if (prepared.intentKind === 'payment' || prepared.intentKind === 'setup') {
       const intent =
         prepared.intentKind === 'payment'
-          ? await paymentIntentFor(stripe, prepared, customerId, metadata)
-          : await setupIntentFor(stripe, prepared, customerId, metadata);
+          ? await paymentIntentFor(ctx, stripe, prepared, customerId, metadata)
+          : await setupIntentFor(ctx, stripe, prepared, customerId, metadata);
       clientSecret = intent.client_secret;
       intentId = intent.id;
     }
     await ctx.crm('checkout.attachIntent', {
       sessionId: prepared.sessionId,
+      attemptId: prepared.attemptId,
       contactId: prepared.contactId,
       customerId,
-      intentKind: prepared.intentKind === 'none' ? null : prepared.intentKind,
+      intentKind: prepared.intentKind,
       intentId,
     });
-    if (prepared.intentKind === 'none')
-      await ctx.crm('checkout.settleFree', { sessionId: prepared.sessionId });
     return {
       session_token: activeToken,
       intent: { kind: prepared.intentKind, client_secret: clientSecret, redirect_url: null },
       quote: prepared.quote,
     };
   } catch (error) {
+    await releaseCheckoutAttempt(ctx, prepared);
     if (error instanceof GatewayError) throw error;
     throw stripeFailure(error);
   }
 }
 
-function paymentFacts(intent: StripePaymentIntent): IntentFacts {
-  return {
+async function paymentFacts(
+  intent: StripePaymentIntent,
+  stripe: OpenStripe['client'],
+): Promise<IntentFacts> {
+  const facts: IntentFacts = {
     intentId: intent.id,
     kind: 'payment',
     status: intent.status,
@@ -566,6 +839,22 @@ function paymentFacts(intent: StripePaymentIntent): IntentFacts {
     paymentMethodId: intent.payment_method,
     failureMessage: intent.last_payment_error?.message ?? null,
   };
+  if (intent.status !== 'succeeded') return facts;
+  const charge =
+    typeof intent.latest_charge === 'string'
+      ? await stripe.retrieveCharge(intent.latest_charge)
+      : intent.latest_charge;
+  const settlement = charge === null ? null : stripeChargeSettlementFacts(charge);
+  if (settlement === null) {
+    throw new GatewayError(
+      502,
+      'payment_details_unavailable',
+      'the successful Stripe charge details are not available yet',
+    );
+  }
+  facts.paymentMethod = settlement.method;
+  facts.paidAt = settlement.paidAt;
+  return facts;
 }
 
 function setupFacts(intent: StripeSetupIntent): IntentFacts {
@@ -621,7 +910,10 @@ async function complete(ctx: GatewayContext, input: unknown): Promise<Output<'ch
     try {
       const facts =
         state.intentKind === 'payment'
-          ? paymentFacts(await stripe.client.retrievePaymentIntent(state.intentId))
+          ? await paymentFacts(
+              await stripe.client.retrievePaymentIntent(state.intentId),
+              stripe.client,
+            )
           : state.intentKind === 'checkout'
             ? checkoutFacts(await stripe.client.retrieveCheckoutSession(state.intentId))
             : setupFacts(await stripe.client.retrieveSetupIntent(state.intentId));
@@ -634,6 +926,7 @@ async function complete(ctx: GatewayContext, input: unknown): Promise<Output<'ch
   const {
     intentId: _id,
     intentKind: _kind,
+    attemptFingerprint: _fingerprint,
     ...result
   } = await ctx.crm('checkout.completion', { tokenHash });
   return result;
@@ -704,6 +997,7 @@ async function settleIntent(
   offerKey: string,
   intent: StripePaymentIntent,
 ): Promise<OfferActionResult> {
+  const facts = await paymentFacts(intent, stripe.client);
   const status =
     intent.status === 'succeeded'
       ? ('succeeded' as const)
@@ -714,10 +1008,12 @@ async function settleIntent(
     sessionId: charge.sessionId,
     offerKey,
     orderId: charge.orderId ?? intent.metadata['amable_order'] ?? null,
-    intentId: intent.id,
+    intentId: facts.intentId,
     status,
-    amountReceived: fromStripeAmount(intent.amount_received, intent.currency),
-    message: intent.last_payment_error?.message ?? null,
+    amountReceived: facts.amountReceived,
+    message: facts.failureMessage,
+    ...(facts.paymentMethod === undefined ? {} : { paymentMethod: facts.paymentMethod }),
+    ...(facts.paidAt === undefined ? {} : { paidAt: facts.paidAt }),
   });
   if (result.state === 'accepted') return offerOutcome(ctx, charge.sessionId, 'paid');
   if (result.state === 'requires_action') {
@@ -980,7 +1276,7 @@ async function stripeWebhook(
     const intent = asPaymentIntent(event);
     await ctx.crm('stripe.event', {
       type: 'intent',
-      intent: paymentFacts(intent),
+      intent: await paymentFacts(intent, stripe.client),
       metadata: intent.metadata ?? {},
     });
   } else if (event.type.startsWith('setup_intent.')) {
@@ -999,14 +1295,184 @@ async function stripeWebhook(
     });
   } else if (event.type === 'charge.refunded') {
     const charge = asCharge(event);
-    await ctx.crm('stripe.event', {
-      type: 'charge.refunded',
-      chargeId: charge.id,
-      paymentIntentId: charge.payment_intent,
-      amountRefunded: fromStripeAmount(charge.amount_refunded, charge.currency),
-    });
+    await syncUnkeyedStripeRefunds(
+      ctx,
+      stripe.client,
+      charge.id,
+      stripeObjectId(charge.payment_intent),
+      charge.currency,
+    );
+  } else if (
+    event.type === 'refund.created' ||
+    event.type === 'refund.updated' ||
+    event.type === 'refund.failed'
+  ) {
+    const refund = asRefund(event);
+    if (refund.metadata?.['amable_refund_request']) {
+      await syncStripeRefundEvent(ctx, await stripe.client.retrieveRefund(refund.id));
+    } else if (refund.status !== 'succeeded' && refund.status !== 'failed') {
+      return { received: true };
+    } else {
+      const chargeId = stripeObjectId(refund.charge);
+      if (chargeId === null) {
+        throw new GatewayError(
+          502,
+          'stripe_refund_context_unavailable',
+          'Stripe did not provide the charge for this refund',
+        );
+      }
+      await syncUnkeyedStripeRefunds(
+        ctx,
+        stripe.client,
+        chargeId,
+        stripeObjectId(refund.payment_intent),
+        refund.currency ?? '',
+        refund,
+      );
+    }
   }
   return { received: true };
+}
+
+function stripeObjectId(value: string | { id: string } | null | undefined): string | null {
+  if (typeof value === 'string') return value;
+  return value?.id ?? null;
+}
+
+async function syncStripeRefundEvent(
+  ctx: GatewayContext,
+  refund: {
+    id: string;
+    amount: number;
+    currency?: string;
+    status: string;
+    charge: string | { id: string } | null;
+    payment_intent: string | { id: string } | null;
+    reason?: string | null;
+    metadata?: Record<string, string>;
+  },
+  fallback: { paymentIntentId: string | null; currency: string } = {
+    paymentIntentId: null,
+    currency: '',
+  },
+): Promise<void> {
+  if (
+    refund.status !== 'pending' &&
+    refund.status !== 'requires_action' &&
+    refund.status !== 'succeeded' &&
+    refund.status !== 'failed' &&
+    refund.status !== 'canceled'
+  ) {
+    return;
+  }
+  const paymentIntentId = stripeObjectId(refund.payment_intent) ?? fallback.paymentIntentId;
+  const result = await ctx.crm('stripe.event', {
+    type: 'refund',
+    refundId: refund.id,
+    paymentIntentId,
+    currency: refund.currency ?? fallback.currency,
+    amountMinor: fromStripeAmount(refund.amount, refund.currency ?? fallback.currency),
+    status: refund.status,
+    reason: refund.metadata?.['amable_reason'] ?? refund.reason ?? null,
+    requestKey: refund.metadata?.['amable_refund_request'] ?? null,
+  });
+  if (!result.handled && refund.status === 'succeeded') {
+    throw new GatewayError(
+      503,
+      'stripe_refund_payment_missing',
+      'the payment for this Stripe refund is not recorded yet',
+    );
+  }
+}
+
+/**
+ * Reconcile the complete Stripe refund history in creation order. Older CRM
+ * rows used cumulative charge amounts as their transaction IDs, so each item
+ * carries its cumulative amount until those rows have been consumed.
+ */
+async function syncUnkeyedStripeRefunds(
+  ctx: GatewayContext,
+  stripe: OpenStripe['client'],
+  chargeId: string,
+  fallbackPaymentIntentId: string | null,
+  fallbackCurrency: string,
+  observed?: StripeRefund,
+): Promise<void> {
+  const refunds = await stripe.refundsForCharge(chargeId);
+  if (observed !== undefined) {
+    const index = refunds.findIndex((refund) => refund.id === observed.id);
+    if (index === -1) {
+      throw new GatewayError(
+        503,
+        'stripe_refund_history_unavailable',
+        'the latest Stripe refund is not available in its refund history yet',
+      );
+    }
+  }
+  // Stripe lists newest first. Reversing keeps Stripe's own ordering for refunds
+  // created in the same second, which is needed for old cumulative CRM markers.
+  refunds.reverse();
+  const paymentIntentId =
+    fallbackPaymentIntentId ??
+    refunds.map((refund) => stripeObjectId(refund.payment_intent)).find(Boolean) ??
+    null;
+  const historyRefunds = refunds.map((refund) => {
+    const chargeIdFromRefund = stripeObjectId(refund.charge);
+    const intentId = stripeObjectId(refund.payment_intent) ?? paymentIntentId;
+    if (chargeIdFromRefund !== chargeId || intentId !== paymentIntentId) {
+      throw new GatewayError(
+        502,
+        'stripe_refund_history_invalid',
+        'Stripe refund history contains a different charge or payment',
+      );
+    }
+    const currency = refund.currency ?? fallbackCurrency;
+    if (fallbackCurrency !== '' && currency.toLowerCase() !== fallbackCurrency.toLowerCase()) {
+      throw new GatewayError(
+        502,
+        'stripe_refund_history_invalid',
+        'Stripe refund history contains a different currency',
+      );
+    }
+    if (
+      refund.status !== 'pending' &&
+      refund.status !== 'requires_action' &&
+      refund.status !== 'succeeded' &&
+      refund.status !== 'failed' &&
+      refund.status !== 'canceled'
+    ) {
+      throw new GatewayError(
+        502,
+        'stripe_refund_history_invalid',
+        'Stripe refund history contains an unsupported refund status',
+      );
+    }
+    return {
+      refundId: refund.id,
+      chargeId: chargeIdFromRefund,
+      paymentIntentId: intentId,
+      currency,
+      amountMinor: fromStripeAmount(refund.amount, currency),
+      status: refund.status,
+      reason: refund.metadata?.['amable_reason'] ?? refund.reason ?? null,
+      requestKey: refund.metadata?.['amable_refund_request'] ?? null,
+    };
+  });
+  const succeeded = historyRefunds.filter((refund) => refund.status === 'succeeded');
+  const history = await ctx.crm('stripe.event', {
+    type: 'refund_history',
+    chargeId,
+    paymentIntentId,
+    currency: fallbackCurrency || historyRefunds[0]?.currency || '',
+    refunds: historyRefunds,
+  });
+  if (!history.handled && succeeded.length > 0) {
+    throw new GatewayError(
+      503,
+      'stripe_refund_payment_missing',
+      'the payment for this Stripe refund is not recorded yet',
+    );
+  }
 }
 
 /**

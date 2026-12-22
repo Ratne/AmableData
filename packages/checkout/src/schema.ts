@@ -147,6 +147,8 @@ export const checkoutSettingsSchema = z.object({
   item_selection: z.enum(ITEM_SELECTIONS).default('all'),
   allow_quantity: z.boolean().default(false),
   promo_codes: z.boolean().default(true),
+  /** Every positive payment on this checkout is handled by the billing app. */
+  billing_enabled: z.boolean().default(false),
   /** A valid promo code adds to the automatic discounts; off: the promo code replaces them. */
   discounts_stack_promo: z.boolean().default(false),
   /** Query parameter that applies a promo code on load (empty: disabled). */

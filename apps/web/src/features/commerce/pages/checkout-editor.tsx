@@ -40,6 +40,7 @@ import { useI18n } from '../../../i18n';
 import { EditLockBanner } from '../../../lib/edit-lock/edit-lock-banner';
 import { editLockPath, useEditLock } from '../../../lib/edit-lock/use-edit-lock';
 import { TagPicker } from '../../crm/components/tag-picker';
+import { useInstalledExtensions } from '../../apps/api';
 import { useCrmReferences } from '../../forms/api/hooks';
 import { FieldList, FieldProperties } from '../../forms/components/field-editor';
 import { ADDABLE_KINDS } from '../../forms/lib/fields';
@@ -947,6 +948,7 @@ function PaymentsSection({
 }) {
   const { t } = useI18n();
   const { slug, api } = useCommerce();
+  const installedApps = useInstalledExtensions();
   const accounts = useQuery({
     queryKey: commerceKeys.bankAccounts(slug),
     queryFn: () => api.bankAccounts.list(),
@@ -957,8 +959,13 @@ function PaymentsSection({
     retry: false,
   });
   const payments = definition.payments;
+  const settings = definition.settings;
   const bank = payments.bank_transfer;
   const methods = payments.stripe_methods;
+  const billingEnabled = settings.billing_enabled;
+  const billingAppActive = (installedApps.data?.data ?? []).some(
+    (app) => app.app_id === 'fattureincloud' && app.status === 'active',
+  );
   const setPayments = (patch: Partial<CheckoutDefinition['payments']>) =>
     edit({ ...definition, payments: { ...payments, ...patch } });
   const setBank = (patch: Partial<CheckoutDefinition['payments']['bank_transfer']>) =>
@@ -968,6 +975,17 @@ function PaymentsSection({
   const list = accounts.data?.data ?? [];
   const hasPlan = definition.items.some((i) => i.kind === 'plan');
   const saves = hasPlan || definition.settings.first_offer !== '';
+  const managed = stripe.data?.managed_payments === true;
+  const managedBillingBlocked = managed && (!bank.enabled || !list.some((a) => a.id === bank.account_id) || hasPlan || saves);
+  const setBilling = (enabled: boolean) =>
+    edit({
+      ...definition,
+      settings: { ...settings, billing_enabled: enabled },
+      payments:
+        enabled && managed
+          ? { ...payments, card: false }
+          : payments,
+    });
   const dropped =
     saves && methods.mode === 'custom'
       ? methods.types.filter((m) => !REUSABLE_PAYMENT_METHOD_TYPES.includes(m))
@@ -975,10 +993,35 @@ function PaymentsSection({
   return (
     <SectionCard title={t('checkout.payments.title')}>
       <div className="grid gap-3">
+        {billingAppActive || billingEnabled ? (
+          <div className="grid gap-2 rounded-md border p-3">
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={billingEnabled}
+                disabled={
+                  disabled ||
+                  (!billingAppActive && !billingEnabled) ||
+                  (managed && managedBillingBlocked && !billingEnabled)
+                }
+                onCheckedChange={setBilling}
+              />
+              {t('checkout.payments.fattureincloud')}
+            </label>
+            <p className="text-xs text-muted-foreground">
+              {!billingAppActive
+                ? t('checkout.payments.fattureincloudAppRequired')
+                : managed && managedBillingBlocked
+                  ? t('checkout.payments.fattureincloudManagedUnavailable')
+                  : managed
+                    ? t('checkout.payments.fattureincloudManaged')
+                    : t('checkout.payments.fattureincloudHint')}
+            </p>
+          </div>
+        ) : null}
         <label className="flex items-center gap-2 text-sm">
           <Switch
             checked={payments.card}
-            disabled={disabled}
+            disabled={disabled || (billingEnabled && managed)}
             onCheckedChange={(card) => setPayments({ card })}
           />
           {t('checkout.payments.card')}
@@ -1052,7 +1095,7 @@ function PaymentsSection({
         <label className="flex items-center gap-2 text-sm">
           <Switch
             checked={bank.enabled}
-            disabled={disabled}
+            disabled={disabled || (billingEnabled && managed)}
             onCheckedChange={(enabled) =>
               setBank({ enabled, account_id: bank.account_id || (list[0]?.id ?? '') })
             }

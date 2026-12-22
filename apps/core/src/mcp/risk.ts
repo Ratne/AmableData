@@ -313,6 +313,16 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
       'Record a full or partial refund (idempotent by transaction_id); `stripe: true` also refunds the card.',
     external: true,
   },
+  'crm.post_orders_id_fattureincloud_documents_document_id_retry': {
+    class: 'money',
+    reason: 'Retry an invoice or credit-note job; the external accounting document may be created.',
+    external: true,
+  },
+  'crm.post_orders_id_fattureincloud_documents_document_id_refresh_sdi': {
+    class: 'outbound',
+    reason: 'Refresh the document delivery status from Fatture in Cloud without submitting it.',
+    external: true,
+  },
   'crm.post_subscriptions': { class: 'money', reason: 'Start a subscription on a plan.' },
   'crm.post_subscriptions_id_cancel': {
     class: 'money',
