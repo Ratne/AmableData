@@ -3,7 +3,9 @@ import {
   cancelOrderSchema,
   createOrderSchema,
   deletedResponseSchema,
+  fattureInCloudDocumentSchema,
   idParamSchema,
+  listFattureInCloudDocumentsQuerySchema,
   listOrdersQuerySchema,
   orderItemInputSchema,
   orderItemParamSchema,
@@ -14,9 +16,132 @@ import {
 } from '@amable/api-types';
 import type { AppEnv } from '../../middleware';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
+import { audit } from '../../middleware';
+
+const orderDocumentParamSchema = z.object({ id: z.string().min(1).max(64) });
+const orderFattureInCloudDocumentParamSchema = z.object({
+  id: z.string().min(1).max(64),
+  documentId: z.string().min(1).max(64),
+});
+const retryFattureInCloudDocumentBody = z.strictObject({
+  confirm_no_match: z.boolean().default(false),
+  confirm_remote_correction: z.boolean().default(false),
+});
+const retryFattureInCloudDocumentResponse = z.object({ scheduled: z.literal(true) });
 
 export function registerOrdersRoutes(app: OpenAPIHono<AppEnv>): void {
   const orders = ['Orders'];
+  app.openapi(
+    crmRoute('orders:read', {
+      method: 'get',
+      path: '/orders/{id}/fattureincloud-documents',
+      tags: orders,
+      summary: 'List Fatture in Cloud invoices and credit notes for an order',
+      request: { params: orderDocumentParamSchema, query: listFattureInCloudDocumentsQuerySchema },
+      responses: {
+        200: json(pageOf(fattureInCloudDocumentSchema), 'Fatture in Cloud documents'),
+      },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      return c.json(
+        await callCrm(c, 'fattureincloud.orderDocuments', {
+          orderId: id,
+          ...c.req.valid('query'),
+        }),
+        200,
+      );
+    },
+  );
+  app.openapi(
+    crmRoute('orders:read', {
+      method: 'get',
+      path: '/orders/{id}/fattureincloud-documents/{documentId}/pdf',
+      tags: orders,
+      summary: 'Download the private CRM copy of a Fatture in Cloud PDF',
+      request: { params: orderFattureInCloudDocumentParamSchema },
+      responses: {
+        200: {
+          description: 'Private PDF copy',
+          content: {
+            'application/pdf': {
+              schema: z.string().openapi({ type: 'string', format: 'binary' }),
+            },
+          },
+        },
+      },
+    }),
+    async (c) => {
+      const { id, documentId } = c.req.valid('param');
+      const pdf = await callCrm(c, 'fattureincloud.orderPdf', {
+        orderId: id,
+        documentId,
+      });
+      const object = await c.env.FILES.get(pdf.key);
+      if (object === null)
+        return c.json({ error: 'not_found', message: 'PDF copy not found' }, 404);
+      return new Response(object.body, {
+        headers: {
+          'content-type': 'application/pdf',
+          'content-disposition': `attachment; filename="${pdf.filename}"`,
+          'cache-control': 'private, no-store',
+          'x-content-type-options': 'nosniff',
+          'content-length': String(object.size),
+        },
+      });
+    },
+  );
+  app.openapi(
+    crmRoute('orders:write', {
+      method: 'post',
+      path: '/orders/{id}/fattureincloud-documents/{documentId}/retry',
+      tags: orders,
+      summary: 'Retry or reconcile a Fatture in Cloud document job',
+      request: {
+        params: orderFattureInCloudDocumentParamSchema,
+        body: jsonBody(retryFattureInCloudDocumentBody),
+      },
+      responses: {
+        200: json(retryFattureInCloudDocumentResponse, 'Document job scheduled'),
+      },
+    }),
+    async (c) => {
+      const { id, documentId } = c.req.valid('param');
+      const { confirm_no_match, confirm_remote_correction } = c.req.valid('json');
+      const result = await callCrm(c, 'fattureincloud.retryDocument', {
+        orderId: id,
+        documentId,
+        confirmNoMatch: confirm_no_match,
+        confirmRemoteCorrection: confirm_remote_correction,
+      });
+      await audit(c, 'fattureincloud.document.retry', {
+        target: documentId,
+        details: { confirm_no_match, confirm_remote_correction },
+      });
+      return c.json(result, 200);
+    },
+  );
+  app.openapi(
+    crmRoute('orders:write', {
+      method: 'post',
+      path: '/orders/{id}/fattureincloud-documents/{documentId}/refresh-sdi',
+      tags: orders,
+      summary: 'Refresh the SdI status of a Fatture in Cloud invoice',
+      request: { params: orderFattureInCloudDocumentParamSchema },
+      responses: {
+        200: json(retryFattureInCloudDocumentResponse, 'SdI status refresh scheduled'),
+      },
+    }),
+    async (c) => {
+      const { id, documentId } = c.req.valid('param');
+      const result = await callCrm(c, 'fattureincloud.refreshSdi', {
+        orderId: id,
+        documentId,
+      });
+      await audit(c, 'fattureincloud.document.sdi_refresh', { target: documentId });
+      return c.json(result, 200);
+    },
+  );
   app.openapi(
     crmRoute('orders:read', {
       method: 'get',

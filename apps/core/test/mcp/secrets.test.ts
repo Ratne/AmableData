@@ -1181,6 +1181,7 @@ it('keeps workspace sentinels out of MCP catalog reads and observability', async
           "crm.get_product_categories_id",
           "crm.get_plans_id",
           "crm.get_promo_codes_id",
+          "crm.get_orders_id_fattureincloud_documents_document_id_pdf",
           "crm.get_payments_id",
           "crm.get_refunds_id",
           "crm.get_subscriptions_id",

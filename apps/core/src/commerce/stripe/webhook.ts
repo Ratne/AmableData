@@ -1,4 +1,4 @@
-import type { StripeCheckoutSession, StripePaymentIntent, StripeSetupIntent } from './client';
+import type { StripeCheckoutSession, StripePaymentIntent, StripeRefund, StripeSetupIntent } from './client';
 
 /** Maximum age of a signed webhook (replay window). */
 export const WEBHOOK_TOLERANCE_MS = 300_000;
@@ -13,10 +13,21 @@ export interface StripeEvent {
 export interface StripeCharge {
   id: string;
   object: 'charge';
-  payment_intent: string | null;
+  payment_intent: string | { id: string } | null;
   amount_refunded: number;
   currency: string;
-  refunds?: { data: Array<{ id: string; amount: number; status: string; reason: string | null }> };
+  refunds?: { data: Array<StripeRefundSnapshot> };
+}
+
+export interface StripeRefundSnapshot {
+  id: string;
+  amount: number;
+  currency?: string;
+  status: string;
+  charge: string | { id: string } | null;
+  payment_intent: string | { id: string } | null;
+  reason: string | null;
+  metadata?: Record<string, string>;
 }
 
 const encoder = new TextEncoder();
@@ -87,3 +98,5 @@ export const asCharge = (event: StripeEvent): StripeCharge =>
   event.data.object as unknown as StripeCharge;
 export const asCheckoutSession = (event: StripeEvent): StripeCheckoutSession =>
   event.data.object as unknown as StripeCheckoutSession;
+export const asRefund = (event: StripeEvent): StripeRefund =>
+  event.data.object as unknown as StripeRefund;

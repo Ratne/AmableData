@@ -17,6 +17,11 @@ import { getPlanRow, getProductRow } from './catalog';
 import { addInterval, periodDays, type DiscountRule } from './money';
 import { createOrderRow } from './orders';
 import { getSubscriptionRow, subscriptionFacts, type OrderRow, type SubscriptionRow } from './rows';
+import {
+  copySubscriptionBillingProfileToOrder,
+  saveCheckoutSubscriptionBillingProfile,
+  type FattureInCloudBillingProfile,
+} from './fattureincloud';
 
 const DAY_MS = 86_400_000;
 /** Statuses the billing job generates orders for. */
@@ -149,6 +154,7 @@ function billNextPeriod(ctx: CrmContext, sub: SubscriptionRow): OrderRow {
     {
       source: 'subscription',
       subscriptionId: sub.id,
+      pricesIncludeVat: sub.prices_include_vat === 1,
       billingPeriod: period,
       dueAt: period.start,
       ...(discount === undefined ? {} : { discount }),
@@ -166,6 +172,7 @@ function billNextPeriod(ctx: CrmContext, sub: SubscriptionRow): OrderRow {
       ],
     },
   );
+  copySubscriptionBillingProfileToOrder(ctx, { subscriptionId: sub.id, orderId: order.id });
   ctx.db.run(
     `UPDATE crm_subscriptions SET status = CASE WHEN status = 'trialing' THEN 'active' ELSE status END,
        periods_billed = periods_billed + 1, current_period_start = ?, current_period_end = ?, next_bill_at = ?,
@@ -372,6 +379,9 @@ export interface CheckoutSubscriptionInput {
   stripeCustomerId: string | null;
   stripePaymentMethodId: string | null;
   visitorId: string | null;
+  fattureInCloudBillingProfile?: FattureInCloudBillingProfile | null;
+  pricesIncludeVat?: boolean;
+  taxRateBps?: number;
 }
 
 /**
@@ -393,8 +403,8 @@ export function startCheckoutSubscription(ctx: CrmContext, input: CheckoutSubscr
        currency, interval, interval_count, tax_rate_bps, started_at, trial_ends_at, current_period_start,
        current_period_end, next_bill_at, billing_anchor, periods_billed, analytics_visitor_id, promo_code_id,
        promo_code, discount_kind, discount_percent_bps, discount_amount_minor, discount_periods_left,
-       stripe_customer_id, stripe_payment_method_id, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       stripe_customer_id, stripe_payment_method_id, prices_include_vat, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.contactId,
     product.id,
@@ -405,7 +415,7 @@ export function startCheckoutSubscription(ctx: CrmContext, input: CheckoutSubscr
     plan.currency,
     plan.interval,
     plan.interval_count,
-    product.tax_rate_bps,
+    input.taxRateBps ?? product.tax_rate_bps,
     now,
     trialEnds,
     billed ? now : trialEnds === null ? null : now,
@@ -422,10 +432,15 @@ export function startCheckoutSubscription(ctx: CrmContext, input: CheckoutSubscr
     input.discount?.periodsLeft ?? null,
     input.stripeCustomerId,
     input.stripePaymentMethodId,
+    input.pricesIncludeVat === true ? 1 : 0,
     ctx.actor.id,
     now,
     now,
   );
+  saveCheckoutSubscriptionBillingProfile(ctx, {
+    subscriptionId: id,
+    profile: input.fattureInCloudBillingProfile ?? null,
+  });
   if (billed && input.firstOrderId !== null) {
     ctx.db.run(
       `UPDATE crm_orders SET subscription_id = ?, billing_period_start = ?, billing_period_end = ?, updated_at = ?

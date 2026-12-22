@@ -1,12 +1,25 @@
 import { ROLES, type Permission } from '@amable/core';
 import { z } from 'zod';
 import type { AuthContext, TenantContext } from '../middleware';
-import { PAGE_BUILDER_TOPICS, builderOverview, builderTopic, widgetReference, widgetTypes } from './reference/page-builder';
+import {
+  PAGE_BUILDER_TOPICS,
+  builderOverview,
+  builderTopic,
+  widgetReference,
+  widgetTypes,
+} from './reference/page-builder';
 import { searchOperations, type Catalog, type CatalogOperation, type JsonObject } from './catalog';
 import { dispatch, DispatchError, type DispatchInput, type DispatchTarget } from './dispatch';
 import type { McpCallDetails } from './log';
 import { maskCredentialText, maskSecretOutput, secretInputField } from './result';
-import { agentPolicy, classDenial, operationDenial, riskAnnotations, riskClassFor, riskOf } from './risk';
+import {
+  agentPolicy,
+  classDenial,
+  operationDenial,
+  riskAnnotations,
+  riskClassFor,
+  riskOf,
+} from './risk';
 import {
   analyticsFilterQuery,
   analyticsFiltersProperty,
@@ -232,7 +245,10 @@ export async function runOperation(
       op.id === 'email.post_email_snippets'
     ) {
       const body = input.body;
-      if (body === undefined || (typeof body === 'object' && body !== null && !Array.isArray(body))) {
+      if (
+        body === undefined ||
+        (typeof body === 'object' && body !== null && !Array.isArray(body))
+      ) {
         input = { ...input, body: { ...body, if_unused: true } };
       }
     }
@@ -390,7 +406,7 @@ function argumentLayout(op: CatalogOperation, queryPick?: readonly string[]): Ar
       bodyProps !== null &&
       !Array.isArray(bodyProps) &&
       Object.keys(bodyProps).every(
-        (k) => properties[k] === undefined && k !== 'idempotency_key' && k !== 'body',
+        (k) => k === 'idempotency_key' || (properties[k] === undefined && k !== 'body'),
       );
     if (flat) {
       flatBody = new Set(Object.keys(bodyProps));
@@ -407,7 +423,7 @@ function argumentLayout(op: CatalogOperation, queryPick?: readonly string[]): Ar
     };
     required.push('body_base64');
   }
-  if (!op.readOnly && op.method === 'POST') properties['idempotency_key'] = IDEMPOTENCY_PROPERTY;
+  if (!op.readOnly && op.method === 'POST') properties['idempotency_key'] ??= IDEMPOTENCY_PROPERTY;
   return {
     schema: {
       type: 'object',
@@ -707,7 +723,8 @@ export function curatedTool(spec: CuratedSpec, catalog: Catalog): McpTool {
       }
       const parsed = inputFromArgs(layout, args);
       const input = spec.prepare?.(parsed, args, ctx) ?? parsed;
-      if (typeof input === 'string') return text({ error: 'validation_failed', message: input }, true);
+      if (typeof input === 'string')
+        return text({ error: 'validation_failed', message: input }, true);
       if (!spec.analyticsFilters) {
         const fields = spec.responseFields === undefined ? undefined : args['fields'];
         if (
@@ -1143,7 +1160,8 @@ const pageBuilderTool: McpTool = {
         topic: {
           type: 'string',
           maxLength: 64,
-          description: 'Reference topic, such as advanced, layout, page, html, or embeds. See the overview for the full list.',
+          description:
+            'Reference topic, such as advanced, layout, page, html, or embeds. See the overview for the full list.',
         },
       },
       additionalProperties: false,
@@ -1163,8 +1181,12 @@ const pageBuilderTool: McpTool = {
     const widget = stringArg(args, 'widget');
     const topic = stringArg(args, 'topic');
     if (topic !== undefined) {
-      if (widget !== undefined) return text({ error: 'validation_failed', message: 'Supply widget or topic.' }, true);
-      const reference = await builderTopic(topic, { slug: ctx.target.slug, edgeOrigin: ctx.edgeOrigin });
+      if (widget !== undefined)
+        return text({ error: 'validation_failed', message: 'Supply widget or topic.' }, true);
+      const reference = await builderTopic(topic, {
+        slug: ctx.target.slug,
+        edgeOrigin: ctx.edgeOrigin,
+      });
       return reference === null
         ? text({ error: 'unknown_topic', topic, topics: PAGE_BUILDER_TOPICS }, true)
         : text(reference);

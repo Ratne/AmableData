@@ -52,7 +52,8 @@ export interface StripePaymentIntent {
   payment_method: string | null;
   metadata: Record<string, string>;
   last_payment_error: { code?: string; decline_code?: string; message?: string } | null;
-  latest_charge: string | null;
+  latest_charge: string | StripeChargeSummary | null;
+  created?: number;
   payment_method_types?: string[];
   automatic_payment_methods?: { enabled: boolean } | null;
 }
@@ -84,11 +85,15 @@ export interface StripeCustomer {
 export interface StripeRefund {
   id: string;
   object: 'refund';
+  created?: number;
   status: 'pending' | 'requires_action' | 'succeeded' | 'failed' | 'canceled';
   amount: number;
-  charge: string | null;
-  payment_intent: string | null;
+  currency?: string;
+  charge: string | { id: string } | null;
+  payment_intent: string | { id: string } | null;
   failure_reason: string | null;
+  reason?: string | null;
+  metadata?: Record<string, string>;
 }
 
 export interface StripeChargeSummary {
@@ -97,6 +102,37 @@ export interface StripeChargeSummary {
   amount: number;
   /** Cumulative, every refund of the charge included. */
   amount_refunded: number;
+  /** Unix seconds; the charge creation timestamp used as the collection date. */
+  created: number;
+  payment_method_details: { type: string } | null;
+}
+
+export type RecordedStripePaymentMethod = 'card' | 'paypal' | 'direct_debit' | 'other';
+
+/** CRM payment method corresponding to the method that actually created the charge. */
+export function recordedStripePaymentMethod(type: string): RecordedStripePaymentMethod {
+  if (type === 'card') return 'card';
+  if (type === 'paypal') return 'paypal';
+  if (type === 'sepa_debit') return 'direct_debit';
+  return 'other';
+}
+
+export function stripeChargeSettlementFacts(
+  charge: StripeChargeSummary,
+): { method: RecordedStripePaymentMethod; paidAt: string } | null {
+  const type = charge.payment_method_details?.type;
+  if (
+    type === undefined ||
+    type === '' ||
+    !Number.isSafeInteger(charge.created) ||
+    charge.created <= 0
+  ) {
+    return null;
+  }
+  return {
+    method: recordedStripePaymentMethod(type),
+    paidAt: new Date(charge.created * 1000).toISOString(),
+  };
 }
 
 export interface StripeCheckoutSession {
@@ -135,6 +171,9 @@ export const STRIPE_WEBHOOK_EVENTS = [
   'setup_intent.succeeded',
   'setup_intent.setup_failed',
   'charge.refunded',
+  'refund.created',
+  'refund.updated',
+  'refund.failed',
   'checkout.session.completed',
   'checkout.session.async_payment_succeeded',
   'checkout.session.async_payment_failed',
@@ -444,9 +483,18 @@ export class StripeClient {
     return this.request('GET', `/v1/setup_intents/${encodeURIComponent(id)}`);
   }
 
+  cancelSetupIntent(id: string): Promise<StripeSetupIntent> {
+    return this.request('POST', `/v1/setup_intents/${encodeURIComponent(id)}/cancel`);
+  }
+
   /** Full or partial refund of a PaymentIntent's charge, back to the buyer's card. */
   createRefund(
-    params: { paymentIntent: string; amount: number; currency: string; metadata: Record<string, string> },
+    params: {
+      paymentIntent: string;
+      amount: number;
+      currency: string;
+      metadata: Record<string, string>;
+    },
     idempotencyKey: string,
   ): Promise<StripeRefund> {
     return this.request(
@@ -529,5 +577,33 @@ export class StripeClient {
       undefined,
       STRIPE_MANAGED_API_VERSION,
     );
+  }
+
+  retrieveRefund(id: string): Promise<StripeRefund> {
+    return this.request('GET', `/v1/refunds/${encodeURIComponent(id)}`);
+  }
+
+  /**
+   * Lists every refund for a charge. Stripe embeds only the ten most recent
+   * refunds in a Charge, so webhook reconciliation must use this paginated API.
+   */
+  async refundsForCharge(chargeId: string): Promise<StripeRefund[]> {
+    const refunds: StripeRefund[] = [];
+    let startingAfter: string | undefined;
+    for (;;) {
+      const page = await this.request<{
+        data: StripeRefund[];
+        has_more: boolean;
+      }>('GET', '/v1/refunds', {
+        charge: chargeId,
+        limit: 100,
+        ...(startingAfter === undefined ? {} : { starting_after: startingAfter }),
+      });
+      refunds.push(...page.data);
+      if (!page.has_more) return refunds;
+      const last = page.data[page.data.length - 1];
+      if (last === undefined) throw new Error('Stripe refunds page has no pagination cursor');
+      startingAfter = last.id;
+    }
   }
 }

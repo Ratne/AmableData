@@ -1,9 +1,20 @@
-import { currencyExponent, moneyFormatOptions } from '@amable/api-types/currencies';
 import type { Locale } from '@amable/i18n/locale';
+import { CHECKOUT_BOOTSTRAP_MESSAGES } from './widget/bootstrap-strings';
 
 /** Visitor-facing strings of the checkout widget, the offer block and the hosted pages. */
 export interface CheckoutStrings {
   contactTitle: string;
+  billingTitle: string;
+  billingPrivate: string;
+  billingBusiness: string;
+  billingCompany: string;
+  billingTaxCode: string;
+  billingVatNumber: string;
+  billingVatCountry: string;
+  billingFiscalId: string;
+  billingDelivery: string;
+  billingPec: string;
+  billingSdi: string;
   email: string;
   firstName: string;
   lastName: string;
@@ -25,6 +36,7 @@ export interface CheckoutStrings {
   subtotal: string;
   discount: string;
   tax: string;
+  taxIncludedHint: string;
   total: string;
   dueToday: string;
   setupFee: string;
@@ -49,6 +61,7 @@ export interface CheckoutStrings {
   networkError: string;
   notFound: string;
   loadError: string;
+  loading: string;
   domainNotAllowed: string;
   stripeMissing: string;
   previewNotice: string;
@@ -87,6 +100,17 @@ export interface CheckoutStrings {
 
 const en: CheckoutStrings = {
   contactTitle: 'Your details',
+  billingTitle: 'Billing details',
+  billingPrivate: 'Private customer',
+  billingBusiness: 'Company or professional',
+  billingCompany: 'Company or professional name',
+  billingTaxCode: 'Tax code',
+  billingVatNumber: 'VAT number',
+  billingVatCountry: 'Country of VAT number',
+  billingFiscalId: 'Business tax ID',
+  billingDelivery: 'Electronic invoice recipient',
+  billingPec: 'PEC email',
+  billingSdi: 'Recipient code',
   email: 'Email',
   firstName: 'First name',
   lastName: 'Last name',
@@ -108,6 +132,7 @@ const en: CheckoutStrings = {
   subtotal: 'Subtotal',
   discount: 'Discount',
   tax: 'Tax',
+  taxIncludedHint: 'Prices include VAT where applicable.',
   total: 'Total',
   dueToday: 'Due today',
   setupFee: 'Setup fee',
@@ -137,6 +162,7 @@ const en: CheckoutStrings = {
   networkError: 'Network error. Please check your connection and try again.',
   notFound: 'This checkout is not available.',
   loadError: 'The checkout could not be loaded.',
+  loading: CHECKOUT_BOOTSTRAP_MESSAGES.en.loading,
   domainNotAllowed: 'This checkout cannot be used on this website.',
   stripeMissing: 'Payments are not configured yet.',
   previewNotice: 'Preview — payments are disabled.',
@@ -177,6 +203,17 @@ const en: CheckoutStrings = {
 
 const it: CheckoutStrings = {
   contactTitle: 'I tuoi dati',
+  billingTitle: 'Dati di fatturazione',
+  billingPrivate: 'Privato',
+  billingBusiness: 'Azienda o professionista',
+  billingCompany: 'Ragione sociale o nome del professionista',
+  billingTaxCode: 'Codice fiscale',
+  billingVatNumber: 'Partita IVA',
+  billingVatCountry: 'Paese della partita IVA',
+  billingFiscalId: 'Identificativo fiscale aziendale',
+  billingDelivery: 'Recapito fattura elettronica',
+  billingPec: 'PEC',
+  billingSdi: 'Codice destinatario',
   email: 'Email',
   firstName: 'Nome',
   lastName: 'Cognome',
@@ -198,6 +235,7 @@ const it: CheckoutStrings = {
   subtotal: 'Subtotale',
   discount: 'Sconto',
   tax: 'IVA',
+  taxIncludedHint: 'Prezzi IVA inclusa, se applicabile.',
   total: 'Totale',
   dueToday: 'Da pagare oggi',
   setupFee: 'Costo di attivazione',
@@ -227,6 +265,7 @@ const it: CheckoutStrings = {
   networkError: 'Errore di rete. Controlla la connessione e riprova.',
   notFound: 'Questo checkout non è disponibile.',
   loadError: 'Impossibile caricare il checkout.',
+  loading: CHECKOUT_BOOTSTRAP_MESSAGES.it.loading,
   domainNotAllowed: 'Questo checkout non può essere usato su questo sito.',
   stripeMissing: 'I pagamenti non sono ancora configurati.',
   previewNotice: 'Anteprima — i pagamenti sono disattivati.',
@@ -267,6 +306,17 @@ const it: CheckoutStrings = {
 
 const es: CheckoutStrings = {
   contactTitle: 'Tus datos',
+  billingTitle: 'Datos de facturación',
+  billingPrivate: 'Particular',
+  billingBusiness: 'Empresa o profesional',
+  billingCompany: 'Nombre de empresa o profesional',
+  billingTaxCode: 'Código fiscal',
+  billingVatNumber: 'Número de IVA',
+  billingVatCountry: 'País del número de IVA',
+  billingFiscalId: 'Identificación fiscal de empresa',
+  billingDelivery: 'Destino de factura electrónica',
+  billingPec: 'Correo PEC',
+  billingSdi: 'Código de destinatario',
   email: 'Correo electrónico',
   firstName: 'Nombre',
   lastName: 'Apellidos',
@@ -288,6 +338,7 @@ const es: CheckoutStrings = {
   subtotal: 'Subtotal',
   discount: 'Descuento',
   tax: 'Impuestos',
+  taxIncludedHint: 'Precios con impuestos incluidos cuando corresponda.',
   total: 'Total',
   dueToday: 'A pagar hoy',
   setupFee: 'Cargo de activación',
@@ -317,6 +368,7 @@ const es: CheckoutStrings = {
   networkError: 'Error de red. Revisa tu conexión e inténtalo de nuevo.',
   notFound: 'Esta página de pago no está disponible.',
   loadError: 'No se pudo cargar la página de pago.',
+  loading: CHECKOUT_BOOTSTRAP_MESSAGES.es.loading,
   domainNotAllowed: 'No se puede finalizar la compra en este sitio web.',
   stripeMissing: 'Los pagos aún no están configurados.',
   previewNotice: 'Vista previa — los pagos están desactivados.',
@@ -327,7 +379,8 @@ const es: CheckoutStrings = {
   offerDecline: 'No, gracias',
   offerProcessing: 'Añadiendo a tu pedido…',
   offerExpired: 'Esta oferta ya no está disponible.',
-  oneClickNote: 'Se cobra con el método de pago que acabas de usar. No hace falta volver a introducirlo.',
+  oneClickNote:
+    'Se cobra con el método de pago que acabas de usar. No hace falta volver a introducirlo.',
   redirecting: 'Redirigiendo…',
   methodCard: 'Tarjeta',
   methodBankTransfer: 'Transferencia bancaria',
@@ -358,27 +411,8 @@ const es: CheckoutStrings = {
 export type CheckoutLocale = Locale;
 
 export const CHECKOUT_STRINGS: Readonly<Record<CheckoutLocale, CheckoutStrings>> = { en, it, es };
+export const DEFAULT_CHECKOUT_STRINGS = en;
 
 export { resolvePublicLocale as resolveCheckoutLocale } from '@amable/i18n/locale';
 
-export function formatMoney(minor: number, currency: string, locale: string): string {
-  const major = minor / 10 ** currencyExponent(currency);
-  try {
-    return new Intl.NumberFormat(locale, moneyFormatOptions(minor, currency)).format(major);
-  } catch {
-    return `${major.toFixed(currencyExponent(currency))} ${currency}`;
-  }
-}
-
-export function fill(template: string, values: Record<string, string | number>): string {
-  return template.replace(/\{(\w+)\}/g, (_, key: string) => String(values[key] ?? ''));
-}
-
-export function everyLabel(
-  strings: CheckoutStrings,
-  interval: keyof CheckoutStrings['every'],
-  count: number,
-): string {
-  const [one, many] = strings.every[interval];
-  return count === 1 ? one : fill(many, { n: count });
-}
+export { everyLabel, fill, formatMoney } from './widget/format';

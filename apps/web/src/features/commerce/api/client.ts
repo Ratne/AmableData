@@ -22,7 +22,9 @@ import type {
   CreatePromoCodeInput,
   CreateRefundInput,
   CreateSubscriptionInput,
+  FattureInCloudDocument,
   Invoice,
+  ListFattureInCloudDocumentsQuery,
   Order,
   OrderStatus,
   Page,
@@ -35,6 +37,7 @@ import type {
   SearchQueryInput,
   SearchResult,
   StripeCheckResult,
+  StripeRefundResult,
   StripeSettings,
   Subscription,
   SubscriptionStatus,
@@ -159,6 +162,32 @@ export function commerceClient(slug: string) {
         } = {},
       ) => get<Page<Order>>('/orders', params),
       get: (orderId: string) => get<Order>(`/orders/${id(orderId)}`),
+      fattureInCloudDocuments: (
+        orderId: string,
+        params: ListFattureInCloudDocumentsQuery,
+      ) =>
+        get<Page<FattureInCloudDocument>>(
+          `/orders/${id(orderId)}/fattureincloud-documents`,
+          params,
+        ),
+      retryFattureInCloudDocument: (
+        orderId: string,
+        documentId: string,
+        confirmNoMatch = false,
+        confirmRemoteCorrection = false,
+      ) =>
+        post<{ scheduled: true }>(
+          `/orders/${id(orderId)}/fattureincloud-documents/${id(documentId)}/retry`,
+          {
+            confirm_no_match: confirmNoMatch,
+            confirm_remote_correction: confirmRemoteCorrection,
+          },
+        ),
+      refreshFattureInCloudSdi: (orderId: string, documentId: string) =>
+        post<{ scheduled: true }>(
+          `/orders/${id(orderId)}/fattureincloud-documents/${id(documentId)}/refresh-sdi`,
+          {},
+        ),
       create: (input: CreateOrderInput) => post<Order>('/orders', input),
       update: (orderId: string, input: UpdateOrderInput) =>
         patch<Order>(`/orders/${id(orderId)}`, input),
@@ -173,7 +202,7 @@ export function commerceClient(slug: string) {
       refunds: (orderId: string) =>
         get<Page<Refund>>(`/orders/${id(orderId)}/refunds`, { limit: 200 }),
       refund: (orderId: string, input: CreateRefundInput) =>
-        post<Refund>(`/orders/${id(orderId)}/refunds`, input),
+        post<Refund | StripeRefundResult>(`/orders/${id(orderId)}/refunds`, input),
     },
     payments: {
       list: (

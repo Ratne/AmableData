@@ -14,6 +14,8 @@ import {
 } from '@amable/checkout';
 import { readableDefinition } from '@amable/forms';
 import { bankAccountById } from '../commerce/bank-accounts';
+import { currentFattureInCloudConfig } from '../commerce/fattureincloud';
+import { readStripeAccount } from '../commerce/stripe/account';
 import type { CrmContext } from '../crm/context';
 import type { SqlValue } from '../crm/db/sql';
 import { CrmError, invalid, invalidMany, notFound } from '../crm/errors';
@@ -90,6 +92,24 @@ function assertRefs(ctx: CrmContext, d: CheckoutDefinition): void {
   const bank = d.payments.bank_transfer;
   if (bank.enabled && bankAccountById(ctx, bank.account_id) === null) {
     throw invalid('definition.payments.bank_transfer.account_id', `bank account ${bank.account_id} not found`);
+  }
+}
+
+/** Billing checkouts require an active FIC config and must avoid Managed Payments. */
+function assertBillingCompatibility(ctx: CrmContext, d: CheckoutDefinition): void {
+  if (!d.settings.billing_enabled) return;
+  if (currentFattureInCloudConfig(ctx) === null) {
+    throw invalid('definition.settings.billing_enabled', 'connect and configure Fatture in Cloud first');
+  }
+  if (readStripeAccount(ctx)?.managed !== true) return;
+  if (d.payments.card) {
+    throw invalid('definition.payments.card', 'billing checkouts cannot use Stripe Managed Payments');
+  }
+  if (!d.payments.bank_transfer.enabled || bankAccountById(ctx, d.payments.bank_transfer.account_id) === null) {
+    throw invalid('definition.payments.bank_transfer.enabled', 'enable bank transfer for this billing checkout');
+  }
+  if (d.items.some((item) => item.kind === 'plan') || d.settings.first_offer !== '') {
+    throw invalid('definition.items', 'billing checkouts with Managed Payments cannot use subscriptions or one-click offers');
   }
 }
 
@@ -205,6 +225,7 @@ export function createCheckout(ctx: CrmContext, input: CreateCheckoutInput): Che
   const definition =
     input.definition === undefined ? defaultCheckoutDefinition() : parseCheckoutDefinition(input.definition);
   assertRefs(ctx, definition);
+  assertBillingCompatibility(ctx, definition);
   assertSafeMappings(ctx, definition.fields);
   const id = ctx.newId();
   const now = ctx.now();
@@ -245,6 +266,10 @@ export function updateCheckout(ctx: CrmContext, input: { id: string; data: Updat
     sets.push('definition = ?');
     values.push(JSON.stringify(definition));
   }
+  assertBillingCompatibility(
+    ctx,
+    d.definition === undefined ? storedCheckoutDefinition(row) : parseCheckoutDefinition(d.definition),
+  );
   if (sets.length > 0) {
     sets.push('revision = revision + 1', 'updated_at = ?');
     values.push(ctx.now());
@@ -286,5 +311,6 @@ export function activeCheckoutRow(ctx: CrmContext, id: string): CheckoutRow {
     id,
   )[0];
   if (row === undefined) throw new CrmError('not_found', 'checkout not found');
+  assertBillingCompatibility(ctx, storedCheckoutDefinition(row));
   return row;
 }

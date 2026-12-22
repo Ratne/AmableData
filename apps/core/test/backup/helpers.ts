@@ -96,6 +96,8 @@ const META: Record<TenantDoName, string> = {
   mail_db: 'mail_meta',
   engine: 'engine_meta',
 };
+const BOOKING_RESTORE_EPOCH = 'booking.effects-restore-epoch';
+const FIC_RESTORE_AUTHORIZATION_KEY = 'fattureincloud.restore_authorized';
 
 /** One set of node:sqlite "DOs" per tenant id, behind RPC-like stubs (structuredClone at the boundary). */
 export class FakeDos {
@@ -116,7 +118,9 @@ export class FakeDos {
     const isTenant = name === 'tenant_db';
     const backup = createSqlBackup(nodeBackupSql(raw), {
       metaTable: META[name],
-      preservedMetaKeys: [isTenant ? OUTBOUND_HOLD_META_KEY : BACKUP_RESTORE_FENCE_KEY],
+      preservedMetaKeys: isTenant
+        ? [OUTBOUND_HOLD_META_KEY, BOOKING_RESTORE_EPOCH, FIC_RESTORE_AUTHORIZATION_KEY]
+        : [BACKUP_RESTORE_FENCE_KEY],
     });
     const rpc = <T>(value: T): Promise<T> => Promise.resolve(structuredClone(value));
     const requireRestore = (restore: number): void => {
@@ -126,10 +130,34 @@ export class FakeDos {
     return {
       ...(isTenant
         ? {
-            backupBeginRestore: (previous?: number) =>
-              rpc(dos.crm.db.transaction(() => beginOutboundHoldRestore(dos.crm.ctx(), previous))),
-            backupEndRestore: (restore: number) =>
-              rpc(dos.crm.db.transaction(() => finishOutboundHoldRestore(dos.crm.ctx(), restore))),
+            backupBeginRestore: (previous?: number) => {
+              const restore = dos.crm.db.transaction(() => {
+                const generation = beginOutboundHoldRestore(dos.crm.ctx(), previous);
+                if (generation !== null) {
+                  dos.crm.db.run(
+                    'INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+                    BOOKING_RESTORE_EPOCH,
+                    String(generation),
+                  );
+                }
+                return generation;
+              });
+              return rpc(restore);
+            },
+            backupEndRestore: (restore: number, completed = true) =>
+              rpc(
+                dos.crm.db.transaction(() => {
+                  const finished = finishOutboundHoldRestore(dos.crm.ctx(), restore);
+                  if (finished && completed) {
+                    dos.crm.db.run(
+                      'DELETE FROM tenant_meta WHERE key = ? AND value = ?',
+                      FIC_RESTORE_AUTHORIZATION_KEY,
+                      String(restore),
+                    );
+                  }
+                  return finished;
+                }),
+              ),
             backupPendingVideos: (restore: number) => {
               requireRestore(restore);
               return rpc(pendingVideoIds(dos.crm.ctx()));
@@ -146,7 +174,26 @@ export class FakeDos {
       },
       backupWipe: (restore) => {
         requireRestore(restore);
-        return rpc(backup.wipe());
+        return rpc(
+          backup.wipe(
+            isTenant
+              ? {
+                  beforeWipe: () =>
+                    dos.crm.db.run(
+                      'INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+                      FIC_RESTORE_AUTHORIZATION_KEY,
+                      String(restore),
+                    ),
+                  afterWipe: () =>
+                    dos.crm.db.run(
+                      'DELETE FROM tenant_meta WHERE key = ? AND value = ?',
+                      FIC_RESTORE_AUTHORIZATION_KEY,
+                      String(restore),
+                    ),
+                }
+              : undefined,
+          ),
+        );
       },
       backupRestore: (table: string, rows: BackupRow[], restore) => {
         requireRestore(restore);

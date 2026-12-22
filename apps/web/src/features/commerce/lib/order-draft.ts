@@ -161,6 +161,7 @@ interface TaxBucket {
 
 export interface TotalsPreview {
   readonly currency: string;
+  readonly pricesIncludeVat: boolean;
   readonly lines: readonly PreviewLine[];
   readonly subtotalMinor: number;
   readonly discountMinor: number;
@@ -181,19 +182,22 @@ export type PricedDocument = Pick<
   | 'tax_minor'
   | 'shipping_minor'
   | 'total_minor'
-> & { readonly promo_code?: string | null };
+> & { readonly prices_include_vat?: boolean; readonly promo_code?: string | null };
 
 /** API-priced document → the totals table, with tax grouped by rate. */
 export function previewFromOrder(order: PricedDocument): TotalsPreview {
+  const pricesIncludeVat = order.prices_include_vat === true;
   const buckets = new Map<number, { baseMinor: number; taxMinor: number }>();
   for (const item of order.items) {
     const bucket = buckets.get(item.tax_rate_bps) ?? { baseMinor: 0, taxMinor: 0 };
-    bucket.baseMinor += item.subtotal_minor - item.discount_minor;
+    bucket.baseMinor +=
+      item.subtotal_minor - item.discount_minor - (pricesIncludeVat ? item.tax_minor : 0);
     bucket.taxMinor += item.tax_minor;
     buckets.set(item.tax_rate_bps, bucket);
   }
   return {
     currency: order.currency,
+    pricesIncludeVat,
     lines: order.items.map((item) => ({
       id: item.id,
       name: item.name,

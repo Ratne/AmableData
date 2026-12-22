@@ -12,6 +12,7 @@ export interface OrderRow {
   status: Order['status'];
   source: Order['source'];
   currency: string;
+  prices_include_vat: number;
   subtotal_minor: number;
   discount_minor: number;
   tax_minor: number;
@@ -96,6 +97,7 @@ export interface SubscriptionRow {
   discount_periods_left: number | null;
   stripe_customer_id: string | null;
   stripe_payment_method_id: string | null;
+  prices_include_vat: number;
   created_at: number;
   updated_at: number;
 }

@@ -52,29 +52,54 @@ export function RecordPaymentDialog({
   const [transactionId, setTransactionId] = useState('');
   const [paidAt, setPaidAt] = useState('');
   const [notes, setNotes] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [requestStarted, setRequestStarted] = useState(false);
+
+  const resetDraft = () => {
+    setAmount(order.balance_minor);
+    setMethod('bank_transfer');
+    setTransactionId('');
+    setPaidAt('');
+    setNotes('');
+    setIdempotencyKey(crypto.randomUUID());
+    setRequestStarted(false);
+  };
+  const handleOpenChange = (next: boolean) => {
+    if (!requestStarted) resetDraft();
+    onOpenChange(next);
+  };
 
   const record = useCommerceMutation({
     mutationFn: () =>
       api.orders.recordPayment(order.id, {
         amount_minor: amount ?? 0,
         method,
+        idempotency_key: idempotencyKey,
         ...(transactionId.trim() ? { transaction_id: transactionId.trim() } : {}),
-        ...(paidAt ? { paid_at: new Date(`${paidAt}T12:00:00`).toISOString() } : {}),
+        ...(paidAt ? { paid_at: `${paidAt}T12:00:00.000Z` } : {}),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
       }),
     success: t('commerce.payment.recorded'),
-    onSuccess: () => onOpenChange(false),
+    onSuccess: () => {
+      resetDraft();
+      onOpenChange(false);
+    },
   });
 
   const tooMuch = amount !== null && amount > order.balance_minor;
-  const valid = amount !== null && amount > 0 && !tooMuch;
+  const transferDateRequired = order.prices_include_vat && method === 'bank_transfer';
+  const missingTransferDate = transferDateRequired && paidAt === '';
+  const valid = amount !== null && amount > 0 && !tooMuch && !missingTransferDate;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (valid) record.mutate(undefined);
+    if (valid) {
+      setRequestStarted(true);
+      record.mutate(undefined);
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
@@ -114,13 +139,19 @@ export function RecordPaymentDialog({
                 />
               )}
             </FormField>
-            <FormField label={t('commerce.field.paidAt')} hint={t('commerce.payment.paidAtHint')}>
+            <FormField
+              label={t('commerce.field.paidAt')}
+              hint={t('commerce.payment.paidAtHint')}
+              error={missingTransferDate ? t('commerce.payment.transferDateRequired') : null}
+            >
               {(id) => (
                 <Input
                   id={id}
                   type="date"
                   value={paidAt}
                   onChange={(e) => setPaidAt(e.target.value)}
+                  required={transferDateRequired}
+                  aria-required={transferDateRequired}
                 />
               )}
             </FormField>
@@ -140,7 +171,7 @@ export function RecordPaymentDialog({
             )}
           </FormField>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" disabled={!valid || record.isPending}>
@@ -157,11 +188,13 @@ export function RecordPaymentDialog({
 export function RefundDialog({
   order,
   payments,
+  billingEnabled,
   open,
   onOpenChange,
 }: {
   order: Order;
   payments: readonly Payment[];
+  billingEnabled: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -174,48 +207,87 @@ export function RefundDialog({
     (p) => p.status === 'succeeded' && p.amount_minor - p.refunded_minor > 0,
   );
   const onStripe = eligible.filter(isStripePayment);
+  const recordOnlyPayments = billingEnabled
+    ? eligible.filter((p) => !isStripePayment(p))
+    : eligible;
   const stripeLimit = Math.min(
     refundable,
     onStripe.reduce((sum, p) => sum + p.amount_minor - p.refunded_minor, 0),
   );
-  const [viaStripe, setViaStripe] = useState(onStripe.length > 0);
+  const recordOnlyLimit = billingEnabled
+    ? Math.min(
+        refundable,
+        recordOnlyPayments.reduce((sum, p) => sum + p.amount_minor - p.refunded_minor, 0),
+      )
+    : refundable;
+  const [viaStripeChoice, setViaStripeChoice] = useState<boolean | null>(null);
+  const viaStripe = viaStripeChoice ?? onStripe.length > 0;
   const [paymentId, setPaymentId] = useState('');
-  const [amount, setAmount] = useState<number | null>(viaStripe ? stripeLimit : refundable);
+  const [amountChoice, setAmountChoice] = useState<number | null | undefined>();
+  const amount =
+    amountChoice === undefined ? (viaStripe ? stripeLimit : recordOnlyLimit) : amountChoice;
   const [reason, setReason] = useState('');
   const [transactionId, setTransactionId] = useState('');
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [requestStarted, setRequestStarted] = useState(false);
 
-  const choices = viaStripe ? onStripe : eligible;
+  const resetDraft = () => {
+    setViaStripeChoice(null);
+    setPaymentId('');
+    setAmountChoice(undefined);
+    setReason('');
+    setTransactionId('');
+    setIdempotencyKey(crypto.randomUUID());
+    setRequestStarted(false);
+  };
+  const handleOpenChange = (next: boolean) => {
+    if (!requestStarted) resetDraft();
+    onOpenChange(next);
+  };
+
+  const choices = viaStripe ? onStripe : recordOnlyPayments;
   const selected = choices.find((p) => p.id === paymentId);
-  const whole = viaStripe ? stripeLimit : refundable;
+  const whole = viaStripe ? stripeLimit : recordOnlyLimit;
   const limit = selected ? selected.amount_minor - selected.refunded_minor : whole;
 
   const refund = useCommerceMutation({
     mutationFn: () =>
       api.orders.refund(order.id, {
-        ...(amount !== null && (selected !== undefined || amount !== whole)
-          ? { amount_minor: amount }
-          : {}),
+        ...(amount === null ? {} : { amount_minor: amount }),
+        expected_refundable_minor: refundable,
         ...(selected ? { payment_id: selected.id } : {}),
         ...(reason.trim() ? { reason: reason.trim() } : {}),
+        idempotency_key: idempotencyKey,
         ...(viaStripe
           ? { stripe: true }
-          : transactionId.trim()
-            ? { transaction_id: transactionId.trim() }
-            : {}),
+          : {
+              ...(transactionId.trim() ? { transaction_id: transactionId.trim() } : {}),
+            }),
       }),
-    success: viaStripe ? t('commerce.refund.stripeDone') : t('commerce.refund.recorded'),
-    onSuccess: () => onOpenChange(false),
+    success: viaStripe
+      ? (result) =>
+          'status' in result && result.status === 'pending'
+            ? t('commerce.refund.stripePending')
+            : t('commerce.refund.stripeDone')
+      : t('commerce.refund.recorded'),
+    onSuccess: () => {
+      resetDraft();
+      onOpenChange(false);
+    },
   });
 
   const tooMuch = amount !== null && amount > limit;
   const valid = amount !== null && amount > 0 && !tooMuch;
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (valid) refund.mutate(undefined);
+    if (valid) {
+      setRequestStarted(true);
+      refund.mutate(undefined);
+    }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
@@ -228,17 +300,20 @@ export function RefundDialog({
             <label className="flex items-start gap-2 rounded-lg border p-3 text-sm">
               <Switch
                 checked={viaStripe}
+                disabled={billingEnabled && recordOnlyPayments.length === 0}
                 onCheckedChange={(next) => {
-                  setViaStripe(next);
+                  setViaStripeChoice(next);
                   setPaymentId('');
-                  setAmount(next ? stripeLimit : refundable);
+                  setAmountChoice(next ? stripeLimit : recordOnlyLimit);
                 }}
               />
               <span className="grid gap-0.5">
                 <span className="font-medium">{t('commerce.refund.viaStripe')}</span>
                 <span className="text-xs text-muted-foreground">
                   {viaStripe
-                    ? t('commerce.refund.viaStripeHint', { amount: money(stripeLimit, order.currency) })
+                    ? t('commerce.refund.viaStripeHint', {
+                        amount: money(stripeLimit, order.currency),
+                      })
                     : t('commerce.refund.recordOnlyHint')}
                 </span>
               </span>
@@ -250,9 +325,10 @@ export function RefundDialog({
                 id={id}
                 value={paymentId}
                 onChange={(value) => {
+                  setViaStripeChoice(viaStripe);
                   setPaymentId(value);
                   const payment = choices.find((p) => p.id === value);
-                  setAmount(payment ? payment.amount_minor - payment.refunded_minor : whole);
+                  setAmountChoice(payment ? payment.amount_minor - payment.refunded_minor : whole);
                 }}
                 emptyLabel={t('commerce.refund.anyPayment')}
                 choices={choices.map((p) => ({
@@ -278,7 +354,10 @@ export function RefundDialog({
               <MoneyInput
                 id={id}
                 value={amount}
-                onChange={setAmount}
+                onChange={(value) => {
+                  setViaStripeChoice(viaStripe);
+                  setAmountChoice(value);
+                }}
                 currency={order.currency}
                 invalid={tooMuch}
               />
@@ -306,7 +385,7 @@ export function RefundDialog({
             </FormField>
           )}
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => onOpenChange(false)}>
+            <Button type="button" variant="ghost" onClick={() => handleOpenChange(false)}>
               {t('common.cancel')}
             </Button>
             <Button type="submit" variant="destructive" disabled={!valid || refund.isPending}>

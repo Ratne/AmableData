@@ -190,6 +190,15 @@ export const checkoutEn = {
     'Shown on devices with a card in the wallet, on domains registered in Stripe (done automatically the first time the checkout loads on a domain).',
   'checkout.payments.managedMethods':
     'Stripe Managed Payments is on: card payments go through Stripe Checkout, which picks the methods itself.',
+  'checkout.payments.fattureincloud': 'Automatic invoicing with Fatture in Cloud',
+  'checkout.payments.fattureincloudHint':
+    'Each positive payment creates an invoice. Free orders do not.',
+  'checkout.payments.fattureincloudAppRequired':
+    'Install and configure the Fatture in Cloud app before enabling invoicing.',
+  'checkout.payments.fattureincloudManaged':
+    'With Managed Payments active, this checkout uses bank transfer only.',
+  'checkout.payments.fattureincloudManagedUnavailable':
+    'To invoice with Managed Payments, configure bank transfer and remove subscriptions and post-purchase offers.',
   'checkout.abandoned.title': 'Abandoned cart',
   'checkout.abandoned.enabled': 'Save the email as soon as the buyer types it',
   'checkout.abandoned.delay': 'Abandoned after',

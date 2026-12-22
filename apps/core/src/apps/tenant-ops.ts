@@ -12,6 +12,7 @@ import { emit } from '../crm/events';
 import { removeDocument } from '../crm/search/index-store';
 import { eraseConversationsOf } from '../conversations/ops';
 import { erasePortalOf } from '../courses/portal/gdpr';
+import * as fattureInCloud from '../commerce/fattureincloud';
 
 /**
  * Tenant-side storage of marketplace apps (TenantDb, migration t0011), reached
@@ -310,6 +311,7 @@ function cleanup(
   input: { appId: string; keepData: boolean },
 ): { fields: number; values: number } {
   ctx.db.run(`DELETE FROM app_data WHERE app_id = ?`, input.appId);
+  if (input.appId === 'fattureincloud') ctx.db.run(`DELETE FROM crm_fic_config WHERE id = 1`);
   const fields = ctx.db.all<{ id: string }>(
     `SELECT id FROM crm_custom_fields WHERE owner_app_id = ? AND deleted_at IS NULL`,
     input.appId,
@@ -486,9 +488,13 @@ const ERASED_COLUMNS = [
  * an anonymous tombstone so references from orders or deals stay valid.
  * Returns the identifiers apps need to erase their own copies.
  */
-function eraseContact(ctx: CrmContext, input: { contactId: string }): ContactPrivacyFacts {
+function eraseContact(
+  ctx: CrmContext,
+  input: { contactId: string; pdfErasureGeneration?: number },
+): ContactPrivacyFacts {
   const facts = privacyFacts(ctx, input);
   eraseSalesContactData(ctx, input.contactId);
+  fattureInCloud.eraseFattureInCloudPrivateData(ctx, input);
   purgeContactSatellites(ctx, input.contactId);
   erasePortalOf(ctx, input.contactId);
   deleteAppEntityDataOf(ctx, 'contact', input.contactId);
@@ -560,6 +566,22 @@ function eraseSalesContactData(ctx: CrmContext, contactId: string): void {
 }
 
 export const appTenantOps = {
+  'fic.config.publish': fattureInCloud.publishFattureInCloudConfig,
+  'fic.config.disable': fattureInCloud.disableFattureInCloudConfig,
+  'fic.jobs.claim': fattureInCloud.claimFattureInCloudDocuments,
+  'fic.jobs.tax': fattureInCloud.resolveFattureInCloudDocumentTax,
+  'fic.jobs.createStarted': fattureInCloud.markFattureInCloudCreateStarted,
+  'fic.jobs.sdiStarted': fattureInCloud.markFattureInCloudSdiSendStarted,
+  'fic.jobs.link': fattureInCloud.linkFattureInCloudRemoteDocument,
+  'fic.jobs.pdfTarget': fattureInCloud.getFattureInCloudPdfTarget,
+  'fic.jobs.pdfReserve': fattureInCloud.reserveFattureInCloudPdfUpload,
+  'fic.jobs.pdfAuthorize': fattureInCloud.authorizeFattureInCloudPdfUpload,
+  'fic.jobs.pdf': fattureInCloud.attachFattureInCloudPdf,
+  'fic.jobs.pdfRelease': fattureInCloud.releaseFattureInCloudPdfUpload,
+  'fic.jobs.finish': fattureInCloud.finishFattureInCloudDocument,
+  'fic.privacy.export': fattureInCloud.exportFattureInCloudPrivateData,
+  'fic.privacy.beginPdfErasure': fattureInCloud.beginFattureInCloudPdfErasure,
+  'fic.privacy.preparePdfErasure': fattureInCloud.prepareFattureInCloudPdfErasure,
   'apps.data.list': listData,
   'apps.data.get': getData,
   'apps.data.set': setData,

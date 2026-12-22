@@ -246,17 +246,26 @@ export function dumpPage(
 }
 
 /** Deletes dumped rows (children first), keeping live metadata and schema_version. */
-function wipeForRestore(sql: BackupSql, options: SqlBackupOptions): void {
+function wipeForRestore(
+  sql: BackupSql,
+  options: SqlBackupOptions,
+  hooks?: { beforeWipe?: () => void; afterWipe?: () => void },
+): void {
   const tables = listBackupTables(sql, options.exclude).reverse();
   sql.transaction(() => {
-    sql.query(`PRAGMA defer_foreign_keys = ON`);
-    for (const table of tables) {
-      if (table.name === options.metaTable) {
-        const { clause, args } = liveMetaFilter(options, true);
-        sql.query(`DELETE FROM ${quoteIdent(table.name)} WHERE ${clause}`, ...args);
-      } else {
-        sql.query(`DELETE FROM ${quoteIdent(table.name)}`);
+    hooks?.beforeWipe?.();
+    try {
+      sql.query(`PRAGMA defer_foreign_keys = ON`);
+      for (const table of tables) {
+        if (table.name === options.metaTable) {
+          const { clause, args } = liveMetaFilter(options, true);
+          sql.query(`DELETE FROM ${quoteIdent(table.name)} WHERE ${clause}`, ...args);
+        } else {
+          sql.query(`DELETE FROM ${quoteIdent(table.name)}`);
+        }
       }
+    } finally {
+      hooks?.afterWipe?.();
     }
   });
 }
@@ -326,7 +335,7 @@ function restoreRows(
 export interface SqlBackup {
   info(): BackupDbInfo;
   dump(cursor: DumpCursor | null): DumpPage;
-  wipe(): void;
+  wipe(hooks?: { beforeWipe?: () => void; afterWipe?: () => void }): void;
   restore(table: string, rows: readonly BackupRow[]): number;
   fenceRestore(generation: number): void;
   requireRestore(generation: number): void;
@@ -353,7 +362,7 @@ export function createSqlBackup(sql: BackupSql, options: SqlBackupOptions): SqlB
   return {
     info: () => dumpInfo(sql, resolved),
     dump: (cursor) => dumpPage(sql, resolved, cursor),
-    wipe: () => wipeForRestore(sql, resolved),
+    wipe: (hooks) => wipeForRestore(sql, resolved, hooks),
     restore: (table, rows) => restoreRows(sql, resolved, table, rows),
     fenceRestore(generation) {
       if (!Number.isSafeInteger(generation) || generation <= 0) {

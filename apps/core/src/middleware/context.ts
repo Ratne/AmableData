@@ -36,6 +36,7 @@ export interface AuthApp {
   readonly installId: string;
   readonly appId: string;
   readonly appName: string;
+  readonly source: 'catalog' | 'private';
   readonly tenantId: string;
   /** Granted scopes; empty while the app only cleans up after an uninstall. */
   readonly scopes: readonly string[];

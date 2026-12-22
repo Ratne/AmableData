@@ -2,7 +2,11 @@ import { fromStripeAmount } from '@amable/api-types/currencies';
 import { sha256Hex } from '@amable/auth';
 import type { CrmOpInput, CrmOpName, CrmOpOutput } from '../crm/ops';
 import type { Env } from '../env';
-import { StripeApiError, type StripePaymentIntent } from '../commerce/stripe/client';
+import {
+  StripeApiError,
+  stripeChargeSettlementFacts,
+  type StripePaymentIntent,
+} from '../commerce/stripe/client';
 import { commerceRuntime, openStripe } from '../commerce/stripe/runtime';
 
 /** Synchronous TenantDb op as the system actor (throws on domain errors). */
@@ -150,6 +154,29 @@ export async function runRenewalCharges(env: Env, call: TenantCall): Promise<Ren
       intent.last_payment_error?.message ??
       null;
     if (outcome === 'succeeded' && (!Number.isSafeInteger(received) || received <= 0)) continue;
+    let settlement: ReturnType<typeof stripeChargeSettlementFacts> = null;
+    if (outcome === 'succeeded') {
+      try {
+        const stripeCharge =
+          typeof intent.latest_charge === 'string'
+            ? await stripe.client.retrieveCharge(intent.latest_charge)
+            : intent.latest_charge;
+        settlement = stripeCharge === null ? null : stripeChargeSettlementFacts(stripeCharge);
+      } catch {
+        settlement = null;
+      }
+      if (settlement === null) {
+        call('commerce.chargeResult', {
+          orderId: charge.orderId,
+          attempt: charge.attempt,
+          intentId,
+          status: 'processing',
+          amountReceived: 0,
+          failureMessage: null,
+        });
+        continue;
+      }
+    }
     call('commerce.chargeResult', {
       orderId: charge.orderId,
       attempt: charge.attempt,
@@ -157,6 +184,9 @@ export async function runRenewalCharges(env: Env, call: TenantCall): Promise<Ren
       status: outcome,
       amountReceived: received,
       failureMessage: message,
+      ...(settlement === null
+        ? {}
+        : { paymentMethod: settlement.method, paidAt: settlement.paidAt }),
     });
     if (outcome === 'succeeded') result.charged += 1;
     else if (outcome === 'failed') result.failed += 1;

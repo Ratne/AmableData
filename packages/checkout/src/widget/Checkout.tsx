@@ -1,7 +1,7 @@
 import { toStripeAmount } from '@amable/api-types/currencies';
 import { collectMeta, collectTracking, initialValues } from '@amable/forms/widget/capture';
 import { FieldRow } from '@amable/forms/widget/fields';
-import { WIDGET_STRINGS } from '@amable/forms/strings';
+import type { WidgetStrings } from '@amable/forms/strings';
 import { EMAIL_RE, validateSubmission, visibleFieldKeys } from '@amable/forms/validate';
 import { formatLocale } from '@amable/i18n/locale';
 import type { ComponentChildren } from 'preact';
@@ -12,22 +12,19 @@ import type { ContactFieldMode } from '../schema';
 import type {
   AddressSuggestion,
   BankTransferDetails,
+  BillingProfile,
   PublicBump,
   PublicCheckoutConfig,
   PublicCheckoutItem,
   Quote,
   QuoteLine,
 } from '../public';
-import {
-  everyLabel,
-  fill,
-  formatMoney,
-  type CheckoutLocale,
-  type CheckoutStrings,
-} from '../strings';
+import type { CheckoutLocale, CheckoutStrings } from '../strings';
 import type { CheckoutApi } from './api';
 import { BankDetails } from './BankDetails';
+import { everyLabel, fill, formatMoney } from './format';
 import {
+  createSessionToken,
   followNext,
   navigate,
   sessionTokenFromUrl,
@@ -42,6 +39,7 @@ export interface CheckoutProps {
   config: PublicCheckoutConfig;
   api: CheckoutApi;
   strings: CheckoutStrings;
+  fieldStrings: WidgetStrings;
   locale: CheckoutLocale;
   host: HTMLElement;
   /** Light-DOM node slotted into the shadow root, where the Payment Element mounts. */
@@ -74,6 +72,95 @@ type Buyer = Record<
 type Done = { message: string; order: string | null; bank: BankTransferDetails | null };
 
 type Method = 'card' | 'bank_transfer';
+
+const EU_COUNTRIES = new Set([
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IT',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+]);
+
+function isEuropeanUnionCountry(country: string): boolean {
+  return EU_COUNTRIES.has(country);
+}
+
+function FormInput({
+  id,
+  label,
+  value,
+  error,
+  type = 'text',
+  required = true,
+  autoComplete = 'off',
+  onInput,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  error: string | undefined;
+  type?: 'text' | 'email' | 'tel';
+  required?: boolean;
+  autoComplete?: string;
+  onInput: (value: string) => void;
+}) {
+  const errorId = `${id}-error`;
+  const shared = {
+    id,
+    class: 'af-input',
+    autoComplete,
+    value,
+    required,
+    'aria-invalid': error !== undefined,
+    'aria-describedby': error === undefined ? undefined : errorId,
+    onInput: (event: { target: EventTarget | null }) =>
+      onInput((event.target as HTMLInputElement).value),
+  };
+  return (
+    <div
+      class={`af-field${error !== undefined ? ' af-invalid' : ''}`}
+      data-af-invalid={error === undefined ? undefined : ''}
+    >
+      <label class="af-label" for={id}>
+        {label}
+      </label>
+      {type === 'email' ? (
+        <input {...shared} type="email" />
+      ) : type === 'tel' ? (
+        <input {...shared} type="tel" />
+      ) : (
+        <input {...shared} type="text" />
+      )}
+      {error !== undefined ? (
+        <div id={errorId} class="af-error" role="alert">
+          {error}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 function initialSelection(config: PublicCheckoutConfig): Selection {
   const items =
@@ -112,6 +199,20 @@ function initialBuyer(config: PublicCheckoutConfig): Buyer {
     address_postal_code: text('postal_code', 'address_postal_code', 'zip', 'cap'),
     address_region: text('region', 'address_region', 'state', 'provincia'),
     address_country: /^[A-Z]{2}$/.test(country) ? country : config.contact.default_country,
+  };
+}
+
+function initialBilling(country = ''): BillingProfile {
+  return {
+    customer_type: 'private',
+    company_name: '',
+    tax_code: '',
+    vat_number: '',
+    vat_country: country,
+    fiscal_id: '',
+    delivery_method: 'sdi',
+    pec: '',
+    sdi_code: '',
   };
 }
 
@@ -157,6 +258,7 @@ function localQuote(config: PublicCheckoutConfig, selection: Selection): Quote {
     subtotal_minor: total,
     discount_minor: 0,
     tax_minor: 0,
+    prices_include_vat: config.settings.billing_enabled,
     total_minor: total,
     recurring,
     promo: null,
@@ -210,16 +312,20 @@ export function Checkout({
   config,
   api,
   strings,
+  fieldStrings,
   locale,
   host,
   paymentHost,
   preview,
 }: CheckoutProps) {
-  const fieldStrings = WIDGET_STRINGS[locale];
-  const money = (minor: number) => formatMoney(minor, config.currency, formatLocale(locale, navigator.languages));
+  const money = (minor: number) =>
+    formatMoney(minor, config.currency, formatLocale(locale, navigator.languages));
   const promoParam = config.settings.promo_param;
   const [selection, setSelection] = useState<Selection>(() => initialSelection(config));
   const [buyer, setBuyer] = useState<Buyer>(() => initialBuyer(config));
+  const [billing, setBilling] = useState<BillingProfile>(() =>
+    initialBilling(initialBuyer(config).address_country),
+  );
   const [values, setValues] = useState<Record<string, unknown>>(() =>
     // Custom fields without their own URL parameter are filled from `?<field key>=`.
     initialValues(
@@ -240,6 +346,7 @@ export function Checkout({
   const [done, setDone] = useState<Done | null>(null);
   const [stripeReady, setStripeReady] = useState(false);
   const stripe = useRef<{ js: StripeJs; elements: StripeElements } | null>(null);
+  const attemptToken = useRef('');
   const mountedAt = useRef(Date.now());
   const hp = useRef<HTMLInputElement>(null);
   const sentLead = useRef('');
@@ -256,7 +363,7 @@ export function Checkout({
   );
   /** Fields collected in step 1 of the two-step checkout. */
   const isStep1Key = (key: string) =>
-    BUYER_KEYS.has(key) || config.fields.some((f) => f.key === key);
+    BUYER_KEYS.has(key) || key.startsWith('billing_') || config.fields.some((f) => f.key === key);
 
   const [chosen, setChosen] = useState<Method>(config.payments.card ? 'card' : 'bank_transfer');
   const hasPlan = config.items.some((i) => i.recurring !== null && selection.items.includes(i.id));
@@ -401,6 +508,7 @@ export function Checkout({
     order: string | null,
     bank: BankTransferDetails | null = null,
   ) => {
+    attemptToken.current = '';
     storeToken(config.id, null);
     if (next !== null && followNext(api, next, token) === 'navigating') {
       setDone({ message: strings.redirecting, order: null, bank: null });
@@ -413,10 +521,22 @@ export function Checkout({
 
   const setBuyerField = (key: keyof Buyer, value: string) => {
     setBuyer((prev) => ({ ...prev, [key]: value }));
+    if (key === 'address_country') setBilling(initialBilling(value));
     setErrors((prev) => {
       if (!(key in prev)) return prev;
       const next = { ...prev };
       delete next[key];
+      return next;
+    });
+  };
+
+  const setBillingField = (key: keyof BillingProfile, value: string) => {
+    setBilling((prev) => ({ ...prev, [key]: value }));
+    const errorKey = `billing_${key}`;
+    setErrors((prev) => {
+      if (!(errorKey in prev)) return prev;
+      const next = { ...prev };
+      delete next[errorKey];
       return next;
     });
   };
@@ -449,6 +569,49 @@ export function Checkout({
     need(c.phone, ['phone']);
     need(c.company, ['company_name']);
     need(c.address, ['address_line1', 'address_city', 'address_postal_code', 'address_country']);
+    if (config.settings.billing_enabled) {
+      const country = buyer.address_country;
+      const isItalian = country === 'IT';
+      const value = (key: keyof BillingProfile) => billing[key].trim();
+      const required = (key: keyof BillingProfile) => {
+        if (value(key) === '') out[`billing_${key}`] = fieldError('required');
+      };
+      if (billing.customer_type === 'business') {
+        required('company_name');
+        if (isItalian) {
+          required('vat_number');
+          if (value('vat_number') !== '' && !/^\d{11}$/.test(value('vat_number')))
+            out['billing_vat_number'] = fieldError('invalid_value');
+          if (value('tax_code') !== '' && !/^[A-Za-z0-9]{16}$/.test(value('tax_code')))
+            out['billing_tax_code'] = fieldError('invalid_value');
+          if (billing.delivery_method === 'pec') {
+            required('pec');
+            if (value('pec') !== '' && !EMAIL_RE.test(value('pec')))
+              out['billing_pec'] = fieldError('invalid_email');
+          } else {
+            required('sdi_code');
+            if (value('sdi_code') !== '' && !/^[A-Za-z0-9]{7}$/.test(value('sdi_code')))
+              out['billing_sdi_code'] = fieldError('invalid_value');
+          }
+        } else {
+          if (isEuropeanUnionCountry(country)) {
+            required('vat_number');
+            required('vat_country');
+            if (value('vat_country') !== '' && !EU_COUNTRIES.has(value('vat_country')))
+              out['billing_vat_country'] = fieldError('invalid_value');
+            if (
+              value('vat_number') !== '' &&
+              !/^[A-Za-z0-9][A-Za-z0-9 .-]{1,31}$/.test(value('vat_number'))
+            )
+              out['billing_vat_number'] = fieldError('invalid_value');
+          } else required('fiscal_id');
+        }
+      } else if (isItalian) {
+        required('tax_code');
+        if (value('tax_code') !== '' && !/^[A-Za-z0-9]{16}$/.test(value('tax_code')))
+          out['billing_tax_code'] = fieldError('invalid_value');
+      }
+    }
     const custom = validateSubmission(config, values);
     if (!custom.ok)
       for (const [key, code] of Object.entries(custom.errors)) out[key] = fieldError(code);
@@ -538,6 +701,9 @@ export function Checkout({
           return;
         }
       }
+      const requestToken = storedToken(config.id) || attemptToken.current || createSessionToken();
+      attemptToken.current = requestToken;
+      storeToken(config.id, requestToken);
       const custom = validateSubmission(config, values);
       const result = await api.session(config.id, {
         selection,
@@ -557,14 +723,17 @@ export function Checkout({
             country: buyer.address_country,
           },
         },
+        ...(config.settings.billing_enabled ? { billing } : {}),
         // Checkout fields are never file fields (schema), so no value is a file list.
-        values: custom.ok ? (custom.values as Record<string, string | number | boolean | string[]>) : {},
+        values: custom.ok
+          ? (custom.values as Record<string, string | number | boolean | string[]>)
+          : {},
         tracking: collectTracking(),
         meta: collectMeta(host),
         terms_accepted: terms,
         payment_method: method,
         return_url: cleanReturnUrl(),
-        session_token: storedToken(config.id),
+        session_token: requestToken,
         hp: hp.current?.value ?? '',
         elapsed_ms: Math.min(Date.now() - mountedAt.current, 86_400_000),
       });
@@ -590,6 +759,7 @@ export function Checkout({
         return;
       }
       const { session_token: token, intent } = result.value;
+      attemptToken.current = token;
       storeToken(config.id, token);
       setQuote(result.value.quote);
       if (intent.kind === 'redirect' && intent.redirect_url !== null) {
@@ -698,34 +868,31 @@ export function Checkout({
     autoComplete = 'on',
   ) =>
     mode === 'hidden' ? null : (
-      <div
-        class={`af-field${errors[key] !== undefined ? ' af-invalid' : ''}`}
-        data-af-invalid={errors[key] === undefined ? undefined : ''}
-      >
-        <label class="af-label" for={`ac-${key}`}>
-          {modeLabel(mode, label)}
-        </label>
-        {(() => {
-          // Preact 11 types <input> as a union discriminated by `type`, so each literal needs its own element.
-          const shared = {
-            id: `ac-${key}`,
-            class: 'af-input',
-            autoComplete,
-            value: buyer[key],
-            onInput: (e: { target: EventTarget | null }) =>
-              setBuyerField(key, (e.target as HTMLInputElement).value),
-          };
-          return type === 'email' ? (
-            <input {...shared} type="email" />
-          ) : type === 'tel' ? (
-            <input {...shared} type="tel" />
-          ) : (
-            <input {...shared} type="text" />
-          );
-        })()}
-        {errors[key] !== undefined ? <div class="af-error">{errors[key]}</div> : null}
-      </div>
+      <FormInput
+        id={`ac-${key}`}
+        label={modeLabel(mode, label)}
+        value={buyer[key]}
+        error={errors[key]}
+        type={type}
+        required={mode === 'required'}
+        autoComplete={autoComplete}
+        onInput={(value) => setBuyerField(key, value)}
+      />
     );
+  const billingFields: Array<[keyof BillingProfile, string, boolean?]> = [];
+  if (billing.customer_type === 'business') {
+    billingFields.push(['company_name', strings.billingCompany]);
+    if (buyer.address_country === 'IT')
+      billingFields.push(
+        ['vat_number', strings.billingVatNumber],
+        ['tax_code', strings.billingTaxCode, false],
+      );
+    else if (isEuropeanUnionCountry(buyer.address_country))
+      billingFields.push(['vat_number', strings.billingVatNumber]);
+    else billingFields.push(['fiscal_id', strings.billingFiscalId]);
+  } else if (buyer.address_country === 'IT') {
+    billingFields.push(['tax_code', strings.billingTaxCode]);
+  }
 
   const buttonLabel =
     config.settings.button_label !== ''
@@ -800,15 +967,24 @@ export function Checkout({
                           s.street_number !== null && !s.line1.includes(s.street_number)
                             ? `${s.line1}, ${s.street_number}`
                             : s.line1;
+                        const country = s.country_code ?? buyer.address_country;
+                        if (country !== buyer.address_country)
+                          setBilling(initialBilling(country));
                         setBuyer((prev) => ({
                           ...prev,
                           address_line1: line1,
                           address_city: s.locality ?? prev.address_city,
                           address_region: s.region ?? prev.address_region,
                           address_postal_code: s.postal_code ?? prev.address_postal_code,
-                          address_country: s.country_code ?? prev.address_country,
+                          address_country: country,
                         }));
-                        setErrors({});
+                        setErrors((prev) =>
+                          country === buyer.address_country
+                            ? {}
+                            : Object.fromEntries(
+                                Object.entries(prev).filter(([key]) => !key.startsWith('billing_')),
+                              ),
+                        );
                       }}
                     />
                     {input(
@@ -867,6 +1043,120 @@ export function Checkout({
                   </>
                 ) : null}
               </section>
+              {config.settings.billing_enabled ? (
+                <section class="ac-section">
+                  <div class="ac-section-title">{strings.billingTitle}</div>
+                  <div class="ac-methods" role="radiogroup" aria-label={strings.billingTitle}>
+                    {(['private', 'business'] as const).map((type) => (
+                      <label
+                        key={type}
+                        class={`ac-item${billing.customer_type === type ? ' ac-item-on' : ''}`}
+                      >
+                        <input
+                          type="radio"
+                          name="ac-billing-type"
+                          checked={billing.customer_type === type}
+                          onChange={() =>
+                            setBilling({
+                              ...initialBilling(buyer.address_country),
+                              customer_type: type,
+                            })
+                          }
+                        />
+                        <span class="ac-item-name">
+                          {type === 'private' ? strings.billingPrivate : strings.billingBusiness}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                  {billingFields.map(([field, label, required]) => (
+                    <FormInput
+                      key={field}
+                      id={`ac-billing-${field}`}
+                      label={required === false ? label : `${label} *`}
+                      value={billing[field]}
+                      error={errors[`billing_${field}`]}
+                      required={required}
+                      type={field === 'pec' ? 'email' : 'text'}
+                      onInput={(value) => setBillingField(field, value)}
+                    />
+                  ))}
+                  {billing.customer_type === 'business' &&
+                  buyer.address_country !== 'IT' &&
+                  isEuropeanUnionCountry(buyer.address_country) ? (
+                    <div class="af-field">
+                      <label class="af-label" for="ac-billing-vat_country">
+                        {strings.billingVatCountry} *
+                      </label>
+                      <select
+                        id="ac-billing-vat_country"
+                        class="af-select"
+                        required
+                        value={billing.vat_country}
+                        onChange={(event) =>
+                          setBillingField(
+                            'vat_country',
+                            (event.target as HTMLSelectElement).value,
+                          )
+                        }
+                      >
+                        {countries
+                          .filter((country) => EU_COUNTRIES.has(country.code))
+                          .map((country) => (
+                            <option key={country.code} value={country.code}>
+                              {country.name}
+                            </option>
+                          ))}
+                      </select>
+                      {errors['billing_vat_country'] !== undefined ? (
+                        <div class="af-error">{errors['billing_vat_country']}</div>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {billing.customer_type === 'business' && buyer.address_country === 'IT' ? (
+                    <>
+                      <div class="af-field">
+                        <label class="af-label" for="ac-billing-delivery">
+                          {strings.billingDelivery} *
+                        </label>
+                        <select
+                          id="ac-billing-delivery"
+                          class="af-select"
+                          required
+                          value={billing.delivery_method}
+                          onChange={(event) => {
+                            const target = event.target as HTMLSelectElement;
+                            setBilling((prev) => ({
+                              ...prev,
+                              delivery_method: target.value as 'pec' | 'sdi',
+                            }));
+                          }}
+                        >
+                          <option value="sdi">{strings.billingSdi}</option>
+                          <option value="pec">{strings.billingPec}</option>
+                        </select>
+                      </div>
+                      <FormInput
+                        id={`ac-billing-${billing.delivery_method === 'pec' ? 'pec' : 'sdi_code'}`}
+                        label={`${billing.delivery_method === 'pec' ? strings.billingPec : strings.billingSdi} *`}
+                        value={billing.delivery_method === 'pec' ? billing.pec : billing.sdi_code}
+                        error={
+                          billing.delivery_method === 'pec'
+                            ? errors['billing_pec']
+                            : errors['billing_sdi_code']
+                        }
+                        type={billing.delivery_method === 'pec' ? 'email' : 'text'}
+                        onInput={(value) =>
+                          setBillingField(
+                            billing.delivery_method === 'pec' ? 'pec' : 'sdi_code',
+                            value,
+                          )
+                        }
+                      />
+                    </>
+                  ) : null}
+                </section>
+              ) : null}
               {config.fields.length > 0 ? (
                 <section class="ac-section">
                   <div class="ac-section-title">{strings.detailsTitle}</div>
@@ -1336,7 +1626,9 @@ function Summary({
           <span>−{money(promoDiscount)}</span>
         </div>
       ) : null}
-      {quote.tax_minor > 0 ? (
+      {quote.prices_include_vat ? (
+        <div class="ac-muted">{strings.taxIncludedHint}</div>
+      ) : quote.tax_minor > 0 ? (
         <div class="ac-line">
           <span>{strings.tax}</span>
           <span>{money(quote.tax_minor)}</span>

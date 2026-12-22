@@ -2,10 +2,15 @@ import { CHECKOUT_STRINGS, type CheckoutDefinition, type CheckoutLocale, type Of
 import { resolveLocale } from '@amable/i18n/locale';
 import type { CrmContext } from '../crm/context';
 import { CrmError } from '../crm/errors';
+import {
+  checkoutVatRateBps,
+  fattureInCloudConfigAtRevision,
+} from '../commerce/fattureincloud';
 import { createOrderRow, deleteOrder, finalizeDraftRow, restoreDraft } from '../commerce/orders';
 import { recordPayment } from '../commerce/payments';
 import { getOrderRow } from '../commerce/rows';
 import { startCheckoutSubscription } from '../commerce/subscriptions';
+import { saveCheckoutOrderBillingProfile } from '../commerce/fattureincloud';
 import { getCheckoutRow, storedCheckoutDefinition } from './checkouts';
 import type { CheckoutLine } from '../commerce/stripe/client';
 import { scheduleSummary } from './bank-transfer';
@@ -14,6 +19,7 @@ import {
   checkoutLinesOf,
   nextOfferKey,
   nextStepOf,
+  ficBillingProfileOf,
   offersOf,
   sessionById,
   sessionByToken,
@@ -150,16 +156,46 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
     throw new CrmError('conflict', 'too many attempts on this offer');
   }
   const charged = entryLines(entry, entry.quantity, localeOf(session), 'item');
+  const billingProfile = ficBillingProfileOf(session);
+  const billingConfig =
+    billingProfile === null ? null : fattureInCloudConfigAtRevision(ctx, billingProfile.revision);
+  const billingTaxRateBps =
+    billingConfig === null || billingProfile === null
+      ? undefined
+      : checkoutVatRateBps(billingConfig, {
+          country: billingProfile.country,
+          customerType: billingProfile.customerType,
+        });
   // Paid by card with Managed Payments like the purchase: Stripe adds its own taxes.
   // A bank transfer (even after going to Stripe Checkout first) keeps the CRM taxes.
   const lines =
     session.payment_method === 'card' && session.intent_kind === 'checkout'
       ? withoutTaxes(charged)
-      : charged;
+      : charged.map((line) => ({
+          ...line,
+          ...(billingTaxRateBps === undefined ? {} : { taxRateBps: billingTaxRateBps }),
+        }));
+  const orderLines =
+    lines.length > 0
+      ? lines
+      : entry.plan !== null && entry.plan.trial_days > 0
+        ? [
+            {
+              productId: entry.product.id,
+              planId: entry.plan.id,
+              name: entry.name,
+              sku: entry.product.sku,
+              description: null,
+              quantity: entry.quantity,
+              unitPriceMinor: 0,
+              taxRateBps: entry.product.tax_rate_bps,
+            },
+          ]
+        : [];
   let orderId: string | null = null;
   let amount = 0;
   let number = '';
-  if (lines.length > 0) {
+  if (orderLines.length > 0) {
     const existing =
       session.pending_offer === input.offerKey
         ? ctx.db.all<{ id: string }>(
@@ -181,7 +217,8 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
             },
             {
               source: 'checkout',
-              lines,
+              pricesIncludeVat: session.billing_config_revision !== null,
+              lines: orderLines,
               checkout: {
                 checkoutId: session.checkout_id,
                 sessionId: session.id,
@@ -215,6 +252,7 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
 
 /** Bank transfer purchase: the offer order joins the transfer to make, nothing is charged. */
 function acceptBankOffer(ctx: CrmContext, session: SessionRow, offer: Offer, orderId: string): void {
+  saveCheckoutOrderBillingProfile(ctx, { orderId, profile: ficBillingProfileOf(session) });
   ctx.db.run(`UPDATE crm_orders SET payment_method = 'bank_transfer' WHERE id = ? AND status = 'draft'`, orderId);
   finalizeDraftRow(ctx, getOrderRow(ctx, orderId));
   const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
@@ -263,6 +301,8 @@ export function settleOfferCharge(
     status: 'succeeded' | 'requires_action' | 'failed';
     amountReceived: number;
     message: string | null;
+    paymentMethod?: 'card' | 'paypal' | 'direct_debit' | 'other';
+    paidAt?: string;
   },
 ): { state: 'accepted' | 'requires_action' | 'failed' | 'stale' } {
   const session = sessionById(ctx, input.sessionId);
@@ -271,7 +311,15 @@ export function settleOfferCharge(
     // Paid after the buyer moved on (late webhook): the money is still recorded
     // on its order and a plan still starts its subscription, once.
     if (input.status === 'succeeded' && input.orderId !== null) {
-      const recorded = recordOfferPayment(ctx, input.orderId, input.intentId, input.amountReceived);
+      const recorded = recordOfferPayment(
+        ctx,
+        session,
+        input.orderId,
+        input.intentId,
+        input.amountReceived,
+        input.paymentMethod,
+        input.paidAt,
+      );
       const late = d.offers.find((o) => o.key === input.offerKey);
       const lateEntry = recorded && late !== undefined ? resolveOffer(ctx, late) : null;
       if (lateEntry !== null) startOfferSubscription(ctx, session, lateEntry, input.orderId);
@@ -299,7 +347,17 @@ export function settleOfferCharge(
     );
     return { state: 'failed' };
   }
-  if (input.orderId !== null) recordOfferPayment(ctx, input.orderId, input.intentId, input.amountReceived);
+  if (input.orderId !== null) {
+    recordOfferPayment(
+      ctx,
+      session,
+      input.orderId,
+      input.intentId,
+      input.amountReceived,
+      input.paymentMethod,
+      input.paidAt,
+    );
+  }
   if (entry !== null) startOfferSubscription(ctx, session, entry, input.orderId);
   const history = offersOf(session);
   const outcome: OfferRecord = { key: offer.key, outcome: 'accepted', order_id: input.orderId, at: now };
@@ -309,6 +367,16 @@ export function settleOfferCharge(
 
 function startOfferSubscription(ctx: CrmContext, session: SessionRow, entry: ResolvedEntry, orderId: string | null): void {
   if (entry.plan === null || session.contact_id === null) return;
+  const billingProfile = ficBillingProfileOf(session);
+  const billingConfig =
+    billingProfile === null ? null : fattureInCloudConfigAtRevision(ctx, billingProfile.revision);
+  const billingTaxRateBps =
+    billingConfig === null || billingProfile === null
+      ? undefined
+      : checkoutVatRateBps(billingConfig, {
+          country: billingProfile.country,
+          customerType: billingProfile.customerType,
+        });
   startCheckoutSubscription(ctx, {
     contactId: session.contact_id,
     planId: entry.plan.id,
@@ -319,27 +387,61 @@ function startOfferSubscription(ctx: CrmContext, session: SessionRow, entry: Res
     stripeCustomerId: session.stripe_customer_id,
     stripePaymentMethodId: session.stripe_payment_method_id,
     visitorId: session.visitor_id,
+    fattureInCloudBillingProfile: billingProfile,
+    pricesIncludeVat: session.billing_config_revision !== null,
+    taxRateBps: billingTaxRateBps,
   });
 }
 
 /** True when this call recorded the payment (false: already recorded, or nothing received). */
-function recordOfferPayment(ctx: CrmContext, orderId: string, intentId: string | null, amount: number): boolean {
-  if (amount <= 0) return false;
+function recordOfferPayment(
+  ctx: CrmContext,
+  session: SessionRow,
+  orderId: string,
+  intentId: string | null,
+  amount: number,
+  paymentMethod: 'card' | 'paypal' | 'direct_debit' | 'other' | undefined,
+  paidAt: string | undefined,
+): boolean {
   // A draft discarded while its charge was pending (declined offer, failed retry) comes back: it was paid.
   restoreDraft(ctx, orderId);
   ctx.db.run(`UPDATE crm_orders SET payment_method = 'card' WHERE id = ? AND status = 'draft'`, orderId);
+  saveCheckoutOrderBillingProfile(ctx, {
+    orderId,
+    profile: ficBillingProfileOf(session),
+  });
   const order = finalizeDraftRow(ctx, getOrderRow(ctx, orderId));
-  const balance = order.total_minor - order.paid_minor;
-  if (balance <= 0) return false;
+  if (amount <= 0) return false;
+  const method = paymentMethod ?? 'card';
+  if (intentId !== null) {
+    const existing = ctx.db.all<{
+      order_id: string;
+      amount_minor: number;
+      method: string;
+      status: string;
+    }>(
+      'SELECT order_id, amount_minor, method, status FROM crm_payments WHERE transaction_id = ?',
+      intentId,
+    )[0];
+    if (
+      existing?.order_id === order.id &&
+      existing.amount_minor === amount &&
+      existing.method === method &&
+      existing.status === 'succeeded'
+    ) {
+      return false;
+    }
+  }
   recordPayment(ctx, {
     orderId: order.id,
     data: {
-      amount_minor: Math.min(amount, balance),
-      method: 'card',
+      amount_minor: amount,
+      method,
       status: 'succeeded',
       ...(intentId === null ? {} : { transaction_id: intentId }),
+      ...(paidAt === undefined ? {} : { paid_at: paidAt }),
     },
-  });
+  }, { allowProviderOverpayment: true });
   return true;
 }
 

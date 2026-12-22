@@ -273,17 +273,20 @@ function payments(panel: HTMLElement, c: Catalog) {
 }
 function taxes(panel: HTMLElement, c: Catalog) {
   const names = new Intl.DisplayNames([locale], { type: 'region' });
-  const rows = Object.entries(rates)
-    .map(([id, [rate, ...reduced]]) => ({
+  const rows = c.countries.map(({ id, name }) => {
+    const [standard, ...reduced] = rates[id as keyof typeof rates] ?? [];
+    return {
       id,
-      name: names.of(id) ?? id,
-      rate: Number(rate),
+      name: names.of(id) ?? name,
+      rate: standard === undefined ? null : Number(standard),
       reduced:
-        [...new Set(reduced.flatMap((s) => String(s).split(' / ')).filter((s) => s !== '-'))]
-          .map((s) => Number(s.replace(',', '.')).toLocaleString(locale) + '%')
-          .join(' / ') || '–',
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name, locale));
+        reduced.length === 0
+          ? '–'
+          : [...new Set(reduced.flatMap((s) => String(s).split(' / ')).filter((s) => s !== '-'))]
+              .map((s) => Number(s.replace(',', '.')).toLocaleString(locale) + '%')
+              .join(' / '),
+    };
+  });
   rows.unshift(
     { id: 'EU_B2B', name: t('eu'), rate: 0, reduced: '–' },
     { id: 'EXTRA_B2B', name: t('nonEu'), rate: 0, reduced: '–' },
@@ -298,14 +301,14 @@ function taxes(panel: HTMLElement, c: Catalog) {
     const row = body.insertRow();
     row.append(el('th', name));
     const value = row.insertCell();
-    value.textContent = rate.toLocaleString(locale) + '%';
+    value.textContent = rate === null ? t('configurable') : rate.toLocaleString(locale) + '%';
     value.dataset.title = t('rate');
     const other = row.insertCell();
     other.textContent = reduced;
     other.dataset.title = t('reduced');
     const vat = options(
       c.vats
-        .filter((v) => v.rate === rate)
+        .filter((v) => (rate === null ? !['EU_B2B', 'EXTRA_B2B'].includes(id) : v.rate === rate))
         .map((v) => ({
           id: v.id,
           name: [v.description, v.nature].filter(Boolean).join(' · ') || String(v.id),
@@ -320,19 +323,29 @@ function taxes(panel: HTMLElement, c: Catalog) {
     row.insertCell().append(vat);
   }
   scroll.append(table);
+  const foreignRulesConfirmed = el('input');
+  foreignRulesConfirmed.type = 'checkbox';
+  foreignRulesConfirmed.checked = draft.foreignRulesConfirmed;
+  foreignRulesConfirmed.onchange = () => {
+    draft.foreignRulesConfirmed = foreignRulesConfirmed.checked;
+  };
   panel.append(
     el('p', t('taxHint')),
     link(
-      'Your Europe · 13/07/2026',
+      t('euSource'),
       'https://europa.eu/youreurope/business/finance-and-tax/vat/vat-rules-rates/index_en.htm',
     ),
     scroll,
+    label(t('foreignRulesConfirmed'), foreignRulesConfirmed),
+    el('p', t('foreignRulesHint')),
   );
   const sample = options(rows, 'IT');
   const output = el('output');
   sample.options[0]!.disabled = true;
   const preview = () => {
-    const rate = rows.find((r) => r.id === sample.value)!.rate;
+    const sampleRow = rows.find((r) => r.id === sample.value)!;
+    const rate =
+      sampleRow.rate ?? c.vats.find((vat) => vat.id === draft.vat[sampleRow.id])?.rate ?? 0;
     const format = new Intl.NumberFormat(locale, { style: 'currency', currency: 'EUR' });
     const net = Math.round((12200 * 10000) / (10000 + Math.round(rate * 100)));
     output.textContent =
@@ -384,7 +397,29 @@ function render() {
       select.onchange = () => {
         draft.template = select.value === '' ? null : Number(select.value);
       };
-      panel.append(label(t('template'), select), el('p', t('disabled')));
+      const timezone = el('input');
+      timezone.type = 'text';
+      timezone.autocomplete = 'off';
+      timezone.maxLength = 64;
+      timezone.spellcheck = false;
+      timezone.value = draft.issuerTimezone;
+      timezone.onchange = () => {
+        draft.issuerTimezone = timezone.value.trim();
+      };
+      const autoSend = el('input');
+      autoSend.type = 'checkbox';
+      autoSend.checked = draft.autoSendSdi;
+      autoSend.disabled = c.eInvoice !== true;
+      autoSend.onchange = () => {
+        draft.autoSendSdi = autoSend.checked;
+      };
+      panel.append(
+        label(t('template'), select),
+        label(t('issuerTimezone'), timezone),
+        el('p', t('issuerTimezoneHint')),
+        label(t('autoSend'), autoSend),
+        el('p', c.eInvoice === true ? t('autoSendHint') : t('disabled')),
+      );
     }
     const footer = el('footer');
     const save = button(t('save'), saveSettings, 'primary');

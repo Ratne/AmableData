@@ -221,7 +221,9 @@ describe('MCP dispatch (coverage gate: every operation is callable)', () => {
     const fetcher = vi.fn<DispatchTarget['fetcher']>();
     const op = catalog().byId.get('crm.get_contacts_id');
     if (op === undefined) throw new Error('missing op');
-    await expect(dispatch({ ...target, fetcher }, op, { pathParams: { id } })).rejects.toMatchObject({
+    await expect(
+      dispatch({ ...target, fetcher }, op, { pathParams: { id } }),
+    ).rejects.toMatchObject({
       code,
       message: expect.stringContaining('"id"'),
     });
@@ -372,7 +374,9 @@ describe('MCP tools', () => {
         throw new Error(`missing ${spec.name}`);
       expect(`${op.method} ${op.path}`).toBe(spec.operation);
       const { target, calls } = recordingTarget();
-      const args: Record<string, unknown> = Object.fromEntries(op.pathParams.map((p) => [p.name, `v-${p.name}`]));
+      const args: Record<string, unknown> = Object.fromEntries(
+        op.pathParams.map((p) => [p.name, `v-${p.name}`]),
+      );
       if (op.transport === 'raw_body') args['body_base64'] = btoa('file');
       const result = await tool.run(args, toolContext(target));
       expect(result.isError, spec.name).toBe(false);
@@ -387,12 +391,21 @@ describe('MCP tools', () => {
     const tool = tools.find((t) => t.definition.name === 'refund_order');
     const { target, calls } = recordingTarget();
     await tool?.run(
-      { id: 'ord_1', amount_minor: 500, stripe: true, idempotency_key: 'k1' },
+      {
+        id: 'ord_1',
+        amount_minor: 500,
+        stripe: true,
+        idempotency_key: '00000000-0000-4000-8000-000000000001',
+      },
       toolContext(target),
     );
     expect(calls[0]?.url.pathname).toBe('/api/v2/t/acme/orders/ord_1/refunds');
-    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({ amount_minor: 500, stripe: true });
-    expect(calls[0]?.headers.get('idempotency-key')).toBe('k1');
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
+      amount_minor: 500,
+      idempotency_key: '00000000-0000-4000-8000-000000000001',
+      stripe: true,
+    });
+    expect(calls[0]?.headers.get('idempotency-key')).toBe('00000000-0000-4000-8000-000000000001');
     const search = tools.find((t) => t.definition.name === 'search_contacts');
     await search?.run({ q: 'ada', limit: 3 }, toolContext(target));
     expect(calls[1]?.url.search).toBe('?q=ada&limit=3');
@@ -723,16 +736,18 @@ describe('MCP endpoint', () => {
   });
 
   it('describe_page_builder documents both document kinds, the widgets and the CRM embeds', async () => {
-    const readNames = ((await rpc(readKey, 'tools/list')).body['result'] as { tools: Array<{ name: string }> }).tools.map(
-      (t) => t.name,
-    );
+    const readNames = (
+      (await rpc(readKey, 'tools/list')).body['result'] as { tools: Array<{ name: string }> }
+    ).tools.map((t) => t.name);
     expect(readNames).not.toContain('describe_page_builder');
     expect(readNames).not.toContain('create_page');
 
     const overview = await callTool(fullKey, 'describe_page_builder');
     expect(overview.isError).toBe(false);
     expect(Object.keys(overview.data['document_kinds'] as object)).toEqual(['canvas', 'html']);
-    expect(overview.data['topics']).toEqual(expect.arrayContaining(['advanced', 'embeds', 'layout']));
+    expect(overview.data['topics']).toEqual(
+      expect.arrayContaining(['advanced', 'embeds', 'layout']),
+    );
     const embedsResult = await callTool(fullKey, 'describe_page_builder', { topic: 'embeds' });
     expect(embedsResult.isError).toBe(false);
     const embeds = embedsResult.data as Record<string, { snippet: string }>;
@@ -741,15 +756,19 @@ describe('MCP endpoint', () => {
     );
     expect(embeds['booking']?.snippet).toContain('data-amable-booking="<eventTypeSlug>"');
     expect(embeds['checkout']?.snippet).toContain('http://localhost:8788/checkout.js');
-    const canvasRef = overview.data['canvas'] as { widgets: Record<string, Array<{ type: string }>> };
+    const canvasRef = overview.data['canvas'] as {
+      widgets: Record<string, Array<{ type: string }>>;
+    };
     expect(canvasRef.widgets['basic']?.map((w) => w.type)).toContain('heading');
 
     const heading = await callTool(fullKey, 'describe_page_builder', { widget: 'heading' });
     expect(heading.data).toMatchObject({ type: 'heading', container: false });
-    const controls = (heading.data['sections'] as Array<{ controls: Array<{ key: string; stored_in: string }> }>).flatMap(
-      (s) => s.controls,
+    const controls = (
+      heading.data['sections'] as Array<{ controls: Array<{ key: string; stored_in: string }> }>
+    ).flatMap((s) => s.controls);
+    expect(controls).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: 'title', stored_in: 'settings' })]),
     );
-    expect(controls).toEqual(expect.arrayContaining([expect.objectContaining({ key: 'title', stored_in: 'settings' })]));
     expect(heading.data['advanced']).toBeUndefined();
     const container = await callTool(fullKey, 'describe_page_builder', { widget: 'container' });
     expect(container.isError).toBe(false);
@@ -780,7 +799,9 @@ describe('MCP endpoint', () => {
           {
             id: 'root',
             type: 'container',
-            children: [{ id: 'title', type: 'heading', settings: { title: 'Launch day', htmlTag: 'h1' } }],
+            children: [
+              { id: 'title', type: 'heading', settings: { title: 'Launch day', htmlTag: 'h1' } },
+            ],
           },
         ],
       },
@@ -789,7 +810,10 @@ describe('MCP endpoint', () => {
     const preview = await callTool(fullKey, 'preview_page', { id });
     expect(String(preview.data['html'])).toContain('<h1 class="b-heading">Launch day</h1>');
     const published = await callTool(fullKey, 'publish_page', { id });
-    expect(published.data).toMatchObject({ page: { status: 'published' }, version: { version: 1 } });
+    expect(published.data).toMatchObject({
+      page: { status: 'published' },
+      version: { version: 1 },
+    });
 
     const html =
       '<!doctype html><html><head><title>Free</title></head><body><h1>Free</h1>' +
@@ -805,7 +829,10 @@ describe('MCP endpoint', () => {
     const rawPublished = await callTool(fullKey, 'publish_page', { id: raw.data['id'] });
     expect(rawPublished.isError).toBe(false);
     const pages = await callTool(fullKey, 'list_pages', { status: 'published' });
-    expect((pages.data['data'] as Array<{ path: string }>).map((p) => p.path).sort()).toEqual(['/free', '/launch']);
+    expect((pages.data['data'] as Array<{ path: string }>).map((p) => p.path).sort()).toEqual([
+      '/free',
+      '/launch',
+    ]);
   });
 
   it('every owner permission is a known permission', () => {

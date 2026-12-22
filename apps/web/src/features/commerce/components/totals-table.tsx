@@ -24,7 +24,11 @@ export function TotalsTable({ order, className }: { order: PricedDocument; class
             {hasDiscount ? (
               <th className="py-2 pr-3 text-right font-medium">{t('commerce.field.discount')}</th>
             ) : null}
-            <th className="py-2 pr-3 text-right font-medium">{t('commerce.field.tax')}</th>
+            <th className="py-2 pr-3 text-right font-medium">
+              {preview.pricesIncludeVat
+                ? t('commerce.field.taxIncluded')
+                : t('commerce.field.tax')}
+            </th>
             <th className="py-2 text-right font-medium">{t('commerce.field.lineTotal')}</th>
           </tr>
         </thead>
@@ -45,7 +49,7 @@ export function TotalsTable({ order, className }: { order: PricedDocument; class
                 </td>
               ) : null}
               <td className="py-2 pr-3 text-right tabular-nums">
-                {formatBps(line.taxRateBps, locale)}
+                {preview.pricesIncludeVat ? m(line.taxMinor) : formatBps(line.taxRateBps, locale)}
               </td>
               <td className="py-2 text-right tabular-nums">
                 {m(line.subtotalMinor - line.discountMinor)}
@@ -55,9 +59,20 @@ export function TotalsTable({ order, className }: { order: PricedDocument; class
         </tbody>
       </table>
       <dl className="mt-3 ml-auto grid max-w-xs grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-sm">
-        <dt className="text-muted-foreground">{t('commerce.field.subtotal')}</dt>
-        <dd className="text-right tabular-nums">{m(preview.subtotalMinor)}</dd>
-        {hasDiscount ? (
+        {preview.pricesIncludeVat ? (
+          <>
+            <dt className="text-muted-foreground">{t('commerce.field.taxableBase')}</dt>
+            <dd className="text-right tabular-nums">
+              {m(preview.totalMinor - preview.taxMinor - preview.shippingMinor)}
+            </dd>
+          </>
+        ) : (
+          <>
+            <dt className="text-muted-foreground">{t('commerce.field.subtotal')}</dt>
+            <dd className="text-right tabular-nums">{m(preview.subtotalMinor)}</dd>
+          </>
+        )}
+        {!preview.pricesIncludeVat && hasDiscount ? (
           <>
             <dt className="text-muted-foreground">
               {preview.promoCode
@@ -80,7 +95,11 @@ export function TotalsTable({ order, className }: { order: PricedDocument; class
         ))}
         {preview.taxes.length === 0 ? (
           <>
-            <dt className="text-muted-foreground">{t('commerce.field.tax')}</dt>
+            <dt className="text-muted-foreground">
+              {preview.pricesIncludeVat
+                ? t('commerce.field.taxIncluded')
+                : t('commerce.field.tax')}
+            </dt>
             <dd className="text-right tabular-nums">{m(preview.taxMinor)}</dd>
           </>
         ) : null}

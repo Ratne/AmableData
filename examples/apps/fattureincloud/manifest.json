@@ -2,16 +2,16 @@
   "schema_version": 1,
   "id": "fattureincloud",
   "name": "fattureincloud",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "tagline": {
-    "it": "Configura Fatture in Cloud e i tuoi conti di incasso",
-    "en": "Connect Fatture in Cloud and map your payment accounts",
-    "es": "Conecta Fatture in Cloud y configura tus cuentas de cobro"
+    "it": "Fattura ogni incasso positivo e gestisci rimborsi",
+    "en": "Invoice each positive payment and manage refunds",
+    "es": "Factura cada pago positivo y gestiona los reembolsos"
   },
   "description": {
-    "it": "Collega il tuo account Fatture in Cloud con un token manuale, seleziona l’azienda e associa metodi di pagamento, conti di incasso e tipi IVA. Questa versione non emette documenti.",
-    "en": "Connect your Fatture in Cloud account with a manual token, choose a company and map payment methods, accounts and VAT types. This version does not issue documents.",
-    "es": "Conecta tu cuenta de Fatture in Cloud con un token manual, elige una empresa y configura métodos de pago, cuentas y tipos de IVA. Esta versión no emite documentos."
+    "it": "Fattura ogni incasso positivo, gestisce note di credito dopo i rimborsi riusciti, verifica VIES e conserva copie PDF private nell’ordine. L’invio automatico allo SdI è disattivato all’inizio.",
+    "en": "Invoice each positive payment, create credit notes after successful refunds, check VIES and keep private PDF copies on the order. Automatic SdI submission starts disabled.",
+    "es": "Emite una factura por cada pago positivo, crea notas de crédito tras los reembolsos realizados, verifica VIES y conserva copias PDF privadas en el pedido. El envío automático al SdI empieza desactivado."
   },
   "developer": {
     "name": "AmableData",
@@ -26,14 +26,17 @@
   "base_url": "https://deployed-app.invalid",
   "jwks_url": "https://deployed-app.invalid/.well-known/jwks.json",
   "redirect_uris": ["https://deployed-app.invalid/install"],
+  "min_version": "2026.12.33",
   "api_version": "2026-10",
-  "scopes": [],
+  "scopes": ["orders:read"],
   "webhooks": {
     "endpoint": "/webhooks",
     "events": []
   },
   "privacy": {
-    "handles_personal_data": false
+    "handles_personal_data": true,
+    "erasure_endpoint": "/privacy/erasure",
+    "data_request_endpoint": "/privacy/data"
   },
   "pricing": {
     "model": "free",
@@ -61,6 +64,7 @@
   "deployment": {
     "kind": "cloudflare_worker",
     "compatibility_date": "2026-10-01",
+    "cron": ["* * * * *"],
     "d1": [
       {
         "binding": "DB"

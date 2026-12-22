@@ -313,12 +313,41 @@ export function priceCart(
     strictPromo: boolean;
     discounts: readonly AutoDiscount[];
     stackPromo: boolean;
+    pricesIncludeVat?: boolean;
+    taxRateBps?: number;
   },
 ): PricedCart {
   const code = input.promoCode.trim();
-  const auto = applyAutoDiscounts(input.discounts, input.cart.lines);
+  const cart =
+    input.taxRateBps === undefined
+      ? input.cart
+      : {
+          ...input.cart,
+          lines: input.cart.lines.map((line) => ({
+            ...line,
+            taxRateBps: input.taxRateBps ?? line.taxRateBps,
+          })),
+          plan:
+            input.cart.plan === null
+              ? null
+              : {
+                  ...input.cart.plan,
+                  product: {
+                    ...input.cart.plan.product,
+                    tax_rate_bps: input.taxRateBps ?? input.cart.plan.product.tax_rate_bps,
+                  },
+                },
+        };
+  const auto = applyAutoDiscounts(input.discounts, cart.lines);
   const price = (lines: CartLine[], promoCode: string | null) =>
-    quoteLines(ctx, { lines, currency: input.currency, contactId: input.contactId, promoCode, at: input.at });
+    quoteLines(ctx, {
+      lines,
+      currency: input.currency,
+      contactId: input.contactId,
+      promoCode,
+      at: input.at,
+      pricesIncludeVat: input.pricesIncludeVat,
+    });
   let promoNote: Quote['promo'] = null;
   let pricedLines = auto.lines;
   let autoApplied = auto.applied;
@@ -326,7 +355,7 @@ export function priceCart(
   if (code === '') {
     priced = price(pricedLines, null);
   } else {
-    const promoLines = input.stackPromo ? auto.lines : input.cart.lines;
+    const promoLines = input.stackPromo ? auto.lines : cart.lines;
     try {
       priced = price(promoLines, code);
       pricedLines = promoLines;
@@ -340,7 +369,7 @@ export function priceCart(
   }
   const { totals } = priced;
   let promo = priced.promo;
-  const plan = input.cart.plan;
+  const plan = cart.plan;
   if (promo === null && code !== '' && plan !== null) {
     // Nothing is charged for the plan now (trial): the code still discounts the renewals.
     try {
@@ -357,7 +386,7 @@ export function priceCart(
       if (!(error instanceof CrmError) || input.strictPromo) throw error;
     }
   }
-  const lines: QuoteLine[] = input.cart.lines.map((l, i) => {
+  const lines: QuoteLine[] = cart.lines.map((l, i) => {
     const t = totals.lines[i];
     return {
       name: l.name,
@@ -383,6 +412,7 @@ export function priceCart(
         ],
         rule,
         0,
+        input.pricesIncludeVat === true,
       ).totalMinor;
     if (promo !== null && promo.appliesTo(plan.product.id)) {
       const firstBilledHere = plan.plan.trial_days === 0;
@@ -413,6 +443,7 @@ export function priceCart(
   return {
     quote: {
       currency: input.currency,
+      prices_include_vat: input.pricesIncludeVat === true,
       lines,
       subtotal_minor: totals.subtotalMinor,
       discount_minor: totals.discountMinor,

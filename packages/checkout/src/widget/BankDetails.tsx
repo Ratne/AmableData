@@ -1,7 +1,8 @@
 import { formatLocale } from '@amable/i18n/locale';
 import { useState } from 'preact/hooks';
 import type { BankTransferDetails } from '../public';
-import { formatMoney, type CheckoutLocale, type CheckoutStrings } from '../strings';
+import type { CheckoutLocale, CheckoutStrings } from '../strings';
+import { formatMoney } from './format';
 
 /** Where and how much to transfer, shown after a bank transfer purchase (also emailed to the buyer). */
 export function BankDetails({
@@ -13,7 +14,8 @@ export function BankDetails({
   strings: CheckoutStrings;
   locale: CheckoutLocale;
 }) {
-  const money = (minor: number) => formatMoney(minor, details.currency, formatLocale(locale, navigator.languages));
+  const money = (minor: number) =>
+    formatMoney(minor, details.currency, formatLocale(locale, navigator.languages));
   /** Label, shown value, value copied (null: no copy button). */
   const rows: Array<[string, string, string | null]> = [
     [strings.bankHolder, details.holder, null],

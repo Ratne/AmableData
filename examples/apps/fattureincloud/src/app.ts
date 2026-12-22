@@ -6,6 +6,7 @@ import {
   appKeysLoader,
   createAppHandler,
   d1InstallStore,
+  ensureSdkTables,
   type AppContext,
   type Fetch,
   type SessionClaims,
@@ -14,10 +15,11 @@ import {
 import manifest from '../manifest.json';
 import { assets } from './assets';
 import { provider, Failure } from './catalog';
-import { command, stored, selectionsMatch } from './config';
+import { command, stored, selectionsMatch, crmConfig } from './config';
 import { settingsPage } from './page';
+import { processJob } from './processor';
 
-interface Env {
+export interface Env {
   DB: SqlDatabase;
   APP_BASE_URL?: string;
   APP_KEYS?: string;
@@ -41,6 +43,44 @@ async function load(ctx: AppContext) {
 // One settings editor at a time per installation, including token replacement.
 const schema =
   'CREATE TABLE IF NOT EXISTS settings_access (id TEXT PRIMARY KEY, holder TEXT, until_ms INTEGER, window INTEGER, hits INTEGER)';
+const scheduledCursorSchema =
+  'CREATE TABLE IF NOT EXISTS scheduled_install_cursor (id TEXT PRIMARY KEY, cursor TEXT NOT NULL)';
+const scheduledInstallBatchSize = 8;
+async function acquireSettingsLock(
+  db: SqlDatabase,
+  installId: string,
+  countAttempt: boolean,
+  leaseMs = 60_000,
+): Promise<{ holder: string; hits: number } | null> {
+  const now = Date.now();
+  const holder = crypto.randomUUID();
+  const increment = countAttempt ? 1 : 0;
+  const access = await db
+    .prepare(
+      `INSERT INTO settings_access VALUES(?,?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET holder=excluded.holder,until_ms=excluded.until_ms,
+         hits=CASE WHEN window=excluded.window THEN hits+? ELSE ? END,window=excluded.window
+       WHERE until_ms<=? RETURNING hits`,
+    )
+    .bind(
+      installId,
+      holder,
+      now + leaseMs,
+      Math.floor(now / 60000),
+      increment,
+      increment,
+      increment,
+      now,
+    )
+    .first<{ hits: number }>();
+  return access === null ? null : { holder, hits: access.hits };
+}
+async function releaseSettingsLock(db: SqlDatabase, installId: string, holder: string) {
+  await db
+    .prepare('UPDATE settings_access SET until_ms=0 WHERE id=? AND holder=?')
+    .bind(installId, holder)
+    .run();
+}
 function authorized(session: SessionClaims, tenantId: string) {
   return (
     session.slot === 'app.settings' &&
@@ -95,18 +135,8 @@ async function settings(
   const parsed = post ? command.safeParse(payload) : null;
   if (parsed && !parsed.success) throw new Failure(422, 'invalid');
   const input = parsed?.data;
-  const now = Date.now(),
-    lock = crypto.randomUUID();
   await db.prepare(schema).run();
-  const access = await db
-    .prepare(
-      `INSERT INTO settings_access VALUES(?,?,?,?,1)
- ON CONFLICT(id) DO UPDATE SET holder=excluded.holder,until_ms=excluded.until_ms,
- hits=CASE WHEN window=excluded.window THEN hits+1 ELSE 1 END,window=excluded.window
- WHERE until_ms<=? RETURNING hits`,
-    )
-    .bind(install.id, lock, now + 60000, Math.floor(now / 60000), now)
-    .first<{ hits: number }>();
+  const access = await acquireSettingsLock(db, install.id, true);
   if (!access) throw new Failure(409, 'busy');
   try {
     if (access.hits > 30) throw new Failure(429, 'quota');
@@ -136,13 +166,14 @@ async function settings(
       await audit(db, session, action, company);
       const lease = await db
         .prepare('SELECT until_ms FROM settings_access WHERE id=? AND holder=?')
-        .bind(install.id, lock)
+        .bind(install.id, access.holder)
         .first<{ until_ms: number }>();
       // Keep time for the bounded CRM request. A previous holder cannot mutate a new connection.
       if (!lease || lease.until_ms - Date.now() <= 15000) throw new Failure(409, 'stale');
     };
     if (input?.action === 'disconnect') {
       await beforeWrite('disconnect', current?.company.id);
+      await api.request('DELETE', '/apps/fattureincloud/config');
       await api.data.delete(key);
       return reply({ configured: false });
     }
@@ -157,7 +188,14 @@ async function settings(
         company,
         token: input.token,
         revision: crypto.randomUUID(),
-        settings: current?.settings ?? { payments: {}, vat: {}, template: null },
+        settings: current?.settings ?? {
+          payments: {},
+          vat: {},
+          template: null,
+          autoSendSdi: false,
+          foreignRulesConfirmed: false,
+          issuerTimezone: 'Europe/Rome',
+        },
       };
     }
     if (!config) return reply({ configured: false });
@@ -175,12 +213,31 @@ async function settings(
         revision: config.revision,
         error: catalog.message,
       });
+    if (input?.action === 'connect' && config.settings.autoSendSdi && catalog.eInvoice !== true) {
+      config = { ...config, settings: { ...config.settings, autoSendSdi: false } };
+    }
     if (input?.action === 'save') {
       if (!selectionsMatch(input.settings, catalog)) throw new Failure(422, 'mapping');
       config = { ...config, settings: input.settings, revision: crypto.randomUUID() };
     }
+    const mappingsValid = selectionsMatch(config.settings, catalog);
+    if (!input && !mappingsValid) {
+      await beforeWrite('disable_invalid_mapping', company.id);
+      await api.request('DELETE', '/apps/fattureincloud/config');
+    }
     if (input) {
       await beforeWrite(input.action, company.id);
+      if (!mappingsValid) {
+        // A reconnected token may expose changed IDs or fiscal types. Disable
+        // the previously published revision until the administrator repairs it.
+        await api.request('DELETE', '/apps/fattureincloud/config');
+      } else {
+        await api.request('PUT', '/apps/fattureincloud/config', {
+          revision: config.revision,
+          company_id: company.id,
+          config: crmConfig(config.settings, catalog),
+        });
+      }
       await api.data.set(key, config, { secret: true });
     }
     return reply({
@@ -188,14 +245,11 @@ async function settings(
       company,
       catalog,
       settings: config.settings,
-      error: selectionsMatch(config.settings, catalog) ? undefined : 'mapping',
+      error: mappingsValid ? undefined : 'mapping',
       revision: config.revision,
     });
   } finally {
-    await db
-      .prepare('UPDATE settings_access SET until_ms=0 WHERE id=? AND holder=?')
-      .bind(install.id, lock)
-      .run();
+    await releaseSettingsLock(db, install.id, access.holder);
   }
 }
 // Record the authorized attempt before the external write, without credentials or customer data.
@@ -214,7 +268,110 @@ export function createWorker(deps: { fetch?: Fetch } = {}) {
   const fetcher = deps.fetch ?? fetch;
   const outbound: Fetch = (url, init) =>
     fetcher(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(8000) });
+  const countryCache = new Map<
+    string,
+    { until: number; data: Array<{ id: string; name: string }> }
+  >();
+  let currencyCache: {
+    until: number;
+    data: Array<{ id: string; symbol: string; exchange_rate: string }>;
+  } | null = null;
+  const countriesFor = async (companyId: number, token: string) => {
+    const cached = countryCache.get(String(companyId));
+    if (cached !== undefined && cached.until > Date.now()) return cached.data;
+    const data = await provider(token, outbound).countries();
+    countryCache.set(String(companyId), { until: Date.now() + 10 * 60_000, data });
+    return data;
+  };
+  const currencyFor = async (currency: string, token: string) => {
+    if (currencyCache === null || currencyCache.until <= Date.now()) {
+      currencyCache = {
+        until: Date.now() + 10 * 60_000,
+        data: await provider(token, outbound).currencies(),
+      };
+    }
+    return currencyCache.data.find((entry) => entry.id === currency) ?? null;
+  };
   return {
+    async scheduled(env: Env): Promise<void> {
+      await ensureSdkTables(env.DB);
+      const store = d1InstallStore(env.DB);
+      const app = createAppHandler({
+        appId: manifest.id,
+        baseUrl: appBaseUrl(manifest.base_url, env.APP_BASE_URL),
+        manifest,
+        assets,
+        fetch: outbound,
+        keys: await keysOf(env),
+        store,
+      });
+      await env.DB.prepare(schema).run();
+      await env.DB.prepare(scheduledCursorSchema).run();
+      const savedCursor = await env.DB.prepare(
+        "SELECT cursor FROM scheduled_install_cursor WHERE id = 'installations'",
+      ).first<{ cursor: string }>();
+      let cursor = savedCursor?.cursor ?? '';
+      for (let scanned = 0; scanned < scheduledInstallBatchSize; scanned += 1) {
+        const row = await env.DB.prepare(
+          "SELECT key FROM amable_kv WHERE key LIKE 'install:%' AND key > ? ORDER BY key LIMIT 1",
+        )
+          .bind(cursor)
+          .first<{ key: string }>();
+        if (row === null) {
+          cursor = '';
+          break;
+        }
+        cursor = row.key;
+        const installId = row.key.slice('install:'.length);
+        const access = await acquireSettingsLock(env.DB, installId, false, 360_000);
+        if (access === null) continue;
+        try {
+          const ctx = await app.contextFor(installId).catch(() => null);
+          if (ctx === null) continue;
+          const real = await ctx.api.installation();
+          const installation = real as {
+            id?: unknown;
+            app_id?: unknown;
+            status?: unknown;
+            tenant?: { id?: unknown };
+          };
+          if (
+            installation.status !== 'active' ||
+            installation.id !== installId ||
+            installation.app_id !== manifest.id ||
+            installation.tenant?.id !== ctx.install.tenant.id
+          )
+            continue;
+          const connection = await load(ctx);
+          if (connection === null) continue;
+          const claim = await ctx.api.request<{ jobs: unknown[] }>(
+            'POST',
+            '/apps/fattureincloud/jobs/claim',
+            { limit: 1 },
+          );
+          for (const job of claim.jobs) {
+            await processJob(ctx, job, outbound, countriesFor, currencyFor, {
+              ...connection,
+              companyId: connection.company.id,
+            }).catch((error: unknown) => {
+              const code = error instanceof Failure ? error.message : 'worker_failure';
+              console.error('[fattureincloud] job handoff failed', code);
+            });
+          }
+        } catch (error) {
+          const code = error instanceof Failure ? error.message : 'installation_failure';
+          console.error('[fattureincloud] scheduled installation failed', code);
+        } finally {
+          await releaseSettingsLock(env.DB, installId, access.holder);
+        }
+      }
+      await env.DB.prepare(
+        `INSERT INTO scheduled_install_cursor (id, cursor) VALUES ('installations', ?)
+         ON CONFLICT(id) DO UPDATE SET cursor = excluded.cursor`,
+      )
+        .bind(cursor)
+        .run();
+    },
     async fetch(request: Request, env: Env) {
       const baseUrl = appBaseUrl(manifest.base_url, env.APP_BASE_URL, request);
       const store = d1InstallStore(env.DB);
@@ -256,8 +413,24 @@ export function createWorker(deps: { fetch?: Fetch } = {}) {
             }
           },
         },
+        calls: {
+          '/privacy/erasure': async (body) => {
+            const nested = body['data'] as { contact_id?: unknown } | undefined;
+            const contactId = body['contact_id'] ?? nested?.contact_id;
+            return { erased: typeof contactId === 'string' };
+          },
+          '/privacy/data': async (body, ctx) => {
+            const nested = body['data'] as { contact_id?: unknown } | undefined;
+            const contactId = body['contact_id'] ?? nested?.contact_id;
+            if (typeof contactId !== 'string') return { data: null };
+            return await ctx.api.request('POST', '/apps/fattureincloud/privacy/data', {
+              contact_id: contactId,
+            });
+          },
+        },
         async onEvent(event, ctx) {
           if (event.type === 'app.uninstalled') {
+            await ctx.api.request('DELETE', '/apps/fattureincloud/config');
             await env.DB.prepare(schema).run();
             await env.DB.prepare('DELETE FROM settings_access WHERE id=?')
               .bind(ctx.install.id)

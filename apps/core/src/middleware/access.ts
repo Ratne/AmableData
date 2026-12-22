@@ -154,6 +154,7 @@ async function resolveAppToken(
       installId: install.id,
       appId: install.appId,
       appName: install.manifest.name,
+      source: install.source,
       tenantId: install.tenantId,
       scopes: cleanup ? [] : install.scopes.filter((s) => APP_SCOPE_SET.has(s)),
       apiVersion: install.apiVersion,

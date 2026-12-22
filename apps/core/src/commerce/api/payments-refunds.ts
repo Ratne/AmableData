@@ -1,6 +1,7 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import {
   createPaymentSchema,
+  createRefundResultSchema,
   createRefundSchema,
   idParamSchema,
   listPaymentsQuerySchema,
@@ -9,6 +10,7 @@ import {
   pageQuerySchema,
   paymentSchema,
   refundSchema,
+  stripeRefundPendingSchema,
 } from '@amable/api-types';
 import { audit, type AppEnv } from '../../middleware';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
@@ -39,9 +41,9 @@ export function registerPaymentsRefundsRoutes(app: OpenAPIHono<AppEnv>): void {
       method: 'post',
       path: '/orders/{id}/payments',
       tags: money,
-      summary: 'Record a payment (manual or API; idempotent by transaction_id)',
+      summary: 'Record a payment (manual or API; idempotent by transaction_id or idempotency_key)',
       description:
-        'Succeeded payments are bounded by the open balance and emit `payment.recorded` (+ `order.paid` when settled). `status: failed` records a declined charge, emits `payment.failed` and moves the subscription to past_due.',
+        'Succeeded payments are bounded by the open balance and emit `payment.recorded` (+ `order.paid` when settled). `status: failed` records a declined charge, emits `payment.failed` and moves the subscription to past_due. For Fatture in Cloud billed orders, a successful payment without `transaction_id` requires a UUID `idempotency_key`; reuse the same key and request data when retrying.',
       request: { params: idParamSchema, body: jsonBody(createPaymentSchema) },
       responses: { 201: json(paymentSchema, 'The payment') },
     }),
@@ -100,20 +102,35 @@ export function registerPaymentsRefundsRoutes(app: OpenAPIHono<AppEnv>): void {
       path: '/orders/{id}/refunds',
       tags: money,
       summary:
-        'Record a full or partial refund (idempotent by transaction_id); `stripe: true` also refunds the card',
+        'Record a full or partial refund; `stripe: true` requires an idempotency key and refunds the card',
+      description:
+        'Manual refunds on a Fatture in Cloud billed order and all Stripe refunds require a UUID `idempotency_key`. Reuse the same key and request data when retrying. Stripe refunds return 202 while pending; the CRM records the refund and creates credit notes only after Stripe reports success.',
       request: { params: idParamSchema, body: jsonBody(createRefundSchema) },
-      responses: { 201: json(refundSchema, 'The refund') },
+      responses: {
+        201: json(createRefundResultSchema, 'The succeeded refund'),
+        202: json(stripeRefundPendingSchema, 'Stripe accepted the refund, awaiting confirmation'),
+      },
     }),
     async (c) => {
       const orderId = c.req.valid('param').id;
       const { stripe, ...data } = c.req.valid('json');
       if (stripe === true) {
-        const refund = await refundOnStripe(c, orderId, data);
+        const result = await refundOnStripe(c, orderId, data);
+        if (result.status === 'pending') {
+          await audit(c, 'commerce.stripe_refund_pending', {
+            target: orderId,
+            details: {
+              amount_minor: result.amount_minor,
+              stripe_refund_ids: result.pending_refund_ids.join(','),
+            },
+          });
+          return c.json(result, 202);
+        }
         await audit(c, 'commerce.stripe_refunded', {
           target: orderId,
-          details: { amount_minor: refund.amount_minor },
+          details: { amount_minor: result.refund.amount_minor },
         });
-        return c.json(refund, 201);
+        return c.json(result, 201);
       }
       return c.json(await callCrm(c, 'refunds.record', { orderId, data }), 201);
     },

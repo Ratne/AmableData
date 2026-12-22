@@ -221,6 +221,7 @@ describe('self-hosted: apps deployed with the installation token', () => {
       import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/companies.json'),
       import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/info.json'),
       import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/invoice.json'),
+      import('../../../../examples/apps/fattureincloud/test/fixtures/fattureincloud/countries.json'),
     ]);
     const worker = createWorker({
       fetch: async (url, init) => {

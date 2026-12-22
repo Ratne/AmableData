@@ -81,6 +81,22 @@ describe('app storage API', () => {
   });
 });
 
+describe('Fatture in Cloud tenant API', () => {
+  it('rejects a private install with the reserved catalog app id', async () => {
+    await h.env.DB.prepare(`UPDATE app_installs SET app_id = 'fattureincloud', source = 'private' WHERE id = ?`)
+      .bind(app.installId)
+      .run();
+    const response = await bearer(
+      h,
+      'DELETE',
+      '/api/v2/t/acme/apps/fattureincloud/config',
+      app.access,
+    );
+    expect(response.status).toBe(404);
+    expect(response.body.error).toBe('not_found');
+  });
+});
+
 describe('events to apps', () => {
   it('delivers signed events with installation, version and sequence, replayable', async () => {
     await h.drain();

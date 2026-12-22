@@ -4,6 +4,7 @@ import {
   resolveCheckoutLocale,
   selectionSchema,
   sessionPayloadSchema,
+  type BillingProfile,
   type CheckoutDefinition,
   type CheckoutLocale,
   type CompleteResult,
@@ -28,6 +29,15 @@ import type { CrmContext } from '../crm/context';
 import { CrmError, invalidMany } from '../crm/errors';
 import { parseJson } from '../crm/util';
 import { getSettings } from '../commerce/settings';
+import { recordedStripePaymentMethod } from '../commerce/stripe/client';
+import {
+  checkoutVatMappingComplete,
+  checkoutVatRateBps,
+  currentFattureInCloudConfig,
+  fattureInCloudConfigAtRevision,
+  saveCheckoutOrderBillingProfile,
+  type FattureInCloudBillingProfile,
+} from '../commerce/fattureincloud';
 import {
   createOrderRow,
   deleteOrder,
@@ -73,6 +83,83 @@ export const SESSION_CLEANUP_MS = 86_400_000;
 /** Expired sessions are kept this long for a late payment, then deleted. */
 export const EXPIRED_SESSION_RETENTION_MS = 30 * 86_400_000;
 
+const EU_VAT_COUNTRIES = new Set([
+  'AT',
+  'BE',
+  'BG',
+  'CY',
+  'CZ',
+  'DE',
+  'DK',
+  'EE',
+  'ES',
+  'FI',
+  'FR',
+  'GR',
+  'HR',
+  'HU',
+  'IE',
+  'IT',
+  'LT',
+  'LU',
+  'LV',
+  'MT',
+  'NL',
+  'PL',
+  'PT',
+  'RO',
+  'SE',
+  'SI',
+  'SK',
+]);
+
+function billingIssues(billing: BillingProfile | undefined, country: string) {
+  const issues: Array<{ path: string; message: string }> = [];
+  type BillingTextField =
+    'company_name' | 'tax_code' | 'vat_number' | 'fiscal_id' | 'pec' | 'sdi_code';
+  const add = (field: string, message: string) =>
+    issues.push({ path: `billing_${field}`, message });
+  if (billing === undefined) return [{ path: 'billing', message: 'required' }];
+  const value = (field: BillingTextField) => billing[field].trim();
+  const required = (field: BillingTextField) => {
+    if (value(field) === '') add(field, 'required');
+  };
+  if (billing.customer_type === 'business') {
+    required('company_name');
+    if (country === 'IT') {
+      required('vat_number');
+      if (value('vat_number') !== '' && !/^\d{11}$/.test(value('vat_number')))
+        add('vat_number', 'invalid_value');
+      if (value('tax_code') !== '' && !/^[A-Za-z0-9]{16}$/.test(value('tax_code')))
+        add('tax_code', 'invalid_value');
+      if (billing.delivery_method === 'pec') {
+        required('pec');
+        if (value('pec') !== '' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value('pec')))
+          add('pec', 'invalid_email');
+      } else {
+        required('sdi_code');
+        if (value('sdi_code') !== '' && !/^[A-Za-z0-9]{7}$/.test(value('sdi_code')))
+          add('sdi_code', 'invalid_value');
+      }
+    } else if (EU_VAT_COUNTRIES.has(country)) {
+      required('vat_number');
+      if (!EU_VAT_COUNTRIES.has(billing.vat_country)) add('vat_country', 'invalid_value');
+      if (
+        value('vat_number') !== '' &&
+        !/^[A-Za-z0-9][A-Za-z0-9 .-]{1,31}$/.test(value('vat_number'))
+      )
+        add('vat_number', 'invalid_value');
+    } else {
+      required('fiscal_id');
+    }
+  } else if (country === 'IT') {
+    required('tax_code');
+    if (value('tax_code') !== '' && !/^[A-Za-z0-9]{16}$/.test(value('tax_code')))
+      add('tax_code', 'invalid_value');
+  }
+  return issues;
+}
+
 /** Buyer data the ad platforms match server-side conversions on. */
 export interface AdMeta {
   fbp: string;
@@ -96,11 +183,19 @@ export interface SessionRow {
   selection: string;
   field_values: string;
   tracking: string;
+  billing_country: string | null;
+  billing_customer_type: 'private' | 'business' | null;
+  billing_config_revision: string | null;
+  billing_ad_key: string | null;
+  billing_protected_data: string | null;
+  payment_attempt_fingerprint: string | null;
   visitor_id: string | null;
   page_url: string | null;
   locale: string | null;
   /** `AdMeta` JSON: ad cookies, IP and user agent of the buyer, for server-side conversions. */
   ad_meta: string | null;
+  payment_attempt_lock: string | null;
+  payment_attempt_lock_until: number | null;
   /** `checkout`: a Stripe Checkout Session (Managed Payments), `intent_id` is its id. */
   intent_kind: 'payment' | 'setup' | 'checkout' | null;
   intent_id: string | null;
@@ -181,6 +276,22 @@ export function sessionById(ctx: CrmContext, id: string): SessionRow {
   return row;
 }
 
+export function ficBillingProfileOf(session: SessionRow): FattureInCloudBillingProfile | null {
+  if (
+    session.billing_config_revision === null ||
+    session.billing_country === null ||
+    session.billing_customer_type === null
+  )
+    return null;
+  return {
+    revision: session.billing_config_revision,
+    country: session.billing_country,
+    customerType: session.billing_customer_type,
+    adKey: session.billing_ad_key,
+    protectedData: session.billing_protected_data,
+  };
+}
+
 export function localeOf(d: CheckoutDefinition, browserLocale: string | null): CheckoutLocale {
   return resolveCheckoutLocale(
     d.settings.locale,
@@ -207,6 +318,9 @@ export function checkoutPublic(
     offer_window_minutes: _window,
     ...settings
   } = d.settings;
+  const buyerContact = d.settings.billing_enabled
+    ? { ...d.contact, name: 'required' as const, address: 'required' as const }
+    : d.contact;
   const stripe = readStripeAccount(ctx);
   return {
     config: {
@@ -240,14 +354,14 @@ export function checkoutPublic(
           quantity: e.quantity,
         };
       }),
-      fields: customFields(d, buyerFields(d.contact, 'en')),
-      contact: d.contact,
+      fields: customFields(d, buyerFields(buyerContact, 'en')),
+      contact: buyerContact,
       settings,
       style: d.style,
       offers_enabled: d.settings.first_offer !== '',
       stripe_publishable_key: stripe?.publishable_key ?? null,
       payments: {
-        card: d.payments.card,
+        card: d.payments.card && !(d.settings.billing_enabled && stripe?.managed === true),
         bank_transfer: bankTransferAvailable(ctx, d),
         card_flow: stripe?.managed === true ? 'redirect' : 'element',
         stripe_methods: d.payments.stripe_methods,
@@ -309,6 +423,7 @@ export function checkoutQuote(
     strictPromo: false,
     discounts: d.discounts,
     stackPromo: d.settings.discounts_stack_promo,
+    pricesIncludeVat: d.settings.billing_enabled,
   }).quote;
 }
 
@@ -318,6 +433,10 @@ export interface PrepareResult {
   sessionId: string;
   /** The session of the previous attempt was reused (its token stays valid). */
   reused: boolean;
+  /** The caller's token was used for this new session and should stay stable across retries. */
+  keepProvidedToken: boolean;
+  /** Claim token for all work performed outside the tenant transaction. */
+  attemptId: string;
   contactId: string;
   email: string;
   name: string;
@@ -464,7 +583,10 @@ export function prepareCheckoutSession(
     checkoutId: string;
     payload: SessionPayloadInput;
     tokenHash: string;
+    fallbackTokenHash: string;
     existingTokenHash: string | null;
+    attemptFingerprint?: string;
+    billingPrivateData?: { adKey: string; ciphertext: string } | null;
   },
 ): PrepareResult {
   const payload = sessionPayloadSchema.parse(input.payload);
@@ -487,26 +609,41 @@ export function prepareCheckoutSession(
   const managed = paidWithManagedPayments(ctx, chosen);
   const locale = localeOf(d, payload.meta.locale);
   const now = ctx.now();
+  let keepProvidedToken = payload.session_token !== '';
 
   let existing: SessionRow | null = null;
   if (input.existingTokenHash !== null) {
-    existing =
+    const tokenRow =
       ctx.db.all<SessionRow>(
         `SELECT * FROM crm_checkout_sessions WHERE token_hash = ?`,
         input.existingTokenHash,
       )[0] ?? null;
     if (
-      existing !== null &&
-      (existing.checkout_id !== row.id || existing.status !== 'open' || existing.expires_at < now)
+      tokenRow !== null &&
+      (tokenRow.checkout_id !== row.id || tokenRow.status !== 'open' || tokenRow.expires_at < now)
     ) {
-      if (existing.status === 'paid' || existing.status === 'completed') {
+      if (tokenRow.status === 'paid' || tokenRow.status === 'completed') {
         throw new CrmError('conflict', 'this purchase is already paid');
       }
       existing = null;
+      keepProvidedToken = false;
+    } else {
+      existing = tokenRow;
+    }
+    if (
+      existing !== null &&
+      existing.payment_attempt_lock !== null &&
+      existing.payment_attempt_lock_until !== null &&
+      existing.payment_attempt_lock_until > now
+    ) {
+      throw new CrmError('conflict', 'another checkout attempt is already being prepared');
     }
   }
 
-  const builtins = buyerFields(d.contact, locale);
+  const buyerContact = d.settings.billing_enabled
+    ? { ...d.contact, name: 'required' as const, address: 'required' as const }
+    : d.contact;
+  const builtins = buyerFields(buyerContact, locale);
   const form = buyerForm(d, [...builtins, ...customFields(d, builtins)]);
   const b = payload.buyer;
   const raw: Record<string, unknown> = {
@@ -524,7 +661,7 @@ export function prepareCheckoutSession(
     address_country: b.address.country,
   };
   const checked = validateSubmission(form, raw);
-  const issues = checked.ok
+  const issues: Array<{ path: string; message: string }> = checked.ok
     ? []
     : Object.entries(checked.errors).map(([key, code]) => ({
         path: `values.${key}`,
@@ -533,11 +670,45 @@ export function prepareCheckoutSession(
   if (d.settings.terms_url !== '' && !payload.terms_accepted) {
     issues.push({ path: 'terms_accepted', message: 'required' });
   }
+  if (d.settings.billing_enabled) issues.push(...billingIssues(payload.billing, b.address.country));
+  else if (payload.billing !== undefined || input.billingPrivateData != null)
+    issues.push({ path: 'billing', message: 'invalid_value' });
   if (!checked.ok || issues.length > 0) throw invalidMany(issues);
+  const ficConfig = d.settings.billing_enabled ? currentFattureInCloudConfig(ctx) : null;
+  if (d.settings.billing_enabled && (ficConfig === null || input.billingPrivateData == null)) {
+    throw new CrmError('conflict', 'Fatture in Cloud billing is not ready for this checkout');
+  }
+  const billingTaxRateBps =
+    ficConfig === null || payload.billing === undefined
+      ? undefined
+      : checkoutVatRateBps(ficConfig.config, {
+          country: b.address.country,
+          customerType: payload.billing.customer_type,
+        });
+  if (
+    ficConfig !== null &&
+    payload.billing !== undefined &&
+    !checkoutVatMappingComplete(ficConfig.config, {
+      country: b.address.country,
+      customerType: payload.billing.customer_type,
+    })
+  ) {
+    throw new CrmError(
+      'conflict',
+      'Fatture in Cloud VAT mappings are incomplete for this billing country',
+    );
+  }
 
   const tracking = trackingFrom(payload.tracking);
   const built = cartOf(ctx, row, payload.selection, locale);
   const catalog = built.catalog;
+  const mixedBillingTaxClasses = new Set(built.cart.lines.map((line) => line.taxRateBps)).size > 1;
+  if (d.settings.billing_enabled && mixedBillingTaxClasses) {
+    throw new CrmError(
+      'conflict',
+      'Fatture in Cloud requires one product VAT class per billed order',
+    );
+  }
   const cart = managed ? { ...built.cart, lines: withoutTaxes(built.cart.lines) } : built.cart;
   const recurring = cart.plan !== null && cart.plan.plan !== null;
   if (recurring && chosen === 'bank_transfer') {
@@ -559,6 +730,8 @@ export function prepareCheckoutSession(
     strictPromo: true,
     discounts: d.discounts,
     stackPromo: d.settings.discounts_stack_promo,
+    pricesIncludeVat: d.settings.billing_enabled,
+    taxRateBps: billingTaxRateBps,
   });
 
   const sessionId = existing?.id ?? ctx.newId();
@@ -572,6 +745,7 @@ export function prepareCheckoutSession(
     payload,
     promoCode,
     tracking,
+    pricesIncludeVat: d.settings.billing_enabled,
   });
   const order = orderId === null ? null : getOrderRow(ctx, orderId);
   const amount = order?.total_minor ?? 0;
@@ -590,6 +764,29 @@ export function prepareCheckoutSession(
       : plan.subscription !== null
         ? 'setup'
         : 'none';
+  if (ficConfig !== null && (amount > 0 || save || intentKind === 'redirect')) {
+    const ficPayments = ficConfig.config.payments;
+    const requiredPaymentMethods: Array<keyof typeof ficPayments> =
+      method === 'bank_transfer'
+        ? ['bank_transfer']
+        : d.payments.stripe_methods.mode === 'automatic'
+          ? ['card', 'paypal', 'direct_debit', 'other']
+          : (
+              paymentMethodTypesFor(d.payments.stripe_methods, save || intentKind === 'setup') ?? []
+            ).map(recordedStripePaymentMethod);
+    const missingPaymentMethods = requiredPaymentMethods.filter(
+      (paymentMethod) => ficPayments[paymentMethod] === undefined,
+    );
+    if (missingPaymentMethods.length > 0) {
+      throw new CrmError(
+        'conflict',
+        `Fatture in Cloud payment mappings are incomplete: ${missingPaymentMethods.join(', ')}`,
+      );
+    }
+  }
+  const attemptId = ctx.newId();
+  const attemptLockUntil = now + 5 * 60_000;
+  const sessionTokenHash = keepProvidedToken ? input.tokenHash : input.fallbackTokenHash;
 
   const customerId =
     ctx.db.all<{ customer_id: string }>(
@@ -608,6 +805,14 @@ export function prepareCheckoutSession(
     page_url: payload.meta.page_url === '' ? null : payload.meta.page_url,
     locale,
     payment_method: method,
+    billing_country: d.settings.billing_enabled ? b.address.country : null,
+    billing_customer_type: d.settings.billing_enabled
+      ? (payload.billing?.customer_type ?? null)
+      : null,
+    billing_config_revision: ficConfig?.revision ?? null,
+    billing_ad_key: input.billingPrivateData?.adKey ?? null,
+    billing_protected_data: input.billingPrivateData?.ciphertext ?? null,
+    payment_attempt_fingerprint: input.attemptFingerprint ?? null,
     ad_meta: JSON.stringify({
       fbp: payload.meta.fbp,
       fbc: payload.meta.fbc,
@@ -619,12 +824,15 @@ export function prepareCheckoutSession(
   if (existing === null) {
     ctx.db.run(
       `INSERT INTO crm_checkout_sessions (id, checkout_id, token_hash, status, contact_id, order_id, currency, amount_minor,
-         selection, field_values, tracking, visitor_id, page_url, locale, payment_method, ad_meta, stripe_customer_id, expires_at,
+         selection, field_values, tracking, visitor_id, page_url, locale, payment_method, ad_meta, billing_country, billing_customer_type,
+         billing_config_revision, billing_ad_key, billing_protected_data, stripe_customer_id, expires_at,
+         payment_attempt_fingerprint,
+         payment_attempt_lock, payment_attempt_lock_until,
          created_at, updated_at)
-       VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       VALUES (?, ?, ?, 'open', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       sessionId,
       row.id,
-      input.tokenHash,
+      sessionTokenHash,
       columns.contact_id,
       columns.order_id,
       columns.currency,
@@ -637,16 +845,27 @@ export function prepareCheckoutSession(
       columns.locale,
       columns.payment_method,
       columns.ad_meta,
+      columns.billing_country,
+      columns.billing_customer_type,
+      columns.billing_config_revision,
+      columns.billing_ad_key,
+      columns.billing_protected_data,
       customerId,
       now + OPEN_SESSION_TTL_MS,
+      columns.payment_attempt_fingerprint,
+      attemptId,
+      attemptLockUntil,
       now,
       now,
     );
   } else {
     ctx.db.run(
       `UPDATE crm_checkout_sessions SET contact_id = ?, order_id = ?, currency = ?, amount_minor = ?, selection = ?,
-         field_values = ?, tracking = ?, visitor_id = ?, page_url = ?, locale = ?, payment_method = ?, ad_meta = ?, last_error = NULL,
-         expires_at = ?, updated_at = ? WHERE id = ?`,
+         field_values = ?, tracking = ?, visitor_id = ?, page_url = ?, locale = ?, payment_method = ?, ad_meta = ?,
+         billing_country = ?, billing_customer_type = ?, billing_config_revision = ?, billing_ad_key = ?, billing_protected_data = ?,
+         payment_attempt_fingerprint = ?, last_error = NULL,
+         payment_attempt_lock = ?, payment_attempt_lock_until = ?, expires_at = ?, updated_at = ?
+       WHERE id = ? AND (payment_attempt_lock_until IS NULL OR payment_attempt_lock_until <= ?)`,
       columns.contact_id,
       columns.order_id,
       columns.currency,
@@ -659,10 +878,31 @@ export function prepareCheckoutSession(
       columns.locale,
       columns.payment_method,
       columns.ad_meta,
+      columns.billing_country,
+      columns.billing_customer_type,
+      columns.billing_config_revision,
+      columns.billing_ad_key,
+      columns.billing_protected_data,
+      columns.payment_attempt_fingerprint,
+      attemptId,
+      attemptLockUntil,
       now + OPEN_SESSION_TTL_MS,
       now,
       sessionId,
+      now,
     );
+    const claimed = ctx.db.all<
+      Pick<SessionRow, 'payment_attempt_lock' | 'payment_attempt_lock_until'>
+    >(
+      `SELECT payment_attempt_lock, payment_attempt_lock_until FROM crm_checkout_sessions WHERE id = ?`,
+      sessionId,
+    )[0];
+    if (
+      claimed?.payment_attempt_lock !== attemptId ||
+      claimed.payment_attempt_lock_until !== attemptLockUntil
+    ) {
+      throw new CrmError('conflict', 'another checkout attempt is already being prepared');
+    }
   }
   linkLeadSession(ctx, row.id, b.email, sessionId);
   const name = [b.given_name, b.family_name].filter((v) => v !== '').join(' ');
@@ -670,6 +910,8 @@ export function prepareCheckoutSession(
   return {
     sessionId,
     reused: existing !== null,
+    keepProvidedToken,
+    attemptId,
     contactId,
     email: b.email,
     name,
@@ -738,11 +980,29 @@ function writeDraft(
     payload: { meta: { visitor_id: string } };
     promoCode: string;
     tracking: Record<string, string>;
+    pricesIncludeVat: boolean;
   },
 ): string | null {
   const promo = input.priced.promo === null ? null : input.promoCode;
   const previous = input.existing?.order_id ?? null;
-  if (input.cart.lines.length === 0) {
+  const lines =
+    input.priced.lines.length > 0
+      ? input.priced.lines
+      : input.cart.plan?.plan !== null && input.cart.plan?.plan !== undefined
+        ? [
+            {
+              productId: input.cart.plan.product.id,
+              planId: input.cart.plan.plan.id,
+              name: input.cart.plan.name,
+              sku: input.cart.plan.product.sku,
+              description: null,
+              quantity: input.cart.planQuantity,
+              unitPriceMinor: 0,
+              taxRateBps: input.cart.plan.product.tax_rate_bps,
+            },
+          ]
+        : [];
+  if (lines.length === 0) {
     if (previous !== null && getOrderRow(ctx, previous).status === 'draft')
       deleteOrder(ctx, { id: previous });
     return null;
@@ -751,9 +1011,10 @@ function writeDraft(
     const draft = getOrderRow(ctx, previous);
     if (draft.status === 'draft') {
       return replaceDraftLines(ctx, draft, {
-        lines: input.priced.lines,
+        lines,
         promoCode: promo,
         contactId: input.contactId,
+        pricesIncludeVat: input.pricesIncludeVat,
       }).id;
     }
   }
@@ -771,7 +1032,8 @@ function writeDraft(
     },
     {
       source: 'checkout',
-      lines: input.priced.lines,
+      pricesIncludeVat: input.pricesIncludeVat,
+      lines,
       checkout: {
         checkoutId: input.row.id,
         sessionId: input.sessionId,
@@ -786,6 +1048,7 @@ export function attachCheckoutIntent(
   ctx: CrmContext,
   input: {
     sessionId: string;
+    attemptId: string;
     contactId: string;
     /** Null for Stripe Checkout sessions (Managed Payments creates no customer here). */
     customerId: string | null;
@@ -794,6 +1057,14 @@ export function attachCheckoutIntent(
   },
 ): { ok: true } {
   const now = ctx.now();
+  const session = sessionById(ctx, input.sessionId);
+  if (
+    session.payment_attempt_lock !== input.attemptId ||
+    session.payment_attempt_lock_until === null ||
+    session.payment_attempt_lock_until <= now
+  ) {
+    throw new CrmError('conflict', 'checkout attempt expired before it could be attached');
+  }
   if (input.customerId !== null) {
     ctx.db.run(
       `INSERT OR IGNORE INTO crm_stripe_customers (contact_id, customer_id, created_at) VALUES (?, ?, ?)`,
@@ -803,12 +1074,42 @@ export function attachCheckoutIntent(
     );
   }
   ctx.db.run(
-    `UPDATE crm_checkout_sessions SET stripe_customer_id = ?, intent_kind = ?, intent_id = ?, updated_at = ? WHERE id = ?`,
+    `UPDATE crm_checkout_sessions SET stripe_customer_id = ?, intent_kind = ?, intent_id = ?,
+       payment_attempt_lock = NULL, payment_attempt_lock_until = NULL, updated_at = ?
+     WHERE id = ? AND payment_attempt_lock = ? AND payment_attempt_lock_until > ?`,
     input.customerId,
     input.intentKind,
     input.intentId,
     now,
     input.sessionId,
+    input.attemptId,
+    now,
+  );
+  const attached = ctx.db.all<{ id: string }>(
+    `SELECT id FROM crm_checkout_sessions
+     WHERE id = ? AND stripe_customer_id IS ? AND intent_kind IS ? AND intent_id IS ?
+       AND payment_attempt_lock IS NULL AND payment_attempt_lock_until IS NULL`,
+    input.sessionId,
+    input.customerId,
+    input.intentKind,
+    input.intentId,
+  )[0];
+  if (attached === undefined) {
+    throw new CrmError('conflict', 'checkout attempt expired before it could be attached');
+  }
+  return { ok: true };
+}
+
+export function releaseCheckoutIntentLock(
+  ctx: CrmContext,
+  input: { sessionId: string; attemptId: string },
+): { ok: true } {
+  ctx.db.run(
+    `UPDATE crm_checkout_sessions SET payment_attempt_lock = NULL, payment_attempt_lock_until = NULL,
+       updated_at = ? WHERE id = ? AND payment_attempt_lock = ?`,
+    ctx.now(),
+    input.sessionId,
+    input.attemptId,
   );
   return { ok: true };
 }
@@ -823,6 +1124,9 @@ export interface IntentFacts {
   amountReceived: number;
   customerId: string | null;
   paymentMethodId: string | null;
+  /** The method and collection date read from Stripe's successful Charge. */
+  paymentMethod?: 'card' | 'paypal' | 'direct_debit' | 'other';
+  paidAt?: string;
   failureMessage: string | null;
   /** PaymentIntent of a paid Checkout Session (refunds go through it). */
   paymentIntentId?: string | null;
@@ -888,8 +1192,19 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
   const now = ctx.now();
   const plan = sessionPlanOf(session);
   const bank = session.payment_method === 'bank_transfer';
+  const billingProfile = ficBillingProfileOf(session);
+  const billingConfig =
+    billingProfile === null ? null : fattureInCloudConfigAtRevision(ctx, billingProfile.revision);
+  const billingTaxRateBps =
+    billingConfig === null || billingProfile === null
+      ? undefined
+      : checkoutVatRateBps(billingConfig, {
+          country: billingProfile.country,
+          customerType: billingProfile.customerType,
+        });
   if (session.order_id !== null) {
     const draft = getOrderRow(ctx, session.order_id);
+    saveCheckoutOrderBillingProfile(ctx, { orderId: draft.id, profile: billingProfile });
     if (draft.status === 'draft') {
       ctx.db.run(
         `UPDATE crm_orders SET payment_method = ? WHERE id = ?`,
@@ -898,23 +1213,27 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
       );
     }
     const order = finalizeDraftRow(ctx, getOrderRow(ctx, draft.id));
-    const balance = order.total_minor - order.paid_minor;
     const amount =
-      facts.kind === 'checkout'
-        ? balance
-        : facts.kind === 'payment'
-          ? Math.min(facts.amountReceived, balance)
-          : 0;
-    if (!bank && balance > 0 && amount > 0) {
-      recordPayment(ctx, {
-        orderId: order.id,
-        data: {
-          amount_minor: amount,
-          method: 'card',
-          status: 'succeeded',
-          transaction_id: facts.paymentIntentId ?? facts.intentId,
+      facts.kind === 'setup'
+        ? 0
+        : facts.kind === 'checkout'
+          ? order.total_minor - order.paid_minor
+          : facts.amountReceived;
+    if (!bank && amount > 0) {
+      recordPayment(
+        ctx,
+        {
+          orderId: order.id,
+          data: {
+            amount_minor: amount,
+            method: facts.paymentMethod ?? 'card',
+            status: 'succeeded',
+            transaction_id: facts.paymentIntentId ?? facts.intentId,
+            ...(facts.paidAt === undefined ? {} : { paid_at: facts.paidAt }),
+          },
         },
-      });
+        { allowProviderOverpayment: true },
+      );
     }
   }
   if (session.contact_id !== null && !bank) tagBuyer(ctx, session.contact_id, d.crm.tag_ids);
@@ -945,6 +1264,9 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
       stripeCustomerId: customer,
       stripePaymentMethodId: paymentMethod,
       visitorId: session.visitor_id,
+      fattureInCloudBillingProfile: billingProfile,
+      pricesIncludeVat: billingProfile !== null,
+      taxRateBps: billingTaxRateBps,
     });
   }
   const noCard = withoutSavedCard(session);
@@ -952,7 +1274,8 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
     paymentMethod === null && !noCard ? null : nextOfferKey(d, d.settings.first_offer, [], noCard);
   ctx.db.run(
     `UPDATE crm_checkout_sessions SET status = ?, paid_at = ?, completed_at = ?, stripe_payment_method_id = ?,
-       stripe_customer_id = ?, current_offer = ?, last_error = NULL, expires_at = ?, updated_at = ? WHERE id = ?`,
+       stripe_customer_id = ?, current_offer = ?, last_error = NULL, payment_attempt_lock = NULL,
+       payment_attempt_lock_until = NULL, expires_at = ?, updated_at = ? WHERE id = ?`,
     firstOffer === null ? 'completed' : 'paid',
     bank ? null : now,
     firstOffer === null ? now : null,
@@ -1062,19 +1385,56 @@ export function nextSessionCleanup(db: CrmContext['db']): number | null {
 }
 
 /** A purchase with nothing to pay and nothing to save (100% discount on one-time items). */
-export function settleFreeSession(ctx: CrmContext, input: { sessionId: string }): { ok: true } {
+export function settleFreeSession(
+  ctx: CrmContext,
+  input: {
+    sessionId: string;
+    attemptId: string;
+    contactId: string;
+    customerId: string | null;
+  },
+): { ok: true } {
   const session = sessionById(ctx, input.sessionId);
-  if (session.status === 'open') {
-    settleRow(ctx, session, {
-      intentId: '',
-      kind: 'setup',
-      status: 'succeeded',
-      amountReceived: 0,
-      customerId: null,
-      paymentMethodId: null,
-      failureMessage: null,
-    });
+  if (session.status !== 'open') return { ok: true };
+  if (
+    session.payment_attempt_lock !== input.attemptId ||
+    session.payment_attempt_lock_until === null ||
+    session.payment_attempt_lock_until <= ctx.now()
+  ) {
+    throw new CrmError('conflict', 'checkout attempt expired before free settlement');
   }
+  if (session.contact_id !== input.contactId || session.amount_minor !== 0) {
+    throw new CrmError('conflict', 'checkout changed before free settlement');
+  }
+  if (session.order_id !== null) {
+    const order = getOrderRow(ctx, session.order_id);
+    if (order.status !== 'draft' || order.total_minor !== 0) {
+      throw new CrmError('conflict', 'checkout order changed before free settlement');
+    }
+  }
+  if (input.customerId !== null) {
+    ctx.db.run(
+      `INSERT OR IGNORE INTO crm_stripe_customers (contact_id, customer_id, created_at)
+       VALUES (?, ?, ?)`,
+      input.contactId,
+      input.customerId,
+      ctx.now(),
+    );
+  }
+  settleRow(ctx, session, {
+    intentId: '',
+    kind: 'setup',
+    status: 'succeeded',
+    amountReceived: 0,
+    customerId: input.customerId,
+    paymentMethodId: null,
+    failureMessage: null,
+  });
+  ctx.db.run(
+    `UPDATE crm_checkout_sessions SET intent_kind = NULL, intent_id = NULL, updated_at = ? WHERE id = ?`,
+    ctx.now(),
+    session.id,
+  );
   return { ok: true };
 }
 
@@ -1085,10 +1445,19 @@ export function settleFreeSession(ctx: CrmContext, input: { sessionId: string })
  */
 export function settleBankTransfer(
   ctx: CrmContext,
-  input: { sessionId: string; tenantId: string },
+  input: { sessionId: string; attemptId: string; tenantId: string },
 ): { ok: true } {
   const session = sessionById(ctx, input.sessionId);
-  if (session.status !== 'open' || session.payment_method !== 'bank_transfer') return { ok: true };
+  if (
+    session.payment_attempt_lock !== input.attemptId ||
+    session.payment_attempt_lock_until === null ||
+    session.payment_attempt_lock_until <= ctx.now()
+  ) {
+    throw new CrmError('conflict', 'checkout attempt expired before bank transfer was prepared');
+  }
+  if (session.status !== 'open' || session.payment_method !== 'bank_transfer') {
+    throw new CrmError('conflict', 'checkout session is no longer open for bank transfer');
+  }
   const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
   const account = bankAccountById(ctx, d.payments.bank_transfer.account_id);
   if (account === null)
@@ -1116,7 +1485,11 @@ export function settleBankTransfer(
 export function checkoutCompletion(
   ctx: CrmContext,
   input: { tokenHash: string },
-): CompleteResult & { intentId: string | null; intentKind: SessionRow['intent_kind'] } {
+): CompleteResult & {
+  intentId: string | null;
+  intentKind: SessionRow['intent_kind'];
+  attemptFingerprint: string | null;
+} {
   const session = sessionByToken(ctx, input.tokenHash);
   const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
   const locale = resolveLocale(session.locale);
@@ -1128,6 +1501,7 @@ export function checkoutCompletion(
   const base = {
     intentId: session.intent_id,
     intentKind: session.intent_kind,
+    attemptFingerprint: session.payment_attempt_fingerprint,
     order_number: orderNumber,
     success_message: success,
     bank_transfer: null,

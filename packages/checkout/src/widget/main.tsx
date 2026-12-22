@@ -6,9 +6,12 @@ import {
   startScanning,
 } from '@amable/forms/widget/embed';
 import { render } from 'preact';
+import type { WidgetStrings } from '@amable/forms/strings';
 import type { PublicCheckoutConfig } from '../public';
 import type { CheckoutStyle } from '../schema';
-import { CHECKOUT_STRINGS, resolveCheckoutLocale } from '../strings';
+import { resolvePublicLocale } from '@amable/i18n/locale';
+import type { CheckoutStrings } from '../strings';
+import { CHECKOUT_BOOTSTRAP_MESSAGES } from './bootstrap-strings';
 import { CheckoutApi } from './api';
 import { Checkout } from './Checkout';
 import { sessionTokenFromUrl } from './nav';
@@ -45,6 +48,7 @@ const API_BASE = scriptOrigin();
 
 function container(el: HTMLElement, style: CheckoutStyle): HTMLElement {
   const box = shadowBox(el, buildCheckoutStyles(style), 'data-ac-container');
+  el.shadowRoot?.querySelector('[role="status"]')?.remove();
   if (el.offsetWidth > 0 && el.offsetWidth < 720) box.className = 'ac-narrow';
   return box;
 }
@@ -59,18 +63,35 @@ function paymentHostOf(el: HTMLElement): HTMLElement {
   return node;
 }
 
+function showLoading(el: HTMLElement, text: string): void {
+  const root = el.shadowRoot ?? el.attachShadow({ mode: 'open' });
+  root.innerHTML = '';
+  const status = document.createElement('p');
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.textContent = text;
+  status.style.cssText =
+    'font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#374151;font-size:14px';
+  root.appendChild(status);
+}
+
 export function mount(
   el: HTMLElement,
   config: PublicCheckoutConfig,
-  options: { preview?: boolean } = {},
+  options: {
+    preview?: boolean;
+    strings: CheckoutStrings;
+    fieldStrings: WidgetStrings;
+  },
 ): void {
-  const locale = resolveCheckoutLocale(config.settings.locale, navigator.languages);
+  const locale = resolvePublicLocale(config.settings.locale, navigator.languages);
   render(
     <Checkout
       key={config.id}
       config={config}
       api={new CheckoutApi(API_BASE, config.tenant)}
-      strings={CHECKOUT_STRINGS[locale]}
+      strings={options.strings}
+      fieldStrings={options.fieldStrings}
       locale={locale}
       host={el}
       paymentHost={paymentHostOf(el)}
@@ -81,40 +102,60 @@ export function mount(
 }
 
 async function load(el: HTMLElement): Promise<void> {
+  const browserLocale = resolvePublicLocale('auto', navigator.languages);
+  showLoading(el, CHECKOUT_BOOTSTRAP_MESSAGES[browserLocale].loading);
   const id = el.getAttribute('data-amable-checkout') ?? '';
   const tenant = el.getAttribute('data-amable-tenant') ?? '';
-  const strings = CHECKOUT_STRINGS[resolveCheckoutLocale('auto', navigator.languages)];
   if (id === '' || tenant === '') {
-    showMessage(el, strings.loadError);
+    showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[browserLocale].loadError);
     return;
   }
-  const result = await new CheckoutApi(API_BASE, tenant).config(id);
+  const api = new CheckoutApi(API_BASE, tenant);
+  const result = await api.config(id);
   if (!result.ok) {
-    showMessage(el, result.failure.status === 404 ? strings.notFound : strings.loadError);
+    const messages = CHECKOUT_BOOTSTRAP_MESSAGES[browserLocale];
+    showMessage(el, result.failure.status === 404 ? messages.notFound : messages.loadError);
     return;
   }
-  mount(el, result.value);
+  const locale = resolvePublicLocale(result.value.settings.locale, navigator.languages);
+  showLoading(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loading);
+  const stringResult = await api.strings(locale);
+  if (!stringResult.ok) {
+    showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loadError);
+    return;
+  }
+  mount(el, result.value, {
+    strings: stringResult.value.checkout,
+    fieldStrings: stringResult.value.forms,
+  });
 }
 
-function mountOffer(el: HTMLElement): void {
+async function mountOffer(el: HTMLElement): Promise<void> {
   const tenant = el.getAttribute('data-amable-tenant') ?? '';
-  const locale = resolveCheckoutLocale(
+  const locale = resolvePublicLocale(
     el.getAttribute('data-amable-locale') ?? 'auto',
     navigator.languages,
   );
+  showLoading(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loading);
   const color = el.getAttribute('data-amable-color') ?? '';
   const style: CheckoutStyle = /^#[0-9a-f]{3,8}$/i.test(color)
     ? { ...DEFAULT_STYLE, primary_color: color }
     : DEFAULT_STYLE;
   if (tenant === '') {
-    showMessage(el, CHECKOUT_STRINGS[locale].loadError);
+    showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loadError);
+    return;
+  }
+  const api = new CheckoutApi(API_BASE, tenant);
+  const stringResult = await api.strings(locale);
+  if (!stringResult.ok) {
+    showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loadError);
     return;
   }
   render(
     <Offer
-      api={new CheckoutApi(API_BASE, tenant)}
+      api={api}
       token={sessionTokenFromUrl()}
-      strings={CHECKOUT_STRINGS[locale]}
+      strings={stringResult.value.checkout}
       locale={locale}
       buttonsOnly={el.hasAttribute('data-amable-buttons-only')}
       acceptLabel={el.getAttribute('data-amable-accept-label') ?? ''}

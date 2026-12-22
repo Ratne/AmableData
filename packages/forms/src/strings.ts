@@ -163,5 +163,9 @@ const es: WidgetStrings = {
 export type WidgetLocale = Locale;
 
 export const WIDGET_STRINGS: Readonly<Record<WidgetLocale, WidgetStrings>> = { en, it, es };
+export const DEFAULT_WIDGET_STRINGS = en;
 
-export { acceptLanguageTags, resolvePublicLocale as resolveWidgetLocale } from '@amable/i18n/locale';
+export {
+  acceptLanguageTags,
+  resolvePublicLocale as resolveWidgetLocale,
+} from '@amable/i18n/locale';

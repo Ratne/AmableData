@@ -188,6 +188,15 @@ export const checkoutIt: Readonly<Record<CheckoutMessageKey, string>> = {
     'Compaiono sui dispositivi con una carta nel wallet, sui domini registrati in Stripe (avviene in automatico la prima volta che il checkout si carica su un dominio).',
   'checkout.payments.managedMethods':
     'Stripe Managed Payments è attivo: il pagamento con carta passa da Stripe Checkout, che sceglie da sé i metodi.',
+  'checkout.payments.fattureincloud': 'Fatturazione automatica con Fatture in Cloud',
+  'checkout.payments.fattureincloudHint':
+    'Ogni pagamento positivo genera una fattura. Gli ordini gratuiti restano senza fattura.',
+  'checkout.payments.fattureincloudAppRequired':
+    'Installa e configura l’app Fatture in Cloud prima di attivare la fatturazione.',
+  'checkout.payments.fattureincloudManaged':
+    'Con Managed Payments attivo questo checkout usa solo il bonifico bancario.',
+  'checkout.payments.fattureincloudManagedUnavailable':
+    'Per usare la fatturazione con Managed Payments, configura il bonifico e rimuovi piani e offerte post-acquisto.',
   'checkout.abandoned.title': 'Carrello abbandonato',
   'checkout.abandoned.enabled': 'Salva l’email appena il cliente la scrive',
   'checkout.abandoned.delay': 'Abbandonato dopo',
