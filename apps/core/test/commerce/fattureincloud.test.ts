@@ -646,6 +646,156 @@ describe('Fatture in Cloud document jobs', () => {
     });
   });
 
+  it('retries a missing PDF from a failed invoice and only marks it created after attachment', () => {
+    const w = commerceWorld();
+    const documentId = invoiceJob(w);
+    const [first] = ficOp<Array<{ document: { id: string; lease_token: string } }>>(
+      w,
+      'fic.jobs.claim',
+      { appId: 'fattureincloud' },
+    );
+    if (first === undefined) throw new Error('Fatture in Cloud invoice job was not claimed');
+    ficOp(w, 'fic.jobs.tax', {
+      id: documentId,
+      leaseToken: first.document.lease_token,
+      viesStatus: 'not_required',
+      viesCheckedAt: null,
+      vatRateBps: 2200,
+      vatTypeId: 1,
+      vatReason: '',
+    });
+    ficOp(w, 'fic.jobs.link', {
+      id: documentId,
+      leaseToken: first.document.lease_token,
+      companyId: 123,
+      documentId: 456,
+      number: '42',
+      year: 2026,
+    });
+    ficOp(w, 'fic.jobs.finish', {
+      id: documentId,
+      leaseToken: first.document.lease_token,
+      status: 'failed',
+      errorCode: 'pdf_unavailable',
+      sdiStatus: 'pending',
+      nextAttemptAt: w.t.clock.now,
+    });
+
+    const [retried] = ficOp<Array<{ document: { id: string; lease_token: string } }>>(
+      w,
+      'fic.jobs.claim',
+      { appId: 'fattureincloud' },
+    );
+    if (retried === undefined) throw new Error('Fatture in Cloud PDF retry was not claimed');
+    expect(retried.document).toMatchObject({
+      id: documentId,
+      previous_status: 'failed',
+      last_error: 'pdf_unavailable',
+      sdi_status: 'pending',
+      remote_document_id: 456,
+    });
+    const pdfKey = `tenants/tenant_test/fattureincloud/${documentId}/private.pdf`;
+    expect(
+      ficOp(w, 'fic.jobs.pdfReserve', {
+        id: documentId,
+        leaseToken: retried.document.lease_token,
+        pdfR2Key: pdfKey,
+      }),
+    ).toEqual({ key: pdfKey, erased: false });
+    expect(
+      ficOp(w, 'fic.jobs.pdf', {
+        id: documentId,
+        leaseToken: retried.document.lease_token,
+        pdfR2Key: pdfKey,
+      }),
+    ).toEqual({ attached: true });
+    expect(
+      ficOp(w, 'fic.jobs.finish', {
+        id: documentId,
+        leaseToken: retried.document.lease_token,
+        status: 'created',
+        sdiStatus: 'pending',
+        nextAttemptAt: w.t.clock.now + 300_000,
+      }),
+    ).toEqual({ status: 'created' });
+
+    expect(
+      w.t.db.all<{ status: string; pdf_r2_key: string | null; sdi_status: string | null }>(
+        'SELECT status, pdf_r2_key, sdi_status FROM crm_fic_documents WHERE id = ?',
+        documentId,
+      ),
+    ).toEqual([{ status: 'created', pdf_r2_key: pdfKey, sdi_status: 'pending' }]);
+  });
+
+  it('lets a credit note use its linked invoice when only the private PDF failed', () => {
+    const w = commerceWorld();
+    const invoiceId = invoiceJob(w);
+    const invoice = w.t.db.all<{ order_id: string; payment_id: string }>(
+      'SELECT order_id, payment_id FROM crm_fic_documents WHERE id = ?',
+      invoiceId,
+    )[0];
+    if (invoice === undefined) throw new Error('Fatture in Cloud invoice job missing');
+    const [claimed] = ficOp<Array<{ document: { id: string; lease_token: string } }>>(
+      w,
+      'fic.jobs.claim',
+      { appId: 'fattureincloud' },
+    );
+    if (claimed === undefined) throw new Error('Fatture in Cloud invoice job was not claimed');
+    ficOp(w, 'fic.jobs.tax', {
+      id: invoiceId,
+      leaseToken: claimed.document.lease_token,
+      viesStatus: 'not_required',
+      viesCheckedAt: null,
+      vatRateBps: 2200,
+      vatTypeId: 1,
+      vatReason: '',
+    });
+    ficOp(w, 'fic.jobs.link', {
+      id: invoiceId,
+      leaseToken: claimed.document.lease_token,
+      companyId: 123,
+      documentId: 456,
+      number: '42',
+      year: 2026,
+    });
+    ficOp(w, 'fic.jobs.finish', {
+      id: invoiceId,
+      leaseToken: claimed.document.lease_token,
+      status: 'failed',
+      errorCode: 'pdf_unavailable',
+      sdiStatus: 'pending',
+      nextAttemptAt: w.t.clock.now + 15_000,
+    });
+    w.t.op('refunds.record', {
+      orderId: invoice.order_id,
+      data: {
+        amount_minor: 100,
+        payment_id: invoice.payment_id,
+        idempotency_key: '00000000-0000-4000-8000-000000000033',
+      },
+    });
+
+    const [creditNote] = ficOp<
+      Array<{ document: { kind: string; id: string }; original_invoice: unknown }>
+    >(w, 'fic.jobs.claim', { appId: 'fattureincloud' });
+
+    expect(creditNote).toMatchObject({
+      document: { kind: 'credit_note' },
+      original_invoice: {
+        status: 'failed',
+        last_error: 'pdf_unavailable',
+        remote_company_id: 123,
+        remote_document_id: 456,
+      },
+    });
+    expect(
+      w.t.db.all<{ vat_type_id: number | null; vat_rate_bps: number | null }>(
+        'SELECT vat_type_id, vat_rate_bps FROM crm_fic_documents WHERE id = ?',
+        creditNote!.document.id,
+      ),
+    ).toEqual([{ vat_type_id: 1, vat_rate_bps: 2200 }]);
+  });
+
   it('holds a credit note when Stripe later marks its successful refund as failed', () => {
     const w = commerceWorld();
     const paymentIntentId = 'pi_refund_later_failed';

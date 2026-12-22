@@ -4,8 +4,9 @@ import { z } from 'zod';
 import { Failure, provider } from './catalog';
 
 const id = z.number().int().positive();
+const mappedId = z.number().int().nonnegative();
 const vatRule = z.object({
-  type_id: z.number().int().nonnegative(),
+  type_id: mappedId,
   rate_bps: z.number().int().min(0).max(10_000),
   nature: z.string().max(16),
 });
@@ -72,9 +73,12 @@ const jobSchema = z.object({
   }),
   company_id: id,
   config: z.object({
-    payments: z.record(z.string(), z.object({ method: id, account: id, code: z.string() })),
+    payments: z.record(
+      z.string(),
+      z.object({ method: mappedId, account: mappedId, code: z.string() }),
+    ),
     vat: z.record(z.string(), vatRule),
-    template: id.nullable(),
+    template: mappedId.nullable(),
     auto_send_sdi: z.boolean(),
     issuer_timezone: z.string().default('Europe/Rome'),
   }),
@@ -101,6 +105,7 @@ const jobSchema = z.object({
   original_invoice: z
     .object({
       status: z.string(),
+      last_error: z.string().nullable(),
       remote_company_id: z.number().int().nullable(),
       remote_document_id: z.number().int().nullable(),
       remote_number: z.string().nullable(),
@@ -516,13 +521,27 @@ export async function processJob(
     );
     return;
   }
-  if (job.document.previous_status === 'created' && job.document.remote_document_id !== null) {
+  if (
+    job.document.previous_status === 'created' &&
+    job.document.remote_document_id !== null &&
+    (job.document.pdf_r2_key !== null || job.document.private_pdf_erased)
+  ) {
     try {
       const remote = await provider(connection.token, outbound).getDocument(
         job.company_id,
         job.document.remote_document_id,
       );
-      const sdiStatus = remote.ei_status ?? 'not_sent';
+      const remoteSdiStatus = remote.ei_status;
+      const remoteNotSubmitted =
+        remoteSdiStatus == null || remoteSdiStatus === '' || remoteSdiStatus === 'not_sent';
+      const localSdiMayHaveBeenSent =
+        job.document.sdi_status !== null &&
+        job.document.sdi_status !== '' &&
+        job.document.sdi_status !== 'not_sent';
+      const sdiStatus =
+        localSdiMayHaveBeenSent && remoteNotSubmitted
+          ? (job.document.sdi_status ?? 'uncertain')
+          : (remoteSdiStatus ?? 'not_sent');
       const delayMs = ['attempt', 'pending', 'processing'].includes(sdiStatus) ? 5 * 60_000 : 0;
       await finish(ctx, job, 'created', undefined, sdiStatus, delayMs);
     } catch {
@@ -539,6 +558,7 @@ export async function processJob(
   }
   let stage: 'reconcile' | 'create' | 'send' | 'pdf' | 'verify' = 'reconcile';
   let createdButUnlinked = false;
+  let sdiStatus = job.document.sdi_status ?? 'not_sent';
   const fic = provider(connection.token, outbound);
   try {
     if (
@@ -551,7 +571,14 @@ export async function processJob(
     }
     const currency = await currencyFor(job.document.currency, connection.token);
     if (currency === null) throw new HoldJob('currency_mapping_missing', 6 * 60 * 60_000);
-    if (job.document.kind === 'credit_note' && job.original_invoice?.status !== 'created') {
+    if (
+      job.document.kind === 'credit_note' &&
+      job.original_invoice?.status !== 'created' &&
+      !(
+        job.original_invoice?.remote_document_id !== null &&
+        job.original_invoice?.last_error?.startsWith('pdf_') === true
+      )
+    ) {
       throw new HoldJob('original_invoice_pending', 10 * 60_000);
     }
     if (job.document.kind === 'invoice' && paymentMapping === undefined) {
@@ -725,25 +752,6 @@ export async function processJob(
     ) {
       throw new HoldJob('remote_document_mismatch', 365 * 24 * 60 * 60_000);
     }
-    if (
-      !job.document.private_pdf_erased &&
-      (job.document.pdf_r2_key === null || job.document.remote_identity_confirmed)
-    ) {
-      if (remote.url == null) throw new Failure(502, 'pdf_unavailable');
-      stage = 'pdf';
-      const pdf = await fic.downloadPdf(remote.url);
-      await ctx.api.request(
-        'POST',
-        `/apps/fattureincloud/jobs/${encodeURIComponent(job.document.id)}/pdf`,
-        {
-          leaseToken: job.document.lease_token,
-          replace_existing: job.document.pdf_r2_key !== null,
-          base64_pdf: toBase64(pdf),
-        },
-      );
-    }
-
-    let sdiStatus = job.document.sdi_status ?? 'not_sent';
     const isItalian = job.profile.country === 'IT';
     const manualSdiRefresh =
       job.document.previous_status === 'created' &&
@@ -751,12 +759,17 @@ export async function processJob(
     const autoSendSdi =
       !manualSdiRefresh && job.config.auto_send_sdi && connection.settings.autoSendSdi;
     const remoteSdiStatus = remote.ei_status;
-    const remoteNeedsSubmission =
+    const remoteNotSubmitted =
       remoteSdiStatus == null || remoteSdiStatus === '' || remoteSdiStatus === 'not_sent';
+    const localSdiMayHaveBeenSent =
+      job.document.sdi_status !== null &&
+      job.document.sdi_status !== '' &&
+      job.document.sdi_status !== 'not_sent';
+    const remoteNeedsSubmission = !localSdiMayHaveBeenSent && remoteNotSubmitted;
     if (
       isItalian &&
       job.document.sdi_status === 'uncertain' &&
-      remoteNeedsSubmission &&
+      remoteNotSubmitted &&
       !manualSdiRefresh
     ) {
       throw new HoldJob('sdi_send_uncertain', 365 * 24 * 60 * 60_000);
@@ -795,10 +808,30 @@ export async function processJob(
       }
       sdiStatus = remote.ei_status;
     } else if (isItalian) {
-      sdiStatus = remoteSdiStatus ?? 'not_sent';
+      sdiStatus =
+        localSdiMayHaveBeenSent && remoteNotSubmitted
+          ? (job.document.sdi_status ?? 'uncertain')
+          : (remoteSdiStatus ?? 'not_sent');
     }
     const sdiPollingDelay =
       isItalian && ['attempt', 'pending', 'processing'].includes(sdiStatus) ? 5 * 60_000 : 0;
+    if (
+      !job.document.private_pdf_erased &&
+      (job.document.pdf_r2_key === null || job.document.remote_identity_confirmed)
+    ) {
+      stage = 'pdf';
+      if (remote.url == null) throw new Failure(502, 'pdf_unavailable');
+      const pdf = await fic.downloadPdf(remote.url);
+      await ctx.api.request(
+        'POST',
+        `/apps/fattureincloud/jobs/${encodeURIComponent(job.document.id)}/pdf`,
+        {
+          leaseToken: job.document.lease_token,
+          replace_existing: job.document.pdf_r2_key !== null,
+          base64_pdf: toBase64(pdf),
+        },
+      );
+    }
     await finish(ctx, job, 'created', undefined, sdiStatus, sdiPollingDelay);
   } catch (error) {
     if (createdButUnlinked) {
@@ -820,6 +853,30 @@ export async function processJob(
         error.code,
         stage === 'send' ? 'uncertain' : undefined,
         error.delayMs,
+      );
+      return;
+    }
+    if (stage === 'pdf') {
+      const retryable =
+        error instanceof Failure
+          ? ['pdf_unavailable', 'unavailable', 'quota'].includes(error.message)
+          : error instanceof AmableApiError
+            ? error.status >= 500 || error.status === 429
+            : true;
+      const code = retryable
+        ? 'pdf_unavailable'
+        : error instanceof Failure
+          ? error.message.startsWith('pdf_')
+            ? error.message
+            : `pdf_${error.message === 'invalid_pdf' ? 'invalid' : error.message}`
+          : 'pdf_rejected';
+      await finish(
+        ctx,
+        job,
+        retryable ? 'failed' : 'held',
+        code,
+        sdiStatus,
+        retryable ? retryDelay(job.document.attempts) : 365 * 24 * 60 * 60_000,
       );
       return;
     }

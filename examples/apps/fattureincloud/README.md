@@ -1,8 +1,8 @@
 # fattureincloud
 
-App facoltativa AmableData, categoria Commercio. Il sorgente locale è alla versione **0.2.0** e implementa l’emissione automatica per incasso. La versione **0.1.0** già pubblicata gestisce solo collegamento e configurazione; la 0.2.0 non è ancora pubblicata né installabile dal Marketplace.
+App facoltativa AmableData, categoria Commercio. La versione **0.2.0** implementa l’emissione di una fattura per ogni incasso positivo, le note di credito dopo rimborsi riusciti, VIES, IVA configurabile e copie PDF private nell’ordine. Richiede CRM **2026.12.33 o successivo**; l’invio automatico allo SdI parte disattivato.
 
-[Guida online attuale](https://amabledata.com/docs/apps/fattureincloud) · [Piano e vincoli fiscali](../../../PLAN/README.md)
+[Guida online](https://amabledata.com/docs/apps/fattureincloud)
 
 ## Funzioni
 
@@ -22,7 +22,7 @@ La regola fiscale per l’estero e i profili dei documenti devono essere approva
 
 Il [manifest](manifest.json) segue il [modello delle app ufficiali](../../../docs/apps/README.md). Il CRM installa un Worker e un database D1 sul Cloudflare dell’installazione. L’app è gratuita; si applicano i limiti e i costi dei piani Cloudflare e Fatture in Cloud del titolare.
 
-La release Marketplace attuale è la 0.1.0. In **Impostazioni → App** aggiornare il catalogo, cercare **fattureincloud** e scegliere **Installa** per quella release. Il CRM verifica il pacchetto tramite il catalogo firmato [amable-apps](https://github.com/Ratne/amable-apps). Il dominio `deployed-app.invalid` nel sorgente viene sostituito durante l’installazione.
+In **Impostazioni → App** aggiornare il catalogo, cercare **fattureincloud** e installare la versione 0.2.0. Il CRM verifica il pacchetto tramite il catalogo firmato [amable-apps](https://github.com/Ratne/amable-apps). Il dominio `deployed-app.invalid` nel sorgente viene sostituito durante l’installazione. Chi aggiorna dalla 0.1.0 deve approvare il nuovo permesso `orders:read` e salvare di nuovo le impostazioni dell’app.
 
 Per configurare l’account Fatture in Cloud:
 
@@ -44,7 +44,7 @@ La verifica del token e i salvataggi non sostituiscono il controllo dei document
 - Per aziende UE il paese della partita IVA può essere diverso dal paese di residenza e viene usato nella richiesta VIES.
 - Senza una regola IVA, con valuta non supportata dall’account o con totali Fatture in Cloud diversi dall’incasso, il documento viene sospeso e mostrato nell’ordine per la correzione operativa. Le mappature dei metodi di pagamento selezionabili vengono verificate prima dell’incasso.
 
-Le regole estere sono configurabili, ma aliquote, natura dell’operazione, OSS, territori speciali, bollo e trattamento dei servizi digitali vanno confermati dal commercialista. La tabella di riferimento UE è documentata in [05-regole-fiscali.md](../../../PLAN/05-regole-fiscali.md); non sostituisce una fonte fiscale aggiornata per paese e prodotto.
+Le regole estere sono configurabili, ma aliquote, natura dell’operazione, OSS, territori speciali, bollo e trattamento dei servizi digitali vanno confermati dal commercialista. La [guida online Fatture in Cloud](https://amabledata.com/docs/apps/fattureincloud) riassume il comportamento dell’app; non sostituisce una fonte fiscale aggiornata per paese e prodotto.
 
 ## Documenti, rimborsi e recupero errori
 
@@ -82,4 +82,4 @@ pnpm --filter @amable/example-app-fattureincloud bundle
 
 I test dell’app usano dati sintetici e risposte simulate, senza scrivere documenti reali. Il test nel CRM controlla installazione e persistenza cifrata. Non eseguire il worker collegato a un’azienda reale durante i test automatici.
 
-Prima di rilasciare la 0.2.0 restano da fare il collaudo browser e di database, la verifica con un’azienda di prova, l’approvazione fiscale del commercialista e l’aggiornamento della guida online e del catalogo firmato. Non è stata inviata alcuna fattura o trasmissione SdI reale.
+La suite automatizzata usa dati sintetici e risposte simulate; non è stata fatta una prova con un account Fatture in Cloud reale e non è stata inviata alcuna fattura o trasmissione SdI reale. Prima dell’uso live, il commercialista deve approvare aliquote, natura IVA, OSS, territori speciali, bollo e trattamento dei servizi digitali, soprattutto per l’estero. Verificare anche i mapping di pagamenti, IVA e conti nell’azienda di destinazione; mantenere lo SdI automatico disattivato finché non è stato collaudato il flusso.

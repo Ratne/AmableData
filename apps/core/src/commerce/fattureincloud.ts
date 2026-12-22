@@ -478,6 +478,7 @@ export interface FattureInCloudDocumentJob {
   refund: { refunded_at: number } | null;
   original_invoice: {
     status: string;
+    last_error: string | null;
     remote_company_id: number | null;
     remote_document_id: number | null;
     remote_number: string | null;
@@ -743,6 +744,7 @@ interface ClaimedDocumentRow {
   paid_at: number;
   refunded_at: number | null;
   original_status: string | null;
+  original_last_error: string | null;
   original_vies_status: string | null;
   original_vies_checked_at: number | null;
   original_vat_rate_bps: number | null;
@@ -810,6 +812,7 @@ export function claimFattureInCloudDocuments(
               private.ad_key, private.protected_data, o.number AS order_number, o.contact_id,
               payment.method AS payment_method, payment.paid_at, refund.refunded_at,
               original.status AS original_status,
+              original.last_error AS original_last_error,
               original.vies_status AS original_vies_status,
               original.vies_checked_at AS original_vies_checked_at,
               original.vat_rate_bps AS original_vat_rate_bps,
@@ -836,7 +839,8 @@ export function claimFattureInCloudDocuments(
       throw new CrmError('conflict', 'claimed Fatture in Cloud job disappeared');
     if (
       row.kind === 'credit_note' &&
-      row.original_status === 'created' &&
+      row.original_remote_document_id !== null &&
+      (row.original_status === 'created' || row.original_last_error?.startsWith('pdf_') === true) &&
       row.vat_type_id === null &&
       row.original_vat_type_id !== null &&
       row.original_vat_rate_bps !== null &&
@@ -932,6 +936,7 @@ export function claimFattureInCloudDocuments(
           ? null
           : {
               status: row.original_status ?? 'pending',
+              last_error: row.original_last_error,
               remote_company_id: row.original_remote_company_id,
               remote_document_id: row.original_remote_document_id,
               remote_number: row.original_remote_number,

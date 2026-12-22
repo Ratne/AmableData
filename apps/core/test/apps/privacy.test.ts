@@ -63,6 +63,7 @@ describe('Fatture in Cloud private PDF erasure', () => {
           events.push(op);
           return { ok: true, value: { contact_id: 'contact-1' } };
         }
+        if (op === 'sales.recordings.contactKeys') return { ok: true, value: [] };
         return { ok: false, error: { code: 'bad_request', message: `unexpected op ${op}` } };
       },
       archive: async () => ({ ok: true, value: [] }),

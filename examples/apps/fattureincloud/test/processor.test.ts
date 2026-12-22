@@ -175,6 +175,64 @@ describe('Fatture in Cloud job processing', () => {
     );
   });
 
+  it('does not drop a job whose provider mapping and template IDs are zero', async () => {
+    const request = vi.fn(async () => ({}));
+    const fetcher: Fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/issued_documents/42?'))
+        return Response.json({
+          data: {
+            ...validRemoteInvoiceFields,
+            payment_method: { id: 0 },
+            payments_list: [{ amount: 100, status: 'paid', payment_account: { id: 0 } }],
+            id: 42,
+            number: '42',
+            year: 2026,
+            date: paymentDate,
+            subject: 'AMABLE-FIC:document-1',
+            url: null,
+            e_invoice: true,
+            ei_status: 'not_sent',
+          },
+        });
+      throw new Error(`unexpected Fatture in Cloud request: ${url}`);
+    };
+
+    await processJob(
+      { api: { request } } as unknown as AppContext,
+      {
+        ...job,
+        document: {
+          ...job.document,
+          previous_status: 'pending',
+          last_error: null,
+          remote_company_id: 123,
+          remote_document_id: 42,
+          remote_number: '42',
+          remote_year: 2026,
+          sdi_status: 'not_sent',
+          pdf_r2_key: 'private/document.pdf',
+        },
+        config: {
+          payments: { card: { method: 0, account: 0, code: 'MP08' } },
+          vat: { IT: { type_id: 1, rate_bps: 2200, nature: '' } },
+          template: 0,
+          auto_send_sdi: false,
+        },
+      },
+      fetcher,
+      async () => [{ id: 'IT', name: 'Italia' }],
+      async () => ({ id: 'EUR', symbol: '€', exchange_rate: '1' }),
+      { token: 'test-token', companyId: 123, settings: { autoSendSdi: false } },
+    );
+
+    expect(request).toHaveBeenLastCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/finish',
+      expect.objectContaining({ status: 'created' }),
+    );
+  });
+
   it.each([
     { label: 'positive VAT', rule: { type_id: 1, rate_bps: 2200, nature: '' } },
     { label: 'zero VAT', rule: { type_id: 2, rate_bps: 0, nature: 'N4' } },
@@ -668,6 +726,239 @@ describe('Fatture in Cloud job processing', () => {
     );
   });
 
+  it('sends to SdI when the PDF is unavailable and retries the PDF without another send', async () => {
+    let sendCalls = 0;
+    let pdfCalls = 0;
+    let documentReads = 0;
+    const fetcher: Fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('/issued_documents/42?')) {
+        documentReads += 1;
+        return Response.json({
+          data: {
+            ...validRemoteInvoiceFields,
+            id: 42,
+            number: '42',
+            year: 2026,
+            date: paymentDate,
+            subject: 'AMABLE-FIC:document-1',
+            url: 'https://fattureincloud.it/document.pdf',
+            e_invoice: true,
+            ei_status: documentReads === 2 ? 'pending' : 'not_sent',
+          },
+        });
+      }
+      if (url.endsWith('/issued_documents/42/e_invoice/xml_verify'))
+        return Response.json({ data: { success: true } });
+      if (url.endsWith('/issued_documents/42/e_invoice/send') && init?.method === 'POST') {
+        sendCalls += 1;
+        return Response.json({ data: {} });
+      }
+      if (url === 'https://fattureincloud.it/document.pdf') {
+        pdfCalls += 1;
+        return pdfCalls === 1
+          ? new Response('temporarily unavailable', { status: 503 })
+          : new Response('%PDF-1.4 test document', {
+              headers: { 'content-type': 'application/pdf' },
+            });
+      }
+      throw new Error(`unexpected Fatture in Cloud request: ${url}`);
+    };
+    const request = vi.fn(async () => ({}));
+    const ctx = { api: { request } } as unknown as AppContext;
+    const country = async () => [{ id: 'IT', name: 'Italia' }];
+    const currency = async () => ({ id: 'EUR', symbol: '€', exchange_rate: '1' });
+    const first = {
+      ...job,
+      document: {
+        ...job.document,
+        previous_status: 'pending',
+        last_error: null,
+        remote_company_id: 123,
+        remote_document_id: 42,
+        remote_number: '42',
+        remote_year: 2026,
+        sdi_status: 'not_sent',
+        pdf_r2_key: null,
+      },
+      config: {
+        payments: { card: { method: 1, account: 1, code: 'MP08' } },
+        vat: { IT: { type_id: 1, rate_bps: 2200, nature: '' } },
+        template: null,
+        auto_send_sdi: true,
+      },
+    };
+    const connection = { token: 'test-token', companyId: 123, settings: { autoSendSdi: true } };
+
+    await processJob(ctx, first, fetcher, country, currency, connection);
+    expect(sendCalls).toBe(1);
+    expect(request).toHaveBeenLastCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/finish',
+      expect.objectContaining({
+        status: 'failed',
+        errorCode: 'pdf_unavailable',
+        sdiStatus: 'pending',
+      }),
+    );
+
+    await processJob(
+      ctx,
+      {
+        ...first,
+        document: {
+          ...first.document,
+          previous_status: 'failed',
+          last_error: 'pdf_unavailable',
+          sdi_status: 'pending',
+          attempts: 2,
+        },
+      },
+      fetcher,
+      country,
+      currency,
+      connection,
+    );
+
+    expect(sendCalls).toBe(1);
+    expect(pdfCalls).toBe(2);
+    expect(request).toHaveBeenCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/pdf',
+      expect.objectContaining({ leaseToken: 'lease-1' }),
+    );
+    expect(request).toHaveBeenLastCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/finish',
+      expect.objectContaining({ status: 'created', sdiStatus: 'pending' }),
+    );
+  });
+
+  it('keeps polling a locally pending SdI submission when Fatture in Cloud temporarily reports not_sent', async () => {
+    const fetcher: Fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/issued_documents/42?'))
+        return Response.json({
+          data: {
+            ...validRemoteInvoiceFields,
+            id: 42,
+            number: '42',
+            year: 2026,
+            date: paymentDate,
+            subject: 'AMABLE-FIC:document-1',
+            url: null,
+            e_invoice: true,
+            ei_status: 'not_sent',
+          },
+        });
+      throw new Error(`unexpected Fatture in Cloud request: ${url}`);
+    };
+    const request = vi.fn(async (..._args: unknown[]) => ({}));
+    const locallyPending = {
+      ...job,
+      document: {
+        ...job.document,
+        previous_status: 'created',
+        last_error: null,
+        remote_company_id: 123,
+        remote_document_id: 42,
+        remote_number: '42',
+        remote_year: 2026,
+        sdi_status: 'pending',
+        pdf_r2_key: 'tenants/test/document-1.pdf',
+      },
+    };
+
+    await processJob(
+      { api: { request } } as unknown as AppContext,
+      locallyPending,
+      fetcher,
+      async () => [{ id: 'IT', name: 'Italia' }],
+      async () => ({ id: 'EUR', symbol: '€', exchange_rate: '1' }),
+      { token: 'test-token', companyId: 123, settings: { autoSendSdi: false } },
+    );
+
+    expect(request).toHaveBeenLastCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/finish',
+      expect.objectContaining({
+        status: 'created',
+        sdiStatus: 'pending',
+        nextAttemptAt: expect.any(Number),
+      }),
+    );
+    const finish = request.mock.calls.at(-1)?.[2] as { nextAttemptAt: number } | undefined;
+    expect(finish?.nextAttemptAt).toBeGreaterThan(Date.now() + 4 * 60_000);
+  });
+
+  it('keeps the existing PDF error code when a provider PDF exceeds the size limit', async () => {
+    const fetcher: Fetch = async (input) => {
+      const url = String(input);
+      if (url.includes('/issued_documents/42?'))
+        return Response.json({
+          data: {
+            ...validRemoteInvoiceFields,
+            id: 42,
+            number: '42',
+            year: 2026,
+            date: paymentDate,
+            subject: 'AMABLE-FIC:document-1',
+            url: 'https://fattureincloud.it/document.pdf',
+            e_invoice: true,
+            ei_status: 'not_sent',
+          },
+        });
+      if (url === 'https://fattureincloud.it/document.pdf')
+        return new Response(new Uint8Array(8_000_001), {
+          headers: { 'content-type': 'application/pdf' },
+        });
+      throw new Error(`unexpected Fatture in Cloud request: ${url}`);
+    };
+    const request = vi.fn(async () => ({}));
+    const pending = {
+      ...job,
+      document: {
+        ...job.document,
+        previous_status: 'pending',
+        last_error: null,
+        remote_company_id: 123,
+        remote_document_id: 42,
+        remote_number: '42',
+        remote_year: 2026,
+        sdi_status: 'not_sent',
+        pdf_r2_key: null,
+      },
+      config: {
+        payments: { card: { method: 1, account: 1, code: 'MP08' } },
+        vat: { IT: { type_id: 1, rate_bps: 2200, nature: '' } },
+        template: null,
+        auto_send_sdi: false,
+      },
+    };
+
+    await processJob(
+      { api: { request } } as unknown as AppContext,
+      pending,
+      fetcher,
+      async () => [{ id: 'IT', name: 'Italia' }],
+      async () => ({ id: 'EUR', symbol: '€', exchange_rate: '1' }),
+      {
+        token: 'test-token',
+        companyId: 123,
+        settings: {
+          autoSendSdi: false,
+          payments: { card: { method: 1, account: 1, code: 'MP08' } },
+        },
+      },
+    );
+
+    expect(request).toHaveBeenLastCalledWith(
+      'POST',
+      '/apps/fattureincloud/jobs/document-1/finish',
+      expect.objectContaining({ status: 'held', errorCode: 'pdf_too_large' }),
+    );
+  });
+
   it.each([false, true])(
     'accepts a confirmed remote identity correction with private PDF erased = $0',
     async (privatePdfErased) => {
@@ -848,7 +1139,8 @@ describe('Fatture in Cloud job processing', () => {
       },
       refund: { refunded_at: new Date(`${refundDate}T12:00:00Z`).getTime() },
       original_invoice: {
-        status: 'created',
+        status: 'failed',
+        last_error: 'pdf_unavailable',
         remote_company_id: 123,
         remote_document_id: 41,
         remote_number: '7',

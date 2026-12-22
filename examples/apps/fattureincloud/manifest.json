@@ -4,9 +4,9 @@
   "name": "fattureincloud",
   "version": "0.2.0",
   "tagline": {
-    "it": "Configura Fatture in Cloud e i tuoi conti di incasso",
-    "en": "Connect Fatture in Cloud and map your payment accounts",
-    "es": "Conecta Fatture in Cloud y configura tus cuentas de cobro"
+    "it": "Fattura ogni incasso positivo e gestisci rimborsi",
+    "en": "Invoice each positive payment and manage refunds",
+    "es": "Factura cada pago positivo y gestiona los reembolsos"
   },
   "description": {
     "it": "Fattura ogni incasso positivo, gestisce note di credito dopo i rimborsi riusciti, verifica VIES e conserva copie PDF private nell’ordine. L’invio automatico allo SdI è disattivato all’inizio.",
@@ -26,6 +26,7 @@
   "base_url": "https://deployed-app.invalid",
   "jwks_url": "https://deployed-app.invalid/.well-known/jwks.json",
   "redirect_uris": ["https://deployed-app.invalid/install"],
+  "min_version": "2026.12.33",
   "api_version": "2026-10",
   "scopes": ["orders:read"],
   "webhooks": {
