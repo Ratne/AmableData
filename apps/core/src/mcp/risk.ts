@@ -154,13 +154,13 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.post_automations': {
     class: 'write',
     reason: 'Create an automation (draft).',
-    secretInput: ['graph.nodes.*.steps.*.headers'],
-    secretOutput: ['draft_graph.nodes.*.steps.*.headers'],
+    secretInput: ['graph.nodes.*.steps.*.headers', 'graph.nodes.*.steps.*.code', 'graph.nodes.*.steps.*.inputs'],
+    secretOutput: ['draft_graph.nodes.*.steps.*.headers', 'draft_graph.nodes.*.steps.*.code', 'draft_graph.nodes.*.steps.*.inputs'],
   },
   'crm.get_automations_id': {
     class: 'read',
     reason: 'Reads the draft graph, where connection headers may contain secret values.',
-    secretOutput: ['draft_graph.nodes.*.steps.*.headers'],
+    secretOutput: ['draft_graph.nodes.*.steps.*.headers', 'draft_graph.nodes.*.steps.*.code', 'draft_graph.nodes.*.steps.*.inputs'],
   },
   'crm.delete_automations_id': {
     class: 'irreversible',
@@ -169,13 +169,13 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.patch_automations_id': {
     class: 'write',
     reason: 'Update name, description or settings.',
-    secretOutput: ['draft_graph.nodes.*.steps.*.headers'],
+    secretOutput: ['draft_graph.nodes.*.steps.*.headers', 'draft_graph.nodes.*.steps.*.code', 'draft_graph.nodes.*.steps.*.inputs'],
   },
   'crm.put_automations_id_draft': {
     class: 'write',
     reason: 'Saves a draft that may contain connection headers.',
-    secretInput: ['graph.nodes.*.steps.*.headers'],
-    secretOutput: ['draft_graph.nodes.*.steps.*.headers'],
+    secretInput: ['graph.nodes.*.steps.*.headers', 'graph.nodes.*.steps.*.code', 'graph.nodes.*.steps.*.inputs'],
+    secretOutput: ['draft_graph.nodes.*.steps.*.headers', 'draft_graph.nodes.*.steps.*.code', 'draft_graph.nodes.*.steps.*.inputs'],
   },
   'crm.post_automations_id_publish': {
     class: 'publish',
@@ -188,12 +188,12 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.get_automations_id_versions_version_id': {
     class: 'read',
     reason: 'Reads a saved graph, where connection headers may contain secret values.',
-    secretOutput: ['graph.nodes.*.steps.*.headers'],
+    secretOutput: ['graph.nodes.*.steps.*.headers', 'graph.nodes.*.steps.*.code', 'graph.nodes.*.steps.*.inputs'],
   },
   'crm.post_automations_id_versions_version_id_restore': {
     class: 'write',
     reason: 'Copy a published version into the draft.',
-    secretOutput: ['draft_graph.nodes.*.steps.*.headers'],
+    secretOutput: ['draft_graph.nodes.*.steps.*.headers', 'draft_graph.nodes.*.steps.*.code', 'draft_graph.nodes.*.steps.*.inputs'],
   },
   'crm.post_automations_id_enrollments': {
     class: 'outbound',

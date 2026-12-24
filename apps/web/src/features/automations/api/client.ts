@@ -4,6 +4,8 @@ import type {
   AutomationGraph,
   AutomationSettings,
   AutomationStats,
+  AutomationSimulationResult,
+  AutomationJson,
   AutomationStatus,
   AutomationVersion,
   AutomationVersionSummary,
@@ -53,6 +55,18 @@ export function automationClient(slug: string) {
       } = {},
     ) => request<Page<Automation>>(`${base}/automations`, { query: { limit: 200, ...params } }),
     get: (automationId: string) => request<AutomationDetail>(one(automationId)),
+    simulate: (
+      automationId: string,
+      json: {
+        contact_id: string;
+        graph: AutomationGraph;
+        step_outputs: Record<string, AutomationJson>;
+      },
+    ) =>
+      request<AutomationSimulationResult>(one(automationId) + '/simulate', {
+        method: 'POST',
+        json,
+      }),
     create: (input: {
       name: string;
       description?: string | null;

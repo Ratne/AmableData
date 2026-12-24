@@ -46,6 +46,7 @@ import { CanvasContext, statsKey, type CanvasContextValue } from '../../componen
 import { CanvasDragProvider, canvasEdgeTypes } from '../../components/canvas-drag';
 import { nodeTypes } from '../../components/canvas-nodes';
 import { DecisionPanel } from '../../components/decision-panel';
+import { availableOutputs } from '../../lib/output-fields';
 import {
   ConflictDialog,
   EnrollDialog,
@@ -500,6 +501,7 @@ export function Editor({ detail }: { detail: AutomationDetail }) {
                   onChange={updateNode}
                   disabled={readOnly}
                   takenIds={taken}
+                  outputs={availableOutputs(graph, selectedNode.id)}
                   issues={nodeIssues(selectedNode.id)}
                 />
               ) : (
@@ -706,6 +708,8 @@ export function Editor({ detail }: { detail: AutomationDetail }) {
                 slug,
                 automationId,
                 sequences,
+                outputs: availableOutputs(reportGraph ?? graph, viewedSequence.id, selectedStepId),
+                graph: reportGraph ?? graph,
                 canPublish: perms.canPublish && !canvasReadOnly,
               }}
               {...(stepStats === undefined ? {} : { stats: stepStats })}

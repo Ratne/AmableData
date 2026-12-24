@@ -1,3 +1,4 @@
+import { beginHttpRestore, endHttpRestore } from '../automation/javascript-policy/restore';
 import { ulid } from 'ulid';
 import { ensureVideoJob } from '../courses/transcode/jobs';
 import type { Env } from '../env';
@@ -799,6 +800,7 @@ export async function restoreTenantBackup(
   }
   // Keep the hold locked if setting up a fence fails. An older restore may
   // still reach a peer that did not acknowledge the new generation.
+  const httpFence = await beginHttpRestore(deps.bucket, tenant.id);
   await mailDb.backupFenceRestore(restore);
   await engine.backupFenceRestore(restore);
   let completed = false;
@@ -849,6 +851,7 @@ export async function restoreTenantBackup(
       await ensureVideoJob(deps.db, { tenantId: tenant.id, videoId, now: deps.now() });
     }
     // Let scheduled retention prune. A superseded worker must not delete recovery backups.
+    await endHttpRestore(deps.bucket, tenant.id, httpFence);
     completed = true;
     return { rows: counts, skippedD1Rows, safetyBackupId: safety.id };
   } finally {

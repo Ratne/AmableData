@@ -19,7 +19,7 @@ export async function callEngine<K extends AutomationOpName>(
   const result = (await engineStub(c.env, tenantId).automation(
     tenantId,
     op,
-    { userId: getAuth(c).user.id },
+    { userId: getAuth(c).user.id, interactive: getAuth(c).kind === 'session' },
     input,
   )) as CrmResult<AutomationOpOutput<K>>;
   if (!result.ok) throw new CrmHttpError(result.error);

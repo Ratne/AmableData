@@ -48,12 +48,12 @@ const automationOps = {
     e: AutomationEngine,
     _a: EngineActor,
     input: { id: string; data: SaveDraftInput },
-  ) => e.saveDraft(input),
+  ) => e.saveDraft(input, _a),
   'automations.saveDraftSummary': (
     e: AutomationEngine,
     _a: EngineActor,
     input: { id: string; data: SaveDraftInput } & CatalogInput,
-  ) => e.saveDraftSummary(input),
+  ) => e.saveDraftSummary(input, _a),
   'automations.validate': (e: AutomationEngine, _a: EngineActor, input: Id & CatalogInput) =>
     e.validateDraft(input),
   'automations.validateCandidate': (e: AutomationEngine, _a: EngineActor, input: ValidateAutomationGraphInput & CatalogInput) =>
@@ -72,7 +72,7 @@ const automationOps = {
     e: AutomationEngine,
     _a: EngineActor,
     input: { id: string; versionId: string },
-  ) => e.restoreVersion(input),
+  ) => e.restoreVersion(input, _a),
   'automations.enrollments': (
     e: AutomationEngine,
     _a: EngineActor,

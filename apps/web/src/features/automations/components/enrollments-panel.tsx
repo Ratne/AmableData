@@ -108,7 +108,7 @@ function EnrollmentDetailView({
                     ) : null}
                   </span>
                   <span className="shrink-0 text-muted-foreground">
-                    {p.status}
+                    {t(`auto.js.position.${p.status}`)}
                     {p.due_at ? ` · ${t('auto.enr.due', { date: date(p.due_at) })}` : ''}
                   </span>
                 </div>

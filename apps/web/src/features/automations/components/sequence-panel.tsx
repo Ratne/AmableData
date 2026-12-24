@@ -146,6 +146,10 @@ export function SequencePanel({
   const { t } = useI18n();
   const summary = useStepSummary();
   const desktop = useSyncExternalStore(subscribeDesktop, isDesktop, () => false);
+  // Keep the dialog's parent mounted during rotation so its code and preview remain visible.
+  const [dialogLayout, setDialogLayout] = useState<{ stepId: string; desktop: boolean } | null>(
+    null,
+  );
   const localTaken = useRef(new Set<string>());
   const surface = useRef<HTMLDivElement>(null);
   const insertOpener = useRef<HTMLButtonElement>(null);
@@ -277,7 +281,7 @@ export function SequencePanel({
           <StepInspector
             key={selected.id}
             step={selected}
-            desktop={desktop}
+            desktop={dialogLayout?.stepId === selected.id ? dialogLayout.desktop : desktop}
             onClose={() => onSelectStep(null)}
             restoreFocus={() => {
               const editor = surface.current;
@@ -298,7 +302,16 @@ export function SequencePanel({
               data-testid="step-form"
             >
               <IssueList issues={stepIssues.get(selected.id) ?? EMPTY_ISSUES} />
-              <StepForm step={selected} disabled={disabled} ctx={ctx} onChange={updateStep} />
+              <StepForm
+                step={selected}
+                disabled={disabled}
+                ctx={{
+                  ...ctx,
+                  onCodeDialogChange: (open) =>
+                    setDialogLayout(open ? { stepId: selected.id, desktop } : null),
+                }}
+                onChange={updateStep}
+              />
               <Field label={t('auto.seq.stepLabel')}>
                 <Input
                   aria-label={t('auto.seq.stepLabel')}

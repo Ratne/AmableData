@@ -1,3 +1,4 @@
+import { sha256HexSync } from '@amable/app-edge/analytics';
 import { z, type OpenAPIHono } from '@hono/zod-openapi';
 import {
   automationContactParamSchema,
@@ -53,6 +54,7 @@ import { simulateAutomation } from '../simulate';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../../edit-lock/routes';
 import { registerFolderRoutes } from '../../folders/routes';
 import { callEngine, engineStub } from './engine-client';
+import { registerRuntimeRoutes } from './runtime';
 import { isReadOnlyPreviewPost } from '../../crm/api/read-only-post';
 
 export { callEngine } from './engine-client';
@@ -129,6 +131,7 @@ function automationKick(): MiddlewareHandler<AppEnv> {
 }
 
 export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
+  registerRuntimeRoutes(app);
   const tags = ['Automations'];
 
   app.openapi(
@@ -494,14 +497,22 @@ export function registerAutomationRoutes(app: OpenAPIHono<AppEnv>): void {
       request: { params: automationIdParamSchema, body: jsonBody(enrollContactSchema) },
       responses: { 201: json(enrollmentSchema, 'The new enrollment') },
     }),
-    async (c) =>
-      c.json(
-        await callEngine(c, 'automations.enroll', {
-          id: c.req.valid('param').id,
-          data: c.req.valid('json'),
-        }),
-        201,
-      ),
+    async (c) => {
+      const header = c.req.header('idempotency-key');
+      const auth = getAuth(c);
+      const actor =
+        auth.kind === 'api_key'
+          ? ['key', auth.apiKey.id]
+          : auth.kind === 'app'
+            ? ['app', auth.app.installId]
+            : ['user', auth.user.id];
+      const input = {
+        id: c.req.valid('param').id,
+        data: c.req.valid('json'),
+        ...(header ? { idempotencyDigest: sha256HexSync(JSON.stringify([...actor, header])) } : {}),
+      };
+      return c.json(await callEngine(c, 'automations.enroll', input), 201);
+    },
   );
   app.openapi(
     crmRoute('automations:write', {

@@ -9,6 +9,10 @@ import { clean } from '../../lib/clean';
 import { Field, NumberInput, SwitchRow } from '../form-bits';
 import type { FormProps } from './shared';
 import { SigningInfo } from './signature';
+import { useRuntimeCatalog } from '../../api/runtime';
+import { useAutomationPermissions } from '../../api/hooks';
+import { OutputFields } from './data-fields';
+import { errorMessage } from '../../../crm/api/hooks';
 
 /** True when the text parses as a JSON object (mirrors the publish validation). */
 function isJsonObjectText(text: string): boolean {
@@ -22,6 +26,13 @@ function isJsonObjectText(text: string): boolean {
 
 export function HttpForm({ step, onChange, disabled, ctx }: FormProps<'http_request'>) {
   const { t } = useI18n();
+  const { canWrite } = useAutomationPermissions();
+  const catalog = useRuntimeCatalog(ctx.slug, canWrite);
+  const destinations =
+    catalog.data?.destinations.filter(
+      (d) => d.id === step.destination_id || (d.enabled && d.methods.some((m) => m !== 'HEAD')),
+    ) ?? [];
+  const destination = destinations.find((d) => d.id === step.destination_id);
   const headers = Object.entries(step.headers ?? {});
   const payloadKind = step.payload ?? (step.method === 'GET' ? 'none' : 'contact');
   const setHeaders = (entries: Array<[string, string]>) =>
@@ -30,6 +41,34 @@ export function HttpForm({ step, onChange, disabled, ctx }: FormProps<'http_requ
     );
   return (
     <div className="grid gap-3">
+      {catalog.error && (
+        <p role="alert" className="text-xs text-destructive">
+          {errorMessage(t, catalog.error)}
+        </p>
+      )}
+      <Field label={t('auto.js.destination')}>
+        <ChoiceSelect
+          ariaLabel={t('auto.js.destination')}
+          value={step.destination_id ?? ''}
+          disabled={disabled || catalog.isPending}
+          choices={destinations.map((d) => ({ value: d.id, label: d.label }))}
+          onChange={(id) => {
+            const d = destinations.find((item) => item.id === id);
+            const { destination_id, ...rest } = step;
+            if (!d) {
+              onChange(rest);
+              return;
+            }
+            const methods = d.methods.filter((m) => m !== 'HEAD');
+            onChange({
+              ...step,
+              destination_id: id,
+              url: d.url,
+              method: methods.includes(step.method) ? step.method : (methods[0] ?? step.method),
+            });
+          }}
+        />
+      </Field>
       <div className="flex gap-1.5">
         <ChoiceSelect
           value={step.method}
@@ -37,10 +76,12 @@ export function HttpForm({ step, onChange, disabled, ctx }: FormProps<'http_requ
           disabled={disabled}
           className="w-28 min-w-0"
           ariaLabel={t('auto.step.method')}
-          choices={(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const).map((m) => ({
-            value: m,
-            label: m,
-          }))}
+          choices={(['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const)
+            .filter((m) => !destination || destination.methods.includes(m))
+            .map((m) => ({
+              value: m,
+              label: m,
+            }))}
           onChange={(method) =>
             onChange({ ...step, method: method as StepOf<'http_request'>['method'] })
           }
@@ -138,7 +179,9 @@ export function HttpForm({ step, onChange, disabled, ctx }: FormProps<'http_requ
             }
           />
           {!isJsonObjectText(step.body ?? '') ? (
-            <p className="text-[11px] leading-snug text-destructive">{t('auto.step.bodyInvalid')}</p>
+            <p className="text-[11px] leading-snug text-destructive">
+              {t('auto.step.bodyInvalid')}
+            </p>
           ) : null}
         </Field>
       ) : null}
@@ -149,6 +192,39 @@ export function HttpForm({ step, onChange, disabled, ctx }: FormProps<'http_requ
         onChange={(on) => onChange(clean({ ...step, sign: on ? undefined : false }))}
       />
       {step.sign !== false ? <SigningInfo ctx={ctx} /> : null}
+      <Field label={t('auto.js.capture')} hint={t('auto.js.captureHint')}>
+        <ChoiceSelect
+          ariaLabel={t('auto.js.capture')}
+          value={step.capture ?? ''}
+          disabled={disabled}
+          choices={[
+            { value: 'json', label: 'JSON' },
+            { value: 'text', label: t('auto.js.type.text') },
+          ]}
+          onChange={(value) => {
+            const { capture, outputs, ...rest } = step;
+            onChange(
+              value
+                ? {
+                    ...rest,
+                    capture: value as 'json' | 'text',
+                    outputs: outputs ?? [
+                      { path: ['status'], type: 'number' },
+                      ...(value === 'text' ? [{ path: ['body'], type: 'text' as const }] : []),
+                    ],
+                  }
+                : rest,
+            );
+          }}
+        />
+      </Field>
+      {step.capture && (
+        <OutputFields
+          disabled={disabled}
+          fields={step.outputs ?? []}
+          onChange={(outputs) => onChange({ ...step, outputs })}
+        />
+      )}
     </div>
   );
 }

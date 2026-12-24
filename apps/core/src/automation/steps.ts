@@ -1,11 +1,11 @@
-import {
-  ResponseTooLargeError,
-  SsrfBlockedError,
-  WEBHOOK_SIGNATURE_HEADER,
-  renderSandboxed,
-  safeFetch,
-  signWebhook,
-} from '@amable/auth/security';
+import { liquidVariablePaths } from '@amable/email-render';
+import { compileDocument, snippetKeysOf } from '../email/render';
+import { exactInput, boundText, boundRichText } from './bound-text';
+import { checkedOutput, AutomationDataError, type DataRecord } from './execution-data';
+import { AutomationPolicyHold } from './javascript-policy/errors';
+import type { AutomationExecution } from './ports';
+import type { AutomationJson } from '@amable/api-types';
+import { WEBHOOK_SIGNATURE_HEADER, renderSandboxed, signWebhook } from '@amable/auth/security';
 import {
   emailStepSubject,
   updateContactSchema,
@@ -39,7 +39,7 @@ export interface StepState {
 }
 
 export type StepOutcome =
-  | { kind: 'done'; message: string; result?: Record<string, unknown> }
+  | { kind: 'done'; message: string; result?: Record<string, unknown>; output?: AutomationJson }
   | { kind: 'skip'; message: string }
   | { kind: 'wait'; until: number; message: string }
   | { kind: 'pause'; until: number; message: string }
@@ -65,7 +65,12 @@ export interface StepHost {
   signingSecret(automationId: string): Promise<string>;
   /** Cursor of an assignment counter stored by an older Engine. */
   legacyRoundRobinCursor(key: string): number;
-  addToSequence(contactId: string, automationId: string, nodeId: string): string;
+  addToSequence(
+    contactId: string,
+    automationId: string,
+    nodeId: string,
+    parentStep?: string | null,
+  ): string;
   removeFromSequence(
     contactId: string,
     automationId: string,
@@ -86,11 +91,14 @@ export interface StepContext {
   readonly step: Step;
   /** Idempotency key of this step execution (token + step index). */
   readonly key: string;
+  readonly effectKey?: string;
+  readonly inputData?: DataRecord;
   readonly state: StepState;
   readonly now: number;
   readonly outboundHoldGeneration?: number;
   assertOutbound?(): Promise<void>;
   contact(): Promise<Contact>;
+  httpBody?(make: () => Promise<string>): Promise<string>;
   timeZone(explicit?: string): Promise<string>;
 }
 
@@ -142,6 +150,7 @@ async function once<K extends CrmOpName>(
   part?: string,
 ): Promise<CrmOpOutput<K>> {
   const key = part === undefined ? `eng:${ctx.key}` : `eng:${ctx.key}:${part}`;
+  if (ctx.inputData) await ctx.assertOutbound?.();
   const result = await crm(() =>
     crmCall(ctx.host.ports.crm, 'automation.once', {
       key,
@@ -220,6 +229,34 @@ async function runFieldTimer(ctx: StepContext, step: StepOf<'field_timer'>): Pro
 
 // ------------------------------------------------------------------- email
 
+function emailInputs(
+  step: StepOf<'send_email'>,
+  values: DataRecord | undefined,
+): DataRecord | undefined {
+  if (!values || !step.body || step.template_id) return values;
+  try {
+    const compiled = compileDocument({
+      body: step.body,
+      subject: emailStepSubject(step) ?? '',
+      preheader: step.preheader,
+      footerAddress: null,
+      brand: null,
+    });
+    if (snippetKeysOf(compiled).length) return values;
+    const paths = [compiled.htmlTemplate, compiled.subjectTemplate, compiled.textTemplate].flatMap(
+      liquidVariablePaths,
+    );
+    if (paths.includes('inputData')) return values;
+    const keys = new Set(
+      paths.filter((path) => path.startsWith('inputData.')).map((path) => path.split('.')[1]),
+    );
+    return Object.fromEntries(Object.entries(values).filter(([alias]) => keys.has(alias)));
+  } catch {
+    // The mail renderer validates inline content again and may fall back to its saved template.
+    return values;
+  }
+}
+
 async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promise<StepOutcome> {
   const window = step.window ?? ctx.settings.send_window;
   if (window !== undefined) {
@@ -251,6 +288,7 @@ async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promi
       message: `email paused: ${decision.reason}`,
     };
   }
+  const inputs = emailInputs(step, ctx.inputData);
   const request: EmailSendRequest = {
     kind: 'email.send',
     version: 1,
@@ -266,9 +304,12 @@ async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promi
       replyTo: step.reply_to ?? null,
     },
     source,
+    ...(inputs && Object.keys(inputs).length ? { automationInputs: inputs } : {}),
     requestedAt: toIso(ctx.now),
     notAfter: toIso(ctx.now + 24 * 60 * 60_000),
   };
+  if (inputs && new TextEncoder().encode(JSON.stringify(request)).length > 128 * 1024)
+    throw new AutomationDataError('The queued email exceeds 128 KiB.');
   await ctx.assertOutbound?.();
   try {
     await ports.email.send(request);
@@ -288,7 +329,14 @@ async function runSendEmail(ctx: StepContext, step: StepOf<'send_email'>): Promi
 // --------------------------------------------------------------------- CRM
 
 async function runSetField(ctx: StepContext, step: StepOf<'set_field'>): Promise<StepOutcome> {
-  let value = step.value;
+  const sourceValue = step.value_from ? ctx.inputData?.value : step.value;
+  if (
+    sourceValue === undefined ||
+    (sourceValue !== null && typeof sourceValue === 'object') ||
+    (step.mode === 'increment' && typeof sourceValue !== 'number')
+  )
+    throw new AutomationDataError('The mapped value does not match the contact field.');
+  let value = sourceValue;
   const isCustom = step.field.startsWith('custom.');
   const key = step.field.slice('custom.'.length);
   if (step.mode === 'increment') {
@@ -445,13 +493,18 @@ async function renderHttpBody(ctx: StepContext, template: string): Promise<strin
   const hasTags = (text: string): boolean => text.includes('{{') || text.includes('{%');
   let render: ((text: string) => Promise<string>) | null = null;
   if (hasTags(template)) {
-    const vars = liquidVars(await crm(() => ctx.contact()));
+    const vars = {
+      ...liquidVars(await crm(() => ctx.contact())),
+      ...(ctx.inputData ? { inputData: ctx.inputData } : {}),
+    };
     const timezone = await ctx.timeZone();
     render = (text) => renderSandboxed(text, vars, { escapeHtml: false, timezone });
   }
   const walk = async (value: unknown): Promise<unknown> => {
     if (typeof value === 'string' && render !== null && hasTags(value)) {
       try {
+        const mapped = ctx.inputData && exactInput(value, ctx.inputData);
+        if (mapped !== undefined) return mapped;
         return await render(value);
       } catch (error) {
         throw new StepFailure(
@@ -466,7 +519,7 @@ async function renderHttpBody(ctx: StepContext, template: string): Promise<strin
       return out;
     }
     if (typeof value === 'object' && value !== null) {
-      const out: Record<string, unknown> = {};
+      const out: Record<string, unknown> = Object.create(null);
       for (const [key, item] of Object.entries(value)) out[key] = await walk(item);
       return out;
     }
@@ -478,23 +531,23 @@ async function renderHttpBody(ctx: StepContext, template: string): Promise<strin
 async function runHttp(ctx: StepContext, step: StepOf<'http_request'>): Promise<StepOutcome> {
   const { ports } = ctx.host;
   const payloadKind = step.payload ?? (step.method === 'GET' ? 'none' : 'contact');
-  const body =
+  const makeBody = async (): Promise<string> =>
     payloadKind === 'custom'
-      ? await renderHttpBody(ctx, step.body ?? '')
-      : payloadKind === 'none'
-        ? undefined
-        : JSON.stringify({
-            event: 'automation.http_request',
-            id: ctx.key,
-            automation_id: ctx.automationId,
-            version_id: ctx.versionId,
-            node_id: ctx.node.id,
-            step_id: step.id,
-            enrollment_id: ctx.enrollmentId,
-            contact_id: ctx.contactId,
-            ...(payloadKind === 'contact' ? { contact: await ctx.contact() } : {}),
-            sent_at: toIso(ctx.now),
-          });
+      ? renderHttpBody(ctx, step.body ?? '')
+      : JSON.stringify({
+          event: 'automation.http_request',
+          id: ctx.key,
+          automation_id: ctx.automationId,
+          version_id: ctx.versionId,
+          node_id: ctx.node.id,
+          step_id: step.id,
+          enrollment_id: ctx.enrollmentId,
+          contact_id: ctx.contactId,
+          ...(payloadKind === 'contact' ? { contact: await ctx.contact() } : {}),
+          sent_at: toIso(ctx.now),
+        });
+  const body =
+    payloadKind === 'none' ? undefined : await (ctx.httpBody ? ctx.httpBody(makeBody) : makeBody());
   const headers: Record<string, string> = {};
   for (const [name, value] of Object.entries(step.headers ?? {})) {
     if (!HTTP_FORBIDDEN_HEADERS.has(name.toLowerCase())) headers[name] = value;
@@ -506,36 +559,39 @@ async function runHttp(ctx: StepContext, step: StepOf<'http_request'>): Promise<
     headers[WEBHOOK_SIGNATURE_HEADER] = await signWebhook(
       await ctx.host.signingSecret(ctx.automationId),
       body ?? '',
-      ctx.now,
+      ctx.host.ports.now(),
     );
   }
-  let status: number;
-  try {
-    const response = await safeFetch(
-      step.url,
-      { method: step.method, headers, ...(body === undefined ? {} : { body }) },
-      {
-        fetchFn: async (url, init) => {
-          await ctx.assertOutbound?.();
-          return ports.fetch(url, init);
-        },
-        timeoutMs: step.timeout_ms ?? 10_000,
-        maxBytes: 64 * 1024,
-      },
-    );
-    status = response.status;
-  } catch (error) {
-    if (error instanceof ScheduledOutboundHold) throw error;
-    if (error instanceof SsrfBlockedError)
-      throw new StepFailure(`blocked URL: ${error.message}`, true);
-    if (error instanceof ResponseTooLargeError) throw new StepFailure('response too large', true);
-    throw new StepFailure(
-      `request failed: ${error instanceof Error ? error.message : String(error)}`,
-      false,
-    );
+  if (!ports.automationHttp) throw new AutomationPolicyHold('policy');
+  const response = await ports.automationHttp(
+    {
+      ...execution(ctx, 'http'),
+      ...(step.destination_id ? { destinationId: step.destination_id } : {}),
+      timeoutMs: step.timeout_ms ?? 10_000,
+    },
+    { url: step.url, method: step.method, headers, ...(body === undefined ? {} : { body }) },
+  );
+  const status = response.status;
+  if (status >= 200 && status < 400) {
+    let output: AutomationJson | undefined;
+    if (step.capture) {
+      let data: unknown = response.body;
+      if (step.capture === 'json') {
+        try {
+          data = JSON.parse(response.body);
+        } catch {
+          throw new StepFailure('The HTTP response is not valid JSON.', true);
+        }
+      }
+      output = checkedOutput({ status, body: data }, step.outputs ?? []);
+    }
+    return {
+      kind: 'done',
+      message: `HTTP ${status}`,
+      result: { status },
+      ...(output === undefined ? {} : { output }),
+    };
   }
-  if (status >= 200 && status < 400)
-    return { kind: 'done', message: `HTTP ${status}`, result: { status } };
   const transient = status >= 500 || status === 408 || status === 425 || status === 429;
   throw new StepFailure(`HTTP ${status}`, !transient);
 }
@@ -576,7 +632,14 @@ async function resolveAppInput(
       out[key] = value;
       continue;
     }
-    vars ??= liquidVars(contact);
+    if (ctx.inputData) {
+      const mapped = exactInput(value, ctx.inputData);
+      if (mapped !== undefined) {
+        out[key] = mapped;
+        continue;
+      }
+    }
+    vars ??= { ...liquidVars(contact), ...(ctx.inputData ? { inputData: ctx.inputData } : {}) };
     try {
       out[key] = await renderSandboxed(value, vars, {
         escapeHtml: false,
@@ -643,9 +706,42 @@ async function runAppAction(ctx: StepContext, step: StepOf<'app_action'>): Promi
 
 // ------------------------------------------------------------------ router
 
+function execution(ctx: StepContext, source: AutomationExecution['source']): AutomationExecution {
+  return {
+    source,
+    key: ctx.key,
+    ...(ctx.effectKey ? { effectKey: ctx.effectKey } : { legacyCause: true }),
+    tenantId: ctx.host.ports.tenantId,
+    automationId: ctx.automationId,
+    versionId: ctx.versionId,
+    stepId: ctx.step.id,
+    contactId: ctx.contactId,
+    enrollmentId: ctx.enrollmentId,
+    now: ctx.now,
+    assertOutbound: async () => {
+      if (!ctx.assertOutbound) throw new AutomationPolicyHold('policy');
+      await ctx.assertOutbound();
+    },
+  };
+}
+
 export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
   const step = ctx.step;
   switch (step.type) {
+    case 'javascript': {
+      const port = ctx.host.ports.javascript;
+      if (!port) throw new AutomationPolicyHold('policy');
+      const result = await port.run({
+        ...execution(ctx, 'javascript'),
+        step,
+        inputData: ctx.inputData ?? {},
+      });
+      return {
+        kind: 'done',
+        message: 'JavaScript completed',
+        output: checkedOutput(result.output, step.outputs),
+      };
+    }
     case 'delay':
       return runDelay(ctx, step);
     case 'wait_until':
@@ -665,18 +761,20 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
     case 'add_note': {
       const note = await once(ctx, 'notes.create', {
         contact_id: ctx.contactId,
-        ...(step.title === undefined ? {} : { title: step.title }),
-        body: step.body,
+        ...(step.title === undefined ? {} : { title: boundText(step.title, ctx.inputData, 255) }),
+        body: boundRichText(step.body, ctx.inputData),
       });
       return { kind: 'done', message: 'note added', result: { note_id: note.id } };
     }
     case 'create_task': {
       const assignee = await resolveUser(ctx, step.assign_to);
       const task = await once(ctx, 'tasks.create', {
-        title: step.title,
+        title: boundText(step.title, ctx.inputData, 255),
         contact_id: ctx.contactId,
         assigned_to: assignee,
-        ...(step.description === undefined ? {} : { description: step.description }),
+        ...(step.description === undefined
+          ? {}
+          : { description: boundRichText(step.description, ctx.inputData) }),
         ...(step.due_in === undefined ? {} : { due_at: toIso(ctx.now + durationMs(step.due_in)) }),
         ...(step.priority === undefined ? {} : { priority: step.priority }),
         ...(step.task_type === undefined ? {} : { type: step.task_type }),
@@ -717,7 +815,7 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
     case 'create_opportunity': {
       const owner = await resolveUser(ctx, step.owner ?? 'contact_owner');
       const opp = await once(ctx, 'opportunities.create', {
-        title: step.title,
+        title: boundText(step.title, ctx.inputData, 255),
         contact_id: ctx.contactId,
         owner_id: owner,
         ...(step.pipeline_id === undefined ? {} : { pipeline_id: step.pipeline_id }),
@@ -767,7 +865,12 @@ export async function executeStep(ctx: StepContext): Promise<StepOutcome> {
       await ctx.assertOutbound?.();
       return {
         kind: 'done',
-        message: ctx.host.addToSequence(ctx.contactId, step.automation_id, step.node_id),
+        message: ctx.host.addToSequence(
+          ctx.contactId,
+          step.automation_id,
+          step.node_id,
+          ctx.effectKey ?? null,
+        ),
       };
     case 'remove_from_sequence':
       return {

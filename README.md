@@ -37,7 +37,9 @@ automatically when the workers boot, so upgrading is just a deploy.
 - **Automations:** a visual canvas builder with goals (tag applied, form submitted,
   product purchased, email opened or clicked, lead score, …), sequences, timers,
   decisions, HTTP requests and per-node reports. Open a sequence to arrange its
-  steps visually or set a minimum delay followed by a specific local time.
+  steps visually or set a minimum delay followed by a specific local time. A
+  [JavaScript step](docs/automation-javascript.md) can transform mapped inputs, call
+  approved HTTPS endpoints and pass typed results into later steps and decisions.
 - **Email marketing:** templates with a block editor and Liquid personalization,
   broadcasts with time-zone delivery and throttling, open and click tracking, one-click
   unsubscribe, suppressions, warm-up, bounce and complaint handling.

@@ -22,6 +22,8 @@
 
   "d1_databases": [{ "binding": "DB", "database_name": "amable-installation" }],
 
+  "worker_loaders": [{ "binding": "AUTOMATION_JS" }],
+
   "durable_objects": {
     "bindings": [
       { "name": "TENANT_DB", "class_name": "TenantDb" },
@@ -33,6 +35,7 @@
       { "name": "VIDEO_TRANSCODER", "class_name": "VideoTranscoder" },
       // Lesson videos and files imported from a URL: one object per import, the download runs in its alarms.
       { "name": "COURSE_IMPORTER", "class_name": "CourseImporter" },
+      { "name": "AUTOMATION_PACKAGES", "class_name": "AutomationPackageBuilder" },
     ],
   },
   "migrations": [
@@ -41,6 +44,7 @@
     { "tag": "v3", "new_sqlite_classes": ["EditSession", "BookingCalendar"] },
     { "tag": "v4", "new_sqlite_classes": ["VideoTranscoder"] },
     { "tag": "v5", "new_sqlite_classes": ["CourseImporter"] },
+    { "tag": "v6", "new_sqlite_classes": ["AutomationPackageBuilder"] },
   ],
 
   // ffmpeg for the lesson videos (HLS 1080p/720p/480p), started by the VideoTranscoder
@@ -57,6 +61,13 @@
       "instance_type": "standard-4",
       "max_instances": 3,
       "rollout_active_grace_period": 21600,
+    },
+    {
+      "class_name": "AutomationPackageBuilder",
+      "image": "docker.io/ratne/amable-automation-packages:1.0.0",
+      "instance_type": "standard-1",
+      "max_instances": 2,
+      "rollout_active_grace_period": 180,
     },
   ],
 

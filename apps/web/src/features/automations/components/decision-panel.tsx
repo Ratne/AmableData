@@ -6,6 +6,9 @@ import { useEffect, useRef, useState } from 'react';
 import { useI18n } from '../../../i18n';
 import { useFieldCatalog } from '../../crm/field-catalog';
 import { QueryBuilder } from '../../search/query-builder';
+import { emptyGroup, toFilterGroup } from '../../search/query-model';
+import { initialOutputRule, MixedCondition } from './mixed-condition';
+import type { OutputChoice } from '../lib/output-fields';
 import {
   branchesToUi,
   moveBranch,
@@ -30,12 +33,14 @@ export function DecisionPanel({
   disabled,
   takenIds,
   issues,
+  outputs,
 }: {
   node: DecisionNode;
   onChange: (node: DecisionNode) => void;
   disabled: boolean;
   takenIds: ReadonlySet<string>;
   issues: readonly CanvasIssue[];
+  outputs: readonly OutputChoice[];
 }) {
   const { t } = useI18n();
   const catalog = useFieldCatalog('contact');
@@ -133,16 +138,66 @@ export function DecisionPanel({
                 </>
               ) : null}
             </div>
-            <fieldset disabled={disabled} className="min-w-0">
-              <QueryBuilder
-                root={branch.root}
-                fields={catalog.fields}
-                allowTags
-                onChange={(root) =>
-                  commit(branches.map((b) => (b.id === branch.id ? { ...b, root } : b)))
+            {branch.when ? (
+              <MixedCondition
+                value={branch.when}
+                catalog={catalog}
+                disabled={disabled || catalog.isPending}
+                outputs={outputs}
+                onChange={(when) =>
+                  commit(
+                    branches.map((b) =>
+                      b.id === branch.id
+                        ? { ...b, root: emptyGroup(), when: when ?? undefined }
+                        : b,
+                    ),
+                  )
                 }
               />
-            </fieldset>
+            ) : (
+              <fieldset disabled={disabled} className="min-w-0">
+                <QueryBuilder
+                  root={branch.root}
+                  fields={catalog.fields}
+                  allowTags
+                  onChange={(root) =>
+                    commit(branches.map((b) => (b.id === branch.id ? { ...b, root } : b)))
+                  }
+                />
+                {!disabled && outputs.length > 0 && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={catalog.isPending}
+                    onClick={() => {
+                      const first = outputs[0];
+                      if (!first) return;
+                      const filter = toFilterGroup(branch.root, catalog.kinds);
+                      const rule = initialOutputRule(first);
+                      commit(
+                        branches.map((b) =>
+                          b.id === branch.id
+                            ? {
+                                ...b,
+                                root: emptyGroup(),
+                                when: filter?.conditions.length
+                                  ? {
+                                      type: 'group',
+                                      op: 'and',
+                                      conditions: [{ type: 'contact', filter }, rule],
+                                    }
+                                  : rule,
+                              }
+                            : b,
+                        ),
+                      );
+                    }}
+                  >
+                    {t('auto.js.addCondition')}
+                  </Button>
+                )}
+              </fieldset>
+            )}
           </div>
         ))}
         {!disabled && branches.length < 10 ? (

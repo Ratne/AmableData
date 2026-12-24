@@ -1,5 +1,6 @@
 import type {
   GoalTrigger,
+  AutomationValueSource,
   GoalTriggerType,
   GraphNode,
   Step,
@@ -104,7 +105,7 @@ export const STEP_GROUPS: ReadonlyArray<{
     ],
   },
   { id: 'commerce', types: ['create_order', 'cancel_subscription'] },
-  { id: 'flow', types: ['add_to_sequence', 'remove_from_sequence', 'end'] },
+  { id: 'flow', types: ['javascript', 'add_to_sequence', 'remove_from_sequence', 'end'] },
 ];
 
 const EMPTY_DOC = { type: 'doc' as const, content: [{ type: 'paragraph' }] };
@@ -122,6 +123,17 @@ export function emailFromTemplate(step: StepOf<'send_email'>): StepOf<'send_emai
 
 export function defaultStep(type: StepType, id: string): Step {
   switch (type) {
+    case 'javascript':
+      return {
+        id,
+        type,
+        inputs: {},
+        code: 'const { hour } = time.now("Europe/Rome");\nreturn { hour, open: hour >= 9 && hour < 18 };',
+        outputs: [
+          { path: ['hour'], type: 'number' },
+          { path: ['open'], type: 'boolean' },
+        ],
+      };
     case 'delay':
       return { id, type, duration: { amount: 1, unit: 'days' } };
     case 'wait_until':
@@ -251,13 +263,32 @@ export function duplicateNode(node: GraphNode, taken: ReadonlySet<string>): Grap
   switch (node.type) {
     case 'goal':
       return { ...node, id: fresh('goal'), position };
-    case 'sequence':
+    case 'sequence': {
+      const stepIds = new Map(node.steps.map((step) => [step.id, fresh('st')]));
+      const remap = (source: AutomationValueSource): AutomationValueSource =>
+        source.type === 'output'
+          ? { ...source, step_id: stepIds.get(source.step_id) ?? source.step_id }
+          : source;
       return {
         ...node,
         id: fresh('seq'),
         position,
-        steps: node.steps.map((step) => ({ ...step, id: fresh('st') })),
+        steps: node.steps.map((step) => ({
+          ...step,
+          id: stepIds.get(step.id)!,
+          ...('inputs' in step && step.inputs
+            ? {
+                inputs: Object.fromEntries(
+                  Object.entries(step.inputs).map(([name, value]) => [name, remap(value)]),
+                ),
+              }
+            : {}),
+          ...(step.type === 'set_field' && step.value_from
+            ? { value_from: remap(step.value_from) }
+            : {}),
+        })),
       };
+    }
     case 'decision':
       return {
         ...node,

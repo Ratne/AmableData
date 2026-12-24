@@ -1,3 +1,4 @@
+import type { AutomationJson, StepOf } from '@amable/api-types';
 import type { AppActionPort } from '../apps/actions';
 import type { SecretBox } from '@amable/auth/security';
 import type { EmailSendRequest, QuotaGuard } from '@amable/core';
@@ -38,7 +39,42 @@ interface WebhookPublisher {
   ): Promise<void>;
 }
 
+export interface AutomationExecution {
+  readonly source: 'http' | 'javascript';
+  readonly effectKey?:string;
+  readonly legacyCause?:boolean;
+  readonly destinationId?: string;
+  readonly timeoutMs?: number;
+  readonly key: string;
+  readonly tenantId: string;
+  readonly automationId: string;
+  readonly versionId: string;
+  readonly stepId: string;
+  readonly enrollmentId: string;
+  readonly contactId: string;
+  readonly now: number;
+  assertOutbound(): Promise<void>;
+}
+export interface GatewayRequest {
+  readonly url: string;
+  readonly method: string;
+  readonly headers: Record<string, string>;
+  readonly body?: string;
+}
+
 export interface EnginePorts {
+  readonly javascript?: {
+    run(
+      input: AutomationExecution & {
+        step: StepOf<'javascript'>;
+        inputData: Record<string, AutomationJson>;
+      },
+    ): Promise<{ output: AutomationJson }>;
+  };
+  readonly automationHttp?: (
+    execution: AutomationExecution,
+    request: GatewayRequest,
+  ) => Promise<{ status: number; body: string; headers?: Record<string, string> }>;
   readonly tenantId: string;
   readonly crm: CrmPort;
   readonly email: EmailQueuePort;

@@ -17,4 +17,13 @@ const automationEditorRoute = createRoute({
 });
 
 /** Every automation route, for `featureRoutes` in the app router. */
-export const automationRoutes = [automationsRoute, automationEditorRoute] as const;
+const runtimeSettingsRoute = createRoute({
+  getParentRoute: () => tenantRoute,
+  path: 'automations/runtime',
+  component: lazyRouteComponent(() => import('./pages/runtime-settings'), 'RuntimeSettingsPage'),
+});
+export const automationRoutes = [
+  automationsRoute,
+  runtimeSettingsRoute,
+  automationEditorRoute,
+] as const;

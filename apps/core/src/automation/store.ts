@@ -13,9 +13,18 @@ import { parseJson } from '../crm/util';
 export type AutomationStatusValue = 'draft' | 'active' | 'inactive';
 type EnrollmentStatusValue = 'active' | 'completed' | 'removed' | 'failed';
 export type TokenStatus =
-  'scheduled' | 'running' | 'paused' | 'waiting' | 'suspended' | 'done' | 'cancelled' | 'failed';
+  | 'scheduled'
+  | 'running'
+  | 'paused'
+  | 'waiting'
+  | 'suspended'
+  | 'done'
+  | 'cancelled'
+  | 'failed'
+  | 'policy_hold'
+  | 'reconciliation';
 
-export const LIVE_SQL = `('scheduled', 'running', 'paused', 'waiting', 'suspended')`;
+export const LIVE_SQL = `('scheduled', 'running', 'paused', 'waiting', 'suspended','policy_hold','reconciliation')`;
 
 export interface AutomationRow {
   id: string;
@@ -68,6 +77,12 @@ export interface TokenRow {
   step_index: number;
   status: TokenStatus;
   step_state: string | null;
+  /** Stable external operation lineage. NULL marks a pre-upgrade position. */
+  effect_path: string | null;
+  context_data: string | null;
+  event_data: string | null;
+  execution_data: string | null;
+  lease_generation: number;
   attempts: number;
   last_error: string | null;
   created_at: number;

@@ -60,6 +60,13 @@ both publish and outbound. The Prepare drafts preset can create and edit drafts
 and leaves these classes disabled. Operations in confirm mode stay blocked
 until interactive confirmations are available.
 
+JavaScript automation steps have a read-only MCP reference at
+`amable://reference/automations/steps/javascript`. Use a signed-in workspace session
+to create, edit, restore or publish a JavaScript graph and to preview its code.
+Owners and admins approve HTTP destinations, credentials and exact npm versions in
+the CRM. [JavaScript automation guide and API examples](automation-javascript.md)
+
+
 Each tool-list page is capped at 110,000 bytes. Large tool results may omit
 details or ask for fewer rows. Use the requested cursor or field selection to
 continue. Legacy JSON-RPC batches support up to 20 messages, and request JSON

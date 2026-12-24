@@ -1,3 +1,4 @@
+import { beginHttpRestore, endHttpRestore } from '../automation/javascript-policy/restore';
 import type { PointInTimeRestoreResponse } from '@amable/core/platform';
 import { TENANT_DO_NAMES, type TenantDoName } from '../backup/format';
 import type { PointInTimeStub } from '../do/point-in-time';
@@ -12,7 +13,8 @@ function tenantObject(env: Env, tenantId: string, name: TenantDoName): PointInTi
   return env.ENGINE.get(env.ENGINE.idFromName(tenantId));
 }
 
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+const message = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).slice(0, 300);
 
 /**
  * Rewinds the tenant DOs of every tenant listed in D1 (already restored to `atMs` by
@@ -22,12 +24,16 @@ const message = (error: unknown): string => (error instanceof Error ? error.mess
 export async function restoreTenantObjects(
   env: Env,
   atMs: number,
-  object: (tenantId: string, name: TenantDoName) => PointInTimeStub = (tenantId, name) => tenantObject(env, tenantId, name),
+  object: (tenantId: string, name: TenantDoName) => PointInTimeStub = (tenantId, name) =>
+    tenantObject(env, tenantId, name),
 ): Promise<PointInTimeRestoreResponse> {
-  const tenants = (await env.DB.prepare(`SELECT id FROM tenants ORDER BY id`).all<{ id: string }>()).results;
+  const tenants = (await env.DB.prepare(`SELECT id FROM tenants ORDER BY id`).all<{ id: string }>())
+    .results;
   const failed: { tenantId: string; object: string; error: string }[] = [];
   const armed: PointInTimeStub[] = [];
+  const fences = new Map<string, string>();
   for (const { id } of tenants) {
+    fences.set(id, await beginHttpRestore(env.FILES, id));
     for (const name of TENANT_DO_NAMES) {
       const stub = object(id, name);
       try {
@@ -42,5 +48,6 @@ export async function restoreTenantObjects(
     // The abort that applies the bookmark also rejects this call.
     await stub.pointInTimeApply().catch(() => undefined);
   }
+  for (const [id, tag] of fences) await endHttpRestore(env.FILES, id, tag);
   return { ok: true, tenants: tenants.length, objects: armed.length, failed };
 }

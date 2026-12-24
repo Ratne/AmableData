@@ -1,0 +1,5 @@
+*
+!package*.json
+!build.mjs
+!server.mjs
+!policy.mjs

@@ -1,3 +1,4 @@
+import { FakeR2 } from '../backup/helpers';
 import {
   generateSigningKeyPair,
   importSigningKey,
@@ -36,6 +37,7 @@ async function setup(): Promise<{ h: Harness; calls: string[]; privateKey: strin
   const calls: string[] = [];
   Object.assign(h.env, {
     CONTROL_PLANE_PUBLIC_KEY: keys.publicKey,
+    FILES: new FakeR2().asBucket(),
     TENANT_DB: namespace('tenant_db', calls),
     MAIL_DB: namespace('mail_db', calls, new Set(['t_beta'])),
     ENGINE: namespace('engine', calls),

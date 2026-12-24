@@ -11,6 +11,8 @@ import { AppActionForm, useAppStepLabel } from '../app-forms';
 import { DurationInput, Field, NumberInput, ReferenceMultiPicker, SwitchRow } from '../form-bits';
 import { CreateOrderForm } from './create-order';
 import { HttpForm } from './http';
+import { JavaScriptForm } from './javascript';
+import { InputBindings } from './data-fields';
 import { SendEmailForm } from './send-email';
 import { SequenceTargetForm } from './sequence-target';
 import { SetFieldForm } from './set-field';
@@ -21,7 +23,47 @@ import { DelayForm, WaitUntilForm, FieldTimerForm } from './timing';
 export type { StepFormContext } from './shared';
 
 /** Configuration form of one sequence step. */
-export function StepForm({
+type StepProps = {
+  step: Step;
+  onChange: (step: Step) => void;
+  disabled: boolean;
+  ctx: StepFormContext;
+};
+
+export function StepForm(props: StepProps) {
+  const { step, onChange, disabled, ctx } = props;
+  const { t } = useI18n();
+  const bindings =
+    step.type === 'http_request' ||
+    step.type === 'add_note' ||
+    step.type === 'create_task' ||
+    step.type === 'create_opportunity' ||
+    step.type === 'send_email' ||
+    step.type === 'app_action';
+  return (
+    <>
+      <StepFields {...props} />
+      {bindings && (
+        <details className="mt-3 rounded-md border p-2">
+          <summary className="cursor-pointer text-sm font-medium">
+            {t('auto.js.tab.inputs')}
+          </summary>
+          <div className="pt-2">
+            <InputBindings
+              templates
+              inputs={step.inputs ?? {}}
+              outputs={ctx.outputs}
+              disabled={disabled}
+              onChange={(inputs) => onChange({ ...step, inputs })}
+            />
+          </div>
+        </details>
+      )}
+    </>
+  );
+}
+
+function StepFields({
   step,
   onChange,
   disabled,
@@ -34,6 +76,8 @@ export function StepForm({
 }) {
   const { t } = useI18n();
   switch (step.type) {
+    case 'javascript':
+      return <JavaScriptForm step={step} onChange={onChange} ctx={ctx} disabled={disabled} />;
     case 'delay':
       return <DelayForm step={step} onChange={onChange} disabled={disabled} ctx={ctx} />;
     case 'wait_until':
@@ -466,7 +510,7 @@ export function useStepSummary(): (step: Step) => string {
       case 'create_opportunity':
         return step.title;
       case 'set_field':
-        return `${step.field} ${step.mode === 'increment' ? '+=' : '='} ${String(step.value)}`;
+        return `${step.field} ${step.mode === 'increment' ? '+=' : '='} ${step.value_from ? t(`auto.js.source.${step.value_from.type}`) : String(step.value)}`;
       default:
         return '';
     }

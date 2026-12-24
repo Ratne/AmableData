@@ -310,9 +310,10 @@ export class FakeR2 {
   async put(
     key: string,
     value: unknown,
-    options: { customMetadata?: Record<string, string>; onlyIf?: { etagMatches?: string } } = {},
+    options: { customMetadata?: Record<string, string>; onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string } } = {},
   ) {
     const existing = this.objects.get(key);
+    if(existing && options.onlyIf?.etagDoesNotMatch === '*') return null;
     const want = options.onlyIf?.etagMatches;
     if (want !== undefined && existing?.etag !== want) return null;
     return this.store(key, await toBytes(value), options.customMetadata ?? {});

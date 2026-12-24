@@ -67,6 +67,7 @@ const GOAL_ICONS: Record<GoalTriggerType, LucideIcon> = {
 };
 
 const STEP_ICONS: Record<StepType, LucideIcon> = {
+  javascript: Code,
   delay: Timer,
   wait_until: CalendarClock,
   field_timer: Clock,

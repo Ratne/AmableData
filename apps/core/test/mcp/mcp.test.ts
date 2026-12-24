@@ -23,6 +23,15 @@ import { fakeTenantDbNamespace } from '../crm/helpers';
 
 const MCP = '/api/mcp/t/acme';
 
+const RUNTIME_STEP_UP_OPERATIONS = {
+  'PATCH /automationRuntime/settings': true,
+  'PUT /automationRuntime/destinations/{id}': true,
+  'POST /automationRuntime/libraries': true,
+  'PATCH /automationRuntime/libraries': true,
+  'POST /automationRuntime/adopt': true,
+  'POST /automationRuntime/reconcile': true,
+  'POST /automationRuntime/restore-review': true,
+};
 const STEP_UP_OPERATIONS = {
   'GET /automations/{id}/signing-secret': true,
   'POST /automations/{id}/signing-secret/rotate': true,
@@ -88,8 +97,13 @@ function toolText(result: { content: Array<{ text: string }> }): unknown {
 describe('MCP catalog', () => {
   const ops = catalog().operations;
 
-  it('covers every operation of the merged OpenAPI document', () => {
-    expect(ops.length).toBe(listOperations(mergedOpenApiDocument()).length);
+  it('covers every agent-accessible operation of the merged OpenAPI document', () => {
+    const documented=listOperations(mergedOpenApiDocument());
+    const sessionOnly=documented.filter(({operation})=>operation['x-amable-mcp']===false);
+    expect(sessionOnly.length).toBe(11);
+    expect(sessionOnly.every(({path})=>path.startsWith('/automationRuntime/'))).toBe(true);
+    expect(ops.some(op=>op.path.startsWith('/automationRuntime/'))).toBe(false);
+    expect(ops.length).toBe(documented.length-sessionOnly.length);
     expect(ops.length).toBeGreaterThan(400);
     for (const source of OPENAPI_SOURCES)
       expect(ops.some((op) => op.module === source.id)).toBe(true);
@@ -526,7 +540,7 @@ describe('MCP endpoint', () => {
         `${method.toUpperCase()} ${path}`,
         operation['x-amable-step-up'],
       ]);
-    expect(Object.fromEntries(documented)).toEqual(STEP_UP_OPERATIONS);
+    expect(Object.fromEntries(documented)).toEqual({...STEP_UP_OPERATIONS,...RUNTIME_STEP_UP_OPERATIONS});
 
     const catalogued = catalog()
       .operations.filter((op) => op.stepUp !== false)

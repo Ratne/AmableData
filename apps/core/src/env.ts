@@ -1,5 +1,6 @@
 import type { AnalyticsNamespace } from '@amable/app-edge/analytics';
 import type { BookingCalendar } from './booking/calendar-do';
+import type { AutomationPackageBuilder } from './automation/javascript-policy/package-builder';
 import type { Engine } from './do/engine';
 import type { EditSession } from './edit-lock/session';
 import type { TenantDb } from './do/tenant-db';
@@ -20,6 +21,8 @@ export interface Env {
   WEBHOOKS_OUT: Queue<unknown>;
   /** Files, images, nightly backups — stub binding for later phases. */
   FILES: R2Bucket;
+  AUTOMATION_JS?: WorkerLoader;
+  AUTOMATION_PACKAGES?: DurableObjectNamespace<AutomationPackageBuilder>;
   /**
    * Cloudflare Images: lighter versions of the library images on landing pages
    * (src/pages/variants.ts). Optional: without it the original files are served.

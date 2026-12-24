@@ -1,0 +1,20 @@
+{
+  "name": "amable-automation-js-probe",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node build-runner.mjs --check && node --test isolamento.test.mjs workerd.test.mjs runtime.test.mjs package-builder.test.mjs",
+    "build": "node build-runner.mjs"
+  },
+  "dependencies": {
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0"
+  },
+  "devDependencies": {
+    "decimal.js": "10.6.0",
+    "esbuild": "0.28.2",
+    "miniflare": "5.20261104.0-beta"
+  }
+}

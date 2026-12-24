@@ -247,7 +247,7 @@ export function buildCatalog(document: unknown = mergedOpenApiDocument()): Catal
   const doc = isObject(document) ? document : {};
   const components = isObject(doc['components']) ? doc['components'] : {};
   const schemas = isObject(components['schemas']) ? components['schemas'] : {};
-  const operations = listOperations(doc).map((o) =>
+  const operations = listOperations(doc).filter(({operation})=>operation['x-amable-mcp']!==false).map((o) =>
     buildOperation(o.method, o.path, o.operation, schemas),
   );
   const byId = new Map<string, CatalogOperation>();

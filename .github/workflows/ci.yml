@@ -33,6 +33,11 @@ jobs:
         env:
           # Optional extra terms in clear text, kept out of the repository.
           FORBIDDEN_NAMES: ${{ secrets.FORBIDDEN_NAMES }}
+      - name: Automation JavaScript sandbox and reproducible runner
+        working-directory: PLAN_AUTOMAZIONI/prototipo
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm test
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

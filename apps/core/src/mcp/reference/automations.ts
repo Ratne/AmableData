@@ -451,7 +451,26 @@ export const automationSteps = {
       url: 'https://example.test/automation',
       payload: 'minimal',
     },
-    retry: 'Delivery can be retried. The receiver should deduplicate using the request ID.',
+    retry:
+      'The destination must explicitly support retries for writes. An uncertain write is held for reconciliation.',
+  },
+  javascript: {
+    purpose:
+      'Transform mapped inputData in an isolated JavaScript step and declare typed output paths.',
+    gotchas: [
+      'Creating, changing, restoring or publishing JavaScript graphs requires an interactive workspace session. API keys can read the reference.',
+      'A script receives its declared inputs. fetch uses administrator-approved destinations and server-side credentials. Refer to a preceding result by step_id and a path array.',
+    ],
+    ids_from: [],
+    example: {
+      type: 'javascript',
+      id: 'compute',
+      code: 'return {eligible: inputData.score >= 50}',
+      inputs: { score: { type: 'contact', field: 'score_value' } },
+      outputs: [{ path: ['eligible'], type: 'boolean' }],
+    },
+    retry:
+      'The engine reuses the same execution key and inputs on retry. An uncertain write requires reconciliation.',
   },
   app_action: {
     purpose: 'Invoke a declared action of an installed app.',

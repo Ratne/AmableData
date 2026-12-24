@@ -5,7 +5,7 @@ import { Handle, NodeResizer, Position, type NodeProps } from '@xyflow/react';
 import { ArrowUpRight, CircleAlert, Diamond, Flag, ListOrdered } from 'lucide-react';
 import { memo, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
-import { filterSize } from '../lib/branch-filter';
+import { branchSize } from '../lib/branch-filter';
 import { DEFAULT_HANDLE, type AutomationFlowNode } from '../lib/flow-mapping';
 import { statsKey, useCanvas } from './canvas-context';
 import { GoalIcon, StepIcon } from './node-icons';
@@ -250,9 +250,9 @@ const DecisionNodeView = memo(function DecisionNodeView({
       id: b.id,
       label: b.label ?? `#${String(i + 1)}`,
       detail:
-        filterSize(b.filter) === 0
+        branchSize(b) === 0
           ? t('auto.node.everyone')
-          : t('auto.node.conditions', { n: filterSize(b.filter) }),
+          : t('auto.node.conditions', { n: branchSize(b) }),
     })),
     { id: DEFAULT_HANDLE, label: t('auto.node.default'), detail: '' },
   ];

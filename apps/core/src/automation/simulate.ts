@@ -10,6 +10,13 @@ import {
   type SimulateAutomationInput,
   type Step,
 } from '@amable/api-types';
+import {
+  type DataRecord,
+  checkedOutput,
+  dataPath,
+  matchAutomationCondition,
+} from './execution-data';
+import { stepOutputFields } from './data-validation';
 import { invalid } from '../crm/errors';
 import { automationEffects } from './effects';
 import { compileGraph, edgesFrom } from './graph';
@@ -31,7 +38,7 @@ type Match = boolean | 'not_evaluated';
 
 interface SimulationInput extends Pick<
   SimulateAutomationInput,
-  'start_node_id' | 'branch_choices'
+  'start_node_id' | 'branch_choices' | 'step_outputs'
 > {
   graph: AutomationGraph;
   settings: AutomationSettings;
@@ -49,6 +56,8 @@ interface Position {
   at: number;
   step: number;
   contact: ProjectedContact;
+  results: DataRecord;
+  unknownOutputs: ReadonlySet<string>;
   concurrentWrites: ReadonlySet<string>;
   ready?: true;
   waiting?: true;
@@ -182,6 +191,28 @@ export async function simulateAutomation(
   const effectByStep = new Map(
     automationEffects(input.graph).map((effect) => [effect.step_id, effect.summary]),
   );
+  const fixtures: DataRecord = {};
+  const producers = new Map(
+    input.graph.nodes.flatMap((node) =>
+      node.type === 'sequence'
+        ? node.steps
+            .filter(
+              (step) =>
+                step.type === 'javascript' || (step.type === 'http_request' && step.capture),
+            )
+            .map((step) => [step.id, step] as const)
+        : [],
+    ),
+  );
+  for (const [id, value] of Object.entries(input.step_outputs ?? {})) {
+    const producer = producers.get(id);
+    if (!producer) throw invalid('step_outputs.' + id, 'Choose a step that produces outputs.');
+    try {
+      fixtures[id] = checkedOutput(value, stepOutputFields(producer));
+    } catch {
+      throw invalid('step_outputs.' + id, 'The fixture does not match the declared output.');
+    }
+  }
   const queue: Position[] = [
     {
       id: 1,
@@ -190,6 +221,8 @@ export async function simulateAutomation(
       step: 0,
       contact: { timeZone: input.contact.time_zone, modified: new Set() },
       concurrentWrites: new Set(),
+      results: {},
+      unknownOutputs: new Set(),
     },
   ];
   const path: PathEntry[] = [];
@@ -257,6 +290,8 @@ export async function simulateAutomation(
         at: position.at,
         step: 0,
         contact: position.contact,
+        results: position.results,
+        unknownOutputs: position.unknownOutputs,
         concurrentWrites,
         ...(compiled.nodes.get(edge.target)?.type === 'goal' ? { waiting: true } : {}),
       });
@@ -288,9 +323,18 @@ export async function simulateAutomation(
       if (branch === undefined) {
         reason = 'No branch matched';
         for (const candidate of node.branches) {
-          const match = usesModifiedField(candidate.filter, cursor)
-            ? 'not_evaluated'
-            : await input.match(candidate.filter, cursor.contact.score);
+          const testContact = async (filter: FilterGroup): Promise<Match> =>
+            usesModifiedField(filter, cursor)
+              ? 'not_evaluated'
+              : input.match(filter, cursor.contact.score);
+          const match = candidate.when
+            ? await matchAutomationCondition(
+                candidate.when,
+                cursor.results,
+                testContact,
+                cursor.unknownOutputs,
+              )
+            : await testContact(candidate.filter);
           if (match === 'not_evaluated') {
             reason = 'Filter not evaluated. Supply branch_choices for this decision.';
             break;
@@ -381,11 +425,51 @@ export async function simulateAutomation(
       stops.delete('missing_date');
       break;
     }
+    let results = cursor.results;
+    let unknownOutputs = cursor.unknownOutputs;
+    if (producers.has(step.id)) {
+      if (Object.hasOwn(fixtures, step.id)) results = { ...results, [step.id]: fixtures[step.id]! };
+      else unknownOutputs = new Set(unknownOutputs).add(step.id);
+    }
+    let projected = projectContact(cursor.contact, step, input.contact.score_value);
+    if (step.type === 'set_field' && step.value_from) {
+      const src = step.value_from;
+      const prior =
+        src.type === 'output'
+          ? dataPath(
+              Object.hasOwn(results, src.step_id) ? results[src.step_id] : undefined,
+              src.path,
+            )
+          : undefined;
+      const val =
+        src.type === 'literal'
+          ? src.value
+          : src.type === 'clock'
+            ? new Date(cursor.at).toISOString()
+            : src.type === 'output' && !unknownOutputs.has(src.step_id)
+              ? prior === undefined
+                ? src.fallback
+                : prior
+              : undefined;
+      if (val === undefined || (typeof val === 'object' && val !== null))
+        projected = {
+          ...cursor.contact,
+          modified: new Set(cursor.contact.modified).add(step.field),
+        };
+      else
+        projected = projectContact(
+          cursor.contact,
+          { ...step, value: val },
+          input.contact.score_value,
+        );
+    }
     queue.push({
       ...cursor,
       ready: undefined,
       step: cursor.step + 1,
-      contact: projectContact(cursor.contact, step, input.contact.score_value),
+      contact: projected,
+      results,
+      unknownOutputs,
     });
   }
   const stopped_reason =

@@ -118,6 +118,61 @@ describe('send pipeline', () => {
     expect(world.provider.sent).toHaveLength(5 + broken.length);
   });
 
+  it('renders only the mapped automation inputs from the queued snapshot and escapes body values', async () => {
+    const world = createMailWorld();
+    await configureSender(world);
+    const contactId = world.contact({ given: 'Ada' });
+    const request = sendRequest(contactId, {
+      id: 'mapped-mail',
+      source: {
+        type: 'automation',
+        automationId: 'a',
+        versionId: 'v',
+        enrollmentId: 'e',
+        stepId: 'mail',
+        nodeId: 's',
+      },
+    });
+    const result = await world.op('send.process', {
+      batch: [
+        {
+          queueAttempts: 1,
+          request: {
+            ...request,
+            automationInputs: { rank: 7, title: '<i>Booked</i>' },
+            content: {
+              ...request.content,
+              subject: 'Score {{ inputData.rank }}',
+              body: {
+                type: 'doc',
+                content: [
+                  {
+                    type: 'paragraph',
+                    content: [
+                      {
+                        type: 'liquidVariable',
+                        attrs: {
+                          path: 'inputData.title',
+                          fallback: null,
+                          filter: null,
+                          label: null,
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          },
+        },
+      ],
+    });
+    expect(result[0]).toMatchObject({ status: 'sent' });
+    const [email] = world.provider.sent;
+    expect(email?.subject).toBe('Score 7');
+    expect(email?.html).toContain('&lt;i&gt;Booked&lt;/i&gt;');
+  });
+
   it('is idempotent per request id (message × recipient)', async () => {
     const world = createMailWorld();
     await configureSender(world);

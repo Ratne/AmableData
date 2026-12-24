@@ -1,5 +1,12 @@
 import { z } from 'zod';
 import { dateSchema, idSchema, richTextSchema } from '../crm/common';
+import {
+  automationConditionSchema,
+  automationInputsSchema,
+  automationOutputsSchema,
+  automationValueSourceSchema,
+  javascriptStepFields,
+} from './data';
 import { filterGroupSchema } from '../crm/search';
 import { TASK_PRIORITIES, TASK_TYPES } from '../crm/sales';
 
@@ -260,6 +267,7 @@ export const STEP_TYPES = [
   'create_order',
   'cancel_subscription',
   'http_request',
+  'javascript',
   'app_action',
   'add_to_sequence',
   'remove_from_sequence',
@@ -267,7 +275,14 @@ export const STEP_TYPES = [
   'end',
 ] as const;
 
+export const javascriptStepSchema = z.strictObject({
+  ...stepBase,
+  type: z.literal('javascript'),
+  ...javascriptStepFields,
+});
+
 export const stepSchema = z.discriminatedUnion('type', [
+  javascriptStepSchema,
   /** Waits for a minimum duration, optionally following a window or an exact local time. */
   z
     .strictObject({
@@ -314,6 +329,7 @@ export const stepSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...stepBase,
     type: z.literal('send_email'),
+    inputs: automationInputsSchema.optional(),
     template_id: idSchema.optional(),
     subject: z.string().trim().min(1).max(500).optional(),
     preheader: z
@@ -332,12 +348,14 @@ export const stepSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...stepBase,
     type: z.literal('add_note'),
+    inputs: automationInputsSchema.optional(),
     title: z.string().trim().max(255).optional(),
     body: richTextSchema,
   }),
   z.strictObject({
     ...stepBase,
     type: z.literal('create_task'),
+    inputs: automationInputsSchema.optional(),
     title: z.string().trim().min(1).max(255),
     description: richTextSchema.optional(),
     due_in: durationSchema.optional(),
@@ -365,6 +383,7 @@ export const stepSchema = z.discriminatedUnion('type', [
     type: z.literal('set_field'),
     field: settableContactFieldSchema,
     value: z.union([z.string().max(10_000), z.number(), z.boolean(), z.null()]),
+    value_from: automationValueSourceSchema.optional(),
     mode: z.enum(['set', 'increment']).optional(),
   }),
   /** `fixed` assigns the first user; `round_robin` rotates among them. */
@@ -377,6 +396,7 @@ export const stepSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...stepBase,
     type: z.literal('create_opportunity'),
+    inputs: automationInputsSchema.optional(),
     title: z.string().trim().min(1).max(255),
     pipeline_id: idSchema.optional(),
     stage_id: idSchema.optional(),
@@ -438,7 +458,11 @@ export const stepSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...stepBase,
     type: z.literal('http_request'),
+    inputs: automationInputsSchema.optional(),
     method: z.enum(HTTP_METHODS),
+    destination_id: idSchema.optional(),
+    capture: z.enum(['json', 'text']).optional(),
+    outputs: automationOutputsSchema.optional(),
     url: z.url().max(2048),
     headers: z.record(z.string().regex(/^[A-Za-z0-9-]{1,64}$/), z.string().max(1000)).optional(),
     /**
@@ -464,6 +488,7 @@ export const stepSchema = z.discriminatedUnion('type', [
   z.strictObject({
     ...stepBase,
     type: z.literal('app_action'),
+    inputs: automationInputsSchema.optional(),
     app_id: appIdSchema,
     action_key: appExtensionKeySchema,
     input: z.record(z.string().max(64), z.unknown()),
@@ -535,6 +560,7 @@ export const decisionBranchSchema = z.strictObject({
   id: nodeIdSchema,
   label: labelSchema,
   filter: filterGroupSchema,
+  when: automationConditionSchema.optional(),
 });
 
 export const decisionNodeSchema = z.strictObject({

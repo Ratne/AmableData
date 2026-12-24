@@ -68,6 +68,8 @@ export interface EmailSendContent {
  */
 export interface EmailSendRequest {
   readonly kind: 'email.send';
+  /** Explicitly mapped inputs of this automation step at enqueue time. */
+  readonly automationInputs?: Readonly<Record<string, unknown>>;
   readonly version: 1;
   readonly id: string;
   readonly tenantId: string;

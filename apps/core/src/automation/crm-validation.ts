@@ -34,6 +34,7 @@ export function automationValidationData(
   input: {
     references: CrmReferenceIds;
     filters: DecisionFilterCheck[];
+    mappedCustomFields?: Array<{ key: string; path: string; node_id: string }>;
     match?: { filter: FilterGroup; contact_id: string; score?: number };
     protectedDates?: true;
   },
@@ -58,6 +59,23 @@ export function automationValidationData(
     );
   }
   const filterIssues: ValidationIssue[] = [];
+  if (input.mappedCustomFields?.length) {
+    const allowed = new Set(
+      loadFieldDefs(ctx, 'contact')
+        .filter((def) => !def.sensitive)
+        .map((def) => def.key),
+    );
+    for (const { key, path, node_id } of input.mappedCustomFields) {
+      if (!allowed.has(key))
+        filterIssues.push({
+          severity: 'error',
+          code: 'unavailable_input',
+          node_id,
+          path,
+          message: 'Unknown or unavailable automation contact field.',
+        });
+    }
+  }
   for (const { filter, node_id, path } of input.filters) {
     try {
       const { params } = compileSearchQuery(

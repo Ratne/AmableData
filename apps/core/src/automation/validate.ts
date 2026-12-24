@@ -1,3 +1,4 @@
+import { validateDataReferences } from './data-validation';
 import { SsrfBlockedError, assertSafeUrl } from '@amable/auth/security';
 import {
   DEFAULT_HANDLE,
@@ -149,6 +150,7 @@ export function validateGraph(
   });
 
   const compiled = compileGraph(graph);
+  issues.push(...validateDataReferences(graph, compiled));
 
   // ---- entry points + reachability
   if (compiled.entryGoals.length === 0) {
@@ -335,6 +337,7 @@ function validateStep(
       }
       return;
     case 'set_field':
+      if (step.value_from) return;
       if (step.mode === 'increment' && typeof step.value !== 'number') {
         add(
           'error',

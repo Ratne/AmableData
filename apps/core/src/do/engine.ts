@@ -7,6 +7,15 @@ import { AutomationEngine, type EngineActor } from '../automation/engine';
 import { engineMigrations } from '../automation/migrations';
 import { runAutomationOp } from '../automation/ops';
 import { runAutomationReportOp } from '../automation/report-queries';
+import { TenantJavaScript } from '../automation/javascript-policy/service';
+import {
+  executeRuntimeCommand,
+  type RuntimeCommand,
+} from '../automation/javascript-policy/command';
+import {
+  completeLibraryBuild,
+  type PackageBuildResult,
+} from '../automation/javascript-policy/libraries';
 import { ENGINE_ACTOR } from '../automation/ports';
 import type { BackupRow } from '../backup/format';
 import {
@@ -34,9 +43,16 @@ import { armPointInTime } from './point-in-time';
 const nextUlid = monotonicFactory();
 
 /** First payments of orders (renewals are not new conversions); the consumer drops non-checkout orders. */
-function paidCheckoutCandidates(events: ReadonlyArray<{ type: string; payload: Readonly<Record<string, unknown>> }>): string[] {
+function paidCheckoutCandidates(
+  events: ReadonlyArray<{ type: string; payload: Readonly<Record<string, unknown>> }>,
+): string[] {
   return events
-    .filter((e) => e.type === 'order.paid' && e.payload['renewal'] !== true && e.payload['source'] === 'checkout')
+    .filter(
+      (e) =>
+        e.type === 'order.paid' &&
+        e.payload['renewal'] !== true &&
+        e.payload['source'] === 'checkout',
+    )
     .map((e) => e.payload['orderId'])
     .filter((id): id is string => typeof id === 'string');
 }
@@ -56,6 +72,7 @@ export class Engine extends DurableObject<Env> {
   private readonly db: SqlDb;
   private tenantId: string | null = null;
   private engine: AutomationEngine | null = null;
+  private runtime: TenantJavaScript | null = null;
   private secretBox: Promise<SecretBox | null> | null = null;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -105,11 +122,9 @@ export class Engine extends DurableObject<Env> {
           else await this.ctx.storage.setAlarm(at);
         },
       },
-      secretBox: () => {
-        const key = this.env.AUTH_ENCRYPTION_KEY;
-        this.secretBox ??= key === undefined || key === '' ? Promise.resolve(null) : createSecretBox(key);
-        return this.secretBox;
-      },
+      secretBox: () => this.getBox(),
+      javascript: { run: (input) => this.getRuntime(bound).run(input) },
+      automationHttp: (meta, req) => this.getRuntime(bound).http(meta, req),
       webhooks: {
         publish: async (events) => {
           await webhookService(this.env).publish(bound, events);
@@ -121,6 +136,39 @@ export class Engine extends DurableObject<Env> {
       newId: () => nextUlid(),
     });
     return this.engine;
+  }
+
+  private getBox() {
+    const key = this.env.AUTH_ENCRYPTION_KEY;
+    this.secretBox ??= !key ? Promise.resolve(null) : createSecretBox(key);
+    return this.secretBox;
+  }
+
+  private getRuntime(tenantId: string) {
+    return (this.runtime ??= new TenantJavaScript(this.db, this.env, tenantId, () =>
+      this.getBox(),
+    ));
+  }
+
+  runtimeCommand(tenant: string, command: RuntimeCommand): Promise<CrmResult<unknown>> {
+    const engine = this.bound(tenant);
+    return executeRuntimeCommand(
+      this.db,
+      this.env,
+      tenant,
+      this.getRuntime(tenant),
+      engine,
+      () => this.getBox(),
+      command,
+    );
+  }
+
+  async runtimeBuildResult(tenant: string, result: PackageBuildResult): Promise<void> {
+    const engine = this.bound(tenant);
+    if (completeLibraryBuild(this.db, result)) {
+      engine.recheckAutomationPolicy();
+      await engine.arm();
+    }
   }
 
   private bound(tenantId: string): AutomationEngine {
@@ -219,6 +267,7 @@ export class Engine extends DurableObject<Env> {
     this.backup.requireRestore(restore);
     this.tenantId = getMeta(this.db, 'tenant_id');
     this.engine = null;
+    this.runtime = null;
     await this.core()?.arm();
   }
 

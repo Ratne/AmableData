@@ -1,5 +1,6 @@
 import {
   DEFAULT_HANDLE,
+  conditionContactFilters,
   type AutomationGraph,
   type DecisionNode,
   type GoalNode,
@@ -13,11 +14,13 @@ import type { DecisionFilterCheck } from './crm-validation';
 export function decisionFilterChecks(graph: AutomationGraph, prefix = ''): DecisionFilterCheck[] {
   return graph.nodes.flatMap((node, i) =>
     node.type === 'decision'
-      ? node.branches.map(({ filter }, j) => ({
-          node_id: node.id,
-          path: `${prefix}nodes[${i}].branches[${j}].filter`,
-          filter,
-        }))
+      ? node.branches.flatMap(({ filter, when }, j) =>
+          (when ? conditionContactFilters(when) : [filter]).map((filter, k) => ({
+            node_id: node.id,
+            path: `${prefix}nodes[${i}].branches[${j}].${when ? 'when.' + k : 'filter'}`,
+            filter,
+          })),
+        )
       : [],
   );
 }

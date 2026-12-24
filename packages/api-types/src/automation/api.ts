@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { automationJsonSchema, safeAutomationKey, withinAutomationByteLimit } from './data';
 import { idSchema, timestampSchema } from '../crm/common';
 import { folderFilterQuery } from '../folders/index';
 import {
@@ -127,9 +128,27 @@ export const draftValidationResultSchema = validationResultSchema.extend({
 export type DraftValidationResult = z.infer<typeof draftValidationResultSchema>;
 export const simulateAutomationSchema = z.strictObject({
   contact_id: idSchema.describe('Existing contact to simulate using your contact permissions.'),
-  graph: automationGraphSchema.optional().describe('Candidate graph. The saved draft is used when omitted.'),
-  start_node_id: nodeIdSchema.optional().describe('Start at a goal or sequence. Defaults to the first entry goal.'),
-  branch_choices: z.record(nodeIdSchema, nodeIdSchema).optional().describe('Decision node IDs mapped to branch IDs or default.'),
+  graph: automationGraphSchema
+    .optional()
+    .describe('Candidate graph. The saved draft is used when omitted.'),
+  start_node_id: nodeIdSchema
+    .optional()
+    .describe('Start at a goal or sequence. Defaults to the first entry goal.'),
+  step_outputs: z
+    .record(nodeIdSchema.refine(safeAutomationKey), automationJsonSchema)
+    .refine(
+      (values) =>
+        Object.keys(values).length <= 100 &&
+        withinAutomationByteLimit(JSON.stringify(values), 262144),
+    )
+    .optional()
+    .describe(
+      'Fixture outputs of producing steps. A fixture is available only on paths that reach its step.',
+    ),
+  branch_choices: z
+    .record(nodeIdSchema, nodeIdSchema)
+    .optional()
+    .describe('Decision node IDs mapped to branch IDs or default.'),
 });
 export type SimulateAutomationInput = z.infer<typeof simulateAutomationSchema>;
 export const automationSimulationResultSchema = z.object({
@@ -170,6 +189,8 @@ export const ENROLLMENT_STATUSES = ['active', 'completed', 'removed', 'failed'] 
 export const POSITION_STATUSES = [
   'scheduled',
   'running',
+  'policy_hold',
+  'reconciliation',
   'paused',
   'waiting',
   'suspended',

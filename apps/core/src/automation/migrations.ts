@@ -1,3 +1,4 @@
+import { automationPolicyMigration } from './javascript-policy/migration';
 import type { Migration } from '@amable/db';
 
 /**
@@ -163,4 +164,21 @@ export const engineMigrations: readonly Migration[] = [
       `CREATE INDEX eng_automations_folder ON eng_automations (folder_id) WHERE deleted_at IS NULL`,
     ],
   },
+  {
+    id: 4,
+    name: 'automation_step_data',
+    statements: [
+      'ALTER TABLE eng_tokens ADD COLUMN context_data TEXT',
+      'ALTER TABLE eng_tokens ADD COLUMN event_data TEXT',
+      'ALTER TABLE eng_tokens ADD COLUMN execution_data TEXT',
+      'ALTER TABLE eng_tokens ADD COLUMN lease_generation INTEGER NOT NULL DEFAULT 0',
+      // Copies inherited by successor tokens outlive the completed parent. A goal always
+      // starts a fresh context. Terminal/cancelled positions must retain no input or output.
+      `CREATE TRIGGER eng_clear_token_data AFTER UPDATE OF status ON eng_tokens
+         WHEN NEW.status IN ('done','cancelled','failed','waiting')
+          AND (NEW.context_data IS NOT NULL OR NEW.execution_data IS NOT NULL OR NEW.event_data IS NOT NULL)
+         BEGIN UPDATE eng_tokens SET context_data = NULL, execution_data = NULL, event_data = NULL WHERE id=NEW.id; END`,
+    ],
+  },
+  automationPolicyMigration,
 ];

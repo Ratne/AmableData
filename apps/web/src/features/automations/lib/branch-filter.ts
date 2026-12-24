@@ -1,4 +1,4 @@
-import type { DecisionNode } from '@amable/api-types';
+import type { AutomationCondition, DecisionNode } from '@amable/api-types';
 import type { FilterGroup } from '@amable/api-types/crm';
 import {
   emptyGroup,
@@ -22,6 +22,7 @@ export interface UiBranch {
   readonly id: string;
   readonly label: string;
   readonly root: UiGroup;
+  readonly when?: DecisionBranch['when'];
 }
 
 export function branchesToUi(branches: readonly DecisionBranch[]): UiBranch[] {
@@ -29,6 +30,7 @@ export function branchesToUi(branches: readonly DecisionBranch[]): UiBranch[] {
     id: branch.id,
     label: branch.label ?? '',
     root: fromFilterGroup(branch.filter),
+    ...(branch.when ? { when: branch.when } : {}),
   }));
 }
 
@@ -43,7 +45,10 @@ export function uiToBranches(branches: readonly UiBranch[], kinds: FieldKinds): 
     return {
       id: branch.id,
       ...(label === '' ? {} : { label }),
-      filter: toFilterGroup(branch.root, kinds) ?? emptyFilter(branch.root.op),
+      filter: branch.when
+        ? emptyFilter('and')
+        : (toFilterGroup(branch.root, kinds) ?? emptyFilter(branch.root.op)),
+      ...(branch.when ? { when: branch.when } : {}),
     };
   });
 }
@@ -74,4 +79,13 @@ export function filterSize(filter: FilterGroup): number {
     (total, node) => total + (node.type === 'group' ? filterSize(node) : 1),
     0,
   );
+}
+export function branchSize(branch: DecisionBranch): number {
+  const count = (c: AutomationCondition): number =>
+    c.type === 'group'
+      ? c.conditions.reduce((total, child) => total + count(child), 0)
+      : c.type === 'contact'
+        ? filterSize(c.filter)
+        : 1;
+  return branch.when ? count(branch.when) : filterSize(branch.filter);
 }

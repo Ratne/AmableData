@@ -35,6 +35,10 @@ export { TenantDb } from './do/tenant-db';
 export { MailDb } from './email/mail-db';
 export { BookingCalendar } from './booking/calendar-do';
 export { EditSession } from './edit-lock/session';
+export {
+  AutomationPackageBuilder,
+  AutomationPackageRegistry,
+} from './automation/javascript-policy/package-builder';
 export { TranscodeGateway, VideoTranscoder } from './courses/transcode/transcoder';
 export { CourseImporter } from './courses/importer';
 

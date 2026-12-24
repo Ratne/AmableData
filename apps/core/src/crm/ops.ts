@@ -13,6 +13,7 @@ import { acknowledgeWriteAudit, assertWriteClaim, commitWriteReceipt } from './w
 import { createCrmContext, type CrmActor, type CrmContext, type SearchMode } from './context';
 import type { SqlDb } from './db/sql';
 import { CrmError, type CrmErrorShape } from './errors';
+import { automationContactInputs } from '../automation/contact-inputs';
 import { automationValidationData } from '../automation/crm-validation';
 import { assignOwnerRoundRobin } from './automation-assignment';
 import {
@@ -349,6 +350,7 @@ const crmOps = {
   'events.ack': events.ackEvents,
   'automation.contactIdsByMonthDay': contactIdsByMonthDay,
   'automation.validationData': automationValidationData,
+  'automation.contactInputs': automationContactInputs,
   'automation.assignOwner': assignOwnerRoundRobin,
   'automation.onceReceipts': onceReceipts,
   'automation.pruneOnceReceipts': pruneOnceReceipts,

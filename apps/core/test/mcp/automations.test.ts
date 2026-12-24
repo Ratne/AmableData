@@ -62,7 +62,7 @@ it('serves the automation reference as a tool and permission-gated resources', a
   try {
     await connect();
     const listed = await client.listResources();
-    expect(listed.resources).toHaveLength(49);
+    expect(listed.resources).toHaveLength(50);
     expect(listed.resources.map((r) => r.uri)).toEqual(
       expect.arrayContaining(
         ['course_started', 'lesson_completed', 'course_completed', 'lesson_published'].map(
@@ -75,6 +75,11 @@ it('serves the automation reference as a tool and permission-gated resources', a
       ['/topics/filters', { topic: 'filters' }, { tool: 'describe_search' }],
       ['/triggers/lead_score', { trigger: 'lead_score' }, { events: ['contact.score_changed'] }],
       ['/steps/delay', { step: 'delay' }, { effect: 'internal' }],
+      [
+        '/steps/javascript',
+        { step: 'javascript' },
+        { effect: 'admin', example: { type: 'javascript' } },
+      ],
     ] as const) {
       const result = await client.callTool({
         name: 'describe_automation_builder',

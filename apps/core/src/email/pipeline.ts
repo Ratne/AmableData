@@ -550,6 +550,9 @@ async function processOne(
     });
     const context: Record<string, unknown> = {
       ...recipientContext(data, owner),
+      ...(request.source.type === 'automation' && request.automationInputs
+        ? { inputData: request.automationInputs }
+        : {}),
       unsubscribe_url: unsub,
     };
     const compose = async (content: EmailSendRequest['content']) => {

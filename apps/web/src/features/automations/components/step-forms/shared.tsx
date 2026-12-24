@@ -1,4 +1,4 @@
-import type { Step, StepOf, UserRef } from '@amable/api-types';
+import type { AutomationGraph, Step, StepOf, UserRef } from '@amable/api-types';
 import { AmableEditor, type JSONContent } from '@amable/editor';
 import { useMemo } from 'react';
 import { useI18n } from '../../../../i18n';
@@ -6,6 +6,7 @@ import { editorLabels } from '../../../../lib/labels';
 import { usePipelines } from '../../../crm/api/hooks';
 import { ChoiceSelect, UserSelect } from '../../../crm/components/inputs';
 import { Field } from '../form-bits';
+import type { OutputChoice } from '../../lib/output-fields';
 
 export interface StepFormContext {
   readonly slug: string;
@@ -13,6 +14,9 @@ export interface StepFormContext {
   /** Sequences of the automation being edited (for add/remove-from-sequence). */
   readonly sequences: ReadonlyArray<{ id: string; label: string }>;
   readonly canPublish: boolean;
+  readonly outputs: readonly OutputChoice[];
+  readonly graph: AutomationGraph;
+  readonly onCodeDialogChange?: (open: boolean) => void;
 }
 
 export interface FormProps<T extends Step['type']> {

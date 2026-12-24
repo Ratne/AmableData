@@ -268,15 +268,29 @@ export function AutomationsListPage() {
             </DashboardButton>
           }
           actions={
-            perms.canWrite ? (
-              <DashboardButton
-                variant="primary"
-                onClick={() => setCreating(true)}
-                data-testid="new-automation"
-              >
-                <Plus className="size-4" aria-hidden /> {t('auto.new')}
-              </DashboardButton>
-            ) : undefined
+            <div className="flex flex-wrap gap-2">
+              {perms.canWrite && perms.canManageSettings && (
+                <DashboardButton
+                  onClick={() =>
+                    void navigate({
+                      to: '/t/$tenant/automations/runtime',
+                      params: { tenant: slug },
+                    })
+                  }
+                >
+                  {t('auto.js.admin')}
+                </DashboardButton>
+              )}
+              {perms.canWrite ? (
+                <DashboardButton
+                  variant="primary"
+                  onClick={() => setCreating(true)}
+                  data-testid="new-automation"
+                >
+                  <Plus className="size-4" aria-hidden /> {t('auto.new')}
+                </DashboardButton>
+              ) : null}
+            </div>
           }
         />
         <FolderBreadcrumb

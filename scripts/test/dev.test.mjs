@@ -40,7 +40,16 @@ describe('scripts/dev.mjs', () => {
     // Left out: wrangler dev would resolve the registry image against a Cloudflare account.
     expect(off.containers).toBeUndefined();
     expect(off.durable_objects.bindings).toContainEqual({ name: 'VIDEO_TRANSCODER', class_name: 'VideoTranscoder' });
+    expect(off.worker_loaders).toContainEqual({ binding: 'AUTOMATION_JS' });
+    expect(off.durable_objects.bindings.some((b) => b.name === 'AUTOMATION_PACKAGES')).toBe(false);
     const on = devCoreConfig(base, origins, { containers: true });
+    expect(on.durable_objects.bindings).toContainEqual({
+      name: 'AUTOMATION_PACKAGES',
+      class_name: 'AutomationPackageBuilder',
+    });
+    expect(on.containers.find((c) => c.class_name === 'AutomationPackageBuilder').image).toBe(
+      '../../containers/automation-packages/Dockerfile',
+    );
     expect(on.dev.enable_containers).toBe(true);
     const transcoder = on.containers.find((c) => c.class_name === 'VideoTranscoder');
     // Relative to apps/core, where the generated wrangler.dev.jsonc is written.

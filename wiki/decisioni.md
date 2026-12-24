@@ -40,3 +40,13 @@
 - **Contesto:** trasferimenti, retry concorrenti e cancellazione dei dati devono mantenere coerenti contatto, opportunità, task, registrazioni e riferimenti di prenotazione.
 - **Scelta:** quando il workspace vendite è attivo, cambiare proprietario passa dal trasferimento vendite; le opportunità aperte seguono il contatto e quelle ripristinate riprendono il titolare corrente. Il replay singolo e in lotto usa chiavi di dominio e ricontrolla gruppo e titolarità correnti, senza riprodurre una risposta HTTP memorizzata. Ogni upload audio usa un tentativo atomico e una nuova chiave R2 al retry. L’erasure elimina i metadati personali anche da booking collegati e campi di prossima azione.
 - **Conseguenze:** i task dell’host restano all’host durante il trasferimento, le task delegate non vengono riassegnate per errore e un upload vecchio non può sostituire un retry più recente. Primo pagamento e deduplica restano coerenti anche dopo merge e workspace vendite disattivato. Le regole di seguito sono di workspace e sono configurate dall’admin; responsabile e venditore lavorano sul proprio perimetro.
+
+## 2026-12-24 · Output e riprese JavaScript
+
+L’output dichiarato appartiene alla posizione che lo ha prodotto. Una biforcazione copia quel contesto, un nuovo Goal lo ricrea e una cancellazione lo elimina. Il motore congela gli input utilizzati da ogni esecuzione e il corpo di una richiesta HTTP già preparata. Una scrittura incerta resta sospesa dopo la ripubblicazione, così il controllo sul ricevente precede ogni eventuale reinvio. [Contratto delle automazioni](../docs/automation-javascript.md)
+
+## 2026-12-24 · Rete e pacchetti degli script
+
+Ogni workspace parte con JavaScript disattivato. L’admin autorizza metodo, URL e parametri, può associare una credenziale al destinatario e sceglie la versione esatta di ogni pacchetto npm. I pacchetti vengono costruiti da un container privo di rete diretta, verificati in QuickJS e conservati in R2 con lockfile e digest. La VM dispone dei soli dati mappati e del gateway autorizzato.
+
+Una scrittura dall’esito incerto conserva la propria chiave nei tentativi successivi. La scadenza della garanzia del destinatario, la modifica della credenziale e il riavvolgimento dello stato sono motivi di riconciliazione. L’admin confronta la chiave con il registro del destinatario e decide l’esito verificato. [Protocollo HTTP](../PLAN_AUTOMAZIONI/07-destinazioni-http.md)

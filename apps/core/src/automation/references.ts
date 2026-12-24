@@ -1,3 +1,5 @@
+import { conditionContactFilters } from '@amable/api-types';
+import { sourceMappings } from './execution-data';
 import type {
   AutomationGraph,
   FilterGroup,
@@ -192,6 +194,7 @@ export async function inspectAutomationGraph(
   const references = new Map<ReferenceKind, Set<string>>();
   const locations: Array<{ kind: ReferenceKind; id: string; path: string; node_id: string }> = [];
   const filters = decisionFilterChecks(graph);
+  const mappedCustomFields: Array<{ key: string; path: string; node_id: string }> = [];
   for (const [i, node] of graph.nodes.entries()) {
     const at =
       (path: string): AddReference =>
@@ -205,11 +208,22 @@ export async function inspectAutomationGraph(
     if (node.type === 'goal')
       node.triggers.forEach((trigger, j) => triggerReferences(trigger, at(`triggers[${j}]`)));
     if (node.type === 'sequence')
-      node.steps.forEach((step, j) => stepReferences(step, at(`steps[${j}]`)));
+      node.steps.forEach((step, j) => {
+        stepReferences(step, at(`steps[${j}]`));
+        for (const [key, src] of Object.entries(sourceMappings(step))) {
+          if (src.type === 'contact' && src.field.startsWith('custom.'))
+            mappedCustomFields.push({
+              key: src.field.slice(7),
+              path: `nodes[${i}].steps[${j}].${step.type === 'set_field' ? 'value_from' : 'inputs.' + key}`,
+              node_id: node.id,
+            });
+        }
+      });
     if (node.type === 'decision')
-      node.branches.forEach(({ filter }, j) => {
+      node.branches.forEach(({ filter, when }, j) => {
         const path = `branches[${j}].filter`;
-        filterReferences(filter, at(path));
+        for (const f of when ? conditionContactFilters(when) : [filter])
+          filterReferences(f, at(path));
       });
   }
   const crmReferences: CrmReferenceIds = {};
@@ -233,9 +247,15 @@ export async function inspectAutomationGraph(
     }
   }
   const [crm, other] = await Promise.all([
-    filters.length === 0 && Object.keys(crmReferences).length === 0
+    filters.length === 0 &&
+    mappedCustomFields.length === 0 &&
+    Object.keys(crmReferences).length === 0
       ? { found: {}, filterIssues: [] }
-      : callCrm(c, 'automation.validationData', { filters, references: crmReferences }),
+      : callCrm(c, 'automation.validationData', {
+          filters,
+          references: crmReferences,
+          mappedCustomFields,
+        }),
     Promise.all(external),
   ]);
   const found = new Map<ReferenceKind, Set<string>>();

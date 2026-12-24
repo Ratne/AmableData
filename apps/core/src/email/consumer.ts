@@ -1,3 +1,4 @@
+import { isAutomationJson } from '@amable/api-types';
 import { TRANSACTIONAL_EMAIL_PURPOSES, type EmailSendRequest } from '@amable/core';
 import type { Env } from '../env';
 import type { MailResult } from './ops';
@@ -46,6 +47,13 @@ export function parseEmailSendRequest(body: unknown): EmailSendRequest | null {
     !isNullableStr(body['notAfter']) ||
     !(body['toEmail'] === undefined || (typeof body['toEmail'] === 'string' && body['toEmail'].length <= 320)) ||
     !validSource(body['source']) ||
+    (body['automationInputs'] !== undefined &&
+      (!isRecord(body['source']) ||
+        body['source']['type'] !== 'automation' ||
+        !isRecord(body['automationInputs']) ||
+        !isAutomationJson(body['automationInputs']) ||
+        Object.keys(body['automationInputs']).length > 64 ||
+        new TextEncoder().encode(JSON.stringify(body['automationInputs'])).length > 128 * 1024)) ||
     !isRecord(content) ||
     !isNullableStr(content['templateId']) ||
     !isNullableStr(content['subject']) ||

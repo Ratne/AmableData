@@ -1,3 +1,8 @@
+import { executeGatewayCall } from '../../src/automation/javascript-policy/gateway';
+import {
+  changeRuntimeSettings,
+  saveDestination,
+} from '../../src/automation/javascript-policy/policy';
 import type { AppActionPort } from '../../src/apps/actions';
 import type { AutomationGraph, GraphNode, Step } from '@amable/api-types';
 import { createSecretBox } from '@amable/auth/security';
@@ -37,6 +42,7 @@ export interface EngineHarness {
   approveOutbound(): void;
   onCrmCall(fn: (op: string) => void): void;
   setFetch(fn: FetchFn): void;
+  authorizeHttp(url: string, method: 'GET' | 'POST', retryWindowS?: number): Promise<void>;
   /** Makes CRM calls of `op` fail with a transport error `times` times. */
   failCrm(op: string, times: number): void;
   /** Executes CRM `op` but loses the response (crash-like) `times` times. */
@@ -77,7 +83,12 @@ function withParamLimit<T extends SqlDb>(db: T): T {
 }
 
 export function createEngineHarness(
-  options: { apps?: AppActionPort; webhooks?: EnginePorts['webhooks'] } = {},
+  options: {
+    apps?: AppActionPort;
+    webhooks?: EnginePorts['webhooks'];
+    javascript?: EnginePorts['javascript'];
+    automationHttp?: EnginePorts['automationHttp'];
+  } = {},
 ): EngineHarness {
   const tenant = createTestTenant();
   const clock = tenant.clock;
@@ -96,6 +107,16 @@ export function createEngineHarness(
   let onCrmCall: ((op: string) => void) | undefined;
   const nextId = monotonicFactory();
 
+  const fetchFn: FetchFn = (url, init) => {
+    fetchCalls.push({ url, init });
+    return fetchImpl(url, init);
+  };
+  if (options.javascript)
+    changeRuntimeSettings(
+      db,
+      { enabled: true, expected_generation: 1 },
+      { available: true, builder_available: false },
+    );
   const engine = new AutomationEngine(db, {
     tenantId: 'tenant_1',
     crm: {
@@ -134,10 +155,7 @@ export function createEngineHarness(
         return Promise.resolve(quota.decision);
       },
     },
-    fetch: (input, init) => {
-      fetchCalls.push({ url: input, init });
-      return fetchImpl(input, init);
-    },
+    fetch: fetchFn,
     alarm: {
       set: (at) => {
         alarm.at = at;
@@ -145,6 +163,26 @@ export function createEngineHarness(
       },
     },
     secretBox: () => createSecretBox(TEST_ENCRYPTION_KEY),
+    ...(options.javascript === undefined ? {} : { javascript: options.javascript }),
+    automationHttp:
+      options.automationHttp ??
+      (async (execution, request) =>
+        executeGatewayCall(
+          {
+            db,
+            box: await createSecretBox(TEST_ENCRYPTION_KEY),
+            now: () => clock.now,
+            fetchFn,
+            checkRestore: async () => {},
+          },
+          execution,
+          request,
+          {
+            source: 'http',
+            ordinal: 0,
+            ...(execution.destinationId ? { allowed: [execution.destinationId] } : {}),
+          },
+        )),
     ...(options.apps === undefined ? {} : { apps: options.apps }),
     ...(options.webhooks === undefined ? {} : { webhooks: options.webhooks }),
     now: () => clock.now,
@@ -155,7 +193,13 @@ export function createEngineHarness(
     name: K,
     input: AutomationOpInput<K>,
   ): Promise<AutomationOpOutput<K>> => {
-    const result = await runAutomationOp(db, engine, { userId: 'user_1' }, name, input);
+    const result = await runAutomationOp(
+      db,
+      engine,
+      { userId: 'user_1', interactive: true },
+      name,
+      input,
+    );
     if (!result.ok) {
       throw Object.assign(new Error(`${result.error.code}: ${result.error.message}`), {
         shape: result.error,
@@ -192,6 +236,25 @@ export function createEngineHarness(
     },
     onCrmCall: (fn) => {
       onCrmCall = fn;
+    },
+    authorizeHttp: async (url, method, retryWindowS = 0) => {
+      await saveDestination(
+        db,
+        'tenant_1',
+        nextId(clock.now),
+        {
+          url,
+          label: url,
+          methods: [method],
+          query_keys: [],
+          enabled: true,
+          timeout_ms: 10000,
+          requests_per_minute: 120,
+          retry_window_s: retryWindowS,
+          expected_revision: 0,
+        },
+        null,
+      );
     },
     setFetch: (fn) => {
       fetchImpl = fn;

@@ -984,6 +984,7 @@ describe('steps', () => {
 
   it('marks positions failed after the last attempt and counts errors', async () => {
     const h = createEngineHarness();
+    await h.authorizeHttp('https://hooks.example.com/x', 'POST', 86400);
     const t = h.tag('Go');
     h.setFetch(() => Promise.resolve(new Response('down', { status: 503 })));
     const id = await h.publish(
@@ -1014,6 +1015,8 @@ describe('steps', () => {
 
   it('signs HTTP requests and blocks SSRF redirects to private networks', async () => {
     const h = createEngineHarness();
+    await h.authorizeHttp('https://hooks.example.com/redirect', 'GET', 0);
+    await h.authorizeHttp('https://hooks.example.com/ok', 'POST', 0);
     const t = h.tag('Go');
     h.setFetch((url) =>
       Promise.resolve(
@@ -1077,6 +1080,7 @@ describe('steps', () => {
 
   it('sends a custom JSON body: merge tags render inside values and cannot break the structure', async () => {
     const h = createEngineHarness();
+    await h.authorizeHttp('https://hooks.example.com/custom', 'POST', 0);
     const t = h.tag('Go');
     const id = await h.publish(
       graph(
@@ -1133,6 +1137,7 @@ describe('steps', () => {
 
   it('fails custom bodies permanently when a merge tag cannot render', async () => {
     const h = createEngineHarness();
+    await h.authorizeHttp('https://hooks.example.com/custom', 'POST', 0);
     const t = h.tag('Go');
     const id = await h.publish(
       graph(
@@ -1667,6 +1672,7 @@ describe('workspace scheduled outbound hold', () => {
 
   it('drops prepared step data when the generation changes before an external effect', async () => {
     const h = createEngineHarness();
+    await h.authorizeHttp('https://receiver.example.test/events', 'POST', 0);
     const go = h.tag('Go');
     const automation = await h.publish(
       graph(

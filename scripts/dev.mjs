@@ -19,11 +19,9 @@
  * EDGE_ORIGIN (core: snippets, hosted links) and CORE_ORIGIN (edge) are set to
  * the two local origins so tracker snippets and email links work end to end.
  *
- * Containers (lesson video processing) are off by default, so the stack needs no
- * Docker: videos then fail with "not available on this installation". With
- * --containers the VideoTranscoder runs the real container in the local Docker,
- * built from containers/video-transcoder/Dockerfile (same code as production,
- * outbound interception included). On Linux the container calls back through a
+ * Containers for lesson videos and npm builds are off by default. With
+ * --containers Wrangler builds their Dockerfiles locally and enables their
+ * outbound interceptors. On Linux each container calls back through a
  * listener on the Docker bridge address (172.17.0.1, random port): a host firewall
  * dropping incoming traffic (ufw) must allow it, see docs/courses.md.
  */
@@ -49,6 +47,7 @@ const coreOrigin = `http://${ip}:${port}`;
 const edgeOrigin = `http://${ip}:${edgePort}`;
 export const DEV_EDGE_HEADER = 'x-amable-dev-edge';
 const containers = args.includes('--containers');
+const packageDockerfile = path.join(repoRoot, 'containers/automation-packages/Dockerfile');
 /** Dockerfile of the video transcoder, built by wrangler dev with --containers. */
 export const TRANSCODER_DOCKERFILE = path.join(repoRoot, 'containers/video-transcoder/Dockerfile');
 
@@ -80,7 +79,7 @@ export function parseJsonc(text) {
  * Core config + the dev-only EDGE_DEV service binding to the edge worker's fetch.
  * Containers stay off (`dev.enable_containers`) unless asked, and their entries are
  * left out: wrangler dev resolves registry images against a Cloudflare account even
- * when containers are disabled. With them on, the transcoder image is built from the
+ * when containers are disabled. With them on, each image is built from its
  * local Dockerfile (path relative to the generated config, written next to the original).
  */
 export function devCoreConfig(config, origins, options = {}) {
@@ -89,6 +88,16 @@ export function devCoreConfig(config, origins, options = {}) {
   const { containers, ...rest } = config;
   return {
     ...rest,
+    ...(!enabled && config.durable_objects
+      ? {
+          durable_objects: {
+            ...config.durable_objects,
+            bindings: config.durable_objects.bindings.filter(
+              (b) => b.name !== 'AUTOMATION_PACKAGES',
+            ),
+          },
+        }
+      : {}),
     services: [...services, { binding: 'EDGE_DEV', service: 'amable-edge' }],
     vars: { ...config.vars, EDGE_ORIGIN: origins.edge },
     dev: { ...config.dev, enable_containers: enabled },
@@ -97,7 +106,9 @@ export function devCoreConfig(config, origins, options = {}) {
           containers: containers.map((c) =>
             c.class_name === 'VideoTranscoder'
               ? { ...c, image: path.relative(coreDir, TRANSCODER_DOCKERFILE) }
-              : c,
+              : c.class_name === 'AutomationPackageBuilder'
+                ? { ...c, image: path.relative(coreDir, packageDockerfile) }
+                : c,
           ),
         }
       : {}),

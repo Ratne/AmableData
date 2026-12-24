@@ -19,6 +19,7 @@ const effects = {
   move_opportunity_stage: ['outbound', 'Move an open opportunity and emit CRM events'],
   create_order: ['irreversible', 'Create a commerce order'],
   cancel_subscription: ['money', 'Cancel matching subscriptions'],
+  javascript: ['admin', 'Run JavaScript with approved automation resources'],
   http_request: ['admin', 'Send data to an external HTTP endpoint'],
   app_action: ['admin', 'Invoke an installed app action'],
   add_to_sequence: ['outbound', 'Enter a sequence in a published automation'],

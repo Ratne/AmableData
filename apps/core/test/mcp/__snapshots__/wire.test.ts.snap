@@ -1330,7 +1330,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Automation builder reference",
     },
-    "inputSchemaSha256": "7e43725c0c863e221bd852e8268136324b4ce22b0947578f0c6f4a05cc8217ee",
+    "inputSchemaSha256": "15029b990128951098e7a55a87fc050c011ba088a19972817a0b872d6b3ece1d",
     "name": "describe_automation_builder",
   },
   {
@@ -1407,7 +1407,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Simulate an automation",
     },
-    "inputSchemaSha256": "60d93fcbc5491121eabd37d5fbb61f68d43209eb2dd46206508c973efbfbdb6d",
+    "inputSchemaSha256": "4ec80eb1de7c33fd19e0379fe7fc3f1c89126a9bf6da91437bb55e4b9dd0f653",
     "name": "simulate_automation",
   },
 ]

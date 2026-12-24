@@ -122,6 +122,8 @@ export function crmRoute<const R extends Omit<RouteConfig, 'middleware' | 'secur
     salesRead?: boolean;
     /** The handler uses a scoped domain key and rechecks authorization when replaying. */
     domainIdempotent?: boolean;
+    /** Interactive controls are documented in REST but unavailable to agent clients. */
+    mcp?: false;
   } = {},
 ) {
   const { stepUp, anyOf, sessionOnly, salesRead, domainIdempotent } = options;
@@ -153,6 +155,7 @@ export function crmRoute<const R extends Omit<RouteConfig, 'middleware' | 'secur
     security: [{ apiKey: [] }, { session: [] }] as Array<Record<string, string[]>>,
     'x-amable-permission': permission,
     ...(anyOf === undefined ? {} : { 'x-amable-permission-any': [...anyOf] }),
+    ...(options.mcp === false ? { 'x-amable-mcp': false } : {}),
     ...(stepUp ? { 'x-amable-step-up': stepUp === true ? true : 'conditional' } : {}),
   };
   const route: R & typeof extra = Object.assign({}, config, extra, {

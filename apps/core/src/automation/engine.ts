@@ -1,3 +1,21 @@
+import { sha256HexSync } from '@amable/app-edge/analytics';
+import { SCRIPT_ERRORS } from './javascript-runtime/contract';
+import { stepOutputFields } from './data-validation';
+import {
+  AutomationDataError,
+  declaredOutput,
+  eventValues,
+  hasExecutionData,
+  matchAutomationCondition,
+  readData,
+  resolveInputs,
+  sealData,
+  selectedContactInputs,
+  stepSources,
+  type DataRecord,
+} from './execution-data';
+import { AutomationPolicyHold } from './javascript-policy/errors';
+import { validateRuntimePolicy } from './javascript-policy/policy';
 import type {
   Automation,
   AutomationDetail,
@@ -184,6 +202,7 @@ interface PublicationState {
 
 export interface EngineActor {
   readonly userId: string | null;
+  readonly interactive?: boolean;
 }
 
 type LogKind = (typeof LOG_KINDS)[number];
@@ -191,6 +210,18 @@ type LogKind = (typeof LOG_KINDS)[number];
 /** SecretBox ciphertext format (`v1.<iv>.<ciphertext>`); plaintext secrets are hex. */
 const SEALED_PREFIX = 'v1.';
 
+// Internal ULIDs address rows. An external write instead follows the same causal path after a restore.
+function effectIdentity(...parts: string[]): string {
+  return sha256HexSync(JSON.stringify(['automation-effect-v1', ...parts]));
+}
+
+function assertScriptAuthor(actor: EngineActor | undefined, graph: AutomationGraph): void {
+  if (
+    actor?.interactive !== true &&
+    graph.nodes.some((n) => n.type === 'sequence' && n.steps.some((s) => s.type === 'javascript'))
+  )
+    throw new CrmError('forbidden', 'An interactive workspace session is required for JavaScript.');
+}
 function assertUnmaskedGraph(graph: AutomationGraph): void {
   for (const [i, node] of graph.nodes.entries()) {
     if (node.type !== 'sequence') continue;
@@ -206,6 +237,7 @@ function assertUnmaskedGraph(graph: AutomationGraph): void {
 interface VersionInfo {
   id: string;
   compiled: CompiledGraph;
+  eventInputs: boolean;
   settings: AutomationSettings;
 }
 
@@ -312,16 +344,18 @@ export class AutomationEngine implements StepHost {
        AND json_extract(s.value, '$.type') = 'send_email'`;
     type Usage = { automation_id: string; name: string };
     const uses = new Map(
-      this.db.all<Usage>(
-        `${activeVersions}
+      this.db
+        .all<Usage>(
+          `${activeVersions}
          SELECT DISTINCT a.id AS automation_id, a.name ${versionRows}
           WHERE a.deleted_at IS NULL AND EXISTS (
             SELECT 1 FROM ${steps}
              WHERE ${emailStep}
                AND json_extract(s.value, '$.template_id') IN (SELECT value FROM json_each(?))
           ) ORDER BY a.id`,
-        JSON.stringify(templateIds),
-      ).map((use) => [use.automation_id, use]),
+          JSON.stringify(templateIds),
+        )
+        .map((use) => [use.automation_id, use]),
     );
     if (snippetKey !== undefined) {
       const path = `snippets.${snippetKey}`;
@@ -346,10 +380,16 @@ export class AutomationEngine implements StepHost {
               AND (instr(json_extract(s.value, '$.subject'), ?) > 0
                 OR instr(json_extract(s.value, '$.body'), ?) > 0)
             ORDER BY a.id, v.id, n.key, s.key LIMIT ?`,
-          ...after, path, path, pageSize,
+          ...after,
+          path,
+          path,
+          pageSize,
         );
         for (const { automation_id, name, body, subject } of rows) {
-          if (!uses.has(automation_id) && snippetMatcher({ body, subject }, snippetKey)?.(subject)) {
+          if (
+            !uses.has(automation_id) &&
+            snippetMatcher({ body, subject }, snippetKey)?.(subject)
+          ) {
             uses.set(automation_id, { automation_id, name });
           }
         }
@@ -364,7 +404,10 @@ export class AutomationEngine implements StepHost {
   }
 
   createAutomation(actor: EngineActor, input: CreateAutomationInput): AutomationDetail {
-    if (input.graph !== undefined) assertUnmaskedGraph(input.graph);
+    if (input.graph !== undefined) {
+      assertScriptAuthor(actor, input.graph);
+      assertUnmaskedGraph(input.graph);
+    }
     const folderId = this.folders.assertTarget(input.folder_id);
     const id = this.ports.newId();
     const now = this.now();
@@ -429,7 +472,7 @@ export class AutomationEngine implements StepHost {
     return { id: row.id, deleted: true };
   }
 
-  saveDraft(input: { id: string; data: SaveDraftInput }): AutomationDetail {
+  saveDraft(input: { id: string; data: SaveDraftInput }, actor?: EngineActor): AutomationDetail {
     const row = this.automationOrThrow(input.id);
     if (row.draft_revision !== input.data.revision) {
       throw new CrmError(
@@ -437,6 +480,8 @@ export class AutomationEngine implements StepHost {
         `draft revision is ${row.draft_revision}, not ${input.data.revision}: reload before saving`,
       );
     }
+    assertScriptAuthor(actor, parseGraph(row.draft_graph));
+    assertScriptAuthor(actor, input.data.graph);
     assertUnmaskedGraph(input.data.graph);
     this.db.run(
       `UPDATE eng_automations SET draft_graph = ?, draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?`,
@@ -447,9 +492,16 @@ export class AutomationEngine implements StepHost {
     return this.getAutomation({ id: row.id });
   }
 
-  saveDraftSummary({ id, data, ...catalogs }: { id: string; data: SaveDraftInput } & CatalogInput) {
-    const saved = this.saveDraft({ id, data });
-    const { valid, issues } = this.validateDraft({ id, ...catalogs, expected_revision: saved.draft_revision });
+  saveDraftSummary(
+    { id, data, ...catalogs }: { id: string; data: SaveDraftInput } & CatalogInput,
+    actor?: EngineActor,
+  ) {
+    const saved = this.saveDraft({ id, data }, actor);
+    const { valid, issues } = this.validateDraft({
+      id,
+      ...catalogs,
+      expected_revision: saved.draft_revision,
+    });
     return { valid, issues, draft_revision: saved.draft_revision };
   }
 
@@ -457,14 +509,41 @@ export class AutomationEngine implements StepHost {
     const row = this.automationOrThrow(input.id);
     this.assertDraftRevision(row, input.expected_revision);
     return {
-      ...this.validateCandidate({ graph: parseGraph(row.draft_graph), settings: parseSettings(row.settings), ...input }),
+      ...this.validateCandidate({
+        graph: parseGraph(row.draft_graph),
+        settings: parseSettings(row.settings),
+        ...input,
+      }),
       draft_revision: row.draft_revision,
     };
   }
 
-  validateCandidate({ graph, settings, id, ...catalogs }: ValidateAutomationGraphInput & CatalogInput & { id?: string }): ValidationResult {
+  validateCandidate({
+    graph,
+    settings,
+    id,
+    ...catalogs
+  }: ValidateAutomationGraphInput & CatalogInput & { id?: string }): ValidationResult {
+    const row = id ? getAutomationRow(this.db, id) : undefined;
+    const current = row?.published_version_id
+      ? getVersionRow(this.db, row.published_version_id)
+      : undefined;
+    const unchanged =
+      current &&
+      current.graph === JSON.stringify(graph) &&
+      current.settings === JSON.stringify(settings ?? {});
+    const runtimeIssues = validateRuntimePolicy(this.db, graph, unchanged ? current.id : undefined);
     return validateGraph(graph, settings ?? {}, {
       ...catalogs,
+      additionalIssues: [
+        ...(catalogs.additionalIssues ?? []),
+        ...runtimeIssues.map((i) => ({
+          ...i,
+          severity: 'error' as const,
+          code: 'automation_policy',
+          node_id: null,
+        })),
+      ],
       lookup: (automationId) => {
         if (automationId === id) return { graph };
         const target = getAutomationRow(this.db, automationId);
@@ -529,10 +608,7 @@ export class AutomationEngine implements StepHost {
     const row = this.automationOrThrow(input.id);
     this.assertDraftRevision(row, input.expected_revision);
     const expected = input.expectedPublication;
-    const restartingVersionIds =
-      expected === undefined && input.publishPolicy === undefined
-        ? []
-        : this.restartingVersions(row);
+    const restartingVersionIds = this.restartingVersions(row);
     if (
       expected !== undefined &&
       (row.status !== expected.status ||
@@ -546,6 +622,13 @@ export class AutomationEngine implements StepHost {
       );
     }
     const graph = parseGraph(row.draft_graph);
+    assertScriptAuthor(actor, graph);
+    for (const versionId of restartingVersionIds) {
+      const pinned = this.getVersion({ id: row.id, versionId });
+      assertScriptAuthor(actor, pinned.graph);
+      const issues = validateRuntimePolicy(this.db, pinned.graph, versionId);
+      if (issues.length) throw invalidMany(issues);
+    }
     const result = this.validateCandidate({
       graph,
       settings: parseSettings(row.settings),
@@ -630,7 +713,10 @@ export class AutomationEngine implements StepHost {
 
   private assertDraftRevision(row: AutomationRow, expected: number | undefined): void {
     if (expected !== undefined && expected !== row.draft_revision) {
-      throw new CrmError('conflict', `draft revision is ${row.draft_revision}: reload and reapply changes`);
+      throw new CrmError(
+        'conflict',
+        `draft revision is ${row.draft_revision}: reload and reapply changes`,
+      );
     }
   }
 
@@ -644,7 +730,7 @@ export class AutomationEngine implements StepHost {
       row.id,
     );
     const frozen = this.db.all<{ id: string }>(
-      `SELECT id FROM eng_tokens WHERE automation_id = ? AND status IN ('scheduled', 'paused')`,
+      `SELECT id FROM eng_tokens WHERE automation_id = ? AND status IN ('scheduled', 'paused', 'running')`,
       row.id,
     );
     deleteTokenJobs(
@@ -652,7 +738,7 @@ export class AutomationEngine implements StepHost {
       frozen.map((t) => t.id),
     );
     this.db.run(
-      `UPDATE eng_tokens SET status = 'suspended', updated_at = ? WHERE automation_id = ? AND status IN ('scheduled', 'paused')`,
+      `UPDATE eng_tokens SET status = 'suspended', updated_at = ? WHERE automation_id = ? AND status IN ('scheduled', 'paused', 'running')`,
       now,
       row.id,
     );
@@ -678,8 +764,10 @@ export class AutomationEngine implements StepHost {
     return { ...versionSummaryView(version), graph: parseGraph(version.graph) };
   }
 
-  restoreVersion(input: { id: string; versionId: string }): AutomationDetail {
+  restoreVersion(input: { id: string; versionId: string }, actor?: EngineActor): AutomationDetail {
     const version = this.getVersion(input);
+    assertScriptAuthor(actor, version.graph);
+    assertScriptAuthor(actor, parseGraph(this.automationOrThrow(input.id).draft_graph));
     this.db.run(
       `UPDATE eng_automations SET draft_graph = ?, settings = ?, draft_revision = draft_revision + 1, updated_at = ? WHERE id = ?`,
       JSON.stringify(version.graph),
@@ -764,7 +852,11 @@ export class AutomationEngine implements StepHost {
   }
 
   /** Manual enrollment (ignores the re-entry rule, not an already active enrollment). */
-  async enrollContact(input: { id: string; data: EnrollContactInput }): Promise<Enrollment> {
+  async enrollContact(input: {
+    id: string;
+    data: EnrollContactInput;
+    idempotencyDigest?: string;
+  }): Promise<Enrollment> {
     await this.assertContact(input.data.contact_id);
     const enrollmentId = this.db.transaction(() => {
       const row = this.automationOrThrow(input.id);
@@ -790,8 +882,18 @@ export class AutomationEngine implements StepHost {
         node.id,
       );
       this.log(enrollment, 'enrolled', null, null, 'enrolled manually', {});
-      if (node.type === 'goal') this.hitGoal(enrollment, version, node, 'manual enrollment');
-      else this.spawn(enrollment, version, node.id);
+      const origin = effectIdentity(
+        'manual',
+        this.ports.tenantId,
+        row.id,
+        version.id,
+        input.data.contact_id,
+        node.id,
+        input.idempotencyDigest ?? enrollment.id,
+      );
+      if (node.type === 'goal')
+        this.hitGoal(enrollment, version, node, 'manual enrollment', origin);
+      else this.spawn(enrollment, version, node.id, origin);
       this.checkEnrollment(enrollment.id);
       return enrollment.id;
     });
@@ -897,14 +999,12 @@ export class AutomationEngine implements StepHost {
   }): Promise<TriggerApiGoalResult> {
     await this.assertContact(input.data.contact_id);
     const eventId = `api:${input.data.event_id ?? this.ports.newId()}`;
-    const result = this.db.transaction(() =>
-      this.handleEvent({
-        id: eventId,
-        type: 'automation.api_goal',
-        occurredAt: toIso(this.now()),
-        payload: { contactId: input.data.contact_id, callName: input.callName },
-      }),
-    );
+    const result = await this.processEvent({
+      id: eventId,
+      type: 'automation.api_goal',
+      occurredAt: toIso(this.now()),
+      payload: { contactId: input.data.contact_id, callName: input.callName },
+    });
     await this.arm();
     return {
       call_name: input.callName,
@@ -991,7 +1091,7 @@ export class AutomationEngine implements StepHost {
   ): Promise<{ accepted: number; matched: number }> {
     let matched = 0;
     for (const event of events) {
-      const result = this.db.transaction(() => this.handleEvent(event));
+      const result = await this.processEvent(event);
       matched += result.matched.length;
     }
     await this.arm();
@@ -1028,16 +1128,14 @@ export class AutomationEngine implements StepHost {
         const events = await crmCall(this.ports.crm, 'events.pending', { limit: OUTBOX_BATCH });
         if (events.length === 0) break;
         for (const event of events) {
-          this.db.transaction(() =>
-            this.handleEvent(
-              {
-                id: event.id,
-                type: event.type,
-                occurredAt: event.occurredAt,
-                payload: event.payload as unknown as Readonly<Record<string, unknown>>,
-              },
-              event.suppressOutbound === true,
-            ),
+          await this.processEvent(
+            {
+              id: event.id,
+              type: event.type,
+              occurredAt: event.occurredAt,
+              payload: event.payload as unknown as Readonly<Record<string, unknown>>,
+            },
+            event.suppressOutbound === true,
           );
           handled += 1;
         }
@@ -1065,8 +1163,37 @@ export class AutomationEngine implements StepHost {
     return handled;
   }
 
+  /** Project only documented event fields, and only for versions that use event inputs. */
+  private sealEvent(event: EngineEvent): Promise<string> | null {
+    const id = eventContactId(event);
+    if (!id || event.type === 'contact.deleted' || event.type === 'contact.merged') return null;
+    const needed = this.activeAutomations().some((automation) => {
+      const pinned =
+        activeEnrollment(this.db, automation.id, id)?.version_id ?? automation.published_version_id;
+      const version = pinned && this.versionOrNull(pinned);
+      return (
+        !!version &&
+        version.eventInputs &&
+        (version.compiled.goalsByEvent.get(event.type) ?? []).some((ref) =>
+          triggerMatches(ref.trigger, event),
+        )
+      );
+    });
+    return needed ? sealData(this.ports, 'event:' + id, eventValues(event), 65_536) : null;
+  }
+
+  private async processEvent(event: EngineEvent, suppressed = false) {
+    const projection = suppressed ? null : this.sealEvent(event);
+    const sealed = projection && (await projection);
+    return this.db.transaction(() => this.handleEvent(event, suppressed, sealed));
+  }
+
   /** Matches one event against the goals of every published automation. Runs inside a transaction. */
-  handleEvent(event: EngineEvent, suppressOutbound = false): {
+  handleEvent(
+    event: EngineEvent,
+    suppressOutbound = false,
+    sealedEvent: string | null = null,
+  ): {
     duplicate: boolean;
     matched: Array<{ automationId: string; nodeId: string }>;
   } {
@@ -1133,7 +1260,15 @@ export class AutomationEngine implements StepHost {
           );
           continue;
         }
-        if (this.achieveGoal(automation, node.id, contactId, `${event.type} (${event.id})`)) {
+        if (
+          this.achieveGoal(
+            automation,
+            node.id,
+            contactId,
+            event,
+            version.eventInputs ? sealedEvent : null,
+          )
+        ) {
           matched.push({ automationId: automation.id, nodeId: node.id });
         }
       }
@@ -1182,7 +1317,8 @@ export class AutomationEngine implements StepHost {
     automation: AutomationRow,
     nodeId: string,
     contactId: string,
-    reason: string,
+    event: EngineEvent,
+    sealedEvent: string | null,
   ): boolean {
     let enrollment = activeEnrollment(this.db, automation.id, contactId);
     let version: VersionInfo;
@@ -1216,7 +1352,17 @@ export class AutomationEngine implements StepHost {
     }
     const node = version.compiled.nodes.get(nodeId);
     if (node?.type !== 'goal') return false;
-    this.hitGoal(enrollment, version, node, reason);
+    const origin = effectIdentity(
+      'event',
+      this.ports.tenantId,
+      automation.id,
+      version.id,
+      contactId,
+      node.id,
+      event.type,
+      event.id,
+    );
+    this.hitGoal(enrollment, version, node, `${event.type} (${event.id})`, origin, sealedEvent);
     this.checkEnrollment(enrollment.id);
     return true;
   }
@@ -1226,6 +1372,8 @@ export class AutomationEngine implements StepHost {
     version: VersionInfo,
     goal: GoalNode,
     reason: string,
+    origin: string,
+    sealedEvent: string | null = null,
   ): void {
     const now = this.now();
     this.db.run(
@@ -1250,7 +1398,7 @@ export class AutomationEngine implements StepHost {
     bumpStat(this.db, enrollment.automation_id, goal.id, null, 'entered');
     bumpStat(this.db, enrollment.automation_id, goal.id, null, 'completed');
     this.log(enrollment, 'goal_achieved', goal.id, null, `goal achieved: ${reason}`, {});
-    this.leave(enrollment, version, goal.id, null, null);
+    this.leave(enrollment, version, goal.id, null, null, sealedEvent, origin);
   }
 
   /** Follows the outgoing edges of a node: new positions for sequences/decisions, waiting for goals. */
@@ -1260,7 +1408,10 @@ export class AutomationEngine implements StepHost {
     nodeId: string,
     handle: string | null,
     token: TokenRow | null,
+    sealedEvent: string | null = null,
+    origin: string | null = null,
   ): void {
+    const parent = token ? token.effect_path : origin;
     const now = this.now();
     const edges = edgesFrom(version.compiled, nodeId, handle);
     let waits = false;
@@ -1268,7 +1419,15 @@ export class AutomationEngine implements StepHost {
       const target = version.compiled.nodes.get(edge.target);
       if (target === undefined || target.type === 'note') continue;
       if (target.type === 'goal') waits = true;
-      else this.spawn(enrollment, version, target.id);
+      else
+        this.spawn(
+          enrollment,
+          version,
+          target.id,
+          parent === null ? null : effectIdentity('edge', parent, edge.id, handle ?? '', target.id),
+          token?.context_data ?? null,
+          token?.event_data ?? sealedEvent,
+        );
     }
     if (token !== null) {
       this.db.run(
@@ -1279,12 +1438,26 @@ export class AutomationEngine implements StepHost {
       );
       deleteJob(this.db, 'token', token.id);
     } else if (waits) {
-      this.insertToken(enrollment, nodeId, 'waiting');
+      this.insertToken(enrollment, nodeId, 'waiting', parent);
     }
   }
 
-  private spawn(enrollment: EnrollmentRow, version: VersionInfo, nodeId: string): void {
-    const id = this.insertToken(enrollment, nodeId, 'scheduled');
+  private spawn(
+    enrollment: EnrollmentRow,
+    version: VersionInfo,
+    nodeId: string,
+    path: string | null,
+    context: string | null = null,
+    event: string | null = null,
+  ): void {
+    const id = this.insertToken(enrollment, nodeId, 'scheduled', path);
+    if (context || event)
+      this.db.run(
+        'UPDATE eng_tokens SET context_data=?,event_data=? WHERE id=?',
+        context,
+        event,
+        id,
+      );
     setJob(this.db, this.ports.newId(), 'token', id, this.now());
     bumpStat(this.db, enrollment.automation_id, nodeId, null, 'entered');
     const node = version.compiled.nodes.get(nodeId);
@@ -1299,12 +1472,17 @@ export class AutomationEngine implements StepHost {
     );
   }
 
-  private insertToken(enrollment: EnrollmentRow, nodeId: string, status: TokenStatus): string {
+  private insertToken(
+    enrollment: EnrollmentRow,
+    nodeId: string,
+    status: TokenStatus,
+    path: string | null,
+  ): string {
     const id = this.ports.newId();
     const now = this.now();
     this.db.run(
-      `INSERT INTO eng_tokens (id, enrollment_id, automation_id, version_id, contact_id, node_id, step_index, status, attempts, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?)`,
+      `INSERT INTO eng_tokens (id, enrollment_id, automation_id, version_id, contact_id, node_id, step_index, status, attempts, created_at, updated_at,effect_path)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, 0, ?, ?, ?)`,
       id,
       enrollment.id,
       enrollment.automation_id,
@@ -1314,6 +1492,7 @@ export class AutomationEngine implements StepHost {
       status,
       now,
       now,
+      path,
     );
     return id;
   }
@@ -1351,6 +1530,16 @@ export class AutomationEngine implements StepHost {
         this.now(),
         ...chunk,
       );
+      // A token's journal keys use the "token:" prefix (ending before "token;" in SQLite).
+      // Drop completed responses and invalidate active claims before a late write can restore them.
+      this.db.run(
+        `UPDATE eng_http_calls SET claim='',sealed_response=NULL,state=CASE WHEN state='sending' THEN 'unknown' ELSE state END
+         WHERE execution_key IN (
+           SELECT c.execution_key FROM eng_tokens t JOIN eng_http_calls c
+             ON c.execution_key >= t.id||':' AND c.execution_key < t.id||';'
+           WHERE t.id IN (${placeholders(chunk.length)}))`,
+        ...chunk,
+      );
       deleteTokenJobs(this.db, chunk);
     }
   }
@@ -1377,6 +1566,10 @@ export class AutomationEngine implements StepHost {
       status,
       now,
       now,
+      enrollmentId,
+    );
+    this.db.run(
+      "UPDATE eng_http_calls SET sealed_response=NULL,claim='',state=CASE WHEN state='sending' THEN 'unknown' ELSE state END WHERE enrollment_id=?",
       enrollmentId,
     );
     this.log(
@@ -1409,10 +1602,15 @@ export class AutomationEngine implements StepHost {
       now,
       enrollmentId,
     );
+    this.db.run(
+      "UPDATE eng_http_calls SET sealed_response=NULL,claim='',state=CASE WHEN state='sending' THEN 'unknown' ELSE state END WHERE enrollment_id=?",
+      enrollmentId,
+    );
     this.log(enrollment, status === 'removed' ? 'removed' : 'completed', null, null, message, {});
   }
 
   private removeEverywhere(contactId: string, message: string): void {
+    this.db.run('DELETE FROM eng_http_calls WHERE contact_id=?', contactId);
     for (const e of this.db.all<{ id: string }>(
       `SELECT id FROM eng_enrollments WHERE contact_id = ? AND status = 'active'`,
       contactId,
@@ -1427,7 +1625,12 @@ export class AutomationEngine implements StepHost {
     return Number(getMeta(this.db, key) ?? '0');
   }
 
-  addToSequence(contactId: string, automationId: string, nodeId: string): string {
+  addToSequence(
+    contactId: string,
+    automationId: string,
+    nodeId: string,
+    parentStep: string | null = null,
+  ): string {
     return this.db.transaction(() => {
       const automation = getAutomationRow(this.db, automationId);
       if (automation?.status !== 'active' || automation.published_version_id === null) {
@@ -1456,7 +1659,19 @@ export class AutomationEngine implements StepHost {
         );
         if (there !== undefined) return 'already in the sequence';
       }
-      this.spawn(enrollment, version, nodeId);
+      const origin =
+        parentStep === null
+          ? null
+          : effectIdentity(
+              'transfer',
+              parentStep,
+              this.ports.tenantId,
+              automationId,
+              version.id,
+              contactId,
+              nodeId,
+            );
+      this.spawn(enrollment, version, nodeId, origin);
       return `added to ${automationId}/${nodeId}`;
     });
   }
@@ -1639,9 +1854,10 @@ export class AutomationEngine implements StepHost {
     }
   }
 
-  private deferOutboundToken(tokenId: string): void {
+  private deferOutboundToken(token: TokenRow): void {
+    const tokenId = token.id;
     this.db.transaction(() => {
-      if (getTokenRow(this.db, tokenId)?.status !== 'running') return;
+      if (!this.ownsLease(token)) return;
       const now = this.now();
       this.db.run(
         `UPDATE eng_tokens SET status = 'scheduled', updated_at = ? WHERE id = ?`,
@@ -1675,6 +1891,19 @@ export class AutomationEngine implements StepHost {
         : await mapLimited(due, ANNIVERSARY_LOOKUP_CONCURRENCY, (goal) =>
             crmCall(this.ports.crm, 'automation.contactIdsByMonthDay', goal.lookup),
           );
+    const candidates = due.flatMap((goal, index) =>
+      (contactIds[index] ?? []).map((contactId) => ({
+        id: `anniv:${goal.automationId}:${goal.nodeId}:${goal.triggerIndex}:${contactId}:${goal.today}`,
+        type: 'automation.date_anniversary',
+        occurredAt: toIso(now),
+        payload: { contactId, automationId: goal.automationId, nodeId: goal.nodeId },
+      })),
+    );
+    const projections = await mapLimited(
+      candidates,
+      ANNIVERSARY_LOOKUP_CONCURRENCY,
+      async (event) => this.sealEvent(event),
+    );
     if (
       generation === null ||
       (generation !== undefined && (await this.approvedOutboundGeneration()) !== generation)
@@ -1689,17 +1918,9 @@ export class AutomationEngine implements StepHost {
       return 0;
     }
     let fired = 0;
-    due.forEach((goal, index) => {
-      this.db.transaction(() => {
-        for (const contactId of contactIds[index] ?? []) {
-          const result = this.handleEvent({
-            id: `anniv:${goal.automationId}:${goal.nodeId}:${goal.triggerIndex}:${contactId}:${goal.today}`,
-            type: 'automation.date_anniversary',
-            occurredAt: toIso(now),
-            payload: { contactId, automationId: goal.automationId, nodeId: goal.nodeId },
-          });
-          fired += result.matched.length;
-        }
+    this.db.transaction(() => {
+      candidates.forEach((event, index) => {
+        fired += this.handleEvent(event, false, projections[index] ?? null).matched.length;
       });
     });
     const next = Math.floor(now / 3_600_000) * 3_600_000 + 3_600_000;
@@ -1744,24 +1965,28 @@ export class AutomationEngine implements StepHost {
         limit: LESSON_AUDIENCE_PAGE,
         publishedAt: state.publishedAt,
       });
+      const occurredAt = toIso(this.now());
+      const events = contactIds.map((contactId) => ({
+        id: `lesson_published:${state.lessonId}:${state.publishedAt}:${contactId}`,
+        type: 'course.lesson_published',
+        occurredAt,
+        payload: {
+          contactId,
+          courseId: state.courseId,
+          moduleId: state.moduleId,
+          lessonId: state.lessonId,
+          publishedAt: state.publishedAt,
+        },
+      }));
+      const projections = await mapLimited(events, ANNIVERSARY_LOOKUP_CONCURRENCY, async (event) =>
+        this.sealEvent(event),
+      );
       held = (await this.approvedOutboundGeneration()) !== generation;
       if (held) break;
-      const occurredAt = toIso(this.now());
       this.db.transaction(() => {
-        for (const contactId of contactIds) {
-          fired += this.handleEvent({
-            id: `lesson_published:${state.lessonId}:${state.publishedAt}:${contactId}`,
-            type: 'course.lesson_published',
-            occurredAt,
-            payload: {
-              contactId,
-              courseId: state.courseId,
-              moduleId: state.moduleId,
-              lessonId: state.lessonId,
-              publishedAt: state.publishedAt,
-            },
-          }).matched.length;
-        }
+        events.forEach((event, index) => {
+          fired += this.handleEvent(event, false, projections[index] ?? null).matched.length;
+        });
         if (next === null) finish();
         else setMeta(this.db, key, JSON.stringify({ ...state, after: next }));
       });
@@ -1802,11 +2027,11 @@ export class AutomationEngine implements StepHost {
       if (job === undefined || job.due_at > now) return null;
       setJob(this.db, this.ports.newId(), 'token', tokenId, now + LEASE_MS);
       this.db.run(
-        `UPDATE eng_tokens SET status = 'running', updated_at = ? WHERE id = ?`,
+        `UPDATE eng_tokens SET status = 'running', lease_generation=lease_generation+1, updated_at = ? WHERE id = ?`,
         now,
         tokenId,
       );
-      return { ...token, status: 'running' };
+      return { ...token, status: 'running', lease_generation: token.lease_generation + 1 };
     });
     if (leased === null) return;
     try {
@@ -1819,11 +2044,99 @@ export class AutomationEngine implements StepHost {
     }
   }
 
+  private ownsLease(token: TokenRow): boolean {
+    const row = getTokenRow(this.db, token.id);
+    return (
+      row?.status === 'running' &&
+      row.lease_generation === token.lease_generation &&
+      row.step_index === token.step_index
+    );
+  }
+
+  private snapshotReusable(
+    token: TokenRow,
+    previous: DataRecord,
+    generation: number | undefined,
+  ): boolean {
+    if (previous.generation === (generation ?? null)) return true;
+    // Once a call might have reached its destination, retries must keep the original input.
+    return !!first(
+      this.db,
+      "SELECT 1 FROM eng_http_calls WHERE execution_key=? AND state <> 'not_sent' LIMIT 1",
+      token.id + ':' + token.step_index,
+    );
+  }
+
+  private async dataForStep(
+    token: TokenRow,
+    step: Step,
+    assertOutbound: () => Promise<void>,
+    generation: number | undefined,
+  ): Promise<{ values: DataRecord; results: DataRecord; now: number }> {
+    const results = await readData(this.ports, 'branch:' + token.enrollment_id, token.context_data);
+    const aad = 'execution:' + token.id + ':' + token.step_index;
+    if (token.execution_data) {
+      const previous = await readData(this.ports, aad, token.execution_data);
+      if (this.snapshotReusable(token, previous, generation)) {
+        const values = previous.values;
+        if (
+          typeof previous.now !== 'number' ||
+          typeof values !== 'object' ||
+          !values ||
+          Array.isArray(values)
+        )
+          throw new AutomationDataError('Invalid input snapshot.');
+        // Fields may have been deleted or marked sensitive while a retry was waiting.
+        const fields = stepSources(step).flatMap((s) => (s.type === 'contact' ? [s.field] : []));
+        if (fields.length) await selectedContactInputs(this.ports, token.contact_id, fields);
+        return { values, results, now: previous.now };
+      }
+    }
+    const now = this.now();
+    const values = await resolveInputs(this.ports, token, step, results, now);
+    const sealed = await sealData(
+      this.ports,
+      aad,
+      { now, values, generation: generation ?? null },
+      128 * 1024,
+    );
+    await assertOutbound();
+    if (!this.ownsLease(token)) throw new ScheduledOutboundHold();
+    this.db.run('UPDATE eng_tokens SET execution_data=? WHERE id=?', sealed, token.id);
+    return { results, now, values };
+  }
+
+  private async httpBody(
+    token: TokenRow,
+    generation: number | undefined,
+    assertOutbound: () => Promise<void>,
+    make: () => Promise<string>,
+  ): Promise<string> {
+    const aad = 'execution:' + token.id + ':' + token.step_index;
+    const sealed = getTokenRow(this.db, token.id)?.execution_data ?? null;
+    const snapshot = await readData(this.ports, aad, sealed);
+    if (typeof snapshot.body === 'string' && this.snapshotReusable(token, snapshot, generation))
+      return snapshot.body;
+    const body = await make();
+    if (new TextEncoder().encode(body).length > 128 * 1024)
+      throw new AutomationDataError('The HTTP request exceeds 128 KiB.');
+    const data = await sealData(
+      this.ports,
+      aad,
+      { ...snapshot, generation: generation ?? null, body },
+      512 * 1024,
+    );
+    await assertOutbound();
+    if (!this.ownsLease(token)) throw new ScheduledOutboundHold();
+    this.db.run('UPDATE eng_tokens SET execution_data=? WHERE id=?', data, token.id);
+    return body;
+  }
+
   private async advance(start: TokenRow): Promise<void> {
     let token: TokenRow | undefined = start;
     for (let i = 0; i < STEPS_PER_RUN; i += 1) {
       token = getTokenRow(this.db, start.id);
-      if (token?.status !== 'running') return;
+      if (token?.status !== 'running' || token.lease_generation !== start.lease_generation) return;
       const enrollment = getEnrollmentRow(this.db, token.enrollment_id);
       if (enrollment?.status !== 'active') {
         this.db.transaction(() => this.cancelTokens([start.id]));
@@ -1835,20 +2148,30 @@ export class AutomationEngine implements StepHost {
       if (isDecision(node)) {
         const generation = await this.approvedOutboundGeneration();
         if (generation === null) {
-          this.deferOutboundToken(start.id);
+          this.deferOutboundToken(token);
           return;
         }
         let handle = 'default';
         try {
+          const results = node.branches.some((b) => b.when)
+            ? await readData(this.ports, 'branch:' + token.enrollment_id, token.context_data)
+            : {};
+          const contactId = token.contact_id;
           for (const branch of node.branches) {
-            if (await this.contactMatches(token.contact_id, branch.filter)) {
+            if (
+              branch.when
+                ? await matchAutomationCondition(branch.when, results, (f) =>
+                    this.contactMatches(contactId, f),
+                  )
+                : await this.contactMatches(contactId, branch.filter)
+            ) {
               handle = branch.id;
               break;
             }
           }
         } catch (error) {
           if ((await this.approvedOutboundGeneration()) !== generation) {
-            this.deferOutboundToken(start.id);
+            this.deferOutboundToken(token);
           } else {
             this.db.transaction(() =>
               this.fail(token as TokenRow, null, describe(error), isPermanent(error)),
@@ -1857,12 +2180,12 @@ export class AutomationEngine implements StepHost {
           return;
         }
         if ((await this.approvedOutboundGeneration()) !== generation) {
-          this.deferOutboundToken(start.id);
+          this.deferOutboundToken(token);
           return;
         }
         const current = token;
         this.db.transaction(() => {
-          if (getTokenRow(this.db, current.id)?.status !== 'running') return;
+          if (!this.ownsLease(current)) return;
           bumpStat(this.db, current.automation_id, node.id, null, 'completed');
           this.log(enrollment, 'decision', node.id, null, `branch ${handle}`, { branch: handle });
           this.leave(enrollment, version, node.id, handle, current);
@@ -1887,7 +2210,7 @@ export class AutomationEngine implements StepHost {
       if (step === undefined) {
         const current = token;
         this.db.transaction(() => {
-          if (getTokenRow(this.db, current.id)?.status !== 'running') return;
+          if (!this.ownsLease(current)) return;
           bumpStat(this.db, current.automation_id, node.id, null, 'completed');
           this.leave(enrollment, version, node.id, null, current);
           this.checkEnrollment(enrollment.id);
@@ -1901,6 +2224,7 @@ export class AutomationEngine implements StepHost {
       const alreadyDone =
         first(this.db, `SELECT 1 AS x FROM eng_step_runs WHERE key = ?`, key) !== undefined;
       let outcome: StepOutcome;
+      let sealedOutput: string | undefined;
       if (alreadyDone) {
         outcome = { kind: 'done', message: 'already executed' };
       } else {
@@ -1908,14 +2232,16 @@ export class AutomationEngine implements StepHost {
           ? await this.approvedOutboundGeneration()
           : undefined;
         if (generation === null) {
-          this.deferOutboundToken(start.id);
+          this.deferOutboundToken(token);
           return;
         }
+        const currentStep = token;
         const assertOutbound = async (): Promise<void> => {
           if (
             (generation !== undefined &&
               (await this.approvedOutboundGeneration()) !== generation) ||
-            getTokenRow(this.db, start.id)?.status !== 'running'
+            !this.ownsLease(currentStep) ||
+            getAutomationRow(this.db, currentStep.automation_id)?.status !== 'active'
           ) {
             throw new ScheduledOutboundHold();
           }
@@ -1943,34 +2269,94 @@ export class AutomationEngine implements StepHost {
           node,
           step,
           key,
+          ...(token.effect_path === null
+            ? {}
+            : {
+                effectKey: effectIdentity(
+                  'step',
+                  token.effect_path,
+                  step.id,
+                  String(token.step_index),
+                ),
+              }),
           state,
           now: this.now(),
           contact: loadContact,
-          timeZone: (explicit) => automationTimeZone(
-            explicit,
-            version.settings.time_zone ?? this.tenantTimeZone(),
-            async () => (await loadContact()).time_zone,
-          ),
+          httpBody: (make) => this.httpBody(currentStep, generation, assertOutbound, make),
+          timeZone: (explicit) =>
+            automationTimeZone(
+              explicit,
+              version.settings.time_zone ?? this.tenantTimeZone(),
+              async () => (await loadContact()).time_zone,
+            ),
         };
         try {
-          outcome = await executeStep(ctx);
+          const withData = hasExecutionData(step);
+          const data = withData
+            ? await this.dataForStep(currentStep, step, assertOutbound, generation)
+            : undefined;
+          if (data) await assertOutbound();
+          outcome = await executeStep(
+            data
+              ? {
+                  ...ctx,
+                  inputData: data.values,
+                  now: step.type === 'javascript' ? data.now : ctx.now,
+                }
+              : ctx,
+          );
+          if (outcome.kind === 'done' && outcome.output !== undefined) {
+            if (!data) throw new AutomationDataError('Missing data context.');
+            const projected = declaredOutput(outcome.output, stepOutputFields(step));
+            if (projected !== undefined)
+              sealedOutput = await sealData(
+                this.ports,
+                'branch:' + token.enrollment_id,
+                { ...data.results, [step.id]: projected },
+                256 * 1024,
+              );
+          }
+          if (withData && outcome.kind === 'done') {
+            // No application payload, exception or output reaches either eng_logs or eng_step_runs.
+            outcome = {
+              kind: 'done',
+              message: step.type === 'http_request' ? outcome.message : 'Mapped step completed',
+            };
+            await assertOutbound();
+          }
           // Timer dates and no-effect outcomes may depend on live CRM data too.
           if (generation !== undefined && (TIMER_STEPS.has(step.type) || outcome.kind !== 'done')) {
             await assertOutbound();
           }
         } catch (error) {
+          if (!this.ownsLease(currentStep)) return;
+          if (error instanceof AutomationPolicyHold) {
+            this.holdAutomationStep(currentStep, step, error);
+            return;
+          }
           if (
             error instanceof ScheduledOutboundHold ||
             (generation !== undefined && (await this.approvedOutboundGeneration()) !== generation)
           ) {
-            this.deferOutboundToken(start.id);
+            this.deferOutboundToken(token);
           } else {
             const current = token;
             this.db.transaction(() => {
-              if (firstAttempt && getTokenRow(this.db, current.id)?.status === 'running') {
+              if (firstAttempt && this.ownsLease(current)) {
                 bumpStat(this.db, current.automation_id, node.id, step.id, 'entered');
               }
-              this.fail(current, step, describe(error), isPermanent(error));
+              this.fail(
+                current,
+                step,
+                hasExecutionData(step)
+                  ? error instanceof AutomationDataError ||
+                    (error instanceof StepFailure &&
+                      SCRIPT_ERRORS.some((code) => code === error.message))
+                    ? error.message
+                    : 'Automation step failed.'
+                  : describe(error),
+                error instanceof AutomationDataError || isPermanent(error),
+              );
             });
           }
           return;
@@ -1979,16 +2365,27 @@ export class AutomationEngine implements StepHost {
 
       const current = token;
       const proceed = this.db.transaction(() => {
-        if (firstAttempt && getTokenRow(this.db, current.id)?.status === 'running') {
+        if (firstAttempt && this.ownsLease(current)) {
           bumpStat(this.db, current.automation_id, node.id, step.id, 'entered');
         }
-        return this.applyOutcome(current, enrollment, node.id, step, key, state, outcome);
+        return this.applyOutcome(
+          current,
+          enrollment,
+          node.id,
+          step,
+          key,
+          state,
+          outcome,
+          sealedOutput,
+        );
       });
       if (!proceed) return;
     }
     // Step budget exhausted: continue in the next alarm.
     this.db.transaction(() => {
-      if (getTokenRow(this.db, start.id)?.status !== 'running') return;
+      const current = getTokenRow(this.db, start.id);
+      if (current?.status !== 'running' || current.lease_generation !== start.lease_generation)
+        return;
       this.db.run(
         `UPDATE eng_tokens SET status = 'scheduled', updated_at = ? WHERE id = ?`,
         this.now(),
@@ -2007,11 +2404,13 @@ export class AutomationEngine implements StepHost {
     key: string,
     state: StepState,
     outcome: StepOutcome,
+    sealedOutput?: string,
   ): boolean {
     const now = this.now();
     // Cancelled (pulled forward, removed) while the step was in flight: the effect stays, the position does not.
-    if (getTokenRow(this.db, token.id)?.status !== 'running') {
-      if (outcome.kind === 'done') this.recordRun(key, outcome);
+    if (!this.ownsLease(token)) {
+      if (outcome.kind === 'done' && getTokenRow(this.db, token.id)?.status === 'cancelled')
+        this.recordRun(key, outcome);
       return false;
     }
     switch (outcome.kind) {
@@ -2034,7 +2433,8 @@ export class AutomationEngine implements StepHost {
           );
         }
         this.db.run(
-          `UPDATE eng_tokens SET step_index = step_index + 1, step_state = NULL, attempts = 0, last_error = NULL, updated_at = ? WHERE id = ?`,
+          `UPDATE eng_tokens SET step_index = step_index + 1, context_data=COALESCE(?,context_data), execution_data=NULL, step_state = NULL, attempts = 0, last_error = NULL, updated_at = ? WHERE id = ?`,
+          sealedOutput ?? null,
           now,
           token.id,
         );
@@ -2107,10 +2507,86 @@ export class AutomationEngine implements StepHost {
     );
   }
 
+  private holdAutomationStep(token: TokenRow, step: Step, hold: AutomationPolicyHold): void {
+    this.db.transaction(() => {
+      if (!this.ownsLease(token)) return;
+      const state =
+        hold.reason === 'capacity'
+          ? 'scheduled'
+          : hold.reason === 'policy'
+            ? 'policy_hold'
+            : 'reconciliation';
+      this.db.run(
+        'UPDATE eng_tokens SET status=?, last_error=?,updated_at=? WHERE id=?',
+        state,
+        hold.message,
+        this.now(),
+        token.id,
+      );
+      if (state === 'scheduled')
+        setJob(this.db, this.ports.newId(), 'token', token.id, this.now() + 60_000);
+      else deleteJob(this.db, 'token', token.id);
+      const enrollment = getEnrollmentRow(this.db, token.enrollment_id);
+      if (enrollment) this.log(enrollment, 'paused', token.node_id, step.id, hold.message, {});
+    });
+  }
+  recheckAutomationPolicy(): number {
+    const rows = this.db.all<{ id: string }>(
+      `SELECT t.id FROM eng_tokens t JOIN eng_automations a ON a.id=t.automation_id WHERE t.status='policy_hold' AND a.status='active'`,
+    );
+    for (const row of rows) this.scheduleHeld(row.id);
+    return rows.length;
+  }
+  resumeReconciledCall(key: string): boolean {
+    const [id, index] = key.split(':');
+    if (!id || !/^\d+$/.test(index ?? '')) return false;
+    const token = getTokenRow(this.db, id);
+    if (token?.status !== 'reconciliation' || token.step_index !== Number(index)) return false;
+    if (
+      first(
+        this.db,
+        "SELECT 1 AS x FROM eng_http_calls WHERE execution_key=? AND state IN ('unknown','sending','diverged')",
+        key,
+      )
+    )
+      return false;
+    this.scheduleHeld(id);
+    return true;
+  }
+  cancelReconciledPosition(executionKey: string): boolean {
+    const match = /^([^:]+):(\d+)$/.exec(executionKey);
+    if (!match) return false;
+    return this.db.transaction(() => {
+      const token = getTokenRow(this.db, match[1]!);
+      if (token?.status !== 'reconciliation' || token.step_index !== Number(match[2])) return false;
+      const enrollment = getEnrollmentRow(this.db, token.enrollment_id);
+      this.cancelTokens([token.id]);
+      if (enrollment)
+        this.log(
+          enrollment,
+          'cancelled',
+          token.node_id,
+          null,
+          'Position cancelled after HTTP reconciliation.',
+          {},
+        );
+      this.checkEnrollment(token.enrollment_id);
+      return true;
+    });
+  }
+  private scheduleHeld(tokenId: string): void {
+    this.db.run(
+      "UPDATE eng_tokens SET status='scheduled',last_error=NULL,updated_at=? WHERE id=?",
+      this.now(),
+      tokenId,
+    );
+    setJob(this.db, this.ports.newId(), 'token', tokenId, this.now());
+  }
+
   /** Step failure: retry with backoff, then stop the position (or continue when configured). */
   private fail(token: TokenRow, step: Step | null, message: string, permanent: boolean): void {
     const current = getTokenRow(this.db, token.id);
-    if (current === undefined || current.status !== 'running') return;
+    if (current === undefined || !this.ownsLease(token)) return;
     const enrollment = getEnrollmentRow(this.db, token.enrollment_id);
     if (enrollment === undefined) return;
     const now = this.now();
@@ -2143,7 +2619,7 @@ export class AutomationEngine implements StepHost {
     });
     if (step?.continue_on_error === true) {
       this.db.run(
-        `UPDATE eng_tokens SET status = 'scheduled', step_index = step_index + 1, step_state = NULL, attempts = 0, last_error = ?, updated_at = ? WHERE id = ?`,
+        `UPDATE eng_tokens SET status = 'scheduled', step_index = step_index + 1, execution_data=NULL, step_state = NULL, attempts = 0, last_error = ?, updated_at = ? WHERE id = ?`,
         message,
         now,
         token.id,
@@ -2224,9 +2700,15 @@ export class AutomationEngine implements StepHost {
     if (cached !== undefined) return cached;
     const row = getVersionRow(this.db, id);
     if (row === undefined) return null;
+    const graph = parseGraph(row.graph);
     const info: VersionInfo = {
       id,
-      compiled: compileGraph(parseGraph(row.graph)),
+      compiled: compileGraph(graph),
+      eventInputs: graph.nodes.some(
+        (node) =>
+          node.type === 'sequence' &&
+          node.steps.some((step) => stepSources(step).some((source) => source.type === 'event')),
+      ),
       settings: parseSettings(row.settings),
     };
     this.versions.set(id, info);
@@ -2256,7 +2738,6 @@ export class AutomationEngine implements StepHost {
       this.now(),
     );
   }
-
 }
 
 export { backoffMs, LOG_RETENTION_MS, MAX_ATTEMPTS } from './scheduler';

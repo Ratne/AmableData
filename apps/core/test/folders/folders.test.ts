@@ -352,8 +352,8 @@ describe('folder migrations on existing Durable Objects', () => {
       `INSERT INTO eng_automations (id, name, draft_graph, signing_secret, created_at, updated_at) VALUES ('a1', 'Old', '{}', '', 1, 1)`,
     ).run();
 
-    expect(await runMigrations(store(), engineMigrations)).toBe(3);
-    expect(await runMigrations(store(), engineMigrations)).toBe(3);
+    expect(await runMigrations(store(), engineMigrations)).toBe(5);
+    expect(await runMigrations(store(), engineMigrations)).toBe(5);
     expect(db.prepare(`SELECT name, folder_id FROM eng_automations`).all()).toEqual([
       { name: 'Old', folder_id: null },
     ]);

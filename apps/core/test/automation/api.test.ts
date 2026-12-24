@@ -1,5 +1,6 @@
 import type { StepOf } from '@amable/api-types';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { AutomationEngine } from '../../src/automation/engine';
 import { app } from '../../src/app';
 import * as analyticsRuntime from '../../src/analytics/runtime';
 import {
@@ -933,4 +934,42 @@ describe('automation REST v2', () => {
       }
     }
   });
+});
+
+
+it('passes an actor-scoped digest from manual enrollment HTTP requests and replays the original response', async () => {
+  const created = await owner.post(`${BASE}/automations`, {
+    name: 'Manual lineage',
+    graph: graph(
+      [
+        goal('g', [{ type: 'api', call_name: 'manual-lineage' }]),
+        seq('s', [{ id: 'delay', type: 'delay', duration: { amount: 1, unit: 'days' } }]),
+      ],
+      [edge('g', 's')],
+    ),
+  });
+  const path = `${BASE}/automations/${created.body.id}`;
+  expect((await owner.post(path + '/publish')).status).toBe(200);
+  const contact = (await owner.post(BASE + '/contacts', { given_name: 'Manual test' })).body.id;
+  const spy = vi.spyOn(AutomationEngine.prototype, 'enrollContact');
+  try {
+    const headers = { 'Idempotency-Key': 'fixture-lineage-manual' };
+    const input = { contact_id: contact, node_id: 's' };
+    const one = await owner.request('POST', path + '/enrollments', input, headers);
+    expect(one.status).toBe(201);
+    expect((await owner.request('POST', path + '/enrollments', input, headers)).body.id).toBe(
+      one.body.id,
+    );
+    expect((await owner.request('DELETE', path + '/contacts/' + contact)).status).toBe(200);
+    expect((await marketer.request('POST', path + '/enrollments', input, headers)).status).toBe(
+      201,
+    );
+    expect(spy).toHaveBeenCalledTimes(2);
+    const digests = spy.mock.calls.map(([request]) => request.idempotencyDigest);
+    expect(digests).toHaveLength(2);
+    expect(digests[0]).toMatch(/^[a-f0-9]{64}$/);
+    expect(digests[0]).not.toBe(digests[1]);
+  } finally {
+    spy.mockRestore();
+  }
 });
