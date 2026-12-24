@@ -28,7 +28,7 @@
     "@amable/i18n": "workspace:*",
     "@amable/portal": "workspace:*",
     "@amable/tracker": "workspace:*",
-    "hono": "^4.13.16",
+    "hono": "^4.13.26",
     "zod": "^4.6.7"
   },
   "devDependencies": {
