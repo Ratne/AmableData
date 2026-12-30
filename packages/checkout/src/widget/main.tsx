@@ -7,14 +7,14 @@ import {
 } from '@amable/forms/widget/embed';
 import { render } from 'preact';
 import type { WidgetStrings } from '@amable/forms/strings';
-import type { PublicCheckoutConfig } from '../public';
+import type { CheckoutAvailability, PublicCheckoutConfig } from '../public';
 import type { CheckoutStyle } from '../schema';
 import { resolvePublicLocale } from '@amable/i18n/locale';
 import type { CheckoutStrings } from '../strings';
 import { CHECKOUT_BOOTSTRAP_MESSAGES } from './bootstrap-strings';
 import { CheckoutApi } from './api';
 import { Checkout } from './Checkout';
-import { sessionTokenFromUrl } from './nav';
+import { sessionTokenFromUrl, storedToken } from './nav';
 import { Offer } from './Offer';
 import { buildCheckoutStyles, PAYMENT_SLOT } from './styles';
 
@@ -82,6 +82,9 @@ export function mount(
     preview?: boolean;
     strings: CheckoutStrings;
     fieldStrings: WidgetStrings;
+    /** Token of the private test link. */
+    test?: string;
+    availability?: CheckoutAvailability | null;
   },
 ): void {
   const locale = resolvePublicLocale(config.settings.locale, navigator.languages);
@@ -89,13 +92,14 @@ export function mount(
     <Checkout
       key={config.id}
       config={config}
-      api={new CheckoutApi(API_BASE, config.tenant)}
+      api={new CheckoutApi(API_BASE, config.tenant, options.test)}
       strings={options.strings}
       fieldStrings={options.fieldStrings}
       locale={locale}
       host={el}
       paymentHost={paymentHostOf(el)}
       preview={options.preview === true}
+      availability={options.availability ?? null}
     />,
     container(el, config.style),
   );
@@ -110,7 +114,8 @@ async function load(el: HTMLElement): Promise<void> {
     showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[browserLocale].loadError);
     return;
   }
-  const api = new CheckoutApi(API_BASE, tenant);
+  const test = el.getAttribute('data-amable-test') ?? '';
+  const api = new CheckoutApi(API_BASE, tenant, test);
   const result = await api.config(id);
   if (!result.ok) {
     const messages = CHECKOUT_BOOTSTRAP_MESSAGES[browserLocale];
@@ -119,7 +124,10 @@ async function load(el: HTMLElement): Promise<void> {
   }
   const locale = resolvePublicLocale(result.value.settings.locale, navigator.languages);
   showLoading(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loading);
-  const stringResult = await api.strings(locale);
+  const [stringResult, availability] = await Promise.all([
+    api.strings(locale),
+    result.value.live ? api.availability(id, storedToken(id)) : null,
+  ]);
   if (!stringResult.ok) {
     showMessage(el, CHECKOUT_BOOTSTRAP_MESSAGES[locale].loadError);
     return;
@@ -127,6 +135,8 @@ async function load(el: HTMLElement): Promise<void> {
   mount(el, result.value, {
     strings: stringResult.value.checkout,
     fieldStrings: stringResult.value.forms,
+    test,
+    availability: availability?.ok === true ? availability.value : null,
   });
 }
 

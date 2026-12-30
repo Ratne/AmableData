@@ -92,8 +92,8 @@ describe('contact data in URLs and user ids', () => {
   it('drops contact params from page and referrer URLs, and treats an email user id as an email', () => {
     const event = ev({
       type: 'identify',
-      url: 'https://www.example.com/thanks?invitee_email=a%40b.co&utm_source=x&ref=c%40d.io&cap=20100',
-      referrer: 'https://book.example.com/?phone=%2B39333&x=1',
+      url: 'https://www.example.com/thanks?invitee_email=a%40b.co&utm_source=x&ref=c%40d.io&cap=20100&amb_order=t1',
+      referrer: 'https://book.example.com/?phone=%2B39333&x=1&amb_cs=t2',
       identity: { userId: 'Bea@Example.com', email: null, name: null, traits: null },
     });
     const registry = splitPii(event, TENANT);

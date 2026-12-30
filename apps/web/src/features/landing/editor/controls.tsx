@@ -43,7 +43,7 @@ import { FontPicker } from './font-picker';
 import { IconField } from './icon-picker';
 import { RichTextField } from './rich-text';
 import { ShapeDividerControl } from './shape-divider-control';
-import { CheckoutPicker, EventTypePicker, FormPicker } from './widget-pickers';
+import { CheckoutItemPicker, CheckoutPicker, EventTypePicker, FormPicker } from './widget-pickers';
 
 interface FieldProps {
   def: ControlDef;
@@ -58,6 +58,8 @@ interface FieldProps {
   labelBadge?: string;
   /** Widget type owning the control (native form/booking pickers). */
   widgetType?: string;
+  /** Checkout chosen in the same widget, for the picker of its options. */
+  checkoutId?: string;
 }
 
 const rec = (v: unknown): Record<string, unknown> =>
@@ -611,8 +613,17 @@ export function ControlField(props: FieldProps) {
       return <FormPicker value={str} disabled={disabled} onChange={onChange} />;
     if (widgetType === 'booking' && def.key === 'eventSlug')
       return <EventTypePicker value={str} disabled={disabled} onChange={onChange} />;
-    if (widgetType === 'checkout' && def.key === 'checkoutId')
+    if ((widgetType === 'checkout' || widgetType === 'checkout-seats') && def.key === 'checkoutId')
       return <CheckoutPicker value={str} disabled={disabled} onChange={onChange} />;
+    if (widgetType === 'checkout-seats' && def.key === 'itemId')
+      return (
+        <CheckoutItemPicker
+          checkoutId={props.checkoutId ?? ''}
+          value={str}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
     switch (def.type) {
       case 'text':
       case 'number':

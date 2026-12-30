@@ -128,6 +128,17 @@ export function useCheckoutOptions() {
   });
 }
 
+export function useCheckoutItemOptions(checkoutId: string) {
+  const { slug, api } = useLanding();
+  return useQuery({
+    queryKey: landingKeys.lookup(slug, `checkoutItems:${checkoutId}`),
+    queryFn: () => api.lookups.checkoutItems(checkoutId),
+    enabled: checkoutId !== '',
+    staleTime: REFERENCE_STALE_MS,
+    retry: false,
+  });
+}
+
 export function useEventTypeOptions() {
   const { slug, api } = useLanding();
   return useQuery({

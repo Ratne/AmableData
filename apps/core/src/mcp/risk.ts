@@ -313,6 +313,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
       'Record a full or partial refund (idempotent by transaction_id); `stripe: true` also refunds the card.',
     external: true,
   },
+  'crm.post_orders_id_seats': {
+    class: 'irreversible',
+    reason: 'Give back the seats of an order: someone else can buy them.',
+  },
   'crm.post_orders_id_fattureincloud_documents_document_id_retry': {
     class: 'money',
     reason: 'Retry an invoice or credit-note job; the external accounting document may be created.',
@@ -347,19 +351,31 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'crm.get_commerce_stripe': {
     class: 'read',
     reason: 'Read the integration status and credential presence.',
-    secretOutput: ['secret_key_hint', 'webhook_secret_hint'],
+    secretOutput: ['secret_key_hint', 'webhook_secret_hint', 'test_secret_key_hint'],
   },
   'crm.put_commerce_stripe': {
     class: 'admin',
     reason: 'Configures the payment account for this workspace.',
     external: true,
     secretInput: ['secret_key', 'webhook_secret'],
-    secretOutput: ['secret_key_hint', 'webhook_secret_hint'],
+    secretOutput: ['secret_key_hint', 'webhook_secret_hint', 'test_secret_key_hint'],
   },
   'crm.delete_commerce_stripe': {
     class: 'admin',
     reason: 'Disconnect Stripe (checkouts stop taking payments).',
     external: true,
+  },
+  'crm.put_commerce_stripe_test_keys': {
+    class: 'admin',
+    reason: 'Saves the Stripe test keys used by the private test links of checkouts.',
+    external: true,
+    secretInput: ['secret_key'],
+    secretOutput: ['secret_key_hint', 'webhook_secret_hint', 'test_secret_key_hint'],
+  },
+  'crm.delete_commerce_stripe_test_keys': {
+    class: 'admin',
+    reason: 'Remove the Stripe test keys (test links stop taking payments).',
+    secretOutput: ['secret_key_hint', 'webhook_secret_hint', 'test_secret_key_hint'],
   },
   'crm.patch_commerce_stripe_managed_payments': {
     class: 'admin',
@@ -389,6 +405,15 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason: 'Update name, status or definition (`revision` guards concurrent edits).',
   },
   'crm.post_checkouts_id_duplicate': { class: 'write', reason: 'Copy a checkout (as a draft).' },
+  'crm.post_checkouts_id_test_link': {
+    class: 'secret',
+    reason: 'Creates the private test link of a checkout and returns it once.',
+    secretOutput: ['url'],
+  },
+  'crm.delete_checkouts_id_test_link': {
+    class: 'write',
+    reason: 'Turn off the private test link of a checkout.',
+  },
   'crm.get_checkouts_id_connections': {
     class: 'read',
     reason: 'Lists checkout integrations with their sensitive connection metadata.',

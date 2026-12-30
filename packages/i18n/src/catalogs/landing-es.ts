@@ -481,4 +481,7 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
   'landing.templates.updateDescription': 'Publica esta versión de la plantilla: las páginas publicadas que la usan la muestran enseguida, los borradores cuando los publiques.',
   'landing.templates.updateStarted': 'Plantilla publicada: actualizando {count} páginas',
   'landing.templates.inUse': 'La plantilla la usan algunas páginas: quítala antes de esas páginas (las ves abriendo la plantilla).',
+
+  'landing.editor.firstOption': 'Primera opción',
+  'landing.editor.missingOption': 'Opción no encontrada ({id})',
 };

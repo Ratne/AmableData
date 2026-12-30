@@ -50,3 +50,11 @@ L’output dichiarato appartiene alla posizione che lo ha prodotto. Una biforcaz
 Ogni workspace parte con JavaScript disattivato. L’admin autorizza metodo, URL e parametri, può associare una credenziale al destinatario e sceglie la versione esatta di ogni pacchetto npm. I pacchetti vengono costruiti da un container privo di rete diretta, verificati in QuickJS e conservati in R2 con lockfile e digest. La VM dispone dei soli dati mappati e del gateway autorizzato.
 
 Una scrittura dall’esito incerto conserva la propria chiave nei tentativi successivi. La scadenza della garanzia del destinatario, la modifica della credenziale e il riavvolgimento dello stato sono motivi di riconciliazione. L’admin confronta la chiave con il registro del destinatario e decide l’esito verificato. [Protocollo HTTP](../PLAN_AUTOMAZIONI/07-destinazioni-http.md)
+
+## 2026-12-30 · Posti e regole di acquisto nel checkout
+
+- **Conteggio derivato.** I posti venduti sono la somma delle quantità negli ordini validi, quelli riservati vengono dalle sessioni con riserva attiva. Il controllo e la riserva stanno nella stessa transazione del Durable Object del workspace: nessun contatore separato da riallineare.
+- **Riserva da “Paga”.** Dura 30 minuti, modificabile. Prima di liberare il posto il pagamento viene annullato su Stripe; se Stripe non risponde il posto resta riservato e si riprova.
+- **Rimborsi e bonifici.** Il rimborso totale libera sempre i posti. Con il parziale si liberano a mano (predefinito) o in proporzione all’importo. Il bonifico tiene il posto fino all’annullamento (predefinito) o per un numero di giorni scelto.
+- **Regole condivise.** Widget e server usano le stesse funzioni di `packages/checkout/src/rules.ts`; il server ricalcola tutto e rifiuta con 422. Le condizioni nuove stanno in `show_for`, non in operatori nuovi di `visible_if`, così una versione precedente le ignora invece di scartare il checkout.
+- **Prova isolata.** Il link di prova usa solo le chiavi Stripe di test e non crea contatti, ordini o eventi nel CRM.

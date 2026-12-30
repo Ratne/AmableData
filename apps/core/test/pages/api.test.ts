@@ -475,6 +475,7 @@ describe('pages REST v2', () => {
           { id: 'form', type: 'form', settings: { formId } },
           { id: 'booking', type: 'booking', settings: { eventSlug: 'missing' } },
           { id: 'checkout', type: 'checkout', settings: { checkoutId: 'missing' } },
+          { id: 'seats', type: 'checkout-seats', settings: { checkoutId: 'missing-seats' } },
         ],
       },
     });
@@ -491,6 +492,7 @@ describe('pages REST v2', () => {
       'document.body.0.settings.formId',
       'document.body.1.settings.eventSlug',
       'document.body.2.settings.checkoutId',
+      'document.body.3.settings.checkoutId',
       'host',
       'settings.analytics_site_id',
       'seo.description',

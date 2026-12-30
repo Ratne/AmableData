@@ -91,6 +91,11 @@ export const AUTOMATION_EVENT_FIELDS = [
   'formId',
   'submissionId',
   'orderId',
+  'orderNumber',
+  /** `order.paid`: texts read from the order when the event starts an automation. */
+  'orderItems',
+  'orderAnswers',
+  'orderParticipants',
   'productIds',
   'totalMinor',
   'amountMinor',

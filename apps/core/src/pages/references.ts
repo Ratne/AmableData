@@ -22,6 +22,9 @@ const REFS = {
 } as const;
 type Kind = keyof typeof REFS;
 
+/** Blocks and markup attributes that point to a resource under another name. */
+const SAME_AS: Readonly<Record<string, Kind>> = { 'checkout-seats': 'checkout', seats: 'checkout' };
+
 /** Match the public eligibility rules for linked workspace resources. */
 export function pageReferenceWarnings(ctx: CrmContext, document: PageDocument) {
   const refs: Record<Kind, Map<string, string>> = {
@@ -35,16 +38,19 @@ export function pageReferenceWarnings(ctx: CrmContext, document: PageDocument) {
     if (!refs[kind].has(id)) refs[kind].set(id, path);
   };
   const markup = (html: string, path: string) => {
-    const re = /\bdata-amable-(form|booking|checkout)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+    const re =
+      /\bdata-amable-(form|booking|checkout|seats)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
     for (const match of html.matchAll(re)) {
-      add(match[1]!.toLowerCase() as Kind, match[2] ?? match[3] ?? match[4], path);
+      const name = match[1]!.toLowerCase();
+      add(SAME_AS[name] ?? (name as Kind), match[2] ?? match[3] ?? match[4], path);
     }
   };
   const visit = (nodes: ElementNode[], path: string) => {
     nodes.forEach((node, i) => {
       const settings = path + '.' + i + '.settings.';
-      if (Object.hasOwn(REFS, node.type)) {
-        const kind = node.type as Kind;
+      const kind =
+        SAME_AS[node.type] ?? (Object.hasOwn(REFS, node.type) ? (node.type as Kind) : null);
+      if (kind !== null) {
         const { setting } = REFS[kind];
         add(kind, node.settings[setting], settings + setting);
       }

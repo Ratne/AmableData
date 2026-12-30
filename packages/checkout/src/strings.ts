@@ -96,6 +96,25 @@ export interface CheckoutStrings {
   summaryOutro: string;
   stepContinue: string;
   stepBack: string;
+  yes: string;
+  quantityLess: string;
+  quantityMore: string;
+  seatsLeft: string;
+  oneSeatLeft: string;
+  soldOut: string;
+  allSoldOut: string;
+  notEnoughSeats: string;
+  onSaleFrom: string;
+  salesOpenOn: string;
+  salesClosed: string;
+  holdNote: string;
+  testNotice: string;
+  participantsTitle: string;
+  participantNumber: string;
+  purchaseTitle: string;
+  purchaseStatus: Record<'paid' | 'pending' | 'processing' | 'cancelled' | 'refunded', string>;
+  confirmationSubject: string;
+  confirmationIntro: string;
 }
 
 const en: CheckoutStrings = {
@@ -199,6 +218,33 @@ const en: CheckoutStrings = {
   summaryOutro: 'The order is confirmed as soon as the transfer arrives.',
   stepContinue: 'Continue',
   stepBack: '‹ Back to your details',
+  yes: 'Yes',
+  quantityLess: 'Decrease quantity',
+  quantityMore: 'Increase quantity',
+  seatsLeft: '{n} seats left',
+  oneSeatLeft: '1 seat left',
+  soldOut: 'Sold out',
+  allSoldOut: 'Everything is sold out',
+  notEnoughSeats: 'There are not enough seats left for this quantity.',
+  onSaleFrom: 'On sale from {date}',
+  salesOpenOn: 'Sales open on {date}',
+  salesClosed: 'Sales are closed',
+  holdNote:
+    'Once you press Pay, the seats are yours for {n} minutes. After that they go back on sale.',
+  testNotice:
+    'Test mode: nothing is charged and nothing is saved. Pay with card 4242 4242 4242 4242.',
+  participantsTitle: 'Participants',
+  participantNumber: 'Participant {n}',
+  purchaseTitle: 'Your purchase',
+  purchaseStatus: {
+    paid: 'Payment received',
+    pending: 'Waiting for the bank transfer',
+    processing: 'Payment in progress',
+    cancelled: 'Order cancelled',
+    refunded: 'Order refunded',
+  },
+  confirmationSubject: 'Order {reference} confirmed',
+  confirmationIntro: 'Thank you! We received your payment. Here are the details of your purchase.',
 };
 
 const it: CheckoutStrings = {
@@ -302,6 +348,32 @@ const it: CheckoutStrings = {
   summaryOutro: 'L’ordine viene confermato appena riceviamo il bonifico.',
   stepContinue: 'Continua',
   stepBack: '‹ Torna ai tuoi dati',
+  yes: 'Sì',
+  quantityLess: 'Diminuisci quantità',
+  quantityMore: 'Aumenta quantità',
+  seatsLeft: 'Restano {n} posti',
+  oneSeatLeft: 'Resta 1 posto',
+  soldOut: 'Esaurito',
+  allSoldOut: 'Tutto esaurito',
+  notEnoughSeats: 'Non ci sono abbastanza posti per questa quantità.',
+  onSaleFrom: 'In vendita dal {date}',
+  salesOpenOn: 'Le vendite aprono il {date}',
+  salesClosed: 'Le vendite sono chiuse',
+  holdNote: 'Premendo Paga i posti restano tuoi per {n} minuti. Scaduti, tornano disponibili.',
+  testNotice:
+    'Modalità prova: nessun addebito e nessun dato salvato. Paga con la carta 4242 4242 4242 4242.',
+  participantsTitle: 'Partecipanti',
+  participantNumber: 'Partecipante {n}',
+  purchaseTitle: 'Il tuo acquisto',
+  purchaseStatus: {
+    paid: 'Pagamento ricevuto',
+    pending: 'In attesa del bonifico',
+    processing: 'Pagamento in corso',
+    cancelled: 'Ordine annullato',
+    refunded: 'Ordine rimborsato',
+  },
+  confirmationSubject: 'Ordine {reference} confermato',
+  confirmationIntro: 'Grazie! Abbiamo ricevuto il tuo pagamento. Ecco i dettagli del tuo acquisto.',
 };
 
 const es: CheckoutStrings = {
@@ -406,6 +478,33 @@ const es: CheckoutStrings = {
   summaryOutro: 'El pedido se confirma en cuanto llega la transferencia.',
   stepContinue: 'Continuar',
   stepBack: '‹ Volver a tus datos',
+  yes: 'Sí',
+  quantityLess: 'Reducir cantidad',
+  quantityMore: 'Aumentar cantidad',
+  seatsLeft: 'Quedan {n} plazas',
+  oneSeatLeft: 'Queda 1 plaza',
+  soldOut: 'Agotado',
+  allSoldOut: 'Todo está agotado',
+  notEnoughSeats: 'No quedan plazas suficientes para esta cantidad.',
+  onSaleFrom: 'A la venta desde el {date}',
+  salesOpenOn: 'Las ventas abren el {date}',
+  salesClosed: 'Las ventas están cerradas',
+  holdNote:
+    'Al pulsar Pagar, las plazas son tuyas durante {n} minutos. Después vuelven a estar disponibles.',
+  testNotice:
+    'Modo de prueba: no se cobra ni se guarda nada. Paga con la tarjeta 4242 4242 4242 4242.',
+  participantsTitle: 'Participantes',
+  participantNumber: 'Participante {n}',
+  purchaseTitle: 'Tu compra',
+  purchaseStatus: {
+    paid: 'Pago recibido',
+    pending: 'A la espera de la transferencia',
+    processing: 'Pago en curso',
+    cancelled: 'Pedido cancelado',
+    refunded: 'Pedido reembolsado',
+  },
+  confirmationSubject: 'Pedido {reference} confirmado',
+  confirmationIntro: '¡Gracias! Hemos recibido tu pago. Estos son los detalles de tu compra.',
 };
 
 export type CheckoutLocale = Locale;

@@ -29,7 +29,6 @@ export function buildCheckoutStyles(s: CheckoutStyle): string {
 :where(.ac-steps-link:hover) { text-decoration: underline; }
 :where(.ac-contact-recap) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; }
 :where(.ac-section) { display: flex; flex-direction: column; gap: ${s.gap}; }
-:where(.ac-section-title) { font-weight: 700; font-size: 1.05em; }
 :where(.ac-items) { display: flex; flex-direction: column; gap: 10px; }
 :where(.ac-item) {
   display: flex; gap: 12px; align-items: center; padding: 12px; border: 1px solid ${s.border_color};
@@ -39,11 +38,26 @@ export function buildCheckoutStyles(s: CheckoutStyle): string {
 :where(.ac-item-on) { border-color: ${s.primary_color}; box-shadow: 0 0 0 1px ${s.primary_color}; }
 :where(.ac-thumb) { width: 52px; height: 52px; object-fit: cover; border-radius: calc(${s.radius} / 1.5); flex: 0 0 auto; }
 :where(.ac-item-body) { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-:where(.ac-item-name) { font-weight: 600; }
 :where(.ac-item-desc, .ac-muted) { font-size: .85em; opacity: .72; }
 :where(.ac-price) { font-weight: 600; white-space: nowrap; text-align: right; }
 :where(.ac-strike) { text-decoration: line-through; opacity: .55; font-weight: 400; margin-right: 6px; }
-:where(.ac-qty) { width: 64px; padding: 6px 8px; font: inherit; border: 1px solid ${s.border_color}; border-radius: ${s.radius}; }
+:where(.ac-units) { display: block; font-size: .8em; font-weight: 400; opacity: .72; white-space: normal; }
+:where(.ac-item-off) { cursor: not-allowed; }
+:where(.ac-item-off .ac-thumb, .ac-item-off .ac-item-name, .ac-item-off .ac-item-desc, .ac-item-off .ac-price) { opacity: .5; }
+:where(.ac-stepper) { display: inline-flex; align-items: center; border: 1px solid ${s.border_color}; border-radius: ${s.radius}; overflow: hidden; flex: 0 0 auto; }
+:where(.ac-stepper button) { all: unset; width: 36px; height: 36px; text-align: center; font-size: 1.15em; cursor: pointer; }
+:where(.ac-stepper button:hover) { background: ${mix(10)}; }
+:where(.ac-stepper button:focus-visible) { outline: 2px solid ${s.primary_color}; outline-offset: -2px; }
+:where(.ac-stepper button:disabled) { opacity: .3; cursor: not-allowed; background: none; }
+:where(.ac-qty) { width: 34px; padding: 0; font: inherit; text-align: center; color: inherit; background: none; border: 0; }
+:where(.ac-item-qty) { flex-wrap: wrap; }
+:where(.ac-item-qty .ac-item-body) { flex: 1 1 170px; }
+:where(.ac-item-qty .ac-price) { margin-left: auto; }
+:where(.ac-person) { min-width: 0; margin: 0; padding: 14px; border: 1px solid ${s.border_color}; border-radius: ${s.radius}; }
+:where(.ac-person legend) { padding: 0 6px; font-weight: 600; }
+:where(.ac-closed) { display: flex; flex-direction: column; gap: 10px; padding: 40px 20px; text-align: center; white-space: pre-line; border: 1px solid ${s.border_color}; border-radius: ${s.radius}; background: ${s.input_background}; }
+:where(.ac-closed-title) { font-size: 1.25em; font-weight: 700; }
+${purchaseStyles(s)}
 :where(.ac-row) { display: flex; gap: ${s.gap}; flex-wrap: wrap; }
 :where(.ac-row > *) { flex: 1 1 180px; }
 :where(.ac-suggest) { position: relative; }
@@ -71,8 +85,6 @@ export function buildCheckoutStyles(s: CheckoutStyle): string {
   background: ${s.summary_background}; border-radius: ${s.radius}; padding: 18px; display: flex; flex-direction: column; gap: 10px;
   position: sticky; top: 16px;
 }
-:where(.ac-line) { display: flex; justify-content: space-between; gap: 12px; font-size: .95em; }
-:where(.ac-total) { font-weight: 700; font-size: 1.1em; border-top: 1px solid ${s.border_color}; padding-top: 10px; }
 :where(.ac-promo) { display: flex; gap: 8px; }
 :where(.ac-promo .af-input) { flex: 1; padding: 8px 10px; }
 :where(.ac-link) { all: unset; cursor: pointer; color: ${s.primary_color}; font-size: .85em; font-weight: 600; }
@@ -88,13 +100,37 @@ export function buildCheckoutStyles(s: CheckoutStyle): string {
 :where(.ac-decline) { all: unset; cursor: pointer; text-decoration: underline; opacity: .7; font-size: .9em; }
 :where(.ac-methods) { display: flex; gap: 10px; flex-wrap: wrap; }
 :where(.ac-methods .ac-item) { flex: 1 1 160px; }
-:where(.ac-bank) {
+${bankStyles(s)}
+${custom}
+`;
+}
+
+type BoxStyle = Pick<CheckoutStyle, 'border_color' | 'radius' | 'summary_background'>;
+
+/** Purchase details, also shown by the summary block of a landing page. */
+export function purchaseStyles(s: BoxStyle): string {
+  return `:where(.ac-section-title) { font-weight: 700; font-size: 1.05em; }
+:where(.ac-item-name) { font-weight: 600; }
+:where(.ac-line) { display: flex; justify-content: space-between; gap: 12px; font-size: .95em; }
+:where(.ac-total) { font-weight: 700; font-size: 1.1em; border-top: 1px solid ${s.border_color}; padding-top: 10px; }
+:where(.ac-purchase) { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; text-align: left; }
+:where(.ac-purchase-head) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+:where(.ac-card) { display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid ${s.border_color}; border-radius: ${s.radius}; background: ${s.summary_background}; }
+:where(.ac-value) { font-weight: 600; text-align: right; overflow-wrap: anywhere; min-width: 0; }
+:where(.ac-purchase-person) { display: flex; flex-direction: column; gap: 6px; }
+:where(.ac-purchase-person + .ac-purchase-person) { border-top: 1px solid ${s.border_color}; padding-top: 10px; }
+:where(.ac-status) { padding: 3px 10px; border-radius: 99px; font-size: .85em; font-weight: 600; background: #fef3c7; color: #92400e; }
+:where(.ac-status-paid) { background: #dcfce7; color: #166534; }
+:where(.ac-status-cancelled, .ac-status-refunded) { background: #e5e7eb; color: #374151; }`;
+}
+
+export function bankStyles(s: BoxStyle): string {
+  return `:where(.ac-bank) {
   display: flex; flex-direction: column; gap: 8px; text-align: left; padding: 16px; width: 100%; box-sizing: border-box;
   border: 1px solid ${s.border_color}; border-radius: ${s.radius}; background: ${s.summary_background};
 }
-:where(.ac-bank-value) { font-weight: 600; word-break: break-all; text-align: right; }
-${custom}
-`;
+:where(.ac-purchase + .ac-bank) { margin-top: 12px; }
+:where(.ac-bank-value) { font-weight: 600; word-break: break-all; text-align: right; }`;
 }
 
 /** The Payment Element lives in the light DOM (Stripe iframes do not support shadow roots), slotted in. */

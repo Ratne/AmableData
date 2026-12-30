@@ -363,7 +363,8 @@ export class StripeClient {
     params: {
       amount: number;
       currency: string;
-      customer: string;
+      /** Null: test purchases, which leave no customer behind. */
+      customer: string | null;
       save: boolean;
       receiptEmail: string | null;
       description: string;
@@ -379,7 +380,7 @@ export class StripeClient {
       {
         amount: toStripeAmount(params.amount, params.currency),
         currency: params.currency.toLowerCase(),
-        customer: params.customer,
+        ...(params.customer === null ? {} : { customer: params.customer }),
         description: params.description,
         metadata: params.metadata,
         ...methodsParam(params.methodTypes),
@@ -460,7 +461,8 @@ export class StripeClient {
   /** Saves a method without charging (trial subscriptions, 100% discounts). */
   createSetupIntent(
     params: {
-      customer: string;
+      /** Null: test purchases, which leave no customer behind. */
+      customer: string | null;
       metadata: Record<string, string>;
       methodTypes: readonly string[] | null;
     },
@@ -470,7 +472,7 @@ export class StripeClient {
       'POST',
       '/v1/setup_intents',
       {
-        customer: params.customer,
+        ...(params.customer === null ? {} : { customer: params.customer }),
         usage: 'off_session',
         metadata: params.metadata,
         ...methodsParam(params.methodTypes),

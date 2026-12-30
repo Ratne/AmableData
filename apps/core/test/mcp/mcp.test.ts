@@ -50,6 +50,8 @@ const STEP_UP_OPERATIONS = {
   'DELETE /domains/{id}': true,
   'PUT /commerce/stripe': true,
   'DELETE /commerce/stripe': true,
+  'PUT /commerce/stripe/test-keys': true,
+  'DELETE /commerce/stripe/test-keys': true,
   'PATCH /settings/general': 'conditional',
 };
 

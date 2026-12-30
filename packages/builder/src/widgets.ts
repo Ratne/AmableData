@@ -6,7 +6,7 @@ import { icon, socialIcon } from "./icons";
 type S = Record<string, unknown>;
 
 /** Native amable embeds a page needs the script of (added once per page). */
-export type EmbedKind = "forms" | "booking" | "checkout";
+export type EmbedKind = "forms" | "booking" | "checkout" | "checkout-live";
 
 /** Per-render state shared by the widget renderers. */
 export interface WidgetContext {
@@ -534,6 +534,31 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     }${accept ? ` data-amable-accept-label="${esc(accept)}"` : ""}${decline ? ` data-amable-decline-label="${esc(decline)}"` : ""}${
       ctx.preview ? " data-amable-preview" : ""
     }></div>`;
+  },
+
+  "checkout-seats"(s, ctx) {
+    const id = str(s.checkoutId).trim();
+    if (!id) return `<div class="b-form-ph">Select a checkout</div>`;
+    const label = str(s.text).trim();
+    if (ctx.editable || ctx.restrictedPreview)
+      return `<div class="b-seats" data-b-embed-ph="checkout-seats">${esc((label || "{n} seats left").replace(/\{n\}/g, "4"))}</div>`;
+    ctx.embeds.add("checkout-live");
+    const soldOut = str(s.soldOutText).trim();
+    const below = str(s.show) === "low" ? str(s.below).trim() || "10" : "";
+    return `<div class="b-seats" hidden data-amable-seats="${esc(id)}" data-amable-item="${esc(str(s.itemId).trim())}" data-amable-tenant="${esc(ctx.tenantSlug)}"${
+      label ? ` data-amable-text="${esc(label)}"` : ""
+    }${soldOut ? ` data-amable-sold-out-text="${esc(soldOut)}"` : ""}${below ? ` data-amable-below="${esc(below)}"` : ""}></div>`;
+  },
+
+  "checkout-summary"(_s, ctx) {
+    if (ctx.editable || ctx.restrictedPreview || ctx.preview) {
+      // Static sample: outside the thank-you page there is no purchase to read.
+      const row = (label: string, value: string) =>
+        `<div style="display:flex;justify-content:space-between;gap:12px"><span>${label}</span><strong>${value}</strong></div>`;
+      return `<div class="b-purchase" data-b-embed-ph="checkout-summary"><strong>Your purchase</strong><div style="display:grid;gap:10px;margin-top:12px;padding:16px;border:1px solid rgba(128,128,128,.35);border-radius:10px">${row("Order", "ORD-000001")}${row("Product", "× 2")}${row("Total", "€180.00")}</div></div>`;
+    }
+    ctx.embeds.add("checkout-live");
+    return `<div class="b-purchase" hidden data-amable-purchase data-amable-tenant="${esc(ctx.tenantSlug)}"></div>`;
   },
 };
 

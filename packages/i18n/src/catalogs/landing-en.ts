@@ -463,6 +463,9 @@ export const landingEn = {
   'landing.templates.updateDescription': 'Publishes this version of the template: published pages that use it show it at once, drafts when you publish them.',
   'landing.templates.updateStarted': 'Template published: updating {count} pages',
   'landing.templates.inUse': 'The template is used by some pages: remove it from those pages first (open the template to see them).',
+
+  'landing.editor.firstOption': 'First option',
+  'landing.editor.missingOption': 'Missing option ({id})',
 } as const;
 
 export type LandingMessageKey = keyof typeof landingEn;

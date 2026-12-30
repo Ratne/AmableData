@@ -475,4 +475,7 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
   'landing.templates.updateDescription': 'Pubblica questa versione del template: le pagine pubblicate che lo usano la mostrano subito, le bozze quando le pubblichi.',
   'landing.templates.updateStarted': 'Template pubblicato: aggiornamento di {count} pagine in corso',
   'landing.templates.inUse': 'Il template è usato da alcune pagine: toglilo prima da quelle pagine (le vedi aprendo il template).',
+
+  'landing.editor.firstOption': 'Prima opzione',
+  'landing.editor.missingOption': 'Opzione mancante ({id})',
 };

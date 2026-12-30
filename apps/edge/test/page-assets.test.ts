@@ -1,5 +1,5 @@
 import { BOOKING_WIDGET_BUNDLE_HASH } from '@amable/booking/bundle';
-import { CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
+import { CHECKOUT_LIVE_BUNDLE_HASH, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
 import { FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pageFonts } from '../src/pages/fonts';
@@ -110,6 +110,7 @@ describe('widget scripts', () => {
       ['/forms.js', FORMS_WIDGET_BUNDLE_HASH],
       ['/booking.js', BOOKING_WIDGET_BUNDLE_HASH],
       ['/checkout.js', CHECKOUT_WIDGET_BUNDLE_HASH],
+      ['/checkout-live.js', CHECKOUT_LIVE_BUNDLE_HASH],
     ] as const) {
       expect(await cache(`${path}?v=${hash}`)).toBe('public, max-age=31536000, immutable');
       for (const other of [path, `${path}?v=old`]) {

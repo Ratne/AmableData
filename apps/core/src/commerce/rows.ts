@@ -34,6 +34,10 @@ export interface OrderRow {
   parent_order_id: string | null;
   payment_method: 'card' | 'bank_transfer' | null;
   attribution: string | null;
+  /** Seats: draft, reserved while paying; unpaid, freed after it (null: until cancelled). */
+  seats_until: number | null;
+  /** `OrderCheckoutDetails` JSON. */
+  checkout_details: string | null;
   auto_charge_attempts: number;
   next_charge_at: number | null;
   finalized_at: number | null;
@@ -60,6 +64,7 @@ export interface OrderItemRow {
   tax_minor: number;
   total_minor: number;
   position: number;
+  seats_released: number;
 }
 
 /** Raw `crm_subscriptions` row. */

@@ -456,4 +456,27 @@ export const commerceIt: Readonly<Record<CommerceMessageKey, string>> = {
   'commerce.contactPanel.lifetime': 'Incassato:',
   'commerce.contactPanel.count': '{count} ordini',
   'commerce.contactPanel.viewAll': 'Vedi tutti gli ordini',
+
+  'commerce.field.capacity': 'Capienza',
+  'commerce.products.capacityNone': 'Illimitata',
+  'commerce.products.capacityHint':
+    'Posti vendibili in tutto, contati in base alle persone. Gli abbonamenti non contano.',
+  'commerce.products.capacityInvalid': 'Inserisci un numero intero, oppure lascia vuoto.',
+  'commerce.seats.sold': '{n} venduti',
+  'commerce.seats.held': '{n} in pagamento',
+  'commerce.seats.free': '{n} liberi',
+  'commerce.seats.release': 'Libera posti',
+  'commerce.seats.released': 'Posti aggiornati',
+  'commerce.seats.releaseBody':
+    "I posti che liberi tornano in vendita. L'ordine e i pagamenti non cambiano.",
+  'commerce.seats.ofBought': 'Posti liberati su {n} acquistati',
+  'commerce.order.answers': 'Dettagli',
+  'commerce.stripe.testKeys.title': 'Chiavi di test',
+  'commerce.stripe.testKeys.intro':
+    'Usate solo dai link di prova dei checkout. I pagamenti veri continuano a usare le chiavi sopra.',
+  'commerce.stripe.testKeys.notNeeded':
+    'Il tuo account è già in modalità test: i link di prova usano le chiavi sopra.',
+  'commerce.stripe.testKeys.invalid': 'Serve una chiave di test.',
+  'commerce.stripe.testKeys.saved': 'Salvata: {hint}. Reinseriscila per cambiare le chiavi.',
+  'commerce.stripe.testKeys.removed': 'Chiavi di test rimosse',
 };

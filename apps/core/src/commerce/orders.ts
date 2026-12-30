@@ -6,6 +6,7 @@ import type {
   OrderItem,
   OrderItemInput,
   Page,
+  ReleaseSeatsInput,
   UpdateOrderInput,
 } from '@amable/api-types';
 import type { FilterLeaf } from '@amable/api-types';
@@ -41,6 +42,8 @@ export interface LineDraft {
   taxRateBps: number;
   /** Discount granted before the promo code (checkout automatic discounts). */
   discountMinor?: number;
+  /** Takes no seat of the product capacity (setup fees). */
+  seatless?: boolean;
 }
 
 /** Internal options for orders not created through the REST surface. */
@@ -196,8 +199,8 @@ function writeItems(
     if (t === undefined) return;
     ctx.db.run(
       `INSERT INTO crm_order_items (id, order_id, product_id, plan_id, name, sku, description, quantity,
-         unit_price_minor, subtotal_minor, discount_minor, tax_rate_bps, tax_minor, total_minor, position)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         unit_price_minor, subtotal_minor, discount_minor, tax_rate_bps, tax_minor, total_minor, position, seats_released)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ctx.newId(),
       orderId,
       line.productId,
@@ -213,6 +216,7 @@ function writeItems(
       t.taxMinor,
       t.totalMinor,
       i,
+      line.seatless === true ? line.quantity : 0,
     );
   });
 }
@@ -672,6 +676,31 @@ export function cancelOrder(ctx: CrmContext, input: { id: string; data: CancelOr
     emit(ctx, 'order.cancelled', orderFacts(ctx, updated), { number: updated.number });
   }
   indexOrder(ctx, row.id);
+  return getOrder(ctx, { id: row.id });
+}
+
+/**
+ * Gives seats of an order back to the capacity of their products (partial
+ * refund, a participant who gave up). The order and its amounts stay as they are.
+ */
+export function releaseSeats(
+  ctx: CrmContext,
+  input: { id: string; data: ReleaseSeatsInput },
+): Order {
+  const row = getOrderRow(ctx, input.id);
+  if (row.status === 'draft')
+    throw new CrmError('conflict', `order ${row.number} is not placed yet`);
+  const items = new Map(itemsOf(ctx, row.id).map((item) => [item.id, item]));
+  input.data.items.forEach(({ item_id, released }, i) => {
+    const item = items.get(item_id);
+    if (item === undefined) throw notFound('order item', item_id);
+    if (item.product_id === null || item.plan_id !== null)
+      throw invalid(`items.${String(i)}.item_id`, 'this line takes no seats');
+    if (released > item.quantity)
+      throw invalid(`items.${String(i)}.released`, `at most ${String(item.quantity)}`);
+    ctx.db.run(`UPDATE crm_order_items SET seats_released = ? WHERE id = ?`, released, item.id);
+  });
+  ctx.db.run(`UPDATE crm_orders SET updated_at = ? WHERE id = ?`, ctx.now(), row.id);
   return getOrder(ctx, { id: row.id });
 }
 

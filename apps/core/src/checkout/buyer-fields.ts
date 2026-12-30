@@ -3,6 +3,7 @@ import {
   RESERVED_FIELD_KEYS,
   type CheckoutContact,
   type CheckoutDefinition,
+  type CheckoutField,
   type CheckoutLocale,
 } from '@amable/checkout';
 import {
@@ -119,7 +120,7 @@ export function buyerFields(contact: CheckoutContact, locale: CheckoutLocale): F
 }
 
 /** Custom fields may not write the attributes the buyer fields already write. */
-export function customFields(d: CheckoutDefinition, builtins: FormField[]): FormField[] {
+export function customFields(d: CheckoutDefinition, builtins: FormField[]): CheckoutField[] {
   const taken = new Set(
     builtins.map((f) => f.map_to).filter((t): t is NonNullable<typeof t> => t !== null),
   );

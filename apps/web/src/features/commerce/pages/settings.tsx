@@ -193,7 +193,77 @@ function StripeCard({ editable }: { editable: boolean }) {
           initial={stripe.data}
         />
       ) : null}
+      {stripe.data ? (
+        <StripeTestKeysForm key={`test:${stripe.data.test_publishable_key ?? ''}`} initial={stripe.data} />
+      ) : null}
     </SectionCard>
+  );
+}
+
+const TEST_PK = /^pk_test_[A-Za-z0-9]{10,250}$/;
+const TEST_SK = /^(sk|rk)_test_[A-Za-z0-9]{10,250}$/;
+
+/** Test keys used only by the private test links of the checkouts. */
+function StripeTestKeysForm({ initial }: { initial: StripeSettings }) {
+  const { t } = useI18n();
+  const { slug, api } = useCommerce();
+  const queryClient = useQueryClient();
+  const [publishable, setPublishable] = useState(initial.test_publishable_key ?? '');
+  const [secret, setSecret] = useState('');
+  const publishableValid = TEST_PK.test(publishable.trim());
+  const secretValid = TEST_SK.test(secret.trim());
+  const adopt = (next: StripeSettings) => {
+    setSecret('');
+    queryClient.setQueryData(commerceKeys.stripe(slug), next);
+  };
+  const save = useCommerceMutation({
+    mutationFn: () => api.stripe.saveTestKeys({ publishable_key: publishable.trim(), secret_key: secret.trim() }),
+    success: t('commerce.stripe.saved'),
+    onSuccess: adopt,
+  });
+  const remove = useCommerceMutation({
+    mutationFn: () => api.stripe.removeTestKeys(),
+    success: t('commerce.stripe.testKeys.removed'),
+    onSuccess: adopt,
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (publishableValid && secretValid) save.mutate(undefined);
+  };
+  return (
+    <form onSubmit={submit} className="mt-4 grid gap-3 border-t pt-4">
+      <p className="text-sm font-medium">{t('commerce.stripe.testKeys.title')}</p>
+      <p className="text-sm text-muted-foreground">
+        {t(initial.mode === 'test' && initial.configured ? 'commerce.stripe.testKeys.notNeeded' : 'commerce.stripe.testKeys.intro')}
+      </p>
+      <FormField
+        label={t('commerce.stripe.publishable')}
+        error={publishable === '' || publishableValid ? null : t('commerce.stripe.testKeys.invalid')}
+      >
+        {(id) => (
+          <Input id={id} className="font-mono" autoComplete="off" value={publishable} placeholder="pk_test_…" onChange={(e) => setPublishable(e.target.value)} />
+        )}
+      </FormField>
+      <FormField
+        label={t('commerce.stripe.secret')}
+        hint={initial.test_secret_key_hint ? t('commerce.stripe.testKeys.saved', { hint: initial.test_secret_key_hint }) : undefined}
+        error={secret === '' || secretValid ? null : t('commerce.stripe.testKeys.invalid')}
+      >
+        {(id) => (
+          <Input id={id} type="password" className="font-mono" autoComplete="new-password" value={secret} placeholder="sk_test_… / rk_test_…" onChange={(e) => setSecret(e.target.value)} />
+        )}
+      </FormField>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" variant="outline" disabled={!publishableValid || !secretValid || save.isPending}>
+          <Save aria-hidden /> {t('common.save')}
+        </Button>
+        {initial.test_publishable_key !== null ? (
+          <Button type="button" variant="outline" className="text-destructive" disabled={remove.isPending} onClick={() => remove.mutate(undefined)}>
+            <Unplug aria-hidden /> {t('commerce.common.remove')}
+          </Button>
+        ) : null}
+      </div>
+    </form>
   );
 }
 

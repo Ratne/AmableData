@@ -1,9 +1,14 @@
 import {
   CHECKOUT_STRINGS,
+  quantityAllowed,
+  quantityRulesOf,
+  tierUnits,
   type AutoDiscount,
   type CheckoutDefinition,
   type CheckoutLocale,
   type Offer,
+  type PickedItem,
+  type PriceTier,
   type PublicRecurring,
   type Quote,
   type QuoteLine,
@@ -27,6 +32,8 @@ export interface ResolvedEntry {
   unitPriceMinor: number;
   regularPriceMinor: number;
   quantity: number;
+  minQuantity: number;
+  tiers: readonly PriceTier[];
   preselected: boolean;
 }
 
@@ -45,6 +52,8 @@ export interface CartLine extends LineDraft {
 
 export interface Cart {
   lines: CartLine[];
+  /** The checkout items bought, with their quantity (no bumps). */
+  items: PickedItem[];
   /** The subscription plan bought, if any (at most one per checkout). */
   plan: ResolvedEntry | null;
   planQuantity: number;
@@ -81,6 +90,8 @@ export function resolveEntry(
     description: string;
     imageUrl: string;
     preselected: boolean;
+    minQuantity?: number;
+    tiers?: readonly PriceTier[];
   },
 ): ResolvedEntry | null {
   let plan: PlanRow | null = null;
@@ -99,11 +110,13 @@ export function resolveEntry(
     product,
     plan,
     name: entry.label !== '' ? entry.label : plan === null ? product.name : `${product.name} — ${plan.name}`,
-    description: entry.description !== '' ? entry.description : (product.description ?? ''),
+    description: entry.description,
     imageUrl: entry.imageUrl,
     unitPriceMinor: entry.priceMinor ?? regular,
     regularPriceMinor: regular,
     quantity: entry.quantity,
+    minQuantity: entry.minQuantity ?? 1,
+    tiers: entry.tiers ?? [],
     preselected: entry.preselected,
   };
 }
@@ -121,6 +134,8 @@ export function resolveCatalog(ctx: CrmContext, d: CheckoutDefinition, fallbackC
         description: item.description,
         imageUrl: item.image_url,
         preselected: item.preselected,
+        minQuantity: item.min_quantity,
+        tiers: item.price_tiers,
       }),
     )
     .filter((e): e is ResolvedEntry => e !== null);
@@ -187,7 +202,12 @@ function line(entry: ResolvedEntry, quantity: number, kind: CartLine['kind']): C
  * here; with a trial only the setup fee (if any) is due now.
  */
 export function entryLines(entry: ResolvedEntry, quantity: number, locale: CheckoutLocale, kind: CartLine['kind']): CartLine[] {
-  if (entry.plan === null) return [line(entry, quantity, kind)];
+  if (entry.plan === null) {
+    return tierUnits(entry.unitPriceMinor, entry.tiers, quantity).map((units) => ({
+      ...line(entry, units.quantity, kind),
+      unitPriceMinor: units.unit_price_minor,
+    }));
+  }
   const out: CartLine[] = [];
   if (entry.plan.trial_days === 0) out.push(line(entry, quantity, kind));
   if (entry.plan.setup_fee_minor > 0) {
@@ -196,12 +216,17 @@ export function entryLines(entry: ResolvedEntry, quantity: number, locale: Check
       planId: null,
       name: `${entry.name} — ${CHECKOUT_STRINGS[locale].setupFee}`,
       unitPriceMinor: entry.plan.setup_fee_minor,
+      seatless: true,
     });
   }
   return out;
 }
 
-/** The selection applied to the checkout (unknown ids are ignored, never trusted). */
+/**
+ * The selection applied to the checkout. Never trusted: with `any` unknown ids
+ * are ignored, with `one` a pick that is not sold any more is refused (the
+ * buyer would pay for something else), and so are quantities out of the rules.
+ */
 export function buildCart(
   d: CheckoutDefinition,
   catalog: ResolvedCatalog,
@@ -214,22 +239,33 @@ export function buildCart(
     chosen = catalog.items.filter((i) => picked.has(i.id));
     if (chosen.length === 0 && catalog.items.length > 0) throw invalid('selection.items', 'pick at least one item');
   } else if (d.settings.item_selection === 'one') {
+    const wanted = selection.items[0];
     const picked =
-      catalog.items.find((i) => i.id === selection.items[0]) ??
-      catalog.items.find((i) => i.preselected) ??
-      catalog.items[0];
+      wanted === undefined
+        ? (catalog.items.find((i) => i.preselected) ?? catalog.items[0])
+        : catalog.items.find((i) => i.id === wanted);
+    if (picked === undefined && catalog.items.length > 0)
+      throw invalid('selection.items', 'this option is not available any more');
     chosen = picked === undefined ? [] : [picked];
   } else {
     chosen = catalog.items;
   }
   if (chosen.length === 0) throw new CrmError('conflict', 'nothing can be bought on this checkout right now');
-  const quantityOf = (entry: ResolvedEntry): number =>
-    d.settings.allow_quantity ? (selection.quantities[entry.id] ?? entry.quantity) : entry.quantity;
+  const quantityOf = (entry: ResolvedEntry): number => {
+    if (!d.settings.allow_quantity) return entry.quantity;
+    const quantity = selection.quantities[entry.id] ?? entry.quantity;
+    const item = d.items.find((i) => i.id === entry.id);
+    if (item !== undefined && !quantityAllowed(quantityRulesOf(item, d.participants), quantity))
+      throw invalid('selection.quantities', 'this quantity is not available');
+    return quantity;
+  };
+  const items: PickedItem[] = [];
   const lines: CartLine[] = [];
   let plan: ResolvedEntry | null = null;
   let planQuantity = 1;
   for (const entry of chosen) {
     const quantity = quantityOf(entry);
+    items.push({ id: entry.id, quantity });
     if (entry.plan !== null) {
       plan = entry;
       planQuantity = quantity;
@@ -240,7 +276,7 @@ export function buildCart(
   for (const bump of catalog.bumps) {
     if (bumpIds.has(bump.id)) lines.push(line(bump, bump.quantity, 'bump'));
   }
-  return { lines, plan, planQuantity };
+  return { lines, items, plan, planQuantity };
 }
 
 /** Paid with Stripe Managed Payments: Stripe adds its own taxes, the CRM rates stay out. */
@@ -386,16 +422,26 @@ export function priceCart(
       if (!(error instanceof CrmError) || input.strictPromo) throw error;
     }
   }
-  const lines: QuoteLine[] = cart.lines.map((l, i) => {
+  const lines: Array<{ -readonly [K in keyof QuoteLine]: QuoteLine[K] }> = [];
+  cart.lines.forEach((l, i) => {
     const t = totals.lines[i];
-    return {
+    const last = lines[lines.length - 1];
+    // The price tiers of an item are one line for the buyer.
+    if (last !== undefined && l.kind === 'item' && cart.lines[i - 1]?.entryId === l.entryId && cart.lines[i - 1]?.kind === 'item') {
+      last.quantity += l.quantity;
+      last.subtotal_minor += t?.subtotalMinor ?? 0;
+      last.discount_minor += t?.discountMinor ?? 0;
+      last.total_minor += t?.totalMinor ?? 0;
+      return;
+    }
+    lines.push({
       name: l.name,
       quantity: l.quantity,
       kind: l.kind,
       subtotal_minor: t?.subtotalMinor ?? 0,
       discount_minor: t?.discountMinor ?? 0,
       total_minor: t?.totalMinor ?? 0,
-    };
+    });
   });
   let recurring: Quote['recurring'] = null;
   let subscriptionDiscount: PricedCart['subscriptionDiscount'] = null;

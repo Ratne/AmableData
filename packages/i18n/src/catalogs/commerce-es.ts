@@ -461,4 +461,28 @@ export const commerceEs: Readonly<Record<CommerceMessageKey, string>> = {
   'commerce.contactPanel.lifetime': 'Cobrado:',
   'commerce.contactPanel.count': '{count} pedidos',
   'commerce.contactPanel.viewAll': 'Ver todos los pedidos',
+
+  'commerce.field.capacity': 'Aforo',
+  'commerce.products.capacityNone': 'Ilimitado',
+  'commerce.products.capacityHint':
+    'Plazas que se pueden vender en total, contadas por personas. Las suscripciones no cuentan.',
+  'commerce.products.capacityInvalid': 'Introduce un número entero o déjalo vacío.',
+  'commerce.seats.sold': '{n} vendidas',
+  'commerce.seats.held': '{n} en pago',
+  'commerce.seats.free': '{n} libres',
+  'commerce.seats.release': 'Liberar plazas',
+  'commerce.seats.released': 'Plazas actualizadas',
+  'commerce.seats.releaseBody':
+    'Las plazas que liberas vuelven a la venta. El pedido y sus pagos no cambian.',
+  'commerce.seats.ofBought': 'Plazas liberadas de {n} compradas',
+  'commerce.order.answers': 'Detalles',
+  'commerce.stripe.testKeys.title': 'Claves de prueba',
+  'commerce.stripe.testKeys.intro':
+    'Solo las usan los enlaces de prueba de los checkouts. Los pagos reales siguen usando las claves de arriba.',
+  'commerce.stripe.testKeys.notNeeded':
+    'Tu cuenta ya está en modo de prueba: los enlaces de prueba usan las claves de arriba.',
+  'commerce.stripe.testKeys.invalid': 'Se necesita una clave de prueba.',
+  'commerce.stripe.testKeys.saved':
+    'Guardada: {hint}. Vuelve a introducirla para cambiar las claves.',
+  'commerce.stripe.testKeys.removed': 'Claves de prueba eliminadas',
 };

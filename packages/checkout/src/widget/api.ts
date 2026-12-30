@@ -1,10 +1,13 @@
+import { TEST_PARAM } from '../gateway';
 import type {
   AddressSuggestion,
+  CheckoutAvailability,
   CompleteResult,
   LeadPayloadInput,
   OfferActionResult,
   OfferState,
   PublicCheckoutConfig,
+  PurchaseSummary,
   Quote,
   SelectionInput,
   SessionPayloadInput,
@@ -58,11 +61,24 @@ async function call<T>(url: string, body?: unknown): Promise<ApiResult<T>> {
   }
 }
 
+/** Raised when the widget needs new strings: browsers keep the old answer for an hour. */
+const STRINGS_VERSION = 2;
+
 export class CheckoutApi {
   constructor(
     readonly base: string,
     readonly tenant: string,
+    /** Token of the private test link; empty: the live checkout. */
+    readonly test = '',
   ) {}
+
+  private withTest<T extends object>(body: T): T & { test?: string } {
+    return this.test === '' ? body : { ...body, test: this.test };
+  }
+
+  private testQuery(): string {
+    return this.test === '' ? '' : `?${TEST_PARAM}=${encodeURIComponent(this.test)}`;
+  }
 
   private url(path: string): string {
     return `${this.base}/c/${encodeURIComponent(this.tenant)}/${path}`;
@@ -73,11 +89,25 @@ export class CheckoutApi {
   }
 
   config(id: string): Promise<ApiResult<PublicCheckoutConfig>> {
-    return call(this.checkoutUrl(id, 'config'));
+    return call(this.checkoutUrl(id, `config${this.testQuery()}`));
+  }
+
+  /** `token`: purchase being paid, whose seats are still the buyer's. */
+  availability(id: string, token = ''): Promise<ApiResult<CheckoutAvailability>> {
+    return token === ''
+      ? call(this.checkoutUrl(id, `availability${this.testQuery()}`))
+      : call(this.checkoutUrl(id, 'availability'), this.withTest({ token }));
+  }
+
+  /** Purchase of the thank-you page, read with its own token. */
+  summary(token: string): Promise<ApiResult<PurchaseSummary>> {
+    return call(this.url('session/summary'), { token });
   }
 
   strings(locale: CheckoutLocale): Promise<ApiResult<CheckoutWidgetStrings>> {
-    return call(this.url(`strings?locale=${encodeURIComponent(locale)}`));
+    return call(
+      this.url(`strings?locale=${encodeURIComponent(locale)}&v=${String(STRINGS_VERSION)}`),
+    );
   }
 
   quote(
@@ -86,15 +116,14 @@ export class CheckoutApi {
     promoCode: string,
     paymentMethod: 'card' | 'bank_transfer',
   ): Promise<ApiResult<Quote>> {
-    return call(this.checkoutUrl(id, 'quote'), {
-      selection,
-      promo_code: promoCode,
-      payment_method: paymentMethod,
-    });
+    return call(
+      this.checkoutUrl(id, 'quote'),
+      this.withTest({ selection, promo_code: promoCode, payment_method: paymentMethod }),
+    );
   }
 
   session(id: string, payload: SessionPayloadInput): Promise<ApiResult<SessionResult>> {
-    return call(this.checkoutUrl(id, 'session'), payload);
+    return call(this.checkoutUrl(id, 'session'), this.withTest(payload));
   }
 
   /** Abandoned cart: the buyer typed the email. Fire and forget. */
@@ -108,7 +137,7 @@ export class CheckoutApi {
     country: string,
     lang: string,
   ): Promise<ApiResult<{ data: AddressSuggestion[]; attribution?: string | null }>> {
-    return call(this.checkoutUrl(id, 'address'), { q, country, lang });
+    return call(this.checkoutUrl(id, 'address'), this.withTest({ q, country, lang }));
   }
 
   complete(token: string): Promise<ApiResult<CompleteResult>> {

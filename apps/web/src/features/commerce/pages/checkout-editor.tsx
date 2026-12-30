@@ -7,6 +7,7 @@ import {
   checkoutDefinitionSchema,
   defaultCheckoutDefinition,
   type CheckoutDefinition,
+  type CheckoutField,
   type CheckoutStatus,
   type ContactFieldMode,
 } from '@amable/checkout';
@@ -15,7 +16,6 @@ import {
   formDefinitionSchema,
   readableDefinition,
   type FormDefinition,
-  type FormField as FormFieldDef,
 } from '@amable/forms';
 import { cn, DashboardButton, PageBody, PageToolbar, toast, usePageChrome } from '@amable/ui';
 import { Button } from '@amable/ui/ui/button';
@@ -27,8 +27,6 @@ import { Textarea } from '@amable/ui/ui/textarea';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import {
-  Check,
-  Copy,
   CreditCard,
   ExternalLink,
   Save,
@@ -53,14 +51,31 @@ import {
   usePermissions,
 } from '../api/hooks';
 import { CheckoutIntegrations } from '../components/checkout-integrations';
-import { CheckoutPreview, previewCheckoutConfig } from '../components/checkout-preview';
 import {
+  CheckoutPreview,
+  previewAvailability,
+  previewCheckoutConfig,
+} from '../components/checkout-preview';
+import {
+  AfterPurchaseSection,
   BumpsSection,
   DiscountsSection,
   ItemsSection,
   OffersSection,
+  ParticipantsSection,
+  SalesSection,
+  SeatsSection,
+  ShowForFields,
+  TestLinkSection,
 } from '../components/checkout-sections';
-import { ChoiceSelect, ErrorNotice, FormField, PageState, SectionCard } from '../components/common';
+import {
+  ChoiceSelect,
+  CopyButton,
+  ErrorNotice,
+  FormField,
+  PageState,
+  SectionCard,
+} from '../components/common';
 
 /** Checkouts take no file uploads. */
 const CHECKOUT_FIELD_KINDS = ADDABLE_KINDS.filter((kind) => kind !== 'file');
@@ -142,27 +157,6 @@ export function CheckoutEditorPage() {
     <PageState isPending={checkout.isPending} error={checkout.error}>
       {() => (checkout.data ? <Editor key={checkout.data.id} checkout={checkout.data} /> : null)}
     </PageState>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const { t } = useI18n();
-  const [copied, setCopied] = useState(false);
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => {
-        void navigator.clipboard.writeText(text).then(() => {
-          setCopied(true);
-          window.setTimeout(() => setCopied(false), 1500);
-        });
-      }}
-    >
-      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}{' '}
-      {copied ? t('common.copied') : t('common.copy')}
-    </Button>
   );
 }
 
@@ -258,8 +252,12 @@ function Editor({ checkout }: { checkout: Checkout }) {
     () => previewCheckoutConfig(checkout.id, name, slug, currency, definition, catalog.products),
     [checkout.id, name, slug, currency, definition, catalog.products],
   );
+  const availability = useMemo(
+    () => previewAvailability(definition, catalog.products),
+    [definition, catalog.products],
+  );
   const selected = definition.fields.find((f) => f.id === selectedField) ?? null;
-  const patchField = (id: string, patch: Partial<FormFieldDef>) =>
+  const patchField = (id: string, patch: Partial<CheckoutField>) =>
     edit({
       ...definition,
       fields: definition.fields.map((f) => (f.id === id ? { ...f, ...patch } : f)),
@@ -447,7 +445,12 @@ function Editor({ checkout }: { checkout: Checkout }) {
                     definition={{ ...FIELD_HOST, fields: definition.fields }}
                     selectedId={selectedField}
                     onSelect={setSelectedField}
-                    onChange={(fields) => edit({ ...definition, fields })}
+                    onChange={(fields) =>
+                      edit({
+                        ...definition,
+                        fields: fields.map((f) => ({ show_for: null, ...f })),
+                      })
+                    }
                     disabled={!writable}
                     kinds={CHECKOUT_FIELD_KINDS}
                   />
@@ -458,13 +461,24 @@ function Editor({ checkout }: { checkout: Checkout }) {
                   }
                 >
                   {selected ? (
-                    <FieldProperties
-                      field={selected}
-                      fields={definition.fields}
-                      customFields={refs.customFields}
-                      onPatch={(patch) => patchField(selected.id, patch)}
-                      disabled={!writable}
-                    />
+                    <>
+                      <FieldProperties
+                        field={selected}
+                        fields={definition.fields}
+                        customFields={refs.customFields}
+                        onPatch={(patch) => patchField(selected.id, patch)}
+                        disabled={!writable}
+                      />
+                      {selected.kind === 'page_break' ? null : (
+                        <ShowForFields
+                          field={selected}
+                          definition={definition}
+                          products={catalog.products}
+                          disabled={!writable}
+                          onChange={(show_for) => patchField(selected.id, { show_for })}
+                        />
+                      )}
+                    </>
                   ) : (
                     <p className="text-sm text-muted-foreground">
                       {t('forms.builder.selectField')}
@@ -472,6 +486,7 @@ function Editor({ checkout }: { checkout: Checkout }) {
                   )}
                 </SectionCard>
               </div>
+              <ParticipantsSection {...sectionProps} checkoutId={checkout.id} host={FIELD_HOST} />
             </TabsContent>
             <TabsContent value="bumps" className="pt-3">
               <BumpsSection {...sectionProps} />
@@ -588,6 +603,8 @@ function Editor({ checkout }: { checkout: Checkout }) {
             </TabsContent>
             <TabsContent value="settings" className="grid gap-4 pt-3">
               <PaymentsSection definition={definition} edit={edit} disabled={!writable} />
+              <SalesSection {...sectionProps} />
+              <SeatsSection {...sectionProps} />
               <SectionCard title={t('checkout.settings.purchase')}>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <label className="flex items-center gap-2 text-sm sm:col-span-2">
@@ -724,6 +741,7 @@ function Editor({ checkout }: { checkout: Checkout }) {
                   </label>
                 </div>
               </SectionCard>
+              <AfterPurchaseSection {...sectionProps} />
               <SectionCard title={t('forms.builder.tab.crm')}>
                 <div className="grid gap-3 sm:grid-cols-3">
                   <FormField
@@ -852,6 +870,12 @@ function Editor({ checkout }: { checkout: Checkout }) {
                   )}
                 </div>
               </SectionCard>
+              <TestLinkSection
+                checkoutId={checkout.id}
+                active={checkout.test_link}
+                dirty={dirty}
+                disabled={!canWrite}
+              />
               <EmbedPanel checkoutId={checkout.id} dirty={dirty} />
             </TabsContent>
           </Tabs>
@@ -859,7 +883,7 @@ function Editor({ checkout }: { checkout: Checkout }) {
         <aside className="min-w-0 xl:sticky xl:top-4 xl:self-start">
           <SectionCard title={t('checkout.preview.title')}>
             <div className="rounded-lg border bg-white p-4 text-black">
-              <CheckoutPreview config={config} />
+              <CheckoutPreview config={config} availability={availability} />
             </div>
           </SectionCard>
         </aside>

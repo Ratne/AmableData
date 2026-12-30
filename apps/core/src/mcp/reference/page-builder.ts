@@ -97,6 +97,14 @@ function embedSnippets(target: EmbedTarget): { [key: string]: Json } {
       find_ids: 'search_operations "checkouts" → id of the checkout.',
       snippet: `<div data-amable-checkout="<checkoutId>" data-amable-tenant="${tenant}" data-amable-page="<pageId>"></div>\n<script async src="${edge}/checkout.js"></script>`,
     },
+    checkout_seats: {
+      find_ids: 'definition.items[].id of the checkout is the option; empty = the first one.',
+      snippet: `<span hidden data-amable-seats="<checkoutId>" data-amable-item="<itemId>" data-amable-tenant="${tenant}"></span>\n<script async src="${edge}/checkout-live.js"></script>`,
+    },
+    checkout_summary: {
+      where: 'Thank-you page of a checkout with settings.thank_you_details on.',
+      snippet: `<div hidden data-amable-purchase data-amable-tenant="${tenant}"></div>\n<script async src="${edge}/checkout-live.js"></script>`,
+    },
     notes: [
       '<pageId> is the id returned by create_page. Load each script once per page, even with several embeds of the same kind.',
       'The embeds render inside the div and inherit the page fonts; style the surrounding layout freely.',
@@ -286,6 +294,8 @@ export async function builderTopic(
           booking: 'eventSlug',
           checkout: 'checkoutId',
           'checkout-offer': 'Place on the post-payment offer page.',
+          'checkout-seats': 'checkoutId and itemId (option of the checkout).',
+          'checkout-summary': 'Place on the thank-you page.',
         },
       };
     case 'popups_menus':

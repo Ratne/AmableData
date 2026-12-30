@@ -104,16 +104,21 @@ export function pickRedirectUrl(rules: readonly RedirectRule[], fallback: string
 
 /**
  * Whether a field is shown. Rules see a hidden source as empty, so a rule such
- * as `empty` can still show a field whose source is hidden.
+ * as `empty` can still show a field whose source is hidden. `hidden`: fields
+ * the caller hides whatever their rules say (checkout: option and quantity).
  */
-export function visibleFieldKeys(fields: readonly FormField[], values: RawValues): Set<string> {
+export function visibleFieldKeys(
+  fields: readonly FormField[],
+  values: RawValues,
+  hidden?: ReadonlySet<string>,
+): Set<string> {
   const byKey = new Map(fields.map((f) => [f.key, f]));
   const memo = new Map<string, boolean>();
   const visit = (field: FormField, depth: number): boolean => {
     const cached = memo.get(field.key);
     if (cached !== undefined) return cached;
     if (depth > fields.length) return false;
-    const visible = field.visible_if.every((rule) => {
+    const visible = hidden?.has(field.key) !== true && field.visible_if.every((rule) => {
       const source = byKey.get(rule.field_key);
       if (source === undefined) return false;
       const sourceValue = visit(source, depth + 1) ? values[rule.field_key] : undefined;
@@ -223,8 +228,9 @@ function checkValue(
 export function validateSubmission(
   form: { readonly fields: readonly FormField[] },
   values: RawValues,
+  hidden?: ReadonlySet<string>,
 ): ValidationResult {
-  const visible = visibleFieldKeys(form.fields, values);
+  const visible = visibleFieldKeys(form.fields, values, hidden);
   const errors: FieldErrors = {};
   const clean: SubmissionValues = {};
   let fileBytes = 0;

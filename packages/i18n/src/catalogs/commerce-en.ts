@@ -458,6 +458,29 @@ export const commerceEn = {
   'commerce.contactPanel.lifetime': 'Collected:',
   'commerce.contactPanel.count': '{count} orders',
   'commerce.contactPanel.viewAll': 'View all orders',
+
+  'commerce.field.capacity': 'Capacity',
+  'commerce.products.capacityNone': 'Unlimited',
+  'commerce.products.capacityHint':
+    'Seats that can be sold in all, counted by people. Subscriptions are not counted.',
+  'commerce.products.capacityInvalid': 'Enter a whole number, or leave it empty.',
+  'commerce.seats.sold': '{n} sold',
+  'commerce.seats.held': '{n} being paid',
+  'commerce.seats.free': '{n} free',
+  'commerce.seats.release': 'Free seats',
+  'commerce.seats.released': 'Seats updated',
+  'commerce.seats.releaseBody':
+    'The seats you free go back on sale. The order and its payments do not change.',
+  'commerce.seats.ofBought': 'Seats freed out of {n} bought',
+  'commerce.order.answers': 'Details',
+  'commerce.stripe.testKeys.title': 'Test keys',
+  'commerce.stripe.testKeys.intro':
+    'Used only by the private test links of the checkouts. Real payments keep using the keys above.',
+  'commerce.stripe.testKeys.notNeeded':
+    'Your account is already in test mode: test links use the keys above.',
+  'commerce.stripe.testKeys.invalid': 'Expected a test key.',
+  'commerce.stripe.testKeys.saved': 'Saved: {hint}. Enter it again to change the keys.',
+  'commerce.stripe.testKeys.removed': 'Test keys removed',
 } as const;
 
 export type CommerceMessageKey = keyof typeof commerceEn;

@@ -124,7 +124,7 @@ describe('container link', () => {
       /<div data-amable-form="frm1"[^>]*><\/div><\/div><a class="b-container__link" href="\/x"[^>]*><\/a><\/div>/,
     );
     const lift =
-      'a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer]';
+      'a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer],[data-amable-purchase]';
     expect(html).toContain(`:where(.b-has-link) :where(${lift}){position:relative;z-index:1}`);
     // A wrapper holding them (opacity, isolation, z-index...) is lifted too,
     // but lets clicks on the rest of it through to the link.

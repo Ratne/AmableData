@@ -1179,7 +1179,17 @@ export class AutomationEngine implements StepHost {
         )
       );
     });
-    return needed ? sealData(this.ports, 'event:' + id, eventValues(event), 65_536) : null;
+    return needed
+      ? this.eventData(event).then((data) => sealData(this.ports, 'event:' + id, data, 65_536))
+      : null;
+  }
+
+  /** Items and participants of a paid order are read from it: they never travel in the event. */
+  private async eventData(event: EngineEvent) {
+    const values = eventValues(event);
+    const orderId = event.type === 'order.paid' ? values['orderId'] : undefined;
+    if (typeof orderId !== 'string') return values;
+    return { ...values, ...(await crmCall(this.ports.crm, 'checkout.orderTexts', { orderId })) };
   }
 
   private async processEvent(event: EngineEvent, suppressed = false) {

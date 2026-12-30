@@ -16,6 +16,7 @@ import type { CrmContext } from '../crm/context';
 import { placeholders } from '../crm/db/sql';
 import { CrmError, invalid, notFound } from '../crm/errors';
 import { decodeCursor, encodeCursor, toIso } from '../crm/util';
+import { seatsInUse } from '../checkout/seats';
 import { getSettings } from './settings';
 
 // ---------------------------------------------------------------- categories
@@ -305,6 +306,8 @@ export interface ProductRow {
   currency: string;
   tax_rate_bps: number;
   stripe_tax_code: string | null;
+  /** Seats that can be sold; null: unlimited. */
+  capacity: number | null;
   active: number;
   created_at: number;
   updated_at: number;
@@ -314,6 +317,10 @@ function productsToApi(ctx: CrmContext, rows: ProductRow[]): Product[] {
   const plans = plansOf(
     ctx,
     rows.map((r) => r.id),
+  );
+  const seats = seatsInUse(
+    ctx,
+    rows.filter((r) => r.capacity !== null).map((r) => r.id),
   );
   return rows.map((row) => ({
     id: row.id,
@@ -325,6 +332,9 @@ function productsToApi(ctx: CrmContext, rows: ProductRow[]): Product[] {
     currency: row.currency,
     tax_rate_bps: row.tax_rate_bps,
     stripe_tax_code: row.stripe_tax_code ?? '',
+    capacity: row.capacity,
+    seats_sold: seats.get(row.id)?.sold ?? null,
+    seats_held: seats.get(row.id)?.held ?? null,
     active: row.active === 1,
     plans: plans.get(row.id) ?? [],
     created_at: toIso(row.created_at),
@@ -417,8 +427,8 @@ export function createProduct(ctx: CrmContext, input: CreateProductInput): Produ
   const settings = getSettings(ctx);
   ctx.db.run(
     `INSERT INTO crm_products (id, name, description, sku, category_id, price_minor, currency, tax_rate_bps,
-       stripe_tax_code, active, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       stripe_tax_code, capacity, active, created_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.name,
     input.description ?? null,
@@ -428,6 +438,7 @@ export function createProduct(ctx: CrmContext, input: CreateProductInput): Produ
     input.currency ?? settings.default_currency,
     input.tax_rate_bps ?? settings.default_tax_rate_bps,
     input.stripe_tax_code === undefined || input.stripe_tax_code === '' ? null : input.stripe_tax_code,
+    input.capacity ?? null,
     input.active === false ? 0 : 1,
     ctx.actor.id,
     now,
@@ -456,7 +467,7 @@ export function updateProduct(
   }
   ctx.db.run(
     `UPDATE crm_products SET name = ?, description = ?, sku = ?, category_id = ?, price_minor = ?, currency = ?,
-       tax_rate_bps = ?, stripe_tax_code = ?, active = ?, updated_at = ? WHERE id = ?`,
+       tax_rate_bps = ?, stripe_tax_code = ?, capacity = ?, active = ?, updated_at = ? WHERE id = ?`,
     d.name ?? row.name,
     d.description === undefined ? row.description : d.description,
     d.sku === undefined ? row.sku : d.sku,
@@ -465,6 +476,7 @@ export function updateProduct(
     d.currency ?? row.currency,
     d.tax_rate_bps ?? row.tax_rate_bps,
     d.stripe_tax_code === undefined ? row.stripe_tax_code : d.stripe_tax_code === '' ? null : d.stripe_tax_code,
+    d.capacity === undefined ? row.capacity : d.capacity,
     d.active === undefined ? row.active : d.active ? 1 : 0,
     ctx.now(),
     row.id,

@@ -49,6 +49,7 @@ export const commerceOps = {
   'orders.update': orders.updateOrder,
   'orders.finalize': orders.finalizeOrder,
   'orders.cancel': orders.cancelOrder,
+  'orders.releaseSeats': orders.releaseSeats,
   'orders.delete': orders.deleteOrder,
   'orders.items': orders.listOrderItems,
   'orders.addItem': orders.addOrderItem,
@@ -72,6 +73,7 @@ export const commerceOps = {
   // invoices
   'invoices.list': invoices.listInvoices,
   'invoices.get': invoices.getInvoice,
+  'fattureincloud.status': fattureInCloud.fattureInCloudStatus,
   'fattureincloud.orderDocuments': fattureInCloud.listFattureInCloudOrderDocuments,
   'fattureincloud.orderPdf': fattureInCloud.getFattureInCloudOrderPdf,
   'fattureincloud.retryDocument': fattureInCloud.retryFattureInCloudOrderDocument,

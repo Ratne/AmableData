@@ -1,4 +1,4 @@
-import type { FattureInCloudDocument, Page } from '@amable/api-types';
+import type { FattureInCloudDocument, FattureInCloudStatus, Page } from '@amable/api-types';
 import { z } from 'zod';
 import type { CrmContext } from '../crm/context';
 import { CrmError, invalid, notFound } from '../crm/errors';
@@ -177,6 +177,52 @@ export function currentFattureInCloudConfig(
   if (!config.success)
     throw new CrmError('conflict', 'saved Fatture in Cloud configuration is invalid');
   return { ...row, config: config.data };
+}
+
+/** Published settings and documents of the link; the state of the app itself is in the registry (D1). */
+export function fattureInCloudStatus(
+  ctx: CrmContext,
+  _input: Record<string, never> = {},
+): Pick<FattureInCloudStatus, 'settings' | 'documents'> {
+  const current = currentFattureInCloudConfig(ctx);
+  const updatedAt = ctx.db.all<{ updated_at: number }>(
+    `SELECT updated_at FROM crm_fic_config WHERE id = 1`,
+  )[0]?.updated_at;
+  const count = ctx.db.all<{
+    pending: number | null;
+    created: number | null;
+    attention: number | null;
+    last_created_at: number | null;
+  }>(
+    `SELECT SUM(status IN ('pending', 'claimed')) AS pending, SUM(status = 'created') AS created,
+       SUM(status IN ('failed', 'uncertain', 'held')) AS attention,
+       MAX(CASE WHEN status = 'created' THEN updated_at END) AS last_created_at
+     FROM crm_fic_documents`,
+  )[0];
+  const lastError = ctx.db.all<{ message: string | null }>(
+    `SELECT IFNULL(reconciliation_error, last_error) AS message FROM crm_fic_documents
+     WHERE status IN ('failed', 'uncertain', 'held') ORDER BY updated_at DESC, id DESC LIMIT 1`,
+  )[0];
+  return {
+    settings:
+      current === null
+        ? null
+        : {
+            company_id: current.company_id,
+            auto_send_sdi: current.config.auto_send_sdi,
+            issuer_timezone: current.config.issuer_timezone,
+            payment_methods: Object.keys(current.config.payments).sort(),
+            vat_rules: Object.keys(current.config.vat).sort(),
+            updated_at: toIso(updatedAt ?? 0),
+          },
+    documents: {
+      pending: count?.pending ?? 0,
+      created: count?.created ?? 0,
+      attention: count?.attention ?? 0,
+      last_created_at: toIso(count?.last_created_at ?? null),
+      last_error: lastError?.message ?? null,
+    },
+  };
 }
 
 export function fattureInCloudConfigAtRevision(

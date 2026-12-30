@@ -1,7 +1,7 @@
 import { Input } from '@amable/ui/ui/input';
 import { Spinner } from '@amable/ui/ui/spinner';
 import { useI18n } from '../../../i18n';
-import { useCheckoutOptions, useEventTypeOptions, useFormOptions } from '../api/hooks';
+import { useCheckoutItemOptions, useCheckoutOptions, useEventTypeOptions, useFormOptions } from '../api/hooks';
 import { Choice } from '../components/common';
 
 /** `form` widget: pick one of the tenant's forms (GET /forms). */
@@ -53,6 +53,25 @@ export function CheckoutPicker({ value, onChange, disabled }: { value: string; o
       className="h-8 text-xs"
       value={value || null}
       noneLabel={t('landing.editor.chooseCheckout')}
+      options={options}
+      disabled={disabled}
+      onChange={(next) => onChange(next ?? '')}
+    />
+  );
+}
+
+/** `checkout-seats` widget: pick an option of the chosen checkout (none: its first one). */
+export function CheckoutItemPicker({ checkoutId, value, onChange, disabled }: { checkoutId: string; value: string; onChange: (id: string) => void; disabled?: boolean }) {
+  const { t } = useI18n();
+  const items = useCheckoutItemOptions(checkoutId);
+  if (items.isPending) return <Spinner />;
+  const options = (items.data ?? []).map((item) => ({ value: item.id, label: item.name }));
+  if (value && !options.some((o) => o.value === value)) options.unshift({ value, label: t('landing.editor.missingOption', { id: value }) });
+  return (
+    <Choice
+      className="h-8 text-xs"
+      value={value || null}
+      noneLabel={t('landing.editor.firstOption')}
       options={options}
       disabled={disabled}
       onChange={(next) => onChange(next ?? '')}

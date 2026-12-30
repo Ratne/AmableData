@@ -1,6 +1,7 @@
 import { formFieldSchema, formStyleSchema, FORM_LOCALES, UPDATE_POLICIES } from '@amable/forms';
 import { z } from 'zod';
 import { STRIPE_METHOD_MODES, STRIPE_PAYMENT_METHOD_TYPES } from './payment-methods';
+import { quantityAllowed, quantityRulesOf } from './rules';
 
 /**
  * Checkout definition: the JSON document edited in the commerce section,
@@ -29,6 +30,35 @@ const priceOverride = z.number().int().min(0).max(100_000_000_00).nullable().def
 export const ITEM_KINDS = ['product', 'plan'] as const;
 export type CheckoutItemKind = (typeof ITEM_KINDS)[number];
 
+const LOCAL_TIME_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+/** Wall-clock time (`2027-03-20T10:00`) in the time zone of the checkout sales. */
+const localTime = z
+  .string()
+  .regex(LOCAL_TIME_RE, 'expected YYYY-MM-DDTHH:MM')
+  .refine((v) => {
+    const at = Date.parse(`${v}:00Z`);
+    return !Number.isNaN(at) && new Date(at).toISOString().startsWith(v);
+  }, 'invalid date')
+  .nullable()
+  .default(null);
+const salesMessage = z.string().max(500).default('');
+
+function isTimeZone(value: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return value !== '';
+  } catch {
+    return false;
+  }
+}
+
+/** Price of every unit from `from_quantity` on (e.g. the second person pays less). */
+export const priceTierSchema = z.object({
+  from_quantity: z.number().int().min(2).max(999),
+  price_minor: z.number().int().min(0).max(100_000_000_00),
+});
+export type PriceTier = z.infer<typeof priceTierSchema>;
+
 export const checkoutItemSchema = z.object({
   id,
   kind: z.enum(ITEM_KINDS),
@@ -43,6 +73,17 @@ export const checkoutItemSchema = z.object({
   image_url: httpUrl,
   /** `item_selection: one`: the item selected when the page opens; `any`: checked when the page opens. */
   preselected: z.boolean().default(false),
+  /** Quantities the buyer can pick (`allow_quantity`): min, min + step… up to max (null: 999). */
+  min_quantity: z.number().int().min(1).max(999).default(1),
+  max_quantity: z.number().int().min(1).max(999).nullable().default(null),
+  quantity_step: z.number().int().min(1).max(999).default(1),
+  /** Products only. */
+  price_tiers: z.array(priceTierSchema).max(10).default([]),
+  /** On sale from / until, in `settings.sales.timezone`; null: as the checkout. */
+  opens_at: localTime,
+  closes_at: localTime,
+  before_message: salesMessage,
+  after_message: salesMessage,
 });
 export type CheckoutItem = z.infer<typeof checkoutItemSchema>;
 
@@ -142,6 +183,34 @@ export const autoDiscountSchema = z.object({
 });
 export type AutoDiscount = z.infer<typeof autoDiscountSchema>;
 
+/** When the checkout sells, with the messages shown outside the window (empty: the standard ones). */
+export const checkoutSalesSchema = z.object({
+  timezone: z.string().max(64).refine(isTimeZone, 'unknown time zone').default('Europe/Rome'),
+  opens_at: localTime,
+  closes_at: localTime,
+  before_message: salesMessage,
+  after_message: salesMessage,
+  sold_out_message: salesMessage,
+});
+export type CheckoutSales = z.infer<typeof checkoutSalesSchema>;
+
+export const SEATS_SHOW = ['always', 'low', 'never'] as const;
+export const SEATS_PARTIAL_REFUND = ['manual', 'proportional'] as const;
+
+/** Seats of the products with a capacity (`capacity` of the product). */
+export const checkoutSeatsSchema = z.object({
+  /** Number of seats left: always, only from `low_threshold` down, or never. */
+  show: z.enum(SEATS_SHOW).default('always'),
+  low_threshold: z.number().int().min(1).max(999).default(10),
+  /** Seats stay reserved this long while the buyer pays. */
+  hold_minutes: z.number().int().min(10).max(120).default(30),
+  /** Partial refund: seats freed by hand on the order, or as many as the amount pays for. */
+  partial_refund: z.enum(SEATS_PARTIAL_REFUND).default('manual'),
+  /** Bank transfer: seats freed after these days without the transfer; null: when the order is cancelled. */
+  bank_transfer_days: z.number().int().min(1).max(60).nullable().default(null),
+});
+export type CheckoutSeats = z.infer<typeof checkoutSeatsSchema>;
+
 export const checkoutSettingsSchema = z.object({
   /** `all`: every item is bought; `one`: the buyer picks one (e.g. plans); `any`: the buyer checks the items to buy. */
   item_selection: z.enum(ITEM_SELECTIONS).default('all'),
@@ -203,6 +272,19 @@ export const checkoutSettingsSchema = z.object({
         .default(60),
     })
     .default({ enabled: false, delay_minutes: 60 }),
+  sales: checkoutSalesSchema.default(() => checkoutSalesSchema.parse({})),
+  seats: checkoutSeatsSchema.default(() => checkoutSeatsSchema.parse({})),
+  /** Email with the purchase details, sent once paid (after the post-purchase offers). */
+  confirmation_email: z
+    .object({
+      enabled: z.boolean().default(false),
+      /** Empty: the standard subject and introduction. */
+      subject: z.string().max(200).default(''),
+      intro: z.string().max(2000).default(''),
+    })
+    .default({ enabled: false, subject: '', intro: '' }),
+  /** Purchase details on the built-in confirmation and, with the summary block, on the thank-you page. */
+  thank_you_details: z.boolean().default(false),
 });
 export type CheckoutSettings = z.infer<typeof checkoutSettingsSchema>;
 
@@ -269,6 +351,37 @@ export const RESERVED_FIELD_KEYS = [
   'address_country',
 ] as const;
 
+const noFiles = { message: 'checkouts take no file uploads', path: ['kind'] };
+
+/** Extra field of the checkout: `show_for` adds the option and the quantity to `visible_if`. */
+export const checkoutFieldSchema = formFieldSchema.extend({
+  show_for: z
+    .object({
+      /** Shown when one of these items is in the cart; empty: any item. */
+      items: z.array(id).max(20).default([]),
+      /** Bounds on the quantity of those items together. */
+      min_quantity: z.number().int().min(1).max(999).nullable().default(null),
+      max_quantity: z.number().int().min(1).max(999).nullable().default(null),
+    })
+    .nullable()
+    .default(null),
+});
+export type CheckoutField = z.infer<typeof checkoutFieldSchema>;
+
+/** Fields asked once per person: as many times as the quantity of the listed items. */
+export const checkoutParticipantsSchema = z.object({
+  enabled: z.boolean().default(false),
+  /** Title of the section; empty: the standard one. */
+  title: z.string().max(200).default(''),
+  fields: z
+    .array(formFieldSchema.refine((field) => field.kind !== 'file', noFiles))
+    .max(20)
+    .default([]),
+  /** Items that ask for participants; empty: every item. */
+  items: z.array(id).max(20).default([]),
+});
+export type CheckoutParticipants = z.infer<typeof checkoutParticipantsSchema>;
+
 export const checkoutDefinitionSchema = z
   .object({
     items: z.array(checkoutItemSchema).max(20).default([]),
@@ -277,9 +390,10 @@ export const checkoutDefinitionSchema = z
     discounts: z.array(autoDiscountSchema).max(10).default([]),
     /** Extra fields (same builder as forms, without file uploads); `prefill_param` reads them from the URL. */
     fields: z
-      .array(formFieldSchema.refine((field) => field.kind !== 'file', { message: 'checkouts take no file uploads', path: ['kind'] }))
+      .array(checkoutFieldSchema.refine((field) => field.kind !== 'file', noFiles))
       .max(50)
       .default([]),
+    participants: checkoutParticipantsSchema.default(() => checkoutParticipantsSchema.parse({})),
     contact: checkoutContactSchema.default(() => checkoutContactSchema.parse({})),
     settings: checkoutSettingsSchema.default(() => checkoutSettingsSchema.parse({})),
     style: checkoutStyleSchema.default(() => checkoutStyleSchema.parse({})),
@@ -325,6 +439,71 @@ export const checkoutDefinitionSchema = z
           code: 'custom',
           path: ['fields', i, 'key'],
           message: 'reserved for the buyer fields',
+        });
+      }
+    });
+    unique(
+      d.participants.fields.map((f) => f.key),
+      (i) => ['participants', 'fields', i, 'key'],
+      'duplicate field key',
+    );
+    const itemIds = new Set(d.items.map((i) => i.id));
+    const knownItems = (ids: string[], path: (string | number)[]): void => {
+      ids.forEach((itemId, i) => {
+        if (!itemIds.has(itemId))
+          ctx.addIssue({ code: 'custom', path: [...path, i], message: 'pick an item of this checkout' });
+      });
+    };
+    d.fields.forEach((f, i) => {
+      if (f.show_for === null) return;
+      knownItems(f.show_for.items, ['fields', i, 'show_for', 'items']);
+      const { min_quantity: min, max_quantity: max } = f.show_for;
+      if (min !== null && max !== null && max < min) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['fields', i, 'show_for', 'max_quantity'],
+          message: 'must not be lower than the minimum',
+        });
+      }
+    });
+    knownItems(d.participants.items, ['participants', 'items']);
+    const checkWindow = (
+      value: { opens_at: string | null; closes_at: string | null },
+      path: (string | number)[],
+    ): void => {
+      if (value.opens_at !== null && value.closes_at !== null && value.closes_at <= value.opens_at) {
+        ctx.addIssue({ code: 'custom', path: [...path, 'closes_at'], message: 'must be after the opening' });
+      }
+    };
+    checkWindow(d.settings.sales, ['settings', 'sales']);
+    d.items.forEach((item, i) => {
+      checkWindow(item, ['items', i]);
+      if (item.kind === 'plan' && item.price_tiers.length > 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', i, 'price_tiers'],
+          message: 'subscription plans have one price',
+        });
+      }
+      unique(
+        item.price_tiers.map((tier) => String(tier.from_quantity)),
+        (j) => ['items', i, 'price_tiers', j, 'from_quantity'],
+        'duplicate quantity',
+      );
+      if (item.max_quantity !== null && item.max_quantity < item.min_quantity) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', i, 'max_quantity'],
+          message: 'must not be lower than the minimum',
+        });
+      } else if (
+        d.settings.allow_quantity &&
+        !quantityAllowed(quantityRulesOf(item, d.participants), item.quantity)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['items', i, 'quantity'],
+          message: 'not one of the quantities the buyer can pick',
         });
       }
     });

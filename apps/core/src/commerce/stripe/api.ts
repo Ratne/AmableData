@@ -4,6 +4,7 @@ import {
   stripeSettingsSchema,
   updateManagedPaymentsSchema,
   updateStripeSettingsSchema,
+  updateStripeTestKeysSchema,
   type StripeSettings,
 } from '@amable/api-types';
 import type { Context } from 'hono';
@@ -269,6 +270,59 @@ export function registerStripeRoutes(app: OpenAPIHono<AppEnv>): void {
         },
       });
       return c.json({ ...withUrl(c, settings), webhook_setup_error: webhookSetupError }, 200);
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'settings:manage',
+      {
+        method: 'put',
+        path: '/commerce/stripe/test-keys',
+        tags,
+        summary: 'Save the Stripe test keys used by the private test links of the checkouts',
+        request: { body: jsonBody(updateStripeTestKeysSchema) },
+        responses: { 200: json(stripeSettingsSchema, 'Stripe settings') },
+      },
+      { stepUp: true },
+    ),
+    async (c) => {
+      const body = c.req.valid('json');
+      const tenantId = getTenant(c).tenant.id;
+      const runtime = await commerceRuntime(c.env);
+      try {
+        await new StripeClient(body.secret_key, runtime.fetch).verify();
+      } catch (error) {
+        const message = error instanceof StripeApiError ? error.message : 'Stripe is unreachable';
+        throw new CrmError('validation_failed', message, [{ path: 'secret_key', message }]);
+      }
+      const settings = await callCrm(c, 'stripe.saveTestAccount', {
+        tenantId,
+        publishableKey: body.publishable_key,
+        secret: {
+          enc: await runtime.secretBox.encrypt(body.secret_key, stripeAccountAd(tenantId, 'secret')),
+          hint: secretHint(body.secret_key),
+        },
+      });
+      await audit(c, 'commerce.stripe_test_keys_saved', {});
+      return c.json(withUrl(c, settings), 200);
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'settings:manage',
+      {
+        method: 'delete',
+        path: '/commerce/stripe/test-keys',
+        tags,
+        summary: 'Remove the Stripe test keys',
+        responses: { 200: json(stripeSettingsSchema, 'Stripe settings') },
+      },
+      { stepUp: true },
+    ),
+    async (c) => {
+      const settings = await callCrm(c, 'stripe.clearTestAccount', {});
+      await audit(c, 'commerce.stripe_test_keys_removed', {});
+      return c.json(withUrl(c, settings), 200);
     },
   );
   app.openapi(

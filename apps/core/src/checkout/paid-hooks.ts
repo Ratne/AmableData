@@ -1,7 +1,9 @@
 import type { CrmContext } from '../crm/context';
 import { applyTagsToContact } from '../crm/tags';
 import type { OrderRow } from '../commerce/rows';
-import { storedCheckoutDefinition, type CheckoutRow } from './checkouts';
+import { checkoutDefinitionById } from './checkouts';
+import { scheduleConfirmation } from './confirmation';
+import { releaseRefundedSeats } from './seats';
 
 /** Tags of the checkout still in the workspace (deleted ones are skipped). */
 export function tagBuyer(ctx: CrmContext, contactId: string, tagIds: readonly string[]): void {
@@ -19,13 +21,20 @@ export function tagBuyer(ctx: CrmContext, contactId: string, tagIds: readonly st
  */
 export function onCheckoutOrderPaid(ctx: CrmContext, order: OrderRow): void {
   if (order.payment_method !== 'bank_transfer' || order.checkout_id === null || order.parent_order_id !== null) return;
-  const checkout = ctx.db.all<Pick<CheckoutRow, 'definition'>>(`SELECT definition FROM crm_checkouts WHERE id = ?`, order.checkout_id)[0];
-  if (checkout !== undefined) tagBuyer(ctx, order.contact_id, storedCheckoutDefinition(checkout).crm.tag_ids);
+  const d = checkoutDefinitionById(ctx, order.checkout_id);
+  if (d !== null) tagBuyer(ctx, order.contact_id, d.crm.tag_ids);
   if (order.checkout_session_id !== null) {
     ctx.db.run(
       `UPDATE crm_checkout_sessions SET paid_at = COALESCE(paid_at, ?) WHERE id = ?`,
       ctx.now(),
       order.checkout_session_id,
     );
+    scheduleConfirmation(ctx, order.checkout_session_id, 'now');
   }
+}
+
+/** A refund was recorded on a checkout order: seats freed in proportion, when the checkout says so. */
+export function onCheckoutOrderRefunded(ctx: CrmContext, order: OrderRow): void {
+  const d = order.checkout_id === null ? null : checkoutDefinitionById(ctx, order.checkout_id);
+  if (d !== null) releaseRefundedSeats(ctx, order, d);
 }

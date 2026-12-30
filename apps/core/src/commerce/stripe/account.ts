@@ -27,15 +27,71 @@ export interface StoredStripeAccount {
 }
 
 const META_KEY = 'commerce_stripe';
+/** Test keys of the private test links: never used for a real purchase. */
+const TEST_META_KEY = 'commerce_stripe_test';
 
 export function stripeAccountAd(tenantId: string, kind: 'secret' | 'webhook'): string {
   return `stripe-${kind}:${tenantId}`;
 }
 
 export function readStripeAccount(ctx: CrmContext): StoredStripeAccount | null {
+  return readAccount(ctx, META_KEY);
+}
+
+/**
+ * Account of the test links: its own test keys or, when the workspace still
+ * runs on test keys, those. Payments stay in the page (no Managed Payments).
+ */
+export function readStripeTestAccount(ctx: CrmContext): StoredStripeAccount | null {
+  const own = readAccount(ctx, TEST_META_KEY);
+  if (own !== null) return own;
+  const main = readStripeAccount(ctx);
+  return main === null || modeOf(main.publishable_key) === 'live' ? null : { ...main, managed: false };
+}
+
+export function stripeTestAccount(
+  ctx: CrmContext,
+  _input: Record<string, never> = {},
+): StoredStripeAccount | null {
+  return readStripeTestAccount(ctx);
+}
+
+export function saveStripeTestAccount(
+  ctx: CrmContext,
+  input: { tenantId: string; publishableKey: string; secret: { enc: string; hint: string } },
+): Omit<StripeSettings, 'webhook_url'> {
+  const value: StoredStripeAccount = {
+    tenant_id: input.tenantId,
+    publishable_key: input.publishableKey,
+    secret_enc: input.secret.enc,
+    secret_hint: input.secret.hint,
+    webhook_enc: null,
+    webhook_hint: null,
+    webhook_endpoint_id: null,
+    managed: false,
+    default_tax_code: '',
+    updated_at: ctx.now(),
+  };
+  ctx.db.run(
+    `INSERT INTO tenant_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    TEST_META_KEY,
+    JSON.stringify(value),
+  );
+  return stripeSettings(ctx);
+}
+
+export function clearStripeTestAccount(
+  ctx: CrmContext,
+  _input: Record<string, never> = {},
+): Omit<StripeSettings, 'webhook_url'> {
+  ctx.db.run(`DELETE FROM tenant_meta WHERE key = ?`, TEST_META_KEY);
+  return stripeSettings(ctx);
+}
+
+function readAccount(ctx: CrmContext, key: string): StoredStripeAccount | null {
   const row = ctx.db.all<{ value: string }>(
     `SELECT value FROM tenant_meta WHERE key = ?`,
-    META_KEY,
+    key,
   )[0];
   if (row === undefined) return null;
   const parsed = parseJson<Partial<StoredStripeAccount>>(row.value, {});
@@ -86,8 +142,15 @@ export function stripeSettings(
   _input: Record<string, never> = {},
 ): Omit<StripeSettings, 'webhook_url'> {
   const account = readStripeAccount(ctx);
+  const own = readAccount(ctx, TEST_META_KEY);
+  const test = {
+    test_publishable_key: own?.publishable_key ?? null,
+    test_secret_key_hint: own?.secret_hint ?? null,
+    test_ready: readStripeTestAccount(ctx) !== null,
+  };
   if (account === null) {
     return {
+      ...test,
       configured: false,
       mode: null,
       publishable_key: null,
@@ -101,6 +164,7 @@ export function stripeSettings(
     };
   }
   return {
+    ...test,
     configured: true,
     mode: modeOf(account.publishable_key),
     publishable_key: account.publishable_key,

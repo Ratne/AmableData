@@ -118,7 +118,7 @@ export function retargetString(value: string, input: RetargetInput): string {
   const toEdge = input.to.edge.replace(/\/+$/, '');
   let out = rewriteMediaUrls(value, input.files, `${toEdge}/m/${input.to.slug}/`);
   const edge = escapeRegExp(fromEdge);
-  out = out.replace(new RegExp(`${edge}/(forms|booking|checkout|s)\\.js`, 'g'), `${toEdge}/$1.js`);
+  out = out.replace(new RegExp(`${edge}/(forms|booking|checkout|checkout-live|s)\\.js`, 'g'), `${toEdge}/$1.js`);
   out = out.replace(
     new RegExp(`${edge}/p/${escapeRegExp(input.from.slug)}(?=[/?#"'\\s)]|$)`, 'g'),
     `${toEdge}/p/${input.to.slug}`,
@@ -150,7 +150,7 @@ export function countRelinkEmbeds(document: PageDocument): RelinkCounts {
   const scan = (s: string) => {
     counts.forms += s.match(/data-amable-form=/g)?.length ?? 0;
     counts.bookings += s.match(/data-amable-booking=/g)?.length ?? 0;
-    counts.checkouts += s.match(/data-amable-checkout=/g)?.length ?? 0;
+    counts.checkouts += s.match(/data-amable-(?:checkout|seats)=/g)?.length ?? 0;
   };
   if (isHtmlDocument(document)) {
     scan(document.html);
@@ -160,7 +160,11 @@ export function countRelinkEmbeds(document: PageDocument): RelinkCounts {
     for (const node of nodes) {
       if (node.type === 'form' && filled(node.settings.formId)) counts.forms += 1;
       if (node.type === 'booking' && filled(node.settings.eventSlug)) counts.bookings += 1;
-      if (node.type === 'checkout' && filled(node.settings.checkoutId)) counts.checkouts += 1;
+      if (
+        (node.type === 'checkout' || node.type === 'checkout-seats') &&
+        filled(node.settings.checkoutId)
+      )
+        counts.checkouts += 1;
       eachString(node.settings, scan);
       walk(node.children);
     }

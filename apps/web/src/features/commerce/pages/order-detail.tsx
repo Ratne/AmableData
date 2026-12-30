@@ -17,12 +17,15 @@ import {
   Plus,
   Repeat,
   RotateCcw,
+  Ticket,
   Trash2,
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
+import { participantsExportUrl } from '../api/client';
 import {
   commerceKeys,
+  useCatalog,
   useCommerce,
   useCommerceMutation,
   useContactNames,
@@ -37,6 +40,8 @@ import {
   RefundDialog,
   refundableMinor,
 } from '../components/payment-dialogs';
+import { OrderDetailsCards } from '../components/order-details-cards';
+import { ReleaseSeatsDialog, seatLines } from '../components/release-seats-dialog';
 import { TotalsTable } from '../components/totals-table';
 import { orderDetailRoute } from '../routes';
 
@@ -131,6 +136,8 @@ export function OrderDetailPage() {
 
   const [paying, setPaying] = useState(false);
   const [refunding, setRefunding] = useState(false);
+  const [releasing, setReleasing] = useState(false);
+  const catalog = useCatalog();
   const [confirm, setConfirm] = useState<'cancel' | 'delete' | null>(null);
   const [confirmFattureInCloudRetry, setConfirmFattureInCloudRetry] =
     useState<FattureInCloudDocument | null>(null);
@@ -199,6 +206,7 @@ export function OrderDetailPage() {
           fattureInCloudRows.length > 0;
         const retainsMoney = refundableMinor(o) > 0;
         const canCancel = o.status !== 'draft' && o.status !== 'cancelled' && !retainsMoney;
+        const seats = seatLines(o, catalog.byId);
         const timeline = buildTimeline(
           o,
           paymentRows,
@@ -263,6 +271,11 @@ export function OrderDetailPage() {
                       <Ban aria-hidden /> {t('commerce.order.cancel')}
                     </DashboardButton>
                   ) : null}
+                  {seats.length > 0 && can('orders:write') ? (
+                    <DashboardButton variant="ghost" onClick={() => setReleasing(true)}>
+                      <Ticket aria-hidden /> {t('commerce.seats.release')}
+                    </DashboardButton>
+                  ) : null}
                   {retainsMoney && can('orders:refund') ? (
                     <DashboardButton
                       variant="secondary"
@@ -285,6 +298,20 @@ export function OrderDetailPage() {
                 <SectionCard title={t('commerce.order.items')}>
                   <TotalsTable order={o} />
                 </SectionCard>
+
+                {o.checkout_details ? (
+                  <OrderDetailsCards
+                    details={o.checkout_details}
+                    exportUrl={
+                      o.checkout_id !== null &&
+                      o.status !== 'draft' &&
+                      can('contacts:read') &&
+                      (can('contacts:export') || can('reports:export'))
+                        ? participantsExportUrl(slug, o.checkout_id, o.id)
+                        : null
+                    }
+                  />
+                ) : null}
 
                 <SectionCard title={t('commerce.order.payments')}>
                   {paymentRows.length === 0 ? (
@@ -612,6 +639,9 @@ export function OrderDetailPage() {
               open={refunding}
               onOpenChange={setRefunding}
             />
+            {releasing ? (
+              <ReleaseSeatsDialog order={o} lines={seats} onClose={() => setReleasing(false)} />
+            ) : null}
             <DashboardConfirmDialog
               open={confirm !== null}
               onOpenChange={(open) => (open ? undefined : setConfirm(null))}

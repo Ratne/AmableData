@@ -8,21 +8,32 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { countryOptions } from '../countries';
 import { paymentMethodTypesFor } from '../payment-methods';
+import {
+  hiddenBySelection,
+  participantSlots,
+  UNAVAILABLE_CODES,
+  withoutEmptyHeadings,
+  type UnavailableCode,
+} from '../rules';
 import type { ContactFieldMode } from '../schema';
 import type {
   AddressSuggestion,
   BankTransferDetails,
   BillingProfile,
+  CheckoutAvailability,
+  CompleteResult,
   PublicBump,
   PublicCheckoutConfig,
-  PublicCheckoutItem,
+  PurchaseSummary,
   Quote,
-  QuoteLine,
 } from '../public';
 import type { CheckoutLocale, CheckoutStrings } from '../strings';
 import type { CheckoutApi } from './api';
+import { useAvailability } from './availability';
 import { BankDetails } from './BankDetails';
-import { everyLabel, fill, formatMoney } from './format';
+import { initialSelection, localQuote, pickedItems, sellable, type Selection } from './cart';
+import { everyLabel, fill, formatInstant, formatMoney } from './format';
+import { Items } from './Items';
 import {
   createSessionToken,
   followNext,
@@ -32,6 +43,8 @@ import {
   storeToken,
   withParam,
 } from './nav';
+import { Participants } from './Participants';
+import { Purchase } from './Purchase';
 import { appearanceOf, loadStripe, type StripeElements, type StripeJs } from './stripe';
 import { PAYMENT_SLOT } from './styles';
 
@@ -46,12 +59,8 @@ export interface CheckoutProps {
   paymentHost: HTMLElement;
   /** Builder preview: no network, no payment. */
   preview: boolean;
-}
-
-interface Selection {
-  items: string[];
-  quantities: Record<string, number>;
-  bumps: string[];
+  /** Seats and opening times read with the configuration; null: not needed, or not answered. */
+  availability: CheckoutAvailability | null;
 }
 
 type Buyer = Record<
@@ -69,7 +78,12 @@ type Buyer = Record<
   string
 >;
 
-type Done = { message: string; order: string | null; bank: BankTransferDetails | null };
+type Done = {
+  message: string;
+  order: string | null;
+  bank: BankTransferDetails | null;
+  summary: PurchaseSummary | null;
+};
 
 type Method = 'card' | 'bank_transfer';
 
@@ -162,18 +176,6 @@ function FormInput({
   );
 }
 
-function initialSelection(config: PublicCheckoutConfig): Selection {
-  const items =
-    config.settings.item_selection === 'one'
-      ? [(config.items.find((i) => i.preselected) ?? config.items[0])?.id ?? ''].filter(
-          (id) => id !== '',
-        )
-      : config.settings.item_selection === 'any'
-        ? config.items.filter((i) => i.preselected).map((i) => i.id)
-        : config.items.map((i) => i.id);
-  return { items, quantities: {}, bumps: config.bumps.filter((b) => b.checked).map((b) => b.id) };
-}
-
 function initialBuyer(config: PublicCheckoutConfig): Buyer {
   const params = new URLSearchParams(location.search);
   const get = (...keys: string[]) => {
@@ -216,56 +218,6 @@ function initialBilling(country = ''): BillingProfile {
   };
 }
 
-/** Before (or without) the server quote: list prices, no promo nor taxes. */
-function localQuote(config: PublicCheckoutConfig, selection: Selection): Quote {
-  const lines: QuoteLine[] = [];
-  let recurring: Quote['recurring'] = null;
-  const line = (name: string, amount: number, quantity: number, kind: QuoteLine['kind']) =>
-    lines.push({
-      name,
-      quantity,
-      subtotal_minor: amount,
-      discount_minor: 0,
-      total_minor: amount,
-      kind,
-    });
-  for (const item of config.items) {
-    if (!selection.items.includes(item.id)) continue;
-    const quantity = selection.quantities[item.id] ?? item.quantity;
-    const r = item.recurring;
-    if (r !== null) {
-      recurring = {
-        amount_minor: item.unit_price_minor * quantity,
-        interval: r.interval,
-        interval_count: r.interval_count,
-        trial_days: r.trial_days,
-        discounted_periods: null,
-        discounted_amount_minor: null,
-      };
-      if (r.trial_days > 0) line(item.name, 0, quantity, 'trial');
-      else line(item.name, item.unit_price_minor * quantity, quantity, 'item');
-      if (r.setup_fee_minor > 0) line(item.name, r.setup_fee_minor, 1, 'setup_fee');
-    } else line(item.name, item.unit_price_minor * quantity, quantity, 'item');
-  }
-  for (const bump of config.bumps) {
-    if (selection.bumps.includes(bump.id))
-      line(bump.title, bump.unit_price_minor * bump.quantity, bump.quantity, 'bump');
-  }
-  const total = lines.reduce((sum, l) => sum + l.total_minor, 0);
-  return {
-    currency: config.currency,
-    lines,
-    subtotal_minor: total,
-    discount_minor: 0,
-    tax_minor: 0,
-    prices_include_vat: config.settings.billing_enabled,
-    total_minor: total,
-    recurring,
-    promo: null,
-    discounts: [],
-  };
-}
-
 /** This page without the parameters a previous payment return left on it. */
 function cleanReturnUrl(): string {
   const url = new URL(location.href);
@@ -294,6 +246,9 @@ function fieldKeyOf(path: string): string {
   return path;
 }
 
+/** Fields that show nothing on their own. */
+const UNSEEN: ReadonlySet<string> = new Set(['hidden', 'page_break']);
+
 const BUYER_KEYS: ReadonlySet<string> = new Set([
   'email',
   'given_name',
@@ -317,11 +272,17 @@ export function Checkout({
   host,
   paymentHost,
   preview,
+  availability: initialAvailability,
 }: CheckoutProps) {
-  const money = (minor: number) =>
-    formatMoney(minor, config.currency, formatLocale(locale, navigator.languages));
+  const numberLocale = formatLocale(locale, navigator.languages);
+  const money = (minor: number) => formatMoney(minor, config.currency, numberLocale);
   const promoParam = config.settings.promo_param;
-  const [selection, setSelection] = useState<Selection>(() => initialSelection(config));
+  const [selection, setSelection] = useState<Selection>(() => {
+    const first = initialSelection(config);
+    return initialAvailability === null
+      ? first
+      : sellable(config, first, initialAvailability, false);
+  });
   const [buyer, setBuyer] = useState<Buyer>(() => initialBuyer(config));
   const [billing, setBilling] = useState<BillingProfile>(() =>
     initialBilling(initialBuyer(config).address_country),
@@ -332,6 +293,8 @@ export function Checkout({
       config.fields.map((f) => (f.prefill_param === '' ? { ...f, prefill_param: f.key } : f)),
     ),
   );
+  /** Answers of every participant, kept by position when the option or the quantity change. */
+  const [people, setPeople] = useState<Array<Record<string, unknown>>>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [terms, setTerms] = useState(false);
   const [promoInput, setPromoInput] = useState(() =>
@@ -363,7 +326,21 @@ export function Checkout({
   );
   /** Fields collected in step 1 of the two-step checkout. */
   const isStep1Key = (key: string) =>
-    BUYER_KEYS.has(key) || key.startsWith('billing_') || config.fields.some((f) => f.key === key);
+    BUYER_KEYS.has(key) ||
+    key.startsWith('billing_') ||
+    key.startsWith('participants.') ||
+    config.fields.some((f) => f.key === key);
+
+  const { availability, refresh } = useAvailability(config, api, initialAvailability, !preview);
+  const chosenByBuyer = useRef(false);
+  const pick = (change: (prev: Selection) => Selection) => {
+    chosenByBuyer.current = true;
+    setSelection(change);
+  };
+  useEffect(() => {
+    if (availability !== null && !busy)
+      setSelection((prev) => sellable(config, prev, availability, chosenByBuyer.current));
+  }, [availability, busy]);
 
   const [chosen, setChosen] = useState<Method>(config.payments.card ? 'card' : 'bank_transfer');
   const hasPlan = config.items.some((i) => i.recurring !== null && selection.items.includes(i.id));
@@ -380,7 +357,15 @@ export function Checkout({
   const methodChoice = config.payments.stripe_methods;
   const methodTypes = paymentMethodTypesFor(methodChoice, saveCard || elementMode === 'setup');
   const methodKey = methodTypes === null ? '' : methodTypes.join(',');
-  const visible = visibleFieldKeys(config.fields, values);
+  const picked = pickedItems(config, selection);
+  const hidden = hiddenBySelection(config.fields, picked);
+  const visible = withoutEmptyHeadings(
+    config.fields,
+    visibleFieldKeys(config.fields, values, hidden),
+  );
+  const slots = participantSlots(config.participants, picked);
+  const peopleValues = slots.map((_, i) => people[i] ?? initialValues(config.participants.fields));
+  const nothingPicked = config.settings.item_selection !== 'all' && selection.items.length === 0;
   const selectionKey = JSON.stringify(selection);
 
   useEffect(() => {
@@ -402,13 +387,7 @@ export function Checkout({
         );
         return;
       }
-      finish(
-        token,
-        result.value.next,
-        result.value.status === 'processing' ? strings.processing : result.value.success_message,
-        result.value.order_number,
-        result.value.bank_transfer,
-      );
+      finish(token, result.value);
     });
   }, []);
 
@@ -428,7 +407,8 @@ export function Checkout({
 
   // Abandoned cart: the email (with name, phone and cart) is saved once typed, before paying.
   const appliedPromo = quote.promo?.applied === true ? quote.promo.code : '';
-  const leadEnabled = !preview && config.settings.abandoned_cart?.enabled === true;
+  const leadEnabled =
+    !preview && !config.test && config.settings.abandoned_cart?.enabled === true;
   const sendLead = () => {
     window.clearTimeout(leadTimer.current);
     const email = buyer.email.trim();
@@ -501,22 +481,23 @@ export function Checkout({
     paymentHost.style.display = elementMode === 'none' ? 'none' : '';
   }, [elementMode]);
 
-  const finish = (
-    token: string,
-    next: Parameters<typeof followNext>[1] | null,
-    message: string,
-    order: string | null,
-    bank: BankTransferDetails | null = null,
-  ) => {
+  const finish = (token: string, result: CompleteResult) => {
     attemptToken.current = '';
     storeToken(config.id, null);
-    if (next !== null && followNext(api, next, token) === 'navigating') {
-      setDone({ message: strings.redirecting, order: null, bank: null });
+    if (result.next !== null && followNext(api, result.next, token) === 'navigating') {
+      setDone({ message: strings.redirecting, order: null, bank: null, summary: null });
       return;
     }
-    const paidMessage =
-      message !== '' ? message : config.settings.success_message || strings.success;
-    setDone({ message: bank !== null ? strings.bankPending : paidMessage, order, bank });
+    const message =
+      result.status === 'processing'
+        ? strings.processing
+        : result.success_message || config.settings.success_message || strings.success;
+    setDone({
+      message: result.bank_transfer !== null ? strings.bankPending : message,
+      order: result.order_number,
+      bank: result.bank_transfer,
+      summary: result.summary,
+    });
   };
 
   const setBuyerField = (key: keyof Buyer, value: string) => {
@@ -548,6 +529,18 @@ export function Checkout({
       const next = { ...prev };
       delete next[key];
       return next;
+    });
+  };
+
+  const setPersonValue = (index: number, key: string, value: unknown) => {
+    setPeople((prev) => {
+      const next = [...prev];
+      next[index] = { ...peopleValues[index], ...prev[index], [key]: value };
+      return next;
+    });
+    setErrors((prev) => {
+      const { [`participants.${String(index)}.${key}`]: _fixed, ...rest } = prev;
+      return rest;
     });
   };
 
@@ -612,9 +605,15 @@ export function Checkout({
           out['billing_tax_code'] = fieldError('invalid_value');
       }
     }
-    const custom = validateSubmission(config, values);
+    const custom = validateSubmission(config, values, hidden);
     if (!custom.ok)
       for (const [key, code] of Object.entries(custom.errors)) out[key] = fieldError(code);
+    peopleValues.forEach((person, i) => {
+      const checked = validateSubmission(config.participants, person);
+      if (checked.ok) return;
+      for (const [key, code] of Object.entries(checked.errors))
+        out[`participants.${String(i)}.${key}`] = fieldError(code);
+    });
     if (config.settings.terms_url !== '' && !terms) out['terms_accepted'] = strings.termsRequired;
     return out;
   };
@@ -647,7 +646,7 @@ export function Checkout({
 
   const onContinue = () => {
     setAlert('');
-    if (config.settings.item_selection === 'any' && selection.items.length === 0) {
+    if (nothingPicked) {
       setAlert(strings.pickAtLeastOne);
       return;
     }
@@ -670,7 +669,7 @@ export function Checkout({
       return;
     }
     setAlert('');
-    if (config.settings.item_selection === 'any' && selection.items.length === 0) {
+    if (nothingPicked) {
       setAlert(strings.pickAtLeastOne);
       return;
     }
@@ -701,10 +700,15 @@ export function Checkout({
           return;
         }
       }
-      const requestToken = storedToken(config.id) || attemptToken.current || createSessionToken();
-      attemptToken.current = requestToken;
-      storeToken(config.id, requestToken);
-      const custom = validateSubmission(config, values);
+      // A test purchase is never resumed: nothing of it is kept.
+      const requestToken = config.test
+        ? ''
+        : storedToken(config.id) || attemptToken.current || createSessionToken();
+      if (!config.test) {
+        attemptToken.current = requestToken;
+        storeToken(config.id, requestToken);
+      }
+      const custom = validateSubmission(config, values, hidden);
       const result = await api.session(config.id, {
         selection,
         promo_code: quote.promo?.applied === true ? quote.promo.code : '',
@@ -728,6 +732,7 @@ export function Checkout({
         values: custom.ok
           ? (custom.values as Record<string, string | number | boolean | string[]>)
           : {},
+        participants: peopleValues as Array<Record<string, string | number | boolean | string[]>>,
         tracking: collectTracking(),
         meta: collectMeta(host),
         terms_accepted: terms,
@@ -739,7 +744,22 @@ export function Checkout({
       });
       if (!result.ok) {
         const f = result.failure;
-        if (f.error === 'validation_failed' && f.details.length > 0) {
+        const refused = f.details.find((d) => d.path.startsWith('selection.'));
+        if (refused !== undefined) {
+          const unavailable = UNAVAILABLE_CODES.includes(refused.message as UnavailableCode);
+          setAlert(
+            unavailable
+              ? {
+                  sold_out: strings.soldOut,
+                  not_enough_seats: strings.notEnoughSeats,
+                  closed: strings.salesClosed,
+                  not_open: strings.salesClosed,
+                }[refused.message as UnavailableCode]
+              : fieldError('invalid_value'),
+          );
+          if (twoStep) setStep(1);
+          refresh();
+        } else if (f.error === 'validation_failed' && f.details.length > 0) {
           const mapped: Record<string, string> = {};
           for (const d of f.details) {
             const key = fieldKeyOf(d.path);
@@ -759,11 +779,13 @@ export function Checkout({
         return;
       }
       const { session_token: token, intent } = result.value;
-      attemptToken.current = token;
-      storeToken(config.id, token);
+      if (!config.test) {
+        attemptToken.current = token;
+        storeToken(config.id, token);
+      }
       setQuote(result.value.quote);
       if (intent.kind === 'redirect' && intent.redirect_url !== null) {
-        setDone({ message: strings.redirecting, order: null, bank: null });
+        setDone({ message: strings.redirecting, order: null, bank: null, summary: null });
         navigate(intent.redirect_url);
         return;
       }
@@ -810,13 +832,7 @@ export function Checkout({
         setAlert(c.message ?? strings.paymentFailed);
         return;
       }
-      finish(
-        token,
-        c.next,
-        c.status === 'processing' ? strings.processing : c.success_message,
-        c.order_number,
-        c.bank_transfer,
-      );
+      finish(token, c);
     } finally {
       setBusy(false);
     }
@@ -829,10 +845,13 @@ export function Checkout({
       <div class="ac-root">
         <div class="af-success" role="status">
           <div>{done.message}</div>
-          {done.order !== null ? (
+          {done.order !== null && done.summary === null ? (
             <div class="ac-muted">{fill(strings.orderNumber, { number: done.order })}</div>
           ) : null}
         </div>
+        {done.summary !== null ? (
+          <Purchase summary={done.summary} strings={strings} locale={locale} />
+        ) : null}
         {done.bank !== null ? (
           <BankDetails details={done.bank} strings={strings} locale={locale} />
         ) : null}
@@ -840,9 +859,17 @@ export function Checkout({
     );
   }
 
+  if (availability !== null && availability.state !== 'open' && !busy) {
+    return (
+      <div class="ac-root">
+        <Closed config={config} state={availability.state} strings={strings} locale={numberLocale} />
+      </div>
+    );
+  }
+
   const bumpsAt = (position: PublicBump['position']) =>
     config.bumps
-      .filter((b) => b.position === position)
+      .filter((b) => b.position === position && !availability?.sold_out_bumps.includes(b.id))
       .map((b) => (
         <BumpBox
           key={b.id}
@@ -928,15 +955,18 @@ export function Checkout({
             <h2 class="ac-heading">{config.settings.heading}</h2>
           ) : null}
           {preview ? <div class="af-notice">{strings.previewNotice}</div> : null}
+          {config.test ? <div class="af-notice">{strings.testNotice}</div> : null}
           {stepBox(
             1,
             <>
               <Items
                 config={config}
                 selection={selection}
-                setSelection={setSelection}
+                availability={availability}
+                onChange={pick}
                 money={money}
                 strings={strings}
+                locale={numberLocale}
               />
               {twoStep ? null : bumpsAt('below_items')}
               <section class="ac-section">
@@ -1157,7 +1187,7 @@ export function Checkout({
                   ) : null}
                 </section>
               ) : null}
-              {config.fields.length > 0 ? (
+              {config.fields.some((f) => visible.has(f.key) && !UNSEEN.has(f.kind)) ? (
                 <section class="ac-section">
                   <div class="ac-section-title">{strings.detailsTitle}</div>
                   <div class="af-form">
@@ -1176,6 +1206,15 @@ export function Checkout({
                   </div>
                 </section>
               ) : null}
+              <Participants
+                config={config}
+                slots={slots}
+                people={peopleValues}
+                errors={errors}
+                onChange={setPersonValue}
+                strings={strings}
+                fieldStrings={fieldStrings}
+              />
               {twoStep ? (
                 <div class="af-actions">
                   <button type="submit" class="af-button" disabled={busy}>
@@ -1292,6 +1331,16 @@ export function Checkout({
               >
                 {busy ? strings.paying : buttonLabel}
               </button>
+              {config.sales.hold_minutes !== null && method === 'card' && !config.test ? (
+                <div class="ac-muted">
+                  {fill(strings.holdNote, {
+                    // The Stripe page stays open for at least half an hour.
+                    n: redirectCard
+                      ? Math.max(30, config.sales.hold_minutes)
+                      : config.sales.hold_minutes,
+                  })}
+                </div>
+              ) : null}
             </div>,
           )}
         </div>
@@ -1310,114 +1359,40 @@ export function Checkout({
   );
 }
 
-function Items({
+/** Instead of the form while nothing can be bought. */
+function Closed({
   config,
-  selection,
-  setSelection,
-  money,
+  state,
   strings,
+  locale,
 }: {
   config: PublicCheckoutConfig;
-  selection: Selection;
-  setSelection: (fn: (prev: Selection) => Selection) => void;
-  money: (minor: number) => string;
+  state: Exclude<CheckoutAvailability['state'], 'open'>;
   strings: CheckoutStrings;
+  locale: string;
 }) {
-  const pickOne = config.settings.item_selection === 'one';
-  const pickAny = config.settings.item_selection === 'any';
-  const price = (item: PublicCheckoutItem) => {
-    const base = money(item.unit_price_minor);
-    if (item.recurring === null) return base;
-    return `${base} ${everyLabel(strings, item.recurring.interval, item.recurring.interval_count)}`;
-  };
+  const { sales } = config;
+  // Opening time of the checkout or, when it is open already, of its first option.
+  const opensAt = [sales.opens_at, Math.min(...config.items.map((i) => i.sales.opens_at ?? Infinity))].find(
+    (at) => at !== null && at > Date.now() && at !== Infinity,
+  );
+  const title =
+    state === 'sold_out'
+      ? strings.allSoldOut
+      : state === 'before' && typeof opensAt === 'number'
+        ? fill(strings.salesOpenOn, { date: formatInstant(opensAt, sales.timezone, locale) })
+        : strings.salesClosed;
+  const message = {
+    before: sales.before_message,
+    after: sales.after_message,
+    sold_out: sales.sold_out_message,
+  }[state];
   return (
-    <section class="ac-section">
-      {pickOne && config.items.length > 1 ? (
-        <div class="ac-section-title">{strings.chooseOne}</div>
-      ) : null}
-      {pickAny ? <div class="ac-section-title">{strings.chooseAny}</div> : null}
-      <div class="ac-items" role={pickOne ? 'radiogroup' : undefined}>
-        {config.items.map((item) => {
-          const on = selection.items.includes(item.id);
-          const body = (
-            <>
-              {pickOne ? (
-                <input
-                  type="radio"
-                  name="ac-item"
-                  checked={on}
-                  onChange={() => setSelection((prev) => ({ ...prev, items: [item.id] }))}
-                />
-              ) : pickAny ? (
-                <input
-                  type="checkbox"
-                  checked={on}
-                  onChange={(e) => {
-                    const checked = (e.target as HTMLInputElement).checked;
-                    setSelection((prev) => ({
-                      ...prev,
-                      items: checked
-                        ? config.items
-                            .map((i) => i.id)
-                            .filter((id) => id === item.id || prev.items.includes(id))
-                        : prev.items.filter((id) => id !== item.id),
-                    }));
-                  }}
-                />
-              ) : null}
-              {item.image_url !== '' ? (
-                <img class="ac-thumb" src={item.image_url} alt="" loading="lazy" />
-              ) : null}
-              <div class="ac-item-body">
-                <span class="ac-item-name">{item.name}</span>
-                {item.description !== '' ? (
-                  <span class="ac-item-desc">{item.description}</span>
-                ) : null}
-                {item.recurring !== null && item.recurring.trial_days > 0 ? (
-                  <span class="ac-ok">{fill(strings.trial, { n: item.recurring.trial_days })}</span>
-                ) : null}
-                {item.recurring !== null && item.recurring.setup_fee_minor > 0 ? (
-                  <span class="ac-muted">
-                    {strings.setupFee}: {money(item.recurring.setup_fee_minor)}
-                  </span>
-                ) : null}
-              </div>
-              {config.settings.allow_quantity && on ? (
-                <input
-                  class="ac-qty"
-                  type="number"
-                  min={1}
-                  max={999}
-                  aria-label={strings.quantity}
-                  value={selection.quantities[item.id] ?? item.quantity}
-                  onClick={(e) => e.stopPropagation()}
-                  onInput={(e) => {
-                    const n = Math.max(
-                      1,
-                      Math.min(999, Math.round(Number((e.target as HTMLInputElement).value) || 1)),
-                    );
-                    setSelection((prev) => ({
-                      ...prev,
-                      quantities: { ...prev.quantities, [item.id]: n },
-                    }));
-                  }}
-                />
-              ) : null}
-              <span class="ac-price">{price(item)}</span>
-            </>
-          );
-          return pickOne || pickAny ? (
-            <label key={item.id} class={`ac-item${on ? ' ac-item-on' : ''}`}>
-              {body}
-            </label>
-          ) : (
-            <div key={item.id} class="ac-item">
-              {body}
-            </div>
-          );
-        })}
-      </div>
-    </section>
+    <div class="ac-closed" role="status">
+      {config.settings.heading !== '' ? <h2 class="ac-heading">{config.settings.heading}</h2> : null}
+      <div class="ac-closed-title">{title}</div>
+      {message !== '' ? <div>{message}</div> : null}
+    </div>
   );
 }
 

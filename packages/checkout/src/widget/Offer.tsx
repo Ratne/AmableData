@@ -1,12 +1,19 @@
 import { formatLocale } from '@amable/i18n/locale';
 import { useEffect, useState } from 'preact/hooks';
 import { OFFER_RETURN_PARAM, SESSION_PARAM } from '../gateway';
-import type { BankTransferDetails, NextStep, OfferActionResult, OfferView } from '../public';
+import type {
+  BankTransferDetails,
+  NextStep,
+  OfferActionResult,
+  OfferView,
+  PurchaseSummary,
+} from '../public';
 import type { CheckoutLocale, CheckoutStrings } from '../strings';
 import type { CheckoutApi } from './api';
 import { BankDetails } from './BankDetails';
 import { everyLabel, fill, formatMoney } from './format';
 import { followNext, navigate, widgetNavigated, withParam } from './nav';
+import { Purchase } from './Purchase';
 import { loadStripe } from './stripe';
 
 export interface OfferProps {
@@ -44,7 +51,12 @@ const PREVIEW_OFFER: OfferView = {
 type State =
   | { kind: 'loading' }
   | { kind: 'offer'; offer: OfferView }
-  | { kind: 'message'; text: string; bank: BankTransferDetails | null };
+  | {
+      kind: 'message';
+      text: string;
+      bank: BankTransferDetails | null;
+      summary?: PurchaseSummary | null;
+    };
 
 /** This page as Stripe Checkout should come back to it (the session token kept, the return marker dropped). */
 function offerReturnUrl(token: string): string {
@@ -81,12 +93,19 @@ export function Offer({
       setState({ kind: 'message', text: strings.redirecting, bank: null });
       return;
     }
-    setState({ kind: 'message', text: message !== '' ? message : strings.success, bank: null });
-    // End of the chain of a bank transfer purchase: show where to transfer.
+    const text = message !== '' ? message : strings.success;
+    setState({ kind: 'message', text, bank: null });
+    // End of the chain: what was bought and, for a bank transfer purchase, where to transfer.
     void api.complete(token).then((result) => {
-      if (result.ok && result.value.bank_transfer !== null) {
-        setState({ kind: 'message', text: strings.bankPending, bank: result.value.bank_transfer });
-      }
+      if (!result.ok) return;
+      const { bank_transfer: bank, summary } = result.value;
+      if (bank === null && summary === null) return;
+      setState({
+        kind: 'message',
+        text: bank !== null ? strings.bankPending : text,
+        bank,
+        summary,
+      });
     });
   };
 
@@ -182,7 +201,9 @@ export function Offer({
       if (!result.ok) {
         if (result.failure.status === 404 || result.failure.status === 410) {
           setState({ kind: 'message', text: strings.offerExpired, bank: null });
-        } else setAlert(result.failure.status === 0 ? strings.networkError : strings.genericError);
+        } else if (result.failure.details.some((d) => d.path === 'selection.seats'))
+          setAlert(strings.soldOut);
+        else setAlert(result.failure.status === 0 ? strings.networkError : strings.genericError);
         return;
       }
       await outcome(offer, result.value);
@@ -200,6 +221,9 @@ export function Offer({
         <div class="af-success" part="message" role="status">
           {state.text}
         </div>
+        {state.summary != null ? (
+          <Purchase summary={state.summary} strings={strings} locale={locale} />
+        ) : null}
         {state.bank !== null ? (
           <BankDetails details={state.bank} strings={strings} locale={locale} />
         ) : null}

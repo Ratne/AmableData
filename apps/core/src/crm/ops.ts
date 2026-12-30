@@ -12,7 +12,7 @@ import type {
 import { acknowledgeWriteAudit, assertWriteClaim, commitWriteReceipt } from './write-receipt';
 import { createCrmContext, type CrmActor, type CrmContext, type SearchMode } from './context';
 import type { SqlDb } from './db/sql';
-import { CrmError, type CrmErrorShape } from './errors';
+import { CrmError, RollBack, type CrmErrorShape } from './errors';
 import { automationContactInputs } from '../automation/contact-inputs';
 import { automationValidationData } from '../automation/crm-validation';
 import { assignOwnerRoundRobin } from './automation-assignment';
@@ -499,6 +499,7 @@ export function runCrmOp(
     });
     return { ok: true, value };
   } catch (error) {
+    if (error instanceof RollBack) return { ok: true, value: error.value };
     if (error instanceof CrmError) return { ok: false, error: error.toShape() };
     throw error;
   }

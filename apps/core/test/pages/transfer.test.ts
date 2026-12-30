@@ -277,6 +277,17 @@ describe('transfer helpers', () => {
     expect(retargetString(`${ACME_EDGE}/p/acmecorp`, input)).toBe(`${ACME_EDGE}/p/acmecorp`);
   });
 
+  it('retargets the script of the landing blocks', () => {
+    const input = {
+      from: { edge: ACME_EDGE, slug: 'acme', pageId: 'p1' },
+      to: { edge: 'https://other.example', slug: 'beta', pageId: 'p2' },
+      files: new Map(),
+    };
+    expect(
+      retargetString(`<script async src="${ACME_EDGE}/checkout-live.js"></script>`, input),
+    ).toBe('<script async src="https://other.example/checkout-live.js"></script>');
+  });
+
   it('counts embeds to relink', () => {
     expect(
       countRelinkEmbeds({
@@ -286,8 +297,9 @@ describe('transfer helpers', () => {
           { id: 'a', type: 'booking', settings: { eventSlug: 'demo' }, styles: [], children: [], locked: false },
           { id: 'b', type: 'checkout', settings: { checkoutId: '' }, styles: [], children: [], locked: false },
           { id: 'c', type: 'checkout', settings: { checkoutId: 'co_1' }, styles: [], children: [], locked: false },
+          { id: 'd', type: 'checkout-seats', settings: { checkoutId: 'co_1' }, styles: [], children: [], locked: false },
         ],
       }),
-    ).toEqual({ forms: 0, bookings: 1, checkouts: 1 });
+    ).toEqual({ forms: 0, bookings: 1, checkouts: 2 });
   });
 });

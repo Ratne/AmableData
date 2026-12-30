@@ -18,7 +18,9 @@ import {
 } from '../booking/effects';
 import { BOOKING_RESTORE_EPOCH } from '../booking/revision';
 import { affectsChargeSchedule } from '../checkout/ops';
-import { runRenewalCharges } from '../checkout/renewals';
+import { nextConfirmationDue } from '../checkout/confirmation';
+import { nextSeatHoldDue, releaseSeatHolds } from '../checkout/holds';
+import { runRenewalCharges, type TenantCall } from '../checkout/renewals';
 import { nextSessionCleanup } from '../checkout/sessions';
 import { nextLeadDue } from '../checkout/leads';
 import { nextSummaryDue } from '../checkout/bank-transfer';
@@ -283,18 +285,11 @@ export class TenantDb extends DurableObject<Env> {
       }
     }
     await this.abandonCheckoutLeads();
-    await this.sendCheckoutSummaries();
+    await this.releaseSeats();
+    await this.sendCheckoutEmails('checkout.dueSummaries', 'checkout.summaryFailed');
+    await this.sendCheckoutEmails('checkout.dueConfirmations', 'checkout.confirmationFailed');
     try {
-      await runRenewalCharges(this.env, (op, input) => {
-        const out = runCrmOp(
-          { db: this.crmDb, searchMode: this.searchMode },
-          SYSTEM_ACTOR,
-          op,
-          input,
-        );
-        if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
-        return out.value as never;
-      });
+      await runRenewalCharges(this.env, this.systemCall);
     } catch (error) {
       console.error('[renewals] charge run failed:', error);
       await reportAlarmFailure(
@@ -365,34 +360,56 @@ export class TenantDb extends DurableObject<Env> {
     }
   }
 
-  /** Bank transfer summaries due (end of the offer chain, idle buyer, page closed). */
-  private async sendCheckoutSummaries(): Promise<void> {
-    const due = runCrmOp(
-      { db: this.crmDb, searchMode: this.searchMode },
-      SYSTEM_ACTOR,
-      'checkout.dueSummaries',
-      {},
-    );
+  /** Synchronous op as the system actor, for the jobs that work with Stripe between two ops. */
+  private readonly systemCall: TenantCall = (op, input) => {
+    const out = runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, SYSTEM_ACTOR, op, input);
+    if (!out.ok) throw new AlarmStepError(`${op} ${out.error.code}: ${out.error.message}`);
+    return out.value as never;
+  };
+
+  /** Seats of purchases never completed: back on sale once Stripe closed their payment. */
+  private async releaseSeats(): Promise<void> {
+    try {
+      const { settledTenant } = await releaseSeatHolds(this.env, this.systemCall);
+      if (settledTenant !== null) {
+        await this.env.ENGINE.get(this.env.ENGINE.idFromName(settledTenant))
+          .kick(settledTenant)
+          .catch(() => undefined);
+      }
+    } catch (error) {
+      console.error('[checkout] seat reservations not released:', error);
+      await reportAlarmFailure(
+        this.env,
+        'checkout-seats',
+        this.ctx,
+        error instanceof Error ? error : new AlarmStepError(String(error)),
+      );
+    }
+  }
+
+  /** Purchase emails due: bank transfer summaries, confirmations of paid purchases. */
+  private async sendCheckoutEmails(
+    dueOp: 'checkout.dueSummaries' | 'checkout.dueConfirmations',
+    failedOp: 'checkout.summaryFailed' | 'checkout.confirmationFailed',
+  ): Promise<void> {
+    const due = runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, SYSTEM_ACTOR, dueOp, {});
     if (!due.ok) {
-      console.error('[checkout] summary emails failed:', due.error);
+      console.error(`[checkout] ${dueOp} failed:`, due.error);
       return;
     }
     const failed: string[] = [];
-    for (const email of (due.value as CrmOpOutput<'checkout.dueSummaries'>).emails) {
+    for (const email of (due.value as CrmOpOutput<typeof dueOp>).emails) {
       try {
         await this.env.EMAIL_SEND.send(email);
       } catch (error) {
-        console.error('[checkout] summary email not queued', email.source, error);
+        console.error('[checkout] purchase email not queued', email.source, error);
         if (email.source.type === 'transactional') failed.push(email.source.referenceId);
       }
     }
     if (failed.length > 0) {
-      runCrmOp(
-        { db: this.crmDb, searchMode: this.searchMode },
-        SYSTEM_ACTOR,
-        'checkout.summaryFailed',
-        { sessionIds: failed },
-      );
+      runCrmOp({ db: this.crmDb, searchMode: this.searchMode }, SYSTEM_ACTOR, failedOp, {
+        sessionIds: failed,
+      });
     }
   }
 
@@ -409,6 +426,8 @@ export class TenantDb extends DurableObject<Env> {
     const esign = nextEsignDue(this.crmDb, now);
     const summaries = nextSummaryDue(this.crmDb, now);
     const leads = nextLeadDue(this.crmDb);
+    const seats = nextSeatHoldDue(this.crmDb, now);
+    const confirmations = nextConfirmationDue(this.crmDb, now);
     // A rebuild of course counters goes on at once (after a failure: a minute later).
     const recalc = hasCourseRecalc(this.crmDb) ? Math.max(now, this.recalcRetryAt) : null;
     const candidates = [
@@ -418,6 +437,8 @@ export class TenantDb extends DurableObject<Env> {
       sessions,
       summaries,
       leads,
+      seats,
+      confirmations,
       esign === null ? null : Math.max(esign, now + esignDelay),
     ].filter((t): t is number => t !== null);
     this.ctx.storage.kv.put(JOB_WAKE_KEY, candidates.length === 0 ? null : Math.min(...candidates));

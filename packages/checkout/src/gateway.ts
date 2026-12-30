@@ -1,10 +1,12 @@
 import type {
   AddressSuggestion,
+  CheckoutAvailability,
   CompleteResult,
   LeadPayloadInput,
   OfferActionResult,
   OfferState,
   PublicCheckoutConfig,
+  PurchaseSummary,
   Quote,
   SelectionInput,
   SessionPayloadInput,
@@ -17,14 +19,30 @@ import type {
  * core worker talks to Stripe and records the purchase in the TenantDb.
  */
 export type CheckoutGatewayOps = {
-  /** Public widget configuration of an active checkout (404 otherwise). */
+  /**
+   * Public widget configuration of an active checkout (404 otherwise). `test`:
+   * token of the private test link, which also opens drafts.
+   */
   'checkout.config': {
-    input: { checkoutId: string };
+    input: { checkoutId: string; test?: string };
     output: PublicCheckoutConfig;
   };
   'checkout.hosted': {
-    input: { checkoutId: string };
+    input: { checkoutId: string; test?: string };
     output: { config: PublicCheckoutConfig; tenantName: string };
+  };
+  /**
+   * What is on sale now and the seats left (checkout and landing blocks).
+   * `token`: session of the purchase being paid, whose seats are not counted as taken.
+   */
+  'checkout.availability': {
+    input: { checkoutId: string; test?: string; token?: string };
+    output: CheckoutAvailability;
+  };
+  /** Purchase shown on the thank-you page (`SUMMARY_PARAM`). */
+  'checkout.summary': {
+    input: { token: string };
+    output: PurchaseSummary;
   };
   /**
    * Prices of a selection (taxes, promo code, recurring terms). Card payments
@@ -36,12 +54,13 @@ export type CheckoutGatewayOps = {
       selection: SelectionInput;
       promoCode: string;
       paymentMethod?: 'card' | 'bank_transfer';
+      test?: string;
     };
     output: Quote;
   };
   /** Validates the buyer, upserts the contact, drafts the order and opens the Stripe intent. */
   'checkout.session': {
-    input: { checkoutId: string; payload: SessionPayloadInput };
+    input: { checkoutId: string; payload: SessionPayloadInput; test?: string };
     output: SessionResult;
   };
   /** The buyer typed the email (abandoned cart on): saves the cart, no contact yet. */
@@ -81,7 +100,7 @@ export type CheckoutGatewayOps = {
   };
   /** Address suggestions for the buyer fields. */
   'checkout.address': {
-    input: { checkoutId: string; q: string; country: string; lang: string };
+    input: { checkoutId: string; q: string; country: string; lang: string; test?: string };
     /** `attribution`: the credit the address provider's terms require, shown under the list. */
     output: { data: AddressSuggestion[]; attribution: string | null };
   };
@@ -95,6 +114,8 @@ export type CheckoutGatewayOps = {
 export const CHECKOUT_GATEWAY_OPS = [
   'checkout.config',
   'checkout.hosted',
+  'checkout.availability',
+  'checkout.summary',
   'checkout.quote',
   'checkout.session',
   'checkout.lead',
@@ -110,6 +131,12 @@ export const CHECKOUT_GATEWAY_OPS = [
 
 /** Query parameter carrying the session token across post-purchase pages. */
 export const SESSION_PARAM = 'amb_cs';
+
+/** Query parameter of the thank-you page: read-only token of the purchase summary. */
+export const SUMMARY_PARAM = 'amb_order';
+
+/** Query parameter of the hosted page: token of the private test link. */
+export const TEST_PARAM = 'test';
 
 /** Set on the offer page Stripe Checkout comes back to: the key of the offer just paid there. */
 export const OFFER_RETURN_PARAM = 'amb_offer';

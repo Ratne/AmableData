@@ -124,6 +124,11 @@ describe('builder document lint', () => {
       warnings: [],
       stats: { embeds: ['checkout-offer'] },
     });
+    const blocks = '<span data-amable-seats="co_1"></span><div data-amable-purchase></div>';
+    expect(lint({ editorKind: 'html', html: blocks }, base).stats.embeds).toEqual([
+      'checkout-seats',
+      'checkout-summary',
+    ]);
     for (const url of ['/m/other/file.png', '//other.example.test/image.png']) {
       const result = lint(
         { editorKind: 'html', html: '<img srcset="/m/acme/local.png 1x, ' + url + ' 2x">' },

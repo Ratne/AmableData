@@ -60,6 +60,13 @@ export class CrmError extends Error {
   }
 }
 
+/** Thrown by an op that only tries things out: its value is returned, everything it wrote is rolled back. */
+export class RollBack extends Error {
+  constructor(readonly value: unknown) {
+    super('rolled back');
+  }
+}
+
 export function notFound(entity: string, id: string): CrmError {
   return new CrmError('not_found', `${entity} ${id} not found`);
 }

@@ -2,13 +2,19 @@ import {
   CHECKOUT_STRINGS,
   resolveCheckoutLocale,
   SESSION_PARAM,
+  TEST_PARAM,
   type CheckoutGatewayOps,
   type CheckoutLocale,
   type SelectionInput,
   type LeadPayloadInput,
   type SessionPayloadInput,
 } from '@amable/checkout';
-import { CHECKOUT_WIDGET_BUNDLE, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
+import {
+  CHECKOUT_LIVE_BUNDLE,
+  CHECKOUT_LIVE_BUNDLE_HASH,
+  CHECKOUT_WIDGET_BUNDLE,
+  CHECKOUT_WIDGET_BUNDLE_HASH,
+} from '@amable/checkout/bundle';
 import { WIDGET_STRINGS } from '@amable/forms/strings';
 import { acceptLanguageTags } from '@amable/i18n/locale';
 import { Hono, type Context } from 'hono';
@@ -26,10 +32,11 @@ import {
 /**
  * Checkouts on the edge (customer zone or the edge origin):
  * - `GET /checkout.js`: embed widget (checkout form and post-purchase offer block);
- * - `GET /c/:slug/:checkoutId`: hosted checkout page (noindex);
+ * - `GET /checkout-live.js`: landing blocks (seats left, purchase summary);
+ * - `GET /c/:slug/:checkoutId`: hosted checkout page (noindex); `?test=…`: private test link;
  * - `GET /c/:slug/offer?amb_cs=…`: hosted post-purchase offer page;
- * - `GET …/config`, `POST …/quote|session|address`: JSON API of the widget;
- * - `POST /c/:slug/session/{complete,offer,accept,confirm,decline,flush}`: session steps (token in the body;
+ * - `GET …/config|availability`, `POST …/availability|quote|session|address`: JSON API of the widget;
+ * - `POST /c/:slug/session/{complete,summary,offer,accept,confirm,decline,flush}`: session steps (token in the body;
  *   `flush` is the page-close beacon, text/plain accepted);
  * - `POST /c/:slug/stripe/webhook`: Stripe events of the tenant account (raw body, signed).
  * CORS is open: embeds live on any site; the session token travels in the body.
@@ -39,6 +46,8 @@ export const checkoutEdgeRoutes = new Hono<{ Bindings: Env }>();
 type Ctx = Context<{ Bindings: Env }>;
 
 const MAX_BODY_BYTES = 64 * 1024;
+/** A purchase carries the answers of up to 200 participants. */
+const MAX_SESSION_BYTES = 512 * 1024;
 const MAX_WEBHOOK_BYTES = 512 * 1024;
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,99}$/i;
 const ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
@@ -129,12 +138,13 @@ function slugOf(c: Ctx): string | null {
 async function readJson(
   c: Ctx,
   beacon = false,
+  maxBytes = MAX_BODY_BYTES,
 ): Promise<{ ok: true; value: Record<string, unknown> } | { ok: false; response: Response }> {
   const type = (c.req.header('content-type') ?? '').toLowerCase();
   if (!type.includes('application/json') && !(beacon && type.includes('text/plain'))) {
     return { ok: false, response: errorJson(415, 'unsupported_media_type', 'send JSON') };
   }
-  const raw = await readBoundedText(c, MAX_BODY_BYTES);
+  const raw = await readBoundedText(c, maxBytes);
   if (raw === null)
     return { ok: false, response: errorJson(413, 'payload_too_large', 'request too large') };
   try {
@@ -152,12 +162,20 @@ function text(value: unknown, max: number): string {
   return typeof value === 'string' ? value.slice(0, max) : '';
 }
 
+/** Token of the private test link, from the address or the body. */
+function testToken(value: unknown): { test?: string } {
+  return typeof value === 'string' && TOKEN_RE.test(value) ? { test: value } : {};
+}
+
 const scriptTag = `<script async src="/checkout.js?v=${CHECKOUT_WIDGET_BUNDLE_HASH}"></script>`;
 
 // -------------------------------------------------------------- widget script
 
 checkoutEdgeRoutes.get('/checkout.js', (c) =>
   serveBundle(c, CHECKOUT_WIDGET_BUNDLE, CHECKOUT_WIDGET_BUNDLE_HASH, CROSS_ORIGIN_BUNDLE),
+);
+checkoutEdgeRoutes.get('/checkout-live.js', (c) =>
+  serveBundle(c, CHECKOUT_LIVE_BUNDLE, CHECKOUT_LIVE_BUNDLE_HASH, CROSS_ORIGIN_BUNDLE),
 );
 
 // ------------------------------------------------------------ stripe webhook
@@ -194,7 +212,15 @@ checkoutEdgeRoutes.post('/c/:slug/stripe/webhook', async (c) => {
 
 // --------------------------------------------------------- session steps
 
-const SESSION_STEPS = ['complete', 'offer', 'accept', 'confirm', 'decline', 'flush'] as const;
+const SESSION_STEPS = [
+  'complete',
+  'summary',
+  'offer',
+  'accept',
+  'confirm',
+  'decline',
+  'flush',
+] as const;
 
 for (const step of SESSION_STEPS) {
   checkoutEdgeRoutes.options(
@@ -224,6 +250,18 @@ checkoutEdgeRoutes.post('/c/:slug/session/:step', async (c) => {
             await callCore<CheckoutGatewayOps, 'checkout.complete'>(
               c.env,
               'checkout.complete',
+              tenant,
+              client,
+              { token },
+            )
+          ).value,
+        );
+      case 'summary':
+        return okJson(
+          (
+            await callCore<CheckoutGatewayOps, 'checkout.summary'>(
+              c.env,
+              'checkout.summary',
               tenant,
               client,
               { token },
@@ -328,6 +366,7 @@ checkoutEdgeRoutes.get('/c/:slug/strings', (c) => {
 
 for (const path of [
   '/c/:slug/:checkoutId/config',
+  '/c/:slug/:checkoutId/availability',
   '/c/:slug/:checkoutId/quote',
   '/c/:slug/:checkoutId/session',
   '/c/:slug/:checkoutId/lead',
@@ -339,6 +378,7 @@ for (const path of [
 checkoutEdgeRoutes.get('/c/:slug/:checkoutId/config', async (c) => {
   const ref = checkoutRef(c);
   if (ref === null) return errorJson(404, 'not_found', 'checkout not found');
+  const test = testToken(c.req.query(TEST_PARAM));
   try {
     const { value } = await callCore<CheckoutGatewayOps, 'checkout.config'>(
       c.env,
@@ -347,12 +387,48 @@ checkoutEdgeRoutes.get('/c/:slug/:checkoutId/config', async (c) => {
       clientInfo(c),
       {
         checkoutId: ref.checkoutId,
+        ...test,
       },
     );
-    return okJson(value, 'public, max-age=30');
+    return okJson(value, value.test ? 'no-store' : 'public, max-age=30');
   } catch (error) {
     return fromGatewayError(error);
   }
+});
+
+async function availability(c: Ctx, options: { test?: string; token?: string }): Promise<Response> {
+  const ref = checkoutRef(c);
+  if (ref === null) return errorJson(404, 'not_found', 'checkout not found');
+  try {
+    const { value } = await callCore<CheckoutGatewayOps, 'checkout.availability'>(
+      c.env,
+      'checkout.availability',
+      tenantRef(c, ref.slug),
+      clientInfo(c),
+      {
+        checkoutId: ref.checkoutId,
+        ...options,
+      },
+    );
+    return okJson(value, 'no-store');
+  } catch (error) {
+    return fromGatewayError(error);
+  }
+}
+
+checkoutEdgeRoutes.get('/c/:slug/:checkoutId/availability', (c) =>
+  availability(c, testToken(c.req.query(TEST_PARAM))),
+);
+
+/** The buyer already paying: the session token travels in the body. */
+checkoutEdgeRoutes.post('/c/:slug/:checkoutId/availability', async (c) => {
+  const body = await readJson(c);
+  if (!body.ok) return body.response;
+  const token = text(body.value['token'], 128);
+  return availability(c, {
+    ...testToken(body.value['test']),
+    ...(TOKEN_RE.test(token) ? { token } : {}),
+  });
 });
 
 checkoutEdgeRoutes.post('/c/:slug/:checkoutId/quote', async (c) => {
@@ -371,6 +447,7 @@ checkoutEdgeRoutes.post('/c/:slug/:checkoutId/quote', async (c) => {
         selection: (body.value['selection'] ?? {}) as SelectionInput,
         promoCode: text(body.value['promo_code'], 64),
         paymentMethod: body.value['payment_method'] === 'bank_transfer' ? 'bank_transfer' : 'card',
+        ...testToken(body.value['test']),
       },
     );
     return okJson(value);
@@ -382,7 +459,7 @@ checkoutEdgeRoutes.post('/c/:slug/:checkoutId/quote', async (c) => {
 checkoutEdgeRoutes.post('/c/:slug/:checkoutId/session', async (c) => {
   const ref = checkoutRef(c);
   if (ref === null) return errorJson(404, 'not_found', 'checkout not found');
-  const body = await readJson(c);
+  const body = await readJson(c, false, MAX_SESSION_BYTES);
   if (!body.ok) return body.response;
   try {
     const { value } = await callCore<CheckoutGatewayOps, 'checkout.session'>(
@@ -393,6 +470,7 @@ checkoutEdgeRoutes.post('/c/:slug/:checkoutId/session', async (c) => {
       {
         checkoutId: ref.checkoutId,
         payload: body.value as SessionPayloadInput,
+        ...testToken(body.value['test']),
       },
     );
     return okJson(value);
@@ -439,6 +517,7 @@ checkoutEdgeRoutes.post('/c/:slug/:checkoutId/address', async (c) => {
         q: text(body.value['q'], 200),
         country: text(body.value['country'], 2),
         lang: text(body.value['lang'], 10),
+        ...testToken(body.value['test']),
       },
     );
     return okJson(value);
@@ -451,6 +530,7 @@ checkoutEdgeRoutes.get('/c/:slug/:checkoutId', async (c) => {
   const strings = CHECKOUT_STRINGS[locale(c)];
   const ref = checkoutRef(c);
   if (ref === null) return message(c, 404, strings.notFound);
+  const test = testToken(c.req.query(TEST_PARAM));
   try {
     const { value } = await callCore<CheckoutGatewayOps, 'checkout.hosted'>(
       c.env,
@@ -459,12 +539,13 @@ checkoutEdgeRoutes.get('/c/:slug/:checkoutId', async (c) => {
       clientInfo(c),
       {
         checkoutId: ref.checkoutId,
+        ...test,
       },
     );
     const lang = locale(c, value.config.settings.locale);
     const title =
       value.config.settings.heading !== '' ? value.config.settings.heading : value.config.name;
-    const body = `<div data-amable-checkout="${escapeHtml(value.config.id)}" data-amable-tenant="${escapeHtml(value.config.tenant)}"></div>\n${scriptTag}`;
+    const body = `<div data-amable-checkout="${escapeHtml(value.config.id)}" data-amable-tenant="${escapeHtml(value.config.tenant)}"${test.test === undefined ? '' : ` data-amable-test="${escapeHtml(test.test)}"`}></div>\n${scriptTag}`;
     return c.body(page(lang, `${title} · ${value.tenantName}`, body), 200, htmlHeaders('no-store'));
   } catch (error) {
     if (error instanceof GatewayCallError && error.body.status === 404)

@@ -16,6 +16,7 @@ import { enqueueFattureInCloudCreditNotes, enqueueFattureInCloudInvoice } from '
 import { getOrderRow, orderFacts } from './rows';
 import { isRenewalOrder, onSubscriptionPaymentFailed } from './sub-hooks';
 import { recordFirstSalesPayment } from '../crm/sales-conversions';
+import { onCheckoutOrderRefunded } from '../checkout/paid-hooks';
 
 interface PaymentRow {
   id: string;
@@ -536,7 +537,7 @@ export function recordRefund(
     },
     { number: order.number },
   );
-  applyStatus(ctx, order.id);
+  onCheckoutOrderRefunded(ctx, applyStatus(ctx, order.id));
   return getRefund(ctx, { id });
 }
 

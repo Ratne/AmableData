@@ -4,6 +4,7 @@ import {
   checkoutConnectionSchema,
   checkoutEmbedSchema,
   checkoutSchema,
+  checkoutTestLinkSchema,
   connectionTestResultSchema,
   createCheckoutConnectionSchema,
   checkoutSummarySchema,
@@ -12,24 +13,47 @@ import {
   idSchema,
   listCheckoutsQuerySchema,
   pageOf,
+  participantsExportQuerySchema,
   updateCheckoutConnectionSchema,
   updateCheckoutSchema,
   type CheckoutConnection,
 } from '@amable/api-types';
+import { randomToken, sha256Hex } from '@amable/auth';
+import { TEST_PARAM } from '@amable/checkout';
+import type { Context } from 'hono';
 import { ulid } from 'ulid';
 import { callCrm, crmRoute, json, jsonBody } from '../crm/api/core';
 import { assertEditable, LOCKED_RESPONSE, registerEditLockRoutes } from '../edit-lock/routes';
-import { audit, getTenant, type AppEnv } from '../middleware';
+import { audit, getTenant, jsonError, type AppEnv } from '../middleware';
+import { csvDate } from '../courses/stats-api';
 import { edgeOrigin } from '../env';
 import { CrmError } from '../crm/errors';
+import { callMail } from '../email/http';
+import { isValidTimeZone } from '../email/settings';
 import { touchesConnectionSecrets } from '../forms/api/shared';
 import { encryptSecret, secretHint } from '../forms/crypto';
 import { formsRuntime } from '../forms/runtime';
+import { csvStream } from '../reports/csv';
 import { testCheckoutConnection } from './conversions';
 
 const tags = ['Checkouts'];
 const connectionTags = ['Checkout integrations'];
 const params = z.object({ id: idSchema });
+
+/**
+ * Origin of the hosted pages. A site domain serving the whole hostname brands
+ * the link (path-only sites do not route /c/).
+ */
+async function hostedBase(c: Context<AppEnv>): Promise<string> {
+  const { id: tenantId, slug } = getTenant(c).tenant;
+  const site = await c.env.DB.prepare(
+    `SELECT hostname FROM domains WHERE tenant_id = ? AND kind = 'app' AND status = 'verified'
+       AND (paths IS NULL OR paths = '[]') ORDER BY created_at LIMIT 1`,
+  )
+    .bind(tenantId)
+    .first<{ hostname: string }>();
+  return site === null ? `${edgeOrigin(c.env)}/c/${slug}` : `https://${site.hostname}/c/${slug}`;
+}
 
 /** Checkout REST routes, relative to `/api/v2/t/{slug}`. */
 export function registerCheckoutRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -124,17 +148,9 @@ export function registerCheckoutRoutes(app: OpenAPIHono<AppEnv>): void {
     }),
     async (c) => {
       const checkout = await callCrm(c, 'checkouts.get', { id: c.req.valid('param').id });
-      const { id: tenantId, slug } = getTenant(c).tenant;
-      const edge = edgeOrigin(c.env);
-      const script = `${edge}/checkout.js`;
-      // A site domain serving the whole hostname brands the hosted link (path-only sites do not route /c/).
-      const site = await c.env.DB.prepare(
-        `SELECT hostname FROM domains WHERE tenant_id = ? AND kind = 'app' AND status = 'verified'
-           AND (paths IS NULL OR paths = '[]') ORDER BY created_at LIMIT 1`,
-      )
-        .bind(tenantId)
-        .first<{ hostname: string }>();
-      const hosted = site === null ? `${edge}/c/${slug}` : `https://${site.hostname}/c/${slug}`;
+      const { slug } = getTenant(c).tenant;
+      const script = `${edgeOrigin(c.env)}/checkout.js`;
+      const hosted = await hostedBase(c);
       return c.json(
         {
           checkout_id: checkout.id,
@@ -146,6 +162,113 @@ export function registerCheckoutRoutes(app: OpenAPIHono<AppEnv>): void {
         },
         200,
       );
+    },
+  );
+  app.openapi(
+    crmRoute('checkouts:write', {
+      method: 'post',
+      path: '/checkouts/{id}/test-link',
+      tags,
+      summary: 'Create the private test link of a checkout',
+      description:
+        'Opens the checkout, drafts included, with the Stripe test keys: purchases leave nothing in the CRM. The URL is returned only here; a new link replaces the previous one.',
+      request: { params },
+      responses: { 200: json(checkoutTestLinkSchema, 'The link') },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const token = randomToken(32);
+      await callCrm(c, 'checkouts.setTestLink', { id, tokenHash: await sha256Hex(token) });
+      await audit(c, 'checkouts.test_link_created', { target: id });
+      return c.json({ url: `${await hostedBase(c)}/${id}?${TEST_PARAM}=${token}` }, 200);
+    },
+  );
+  app.openapi(
+    crmRoute('checkouts:write', {
+      method: 'delete',
+      path: '/checkouts/{id}/test-link',
+      tags,
+      summary: 'Turn off the private test link of a checkout',
+      request: { params },
+      responses: { 200: json(deletedResponseSchema, 'Turned off') },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      await callCrm(c, 'checkouts.setTestLink', { id, tokenHash: null });
+      await audit(c, 'checkouts.test_link_deleted', { target: id });
+      return c.json({ id, deleted: true as const }, 200);
+    },
+  );
+  app.openapi(
+    crmRoute(
+      'orders:read',
+      {
+        method: 'get',
+        path: '/checkouts/{id}/participants/export',
+        tags,
+        summary: 'Export the participants of a checkout as CSV',
+        description:
+          'One row per participant (or per order, when nobody is listed) of the placed orders, oldest first: order, date (DD/MM/YYYY in the workspace time zone), payment status, option, buyer contacts and answers. Streamed as UTF-8 CSV with BOM. Needs `orders:read`, `contacts:read` and `contacts:export` or `reports:export`. Audited as `checkouts.participants_exported`.',
+        request: { params, query: participantsExportQuerySchema },
+        responses: {
+          200: { description: 'CSV file', content: { 'text/csv': { schema: z.string() } } },
+        },
+      },
+      { anyOf: ['contacts:export', 'reports:export'] },
+    ),
+    async (c) => {
+      // Names and emails leave the workspace: reading contacts is needed too.
+      if (!getTenant(c).can('contacts:read')) {
+        return jsonError(c, 403, 'forbidden', { missing: ['contacts:read'] });
+      }
+      const scope = { checkoutId: c.req.valid('param').id, filter: c.req.valid('query') };
+      const [columns, first, zone] = await Promise.all([
+        callCrm(c, 'checkouts.participantColumns', scope),
+        callCrm(c, 'checkouts.participantRows', { ...scope, cursor: null }),
+        callMail(c, 'settings.timezone', {}).then(
+          ({ timezone }) => timezone,
+          () => 'UTC',
+        ),
+      ]);
+      const date = csvDate(isValidTimeZone(zone) ? zone : 'UTC');
+      await audit(c, 'checkouts.participants_exported', {
+        target: scope.checkoutId,
+        details: { orders: columns.orders, order_id: scope.filter.order_id ?? null },
+      });
+      async function* pages(): AsyncGenerator<Array<Array<string | null>>> {
+        let page = first;
+        for (;;) {
+          yield page.rows.map((row) => [
+            row.order_number,
+            date(row.order_date),
+            row.status,
+            row.item,
+            row.buyer_name,
+            row.buyer_email,
+            row.buyer_phone,
+            ...columns.person.map(({ key }) => row.participant?.[key] ?? null),
+            ...columns.order.map(({ key }) => row.answers[key] ?? null),
+          ]);
+          if (page.next === null) return;
+          page = await callCrm(c, 'checkouts.participantRows', { ...scope, cursor: page.next });
+        }
+      }
+      const header = [
+        'order_number',
+        'order_date',
+        'status',
+        'option',
+        'buyer_name',
+        'buyer_email',
+        'buyer_phone',
+        ...[...columns.person, ...columns.order].map(({ label }) => label),
+      ];
+      const day = new Date().toISOString().slice(0, 10).split('-').reverse().join('-');
+      return c.body(csvStream(header, pages()), 200, {
+        'content-type': 'text/csv; charset=utf-8',
+        'content-disposition': `attachment; filename="participants-${day}.csv"`,
+        'cache-control': 'private, no-store',
+      });
     },
   );
   registerCheckoutConnectionRoutes(app);

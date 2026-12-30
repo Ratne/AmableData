@@ -131,7 +131,7 @@ const triggerFields: Readonly<Record<string, readonly string[]>> = {
   'contact.tag_applied': ['tagId'],
   'contact.tag_removed': ['tagId'],
   'form.submitted': ['formId', 'submissionId'],
-  'order.paid': ['orderId', 'productIds', 'totalMinor', 'amountMinor', 'currency'],
+  'order.paid': ['orderId', 'orderNumber', 'productIds', 'totalMinor', 'amountMinor', 'currency'],
   'checkout.abandoned': ['checkoutId'],
   'contact.score_changed': ['from', 'to'],
   'automation.api_goal': ['callName'],

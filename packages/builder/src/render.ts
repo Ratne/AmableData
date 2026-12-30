@@ -40,7 +40,7 @@ ${n} .b-nav__cta{margin:8px 14px 6px;justify-content:center}
  * (form, booking, checkout, offer), whose fields page CSS cannot reach.
  */
 const LINK_LIFT =
-  "a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer]";
+  "a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer],[data-amable-purchase]";
 
 export const BASE_CSS = `
 *{box-sizing:border-box}
@@ -1403,7 +1403,12 @@ export interface RenderedPage {
   hasTracker: boolean;
 }
 
-const EMBED_SCRIPTS: Record<EmbedKind, string> = { forms: "/forms.js", booking: "/booking.js", checkout: "/checkout.js" };
+const EMBED_SCRIPTS: Record<EmbedKind, string> = {
+  forms: "/forms.js",
+  booking: "/booking.js",
+  checkout: "/checkout.js",
+  "checkout-live": "/checkout-live.js",
+};
 
 function trackerStub(): string {
   return "window.amable=window.amable||function(){(window.amable.q=window.amable.q||[]).push(arguments)};";

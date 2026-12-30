@@ -309,6 +309,7 @@ export function ControlsPanel({
                         popups={popups}
                         anchors={anchors}
                         widgetType={node.type}
+                        checkoutId={typeof node.settings.checkoutId === 'string' ? node.settings.checkoutId : undefined}
                         labelBadge={ctrl.responsive && breakpoint !== 'desktop' ? deviceName : undefined}
                         onChange={(v) => changeOf(ctrl, v)}
                       />

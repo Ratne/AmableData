@@ -44,7 +44,15 @@ export const RESERVED_PREFIXES = [
   '/robots.txt',
 ];
 /** Edge routes pages could be given before this list: refused on new addresses of a domain only. */
-const RESERVED_EXACT = ['/pb', '/health', '/sign.js', '/s.cookieless.js', '/s.hash.js', '/_portal'];
+const RESERVED_EXACT = [
+  '/pb',
+  '/health',
+  '/sign.js',
+  '/checkout-live.js',
+  '/s.cookieless.js',
+  '/s.hash.js',
+  '/_portal',
+];
 const RESERVED_UNDER = ['/a', '/go', '/o', '/pb', '/r', '/s', '/sign', '/unsub', '/_portal'];
 const MAX_PATH = 300;
 

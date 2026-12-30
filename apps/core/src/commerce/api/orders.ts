@@ -12,6 +12,7 @@ import {
   orderItemSchema,
   orderSchema,
   pageOf,
+  releaseSeatsSchema,
   updateOrderSchema,
 } from '@amable/api-types';
 import type { AppEnv } from '../../middleware';
@@ -237,6 +238,31 @@ export function registerOrdersRoutes(app: OpenAPIHono<AppEnv>): void {
         }),
         200,
       ),
+  );
+  app.openapi(
+    crmRoute('orders:write', {
+      method: 'post',
+      path: '/orders/{id}/seats',
+      tags: orders,
+      summary: 'Free seats of an order',
+      description:
+        'Gives seats back to the capacity of their product, for example after a partial refund. `released` is the total of the line, not an increment: 0 takes the seats back. A full refund or a cancellation already frees them all.',
+      request: { params: idParamSchema, body: jsonBody(releaseSeatsSchema) },
+      responses: { 200: json(orderSchema, 'The order') },
+    }),
+    async (c) => {
+      const { id } = c.req.valid('param');
+      const data = c.req.valid('json');
+      const order = await callCrm(c, 'orders.releaseSeats', { id, data });
+      await audit(c, 'orders.seats_released', {
+        target: id,
+        details: {
+          number: order.number,
+          seats: data.items.map((item) => `${item.item_id}:${String(item.released)}`).join(','),
+        },
+      });
+      return c.json(order, 200);
+    },
   );
   app.openapi(
     crmRoute('orders:read', {

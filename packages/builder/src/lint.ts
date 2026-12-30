@@ -12,7 +12,20 @@ export interface BuilderWarning {
   hint: string;
 }
 
-const EMBEDS = new Set(['form', 'booking', 'checkout', 'checkout-offer']);
+const EMBEDS = new Set([
+  'form',
+  'booking',
+  'checkout',
+  'checkout-offer',
+  'checkout-seats',
+  'checkout-summary',
+]);
+/** Attributes of hand-written embeds whose name is not the type of the widget. */
+const EMBED_ATTRIBUTES: Readonly<Record<string, string>> = {
+  offer: 'checkout-offer',
+  seats: 'checkout-seats',
+  purchase: 'checkout-summary',
+};
 const SHAPE_FIELDS = ['Type', 'Color', 'Height', 'Flip', 'Invert', 'Front', 'Svg'];
 const DIMENSIONS = ['top', 'right', 'bottom', 'left'];
 
@@ -87,9 +100,10 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
   // Advisory only. Enforcing preview isolation belongs to the preview renderer.
   const lintMarkup = (markup: string, path: string) => {
     for (const match of markup.matchAll(
-      /\bdata-amable-(?:(form|booking|checkout)\s*=|(offer)(?=[\s=>]))/gi,
+      /\bdata-amable-(?:(form|booking|checkout|seats)\s*=|(offer|purchase)(?=[\s=>]))/gi,
     )) {
-      embeds.add(match[2] ? 'checkout-offer' : match[1]!.toLowerCase());
+      const name = (match[1] ?? match[2]!).toLowerCase();
+      embeds.add(EMBED_ATTRIBUTES[name] ?? name);
     }
     const resources =
       /(?:\b(src|poster|srcset|imagesrcset)|<link\b[^<>]*?\bhref)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))|\burl\(\s*["']?([^\s'")]+)|@import\s+["']([^"']+)/gi;

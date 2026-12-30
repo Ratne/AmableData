@@ -34,6 +34,7 @@ import type {
   ProductCategory,
   PromoCode,
   Refund,
+  ReleaseSeatsInput,
   SearchQueryInput,
   SearchResult,
   StripeCheckResult,
@@ -52,6 +53,7 @@ import type {
   UpdateProductInput,
   UpdatePromoCodeInput,
   UpdateStripeSettingsInput,
+  UpdateStripeTestKeysInput,
 } from '@amable/api-types';
 import { tenantRest } from '../../../lib/tenant-api';
 
@@ -67,6 +69,12 @@ export type ListParams = {
   readonly limit?: number;
   readonly cursor?: string;
 };
+
+/** Same-origin CSV download of the participants of a checkout, or of one of its orders. */
+export function participantsExportUrl(slug: string, checkoutId: string, orderId?: string): string {
+  const base = `/api/v2/t/${encodeURIComponent(slug)}/checkouts/${encodeURIComponent(checkoutId)}/participants/export`;
+  return orderId === undefined ? base : `${base}?order_id=${encodeURIComponent(orderId)}`;
+}
 
 export function commerceClient(slug: string) {
   const { get, post, patch, put, del, me } = tenantRest(slug);
@@ -87,6 +95,9 @@ export function commerceClient(slug: string) {
       disconnect: () => del<StripeSettings>('/commerce/stripe'),
       managed: (input: UpdateManagedPaymentsInput) =>
         patch<StripeSettings>('/commerce/stripe/managed-payments', input),
+      saveTestKeys: (input: UpdateStripeTestKeysInput) =>
+        put<StripeSettings>('/commerce/stripe/test-keys', input),
+      removeTestKeys: () => del<StripeSettings>('/commerce/stripe/test-keys'),
     },
     bankAccounts: {
       list: () => get<{ data: BankAccount[] }>('/commerce/bank-accounts'),
@@ -105,6 +116,10 @@ export function commerceClient(slug: string) {
       remove: (checkoutId: string) => del(`/checkouts/${id(checkoutId)}`),
       duplicate: (checkoutId: string) => post<Checkout>(`/checkouts/${id(checkoutId)}/duplicate`),
       embed: (checkoutId: string) => get<CheckoutEmbed>(`/checkouts/${id(checkoutId)}/embed`),
+      createTestLink: (checkoutId: string) =>
+        post<{ url: string }>(`/checkouts/${id(checkoutId)}/test-link`),
+      removeTestLink: (checkoutId: string) =>
+        del<{ id: string; deleted: true }>(`/checkouts/${id(checkoutId)}/test-link`),
       connections: {
         list: (checkoutId: string) => get<{ data: CheckoutConnection[] }>(`/checkouts/${id(checkoutId)}/connections`),
         create: (checkoutId: string, input: CreateCheckoutConnectionInput) =>
@@ -195,6 +210,8 @@ export function commerceClient(slug: string) {
       finalize: (orderId: string) => post<Order>(`/orders/${id(orderId)}/finalize`),
       cancel: (orderId: string, input: CancelOrderInput = {}) =>
         post<Order>(`/orders/${id(orderId)}/cancel`, input),
+      releaseSeats: (orderId: string, input: ReleaseSeatsInput) =>
+        post<Order>(`/orders/${id(orderId)}/seats`, input),
       payments: (orderId: string) =>
         get<Page<Payment>>(`/orders/${id(orderId)}/payments`, { limit: 200 }),
       recordPayment: (orderId: string, input: CreatePaymentInput) =>

@@ -132,6 +132,8 @@ export const createProductSchema = z.strictObject({
   tax_rate_bps: taxRateBpsSchema.optional(),
   /** What Stripe taxes the product as under Managed Payments (empty: the Stripe settings default). */
   stripe_tax_code: stripeTaxCodeSchema.optional(),
+  /** Seats that can be sold in all, counted by quantity across every order; null: unlimited. */
+  capacity: z.number().int().min(0).max(1_000_000).nullable().optional(),
   active: z.boolean().optional(),
   /** Subscription plans created together with the product. */
   plans: z.array(createPlanSchema).max(20).optional(),
@@ -150,6 +152,10 @@ export const productSchema = z.object({
   currency: z.string(),
   tax_rate_bps: z.number().int(),
   stripe_tax_code: z.string(),
+  capacity: z.number().int().nullable(),
+  /** Seats of orders placed and of purchases being paid; null without a capacity. */
+  seats_sold: z.number().int().nullable(),
+  seats_held: z.number().int().nullable(),
   active: z.boolean(),
   plans: z.array(planSchema),
   created_at: timestampSchema,
@@ -312,8 +318,35 @@ export const orderItemSchema = z.object({
   /** Tax on (subtotal − discount), rounded half up. */
   tax_minor: z.number().int(),
   total_minor: z.number().int(),
+  /** Seats of this line given back for sale (partial refund); 0 when every seat is kept. */
+  seats_released: z.number().int(),
 });
 export type OrderItem = z.infer<typeof orderItemSchema>;
+
+const orderAnswerSchema = z.object({
+  key: z.string(),
+  kind: z.string(),
+  label: z.string(),
+  value: z.string(),
+  /** Left out of emails, automations and the thank-you page. */
+  sensitive: z.boolean(),
+});
+export const orderCheckoutDetailsSchema = z.object({
+  answers: z.array(orderAnswerSchema),
+  participants_title: z.string(),
+  participants: z.array(z.object({ item: z.string(), answers: z.array(orderAnswerSchema) })),
+});
+export type OrderAnswer = z.infer<typeof orderAnswerSchema>;
+export type OrderCheckoutDetails = z.infer<typeof orderCheckoutDetailsSchema>;
+
+/** Seats of the order lines given back for sale: absolute numbers, 0 takes them back. */
+export const releaseSeatsSchema = z.strictObject({
+  items: z
+    .array(z.strictObject({ item_id: idSchema, released: z.number().int().min(0).max(999) }))
+    .min(1)
+    .max(200),
+});
+export type ReleaseSeatsInput = z.infer<typeof releaseSeatsSchema>;
 
 export const orderSchema = z.object({
   id: idSchema,
@@ -350,6 +383,8 @@ export const orderSchema = z.object({
   payment_method: z.enum(['card', 'bank_transfer']).nullable(),
   /** utm_* and click ids of the purchase (checkout orders). */
   attribution: z.record(z.string(), z.string()).nullable(),
+  /** Answers and participants collected by the checkout, with the labels of that moment. */
+  checkout_details: orderCheckoutDetailsSchema.nullable(),
   items: z.array(orderItemSchema),
   invoice: z.object({ id: idSchema, number: z.string() }).nullable(),
   custom_fields: customFieldValuesSchema,
@@ -405,6 +440,46 @@ export const listOrdersQuerySchema = z.object({
   source: z.enum(ORDER_SOURCES).optional(),
 });
 export type ListOrdersQuery = z.infer<typeof listOrdersQuerySchema>;
+
+/** Participants of the purchases of a checkout, as CSV. */
+export const participantsExportQuerySchema = z.object({
+  order_id: idSchema.optional(),
+  product_id: idSchema.optional(),
+  status: orderStatusSchema.optional(),
+});
+export type ParticipantsExportQuery = z.infer<typeof participantsExportQuerySchema>;
+
+/** Fatture in Cloud link of the workspace: no keys, tokens or fiscal data. */
+export const fattureInCloudStatusSchema = z.object({
+  /** The app is installed, active and has published its settings: checkouts can ask billing details. */
+  connected: z.boolean(),
+  /** State of the marketplace app; null: not installed. */
+  app_status: z.string().nullable(),
+  /** The app needs `orders:read` to issue documents. */
+  orders_access: z.boolean(),
+  /** Settings published by the app; null: it was never connected, or it was disconnected. */
+  settings: z
+    .object({
+      company_id: z.number().int(),
+      auto_send_sdi: z.boolean(),
+      issuer_timezone: z.string(),
+      /** Payment methods mapped to an account. */
+      payment_methods: z.array(z.string()),
+      /** Countries (and `EU_B2B`, `EXTRA_B2B`) with a VAT rate. */
+      vat_rules: z.array(z.string()),
+      updated_at: timestampSchema,
+    })
+    .nullable(),
+  documents: z.object({
+    pending: z.number().int(),
+    created: z.number().int(),
+    /** Waiting for someone: failed, uncertain or held documents. */
+    attention: z.number().int(),
+    last_created_at: timestampSchema.nullable(),
+    last_error: z.string().nullable(),
+  }),
+});
+export type FattureInCloudStatus = z.infer<typeof fattureInCloudStatusSchema>;
 
 export const cancelOrderSchema = z.strictObject({ reason: optText(500) });
 export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
@@ -710,6 +785,8 @@ export const checkoutSchema = z.object({
   status: z.enum(CHECKOUT_STATUSES),
   definition: z.record(z.string(), z.unknown()),
   revision: z.number().int(),
+  /** A private test link is active. */
+  test_link: z.boolean(),
   stats: z.object({
     sessions: z.number().int(),
     paid: z.number().int(),
@@ -747,6 +824,9 @@ export const listCheckoutsQuerySchema = z.object({
   q: z.string().max(200).optional(),
 });
 export type ListCheckoutsQuery = z.infer<typeof listCheckoutsQuerySchema>;
+
+/** Private test link of a checkout: the URL is only returned here, once. */
+export const checkoutTestLinkSchema = z.object({ url: z.string() });
 
 export const checkoutEmbedSchema = z.object({
   checkout_id: idSchema,
@@ -855,6 +935,11 @@ export const stripeSettingsSchema = z.object({
    * signing secret can still be entered by hand.
    */
   webhook_setup_error: z.string().nullable().optional(),
+  /** Test keys of the private test links (null: not saved). */
+  test_publishable_key: z.string().nullable(),
+  test_secret_key_hint: z.string().nullable(),
+  /** Test links can take payments: own test keys, or an account still in test mode. */
+  test_ready: z.boolean(),
 });
 export type StripeSettings = z.infer<typeof stripeSettingsSchema>;
 
@@ -880,6 +965,22 @@ export const updateStripeSettingsSchema = z.strictObject({
     .optional(),
 });
 export type UpdateStripeSettingsInput = z.infer<typeof updateStripeSettingsSchema>;
+
+/** Test keys used by the private test links of the checkouts, next to the live ones. */
+export const updateStripeTestKeysSchema = z.strictObject({
+  publishable_key: z
+    .string()
+    .trim()
+    .regex(/^pk_test_[A-Za-z0-9]{10,250}$/, 'expected a test publishable key (pk_test_…)'),
+  secret_key: z
+    .string()
+    .trim()
+    .regex(
+      /^(sk|rk)_test_[A-Za-z0-9]{10,250}$/,
+      'expected a test secret key (sk_test_… / rk_test_…)',
+    ),
+});
+export type UpdateStripeTestKeysInput = z.infer<typeof updateStripeTestKeysSchema>;
 
 export const updateManagedPaymentsSchema = z.strictObject({
   managed_payments: z.boolean().optional(),

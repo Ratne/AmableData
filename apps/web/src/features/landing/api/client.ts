@@ -245,6 +245,24 @@ export function landingClient(slug: string) {
         }
         return out;
       },
+      /** One-time products sold by a checkout: the options that can have seats. */
+      checkoutItems: async (checkoutId: string): Promise<FormOption[]> => {
+        const checkout = asRecord(await get<unknown>(`/checkouts/${encodeURIComponent(checkoutId)}`));
+        const items = asRecord(checkout?.['definition'])?.['items'];
+        const rows = (Array.isArray(items) ? items : [])
+          .map(asRecord)
+          .filter((row) => row?.['kind'] === 'product' && typeof row['id'] === 'string');
+        return Promise.all(
+          rows.map(async (row) => {
+            const itemId = String(row?.['id']);
+            if (typeof row?.['label'] === 'string' && row['label'] !== '') return { id: itemId, name: row['label'] };
+            const product = asRecord(
+              await get<unknown>(`/products/${encodeURIComponent(String(row?.['ref_id']))}`).catch(() => null),
+            );
+            return { id: itemId, name: typeof product?.['name'] === 'string' ? product['name'] : itemId };
+          }),
+        );
+      },
       /** `null` when the booking module is not deployed (404). */
       eventTypes: async (): Promise<EventTypeOption[] | null> => {
         try {

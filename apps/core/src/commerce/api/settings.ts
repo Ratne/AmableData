@@ -5,10 +5,12 @@ import {
   updateBankAccountSchema,
   commerceSettingsSchema,
   deletedResponseSchema,
+  fattureInCloudStatusSchema,
   idParamSchema,
   updateCommerceSettingsSchema,
 } from '@amable/api-types';
-import { audit, type AppEnv } from '../../middleware';
+import { installFor } from '../../apps/store';
+import { audit, getTenant, type AppEnv } from '../../middleware';
 import { callCrm, crmRoute, json, jsonBody } from '../../crm/api/core';
 
 export function registerSettingsRoutes(app: OpenAPIHono<AppEnv>): void {
@@ -33,6 +35,38 @@ export function registerSettingsRoutes(app: OpenAPIHono<AppEnv>): void {
       responses: { 200: json(commerceSettingsSchema, 'Settings') },
     }),
     async (c) => c.json(await callCrm(c, 'commerce.settings.update', c.req.valid('json')), 200),
+  );
+  app.openapi(
+    crmRoute('orders:read', {
+      method: 'get',
+      path: '/commerce/fattureincloud',
+      tags: settings,
+      summary: 'State of the Fatture in Cloud link',
+      description:
+        'Whether invoices can be issued: the marketplace app, the settings it published and the documents still to sort out. Keys and tokens are never returned.',
+      responses: { 200: json(fattureInCloudStatusSchema, 'Link state') },
+    }),
+    async (c) => {
+      const [install, status] = await Promise.all([
+        installFor(c.env.DB, getTenant(c).tenant.id, 'fattureincloud'),
+        callCrm(c, 'fattureincloud.status', {}),
+      ]);
+      const installed = install !== null && install.status !== 'uninstalled' ? install : null;
+      const ordersAccess = installed?.scopes.includes('orders:read') === true;
+      return c.json(
+        {
+          connected:
+            installed?.status === 'active' &&
+            installed.source === 'catalog' &&
+            ordersAccess &&
+            status.settings !== null,
+          app_status: installed?.status ?? null,
+          orders_access: ordersAccess,
+          ...status,
+        },
+        200,
+      );
+    },
   );
   app.openapi(
     crmRoute('checkouts:write', {

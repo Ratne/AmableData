@@ -1,6 +1,7 @@
 import type { Product } from '@amable/api-types';
-import type { CheckoutDefinition } from '@amable/checkout';
+import type { CheckoutDefinition, CheckoutItem } from '@amable/checkout';
 import { Button } from '@amable/ui/ui/button';
+import { Checkbox } from '@amable/ui/ui/checkbox';
 import { Input } from '@amable/ui/ui/input';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -49,7 +50,7 @@ export function RowShell({
   return (
     <li className="grid gap-3 rounded-lg border bg-card p-3">
       <div className="flex items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{title}</span>
+        <span className="w-0 flex-1 truncate text-sm font-medium">{title}</span>
         <Button
           type="button"
           variant="ghost"
@@ -147,16 +148,20 @@ export function PriceOverride({
 
 export function QuantityInput({
   value,
+  label,
+  error,
   disabled,
   onChange,
 }: {
   value: number;
+  label?: string;
+  error?: string | null;
   disabled: boolean;
   onChange: (n: number) => void;
 }) {
   const { t } = useI18n();
   return (
-    <FormField label={t('commerce.field.quantity')}>
+    <FormField label={label ?? t('commerce.field.quantity')} error={error}>
       {(id) => (
         <Input
           id={id}
@@ -171,5 +176,152 @@ export function QuantityInput({
         />
       )}
     </FormField>
+  );
+}
+
+/** Whole number that can be left empty (no limit). */
+export function OptionalNumber({
+  label,
+  hint,
+  value,
+  max = 999,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: number | null;
+  max?: number;
+  disabled: boolean;
+  onChange: (n: number | null) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <FormField label={label} hint={hint}>
+      {(id) => (
+        <Input
+          id={id}
+          type="number"
+          min={1}
+          max={max}
+          value={value ?? ''}
+          placeholder={t('checkout.common.noLimit')}
+          disabled={disabled}
+          onChange={(e) => {
+            const n = Math.trunc(Number(e.target.value));
+            onChange(n >= 1 ? Math.min(max, n) : null);
+          }}
+        />
+      )}
+    </FormField>
+  );
+}
+
+/** Name of an option as the buyer reads it. */
+function itemName(item: CheckoutItem, products: readonly Product[]): string {
+  return (
+    item.label ||
+    (refChoices(products, item.kind).find((c) => c.value === item.ref_id)?.label ?? item.ref_id)
+  );
+}
+
+/** Options a rule applies to; an empty list stands for all of them. */
+export function ItemsFilter({
+  label,
+  value,
+  items,
+  products,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  value: readonly string[];
+  items: readonly CheckoutItem[];
+  products: readonly Product[];
+  disabled: boolean;
+  onChange: (ids: string[]) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <fieldset className="grid gap-2" disabled={disabled}>
+      <legend className="mb-2 text-sm font-medium">{label}</legend>
+      <label className="flex cursor-pointer items-center gap-2 text-sm">
+        <Checkbox checked={value.length === 0} onCheckedChange={() => onChange([])} />
+        {t('checkout.common.allOptions')}
+      </label>
+      {items.map((item) => (
+        <label key={item.id} className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox
+            checked={value.includes(item.id)}
+            onCheckedChange={(on) =>
+              onChange(
+                on === true
+                  ? [...value, item.id]
+                  : value.filter((selected) => selected !== item.id),
+              )
+            }
+          />
+          <span className="min-w-0 truncate">{itemName(item, products)}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+type SalesWindow = Pick<
+  CheckoutItem,
+  'opens_at' | 'closes_at' | 'before_message' | 'after_message'
+>;
+
+/** Opening and closing time, each with the message shown outside it. */
+export function SalesWindowFields({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: SalesWindow;
+  disabled: boolean;
+  onChange: (patch: Partial<SalesWindow>) => void;
+}) {
+  const { t } = useI18n();
+  const time = (key: 'opens_at' | 'closes_at', error: string | null = null) => (
+    <FormField label={t(`checkout.sales.${key}`)} error={error}>
+      {(id) => (
+        <Input
+          id={id}
+          type="datetime-local"
+          value={value[key] ?? ''}
+          disabled={disabled}
+          onChange={(e) => onChange({ [key]: e.target.value.slice(0, 16) || null })}
+        />
+      )}
+    </FormField>
+  );
+  const message = (key: 'before_message' | 'after_message') => (
+    <FormField
+      label={t(`checkout.sales.${key}`)}
+      hint={t('checkout.settings.defaultHint')}
+      className="sm:col-span-2"
+    >
+      {(id) => (
+        <Input
+          id={id}
+          value={value[key]}
+          maxLength={500}
+          disabled={disabled}
+          onChange={(e) => onChange({ [key]: e.target.value })}
+        />
+      )}
+    </FormField>
+  );
+  const reversed =
+    value.opens_at !== null && value.closes_at !== null && value.closes_at <= value.opens_at;
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      {time('opens_at')}
+      {time('closes_at', reversed ? t('checkout.sales.reversed') : null)}
+      {value.opens_at === null ? null : message('before_message')}
+      {value.closes_at === null ? null : message('after_message')}
+    </div>
   );
 }

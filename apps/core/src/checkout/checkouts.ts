@@ -31,6 +31,8 @@ export interface CheckoutRow {
   status: CheckoutStatus;
   definition: string;
   revision: number;
+  /** Hash of the token of the private test link (null: no link). */
+  test_token_hash: string | null;
   created_by: string | null;
   created_at: number;
   updated_at: number;
@@ -56,6 +58,15 @@ function parseCheckoutDefinition(input: unknown): CheckoutDefinition {
 export function storedCheckoutDefinition(row: Pick<CheckoutRow, 'definition'>): CheckoutDefinition {
   const result = checkoutDefinitionSchema.safeParse(readableDefinition(parseJson<unknown>(row.definition, {})));
   return result.success ? result.data : defaultCheckoutDefinition();
+}
+
+/** Definition behind an order or a purchase, also once the checkout is deleted. */
+export function checkoutDefinitionById(ctx: CrmContext, id: string): CheckoutDefinition | null {
+  const row = ctx.db.all<Pick<CheckoutRow, 'definition'>>(
+    `SELECT definition FROM crm_checkouts WHERE id = ?`,
+    id,
+  )[0];
+  return row === undefined ? null : storedCheckoutDefinition(row);
 }
 
 /** Catalog references must exist and agree on the currency. */
@@ -172,6 +183,7 @@ function serialize(row: CheckoutRow, stats: Checkout['stats']): Checkout {
     status: row.status,
     definition: storedCheckoutDefinition(row) as unknown as Checkout['definition'],
     revision: row.revision,
+    test_link: row.test_token_hash !== null,
     stats,
     created_at: toIso(row.created_at),
     updated_at: toIso(row.updated_at),
@@ -312,5 +324,16 @@ export function activeCheckoutRow(ctx: CrmContext, id: string): CheckoutRow {
   )[0];
   if (row === undefined) throw new CrmError('not_found', 'checkout not found');
   assertBillingCompatibility(ctx, storedCheckoutDefinition(row));
+  return row;
+}
+
+/** Checkout opened with its private test link: drafts too, archived ones no more. */
+export function testCheckoutRow(ctx: CrmContext, id: string, testHash: string): CheckoutRow {
+  const row = ctx.db.all<CheckoutRow>(
+    `SELECT * FROM crm_checkouts WHERE id = ? AND test_token_hash = ? AND deleted_at IS NULL AND status <> 'archived'`,
+    id,
+    testHash,
+  )[0];
+  if (row === undefined) throw new CrmError('not_found', 'checkout not found');
   return row;
 }

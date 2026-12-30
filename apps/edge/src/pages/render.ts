@@ -7,7 +7,7 @@ import {
 } from '@amable/builder';
 import '@amable/builder/phosphor-all';
 import { BOOKING_WIDGET_BUNDLE_HASH } from '@amable/booking/bundle';
-import { CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
+import { CHECKOUT_LIVE_BUNDLE_HASH, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
 import { FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
 import { siteStub, tenantSitesStub } from '../analytics/rpc';
 import { CHECKOUT_PERMISSIONS } from '../checkout/routes';
@@ -190,6 +190,7 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
       forms: FORMS_WIDGET_BUNDLE_HASH,
       booking: BOOKING_WIDGET_BUNDLE_HASH,
       checkout: CHECKOUT_WIDGET_BUNDLE_HASH,
+      'checkout-live': CHECKOUT_LIVE_BUNDLE_HASH,
     },
     tenantSlug: tenant.slug,
     pageId: published.page.id,

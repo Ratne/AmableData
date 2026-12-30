@@ -193,12 +193,15 @@ describe('amounts', () => {
 
 describe('widget bundle', () => {
   it('is committed up to date, small and free of zod', async () => {
-    const bundle = await buildBundle();
+    const [bundle, live] = await Promise.all([buildBundle(), buildBundle('live')]);
     const generated = readFileSync(join(import.meta.dirname, '../generated/bundle.ts'), 'utf8');
-    expect(generated).toBe(renderModule(bundle));
+    expect(generated).toBe(renderModule(bundle, live));
+    // Landing blocks: no form, no Stripe.
+    expect(live.length).toBeLessThan(30_000);
+    expect(live).not.toContain('ZodError');
     // Larger than the forms widget: it embeds the form fields (with the phone
-    // country selector and its country data) plus the cart, bumps and offers.
-    expect(bundle.length).toBeLessThan(100_000);
+    // country selector and its country data) plus the cart, seats, participants, bumps and offers.
+    expect(bundle.length).toBeLessThan(110_000);
     expect(bundle).not.toContain('ZodError');
     expect(bundle).toContain('data-amable-checkout');
     expect(bundle).toContain('data-amable-offer');

@@ -116,6 +116,7 @@ const item = (over: Partial<Order['items'][number]>): Order['items'][number] => 
   quantity: 1,
   unit_price_minor: 0,
   subtotal_minor: 0,
+  seats_released: 0,
   discount_minor: 0,
   tax_rate_bps: 0,
   tax_minor: 0,

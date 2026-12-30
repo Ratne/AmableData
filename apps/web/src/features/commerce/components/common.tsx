@@ -1,6 +1,8 @@
 import type { BillingInterval, OrderStatus, SubscriptionStatus } from '@amable/api-types';
 import { cn } from '@amable/ui';
+import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
+import { Check, Copy } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useI18n } from '../../../i18n';
 import { errorMessage } from '../api/hooks';
@@ -43,6 +45,27 @@ export function PageState(props: {
 }) {
   return (
     <QueryPageState {...props} skeletons={2} notice={(error) => <ErrorNotice error={error} />} />
+  );
+}
+
+export function CopyButton({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [copied, setCopied] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={() => {
+        void navigator.clipboard.writeText(text).then(() => {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+    >
+      {copied ? <Check aria-hidden /> : <Copy aria-hidden />}{' '}
+      {copied ? t('common.copied') : t('common.copy')}
+    </Button>
   );
 }
 

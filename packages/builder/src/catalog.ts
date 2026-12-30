@@ -1623,6 +1623,52 @@ const checkoutOffer: WidgetDef = {
   ],
 };
 
+/** Published by `/checkout-live.js`, hidden until there is something to say. */
+const checkoutSeats: WidgetDef = {
+  type: "checkout-seats",
+  title: "Seats left",
+  icon: "ticket",
+  category: "form",
+  defaults: { settings: {} },
+  sections: [
+    content("seats_content", "Seats left", [
+      text("checkoutId", "Checkout ID", {
+        description: "Pick one of the checkouts created in the E-commerce section.",
+      }),
+      text("itemId", "Option", { condition: { "checkoutId!": "" } }),
+      text("text", "Text", { placeholder: "{n} seats left" }),
+      text("soldOutText", "Sold out text", { placeholder: "Sold out" }),
+      select("show", "Show the number", [
+        { value: "", label: "Always" },
+        { value: "low", label: "Only when few are left" },
+      ], {
+        description: "The number follows the seats settings of the checkout: hidden there, it does not show here.",
+      }),
+      text("below", "From how many seats down", { placeholder: "10", condition: { show: "low" } }),
+    ]),
+    style("seats_style", "Style", [
+      chooseAlign("align", "{{WRAPPER}} .b-seats"),
+      color("color", "Text color", "{{WRAPPER}} .b-seats", "color"),
+      color("soldOutColor", "Sold out color", '{{WRAPPER}} .b-seats[data-state="sold_out"]', "color"),
+      typography("{{WRAPPER}} .b-seats"),
+    ]),
+  ],
+};
+
+const checkoutSummary: WidgetDef = {
+  type: "checkout-summary",
+  title: "Purchase summary",
+  icon: "receipt",
+  category: "form",
+  defaults: { settings: {} },
+  sections: [
+    style("summary_style", "Style", [
+      color("color", "Text color", "{{WRAPPER}} .b-purchase", "color"),
+      typography("{{WRAPPER}} .b-purchase"),
+    ]),
+  ],
+};
+
 export const WIDGET_LIST: WidgetDef[] = [
   container,
   popup,
@@ -1657,6 +1703,8 @@ export const WIDGET_LIST: WidgetDef[] = [
   booking,
   checkout,
   checkoutOffer,
+  checkoutSeats,
+  checkoutSummary,
 ];
 
 export const WIDGETS: Record<string, WidgetDef> = Object.fromEntries(

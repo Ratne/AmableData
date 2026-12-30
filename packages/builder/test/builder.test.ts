@@ -246,6 +246,35 @@ describe('builder render', () => {
     expect(builderPageCsp(strict, [])).not.toContain('stripe');
   });
 
+  it('publishes the seats and purchase summary blocks hidden, without the Stripe script', () => {
+    const blocks = doc([
+      node('se', 'checkout-seats', {
+        checkoutId: '01CO',
+        itemId: 'sat',
+        text: 'Restano "{n}" posti',
+        show: 'low',
+      }),
+      node('su', 'checkout-summary', {}),
+      node('no', 'checkout-seats', {}),
+    ]);
+    const out = renderBuilderPage(blocks, { tenantSlug: 'acme' });
+    expect(out.html).toContain(
+      '<div class="b-seats" hidden data-amable-seats="01CO" data-amable-item="sat" data-amable-tenant="acme" data-amable-text="Restano &quot;{n}&quot; posti" data-amable-below="10"></div>',
+    );
+    expect(out.html).toContain(
+      '<div class="b-purchase" hidden data-amable-purchase data-amable-tenant="acme"></div>',
+    );
+    expect(out.html.match(/src="\/checkout-live\.js"/g)).toHaveLength(1);
+    expect(out.html).not.toContain('src="/checkout.js"');
+    expect(out.embeds).toEqual(['checkout-live']);
+    // The editor shows a sample instead of an empty block.
+    const editor = renderBuilderPage(blocks, { tenantSlug: 'acme', editable: true });
+    expect(editor.html).toContain('data-b-embed-ph="checkout-seats">Restano &quot;4&quot; posti');
+    expect(editor.html).toContain('data-b-embed-ph="checkout-summary"');
+    expect(editor.html).toContain('Select a checkout');
+    expect(editor.html).not.toContain('checkout-live.js');
+  });
+
   it('embeds checkouts and offer blocks with one script and the Stripe CSP', () => {
     const sales = doc([
       node('co', 'checkout', { checkoutId: '01CO' }),

@@ -1,9 +1,32 @@
-import type { Order, OrderItem } from '@amable/api-types';
+import type { Order, OrderCheckoutDetails, OrderItem } from '@amable/api-types';
 import type { CrmContext } from '../crm/context';
 import { placeholders } from '../crm/db/sql';
 import { readValues } from '../crm/custom-fields/repo';
+import { maskValue } from '../crm/custom-fields/validate';
 import { parseJson, toIso } from '../crm/util';
 import type { OrderItemRow, OrderRow } from './rows';
+
+export function orderDetailsOf(row: Pick<OrderRow, 'checkout_details'>): OrderCheckoutDetails | null {
+  return row.checkout_details === null
+    ? null
+    : parseJson<OrderCheckoutDetails | null>(row.checkout_details, null);
+}
+
+/** Sensitive answers are masked for who cannot read sensitive contact data. */
+export function orderDetailsForApi(
+  ctx: CrmContext,
+  row: Pick<OrderRow, 'checkout_details'>,
+): OrderCheckoutDetails | null {
+  const details = orderDetailsOf(row);
+  if (details === null || ctx.actor.canReadSensitive) return details;
+  const masked = (answers: OrderCheckoutDetails['answers']): OrderCheckoutDetails['answers'] =>
+    answers.map((a) => (a.sensitive ? { ...a, value: maskValue(a.value) ?? '' } : a));
+  return {
+    ...details,
+    answers: masked(details.answers),
+    participants: details.participants.map((p) => ({ ...p, answers: masked(p.answers) })),
+  };
+}
 
 export function itemToApi(row: OrderItemRow): OrderItem {
   return {
@@ -20,6 +43,7 @@ export function itemToApi(row: OrderItemRow): OrderItem {
     tax_rate_bps: row.tax_rate_bps,
     tax_minor: row.tax_minor,
     total_minor: row.total_minor,
+    seats_released: row.seats_released,
   };
 }
 
@@ -74,6 +98,7 @@ export function ordersToApi(ctx: CrmContext, rows: OrderRow[]): Order[] {
     parent_order_id: row.parent_order_id,
     payment_method: row.payment_method,
     attribution: row.attribution === null ? null : parseJson<Record<string, string>>(row.attribution, {}),
+    checkout_details: orderDetailsForApi(ctx, row),
     items: items.get(row.id) ?? [],
     invoice: invoices.get(row.id) ?? null,
     custom_fields: custom.get(row.id) ?? {},

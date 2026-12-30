@@ -23,6 +23,7 @@ import { Pencil, Plus, Save, Trash2 } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 import { useI18n } from '../../../i18n';
 import { CurrencySelect } from '../components/currency-select';
+import { SeatsBar } from '../components/seats-bar';
 import {
   commerceKeys,
   useCategories,
@@ -117,11 +118,14 @@ function ProductForm({
   const [tax, setTax] = useState<number | null>(product?.tax_rate_bps ?? defaultTaxBps);
   const [active, setActive] = useState(product?.active ?? true);
   const [taxCode, setTaxCode] = useState(product?.stripe_tax_code ?? '');
+  const [capacity, setCapacity] = useState(product?.capacity == null ? '' : String(product.capacity));
 
   const currencyValid = isCurrencyCode(currency);
   const skuValid = sku.trim() === '' || /^[\w.\-/]+$/.test(sku.trim());
   const taxCodeValid = /^(txcd_\d{8})?$/.test(taxCode.trim());
-  const valid = name.trim() !== '' && price !== null && tax !== null && currencyValid && skuValid && taxCodeValid;
+  const capacityValid = capacity.trim() === '' || (/^\d+$/.test(capacity.trim()) && Number(capacity) <= 1_000_000);
+  const valid =
+    name.trim() !== '' && price !== null && tax !== null && currencyValid && skuValid && taxCodeValid && capacityValid;
 
   const save = useCommerceMutation({
     mutationFn: () => {
@@ -134,6 +138,7 @@ function ProductForm({
         currency,
         tax_rate_bps: tax ?? 0,
         stripe_tax_code: taxCode.trim(),
+        capacity: capacity.trim() === '' ? null : Number(capacity),
         active,
       };
       return product ? api.products.update(product.id, input) : api.products.create(input);
@@ -238,6 +243,28 @@ function ProductForm({
                   <Switch id={id} checked={active} onCheckedChange={setActive} />
                   {active ? t('commerce.common.active') : t('commerce.common.inactive')}
                 </label>
+              )}
+            </FormField>
+            <FormField
+              label={t('commerce.field.capacity')}
+              hint={t('commerce.products.capacityHint')}
+              error={capacityValid ? null : t('commerce.products.capacityInvalid')}
+              className="sm:col-span-2"
+            >
+              {(id) => (
+                <div className="grid gap-2 sm:grid-cols-2 sm:items-center">
+                  <Input
+                    id={id}
+                    type="number"
+                    min={0}
+                    max={1_000_000}
+                    value={capacity}
+                    aria-invalid={!capacityValid}
+                    placeholder={t('commerce.products.capacityNone')}
+                    onChange={(e) => setCapacity(e.target.value)}
+                  />
+                  {product !== null && product.capacity !== null ? <SeatsBar product={product} /> : null}
+                </div>
               )}
             </FormField>
             <FormField label={t('commerce.field.description')} className="sm:col-span-2">

@@ -14,6 +14,8 @@ import { saveCheckoutOrderBillingProfile } from '../commerce/fattureincloud';
 import { getCheckoutRow, storedCheckoutDefinition } from './checkouts';
 import type { CheckoutLine } from '../commerce/stripe/client';
 import { scheduleSummary } from './bank-transfer';
+import { scheduleConfirmation } from './confirmation';
+import { assertSeats, holdUntil, keepSeatsForTransfer, seatsLeft, setSeatsUntil } from './seats';
 import { entryLines, recurringOf, resolveOffer, withoutTaxes, type ResolvedEntry } from './pricing';
 import {
   checkoutLinesOf,
@@ -62,16 +64,29 @@ function finish(ctx: CrmContext, session: SessionRow): void {
     session.id,
   );
   scheduleSummary(ctx, session.id, 'now', false);
+  scheduleConfirmation(ctx, session.id, 'now');
 }
 
 function amountOf(entry: ResolvedEntry, locale: CheckoutLocale): number {
   return entryLines(entry, entry.quantity, locale, 'item').reduce((sum, l) => sum + l.quantity * l.unitPriceMinor, 0);
 }
 
+/** Seats gone for the current offer (nothing pending on it): the buyer never sees it. */
+function soldOut(ctx: CrmContext, session: SessionRow, entry: ResolvedEntry): boolean {
+  if (entry.plan !== null || session.pending_offer !== null) return false;
+  return (seatsLeft(ctx, [entry.product]).get(entry.product.id) ?? Infinity) < entry.quantity;
+}
+
 export function offerState(ctx: CrmContext, input: { tokenHash: string }): OfferState {
-  const session = sessionByToken(ctx, input.tokenHash);
-  const { d, offer, entry } = context(ctx, session);
+  let session = sessionByToken(ctx, input.tokenHash);
   const now = ctx.now();
+  let { d, offer, entry } = context(ctx, session);
+  while (live(session, now) && offer !== null && entry !== null && soldOut(ctx, session, entry)) {
+    const skipped: OfferRecord = { key: offer.key, outcome: 'failed', order_id: null, at: now };
+    record(ctx, session, skipped, nextAfter(d, session, offer, false, [...offersOf(session), skipped]));
+    session = sessionById(ctx, session.id);
+    ({ d, offer, entry } = context(ctx, session));
+  }
   if (!live(session, now) || offer === null || entry === null) {
     if (session.status === 'paid') finish(ctx, session);
     return { status: 'done', next: nextStepOf(d, { current_offer: null }), success_message: successMessage(d, session) };
@@ -82,7 +97,7 @@ export function offerState(ctx: CrmContext, input: { tokenHash: string }): Offer
       key: offer.key,
       kind: offer.kind,
       title: offer.title,
-      description: offer.description !== '' ? offer.description : entry.description,
+      description: offer.description,
       image_url: offer.image_url !== '' ? offer.image_url : entry.imageUrl,
       name: entry.name,
       currency: entry.product.currency,
@@ -116,6 +131,20 @@ export interface OfferCharge {
   pendingIntentId: string | null;
   description: string;
   receiptEmail: string | null;
+  /** Until when the seats of the offer are reserved (null: no capacity). */
+  seatsUntil: number | null;
+}
+
+/** Draft order of an offer already being paid (declined card, retry). */
+function pendingOfferOrder(ctx: CrmContext, session: SessionRow, offerKey: string): string | null {
+  if (session.pending_offer !== offerKey) return null;
+  return (
+    ctx.db.all<{ id: string }>(
+      `SELECT id FROM crm_orders WHERE checkout_session_id = ? AND parent_order_id IS NOT NULL AND status = 'draft'
+         AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`,
+      session.id,
+    )[0]?.id ?? null
+  );
 }
 
 function emailOf(ctx: CrmContext, contactId: string | null): string | null {
@@ -141,6 +170,7 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
     description: '',
     receiptEmail: emailOf(ctx, session.contact_id),
     lines: [],
+    seatsUntil: null,
   };
   if (!live(session, now) || session.current_offer !== input.offerKey) {
     return { ...base, action: 'none', orderId: null, amountMinor: 0 };
@@ -192,20 +222,14 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
             },
           ]
         : [];
+  const seatsLimited = assertSeats(ctx, [entry], orderLines, pendingOfferOrder(ctx, session, input.offerKey));
   let orderId: string | null = null;
   let amount = 0;
   let number = '';
   if (orderLines.length > 0) {
-    const existing =
-      session.pending_offer === input.offerKey
-        ? ctx.db.all<{ id: string }>(
-            `SELECT id FROM crm_orders WHERE checkout_session_id = ? AND parent_order_id IS NOT NULL AND status = 'draft'
-               AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1`,
-            session.id,
-          )[0]
-        : undefined;
+    const existing = pendingOfferOrder(ctx, session, input.offerKey);
     const order =
-      existing === undefined
+      existing === null
         ? createOrderRow(
             ctx,
             {
@@ -227,11 +251,15 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
               },
             },
           )
-        : getOrderRow(ctx, existing.id);
+        : getOrderRow(ctx, existing);
     orderId = order.id;
     amount = order.total_minor;
     number = order.number;
   }
+  const hosted = session.intent_kind === 'checkout';
+  const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
+  const seatsUntil = seatsLimited ? holdUntil(ctx, d, hosted) : null;
+  if (orderId !== null) setSeatsUntil(ctx, orderId, seatsUntil);
   ctx.db.run(
     `UPDATE crm_checkout_sessions SET pending_offer = ?, offer_attempts = offer_attempts + 1, updated_at = ? WHERE id = ?`,
     input.offerKey,
@@ -239,12 +267,19 @@ export function prepareOfferCharge(ctx: CrmContext, input: { tokenHash: string; 
     session.id,
   );
   const description = number === '' ? offer.title : `${offer.title} — ${number}`;
-  const result = { ...base, orderId, amountMinor: amount, attempt: session.offer_attempts + 1, description };
+  const result = {
+    ...base,
+    orderId,
+    amountMinor: amount,
+    attempt: session.offer_attempts + 1,
+    description,
+    seatsUntil,
+  };
   if (amount > 0 && orderId !== null && session.payment_method === 'bank_transfer') {
     acceptBankOffer(ctx, session, offer, orderId);
     return { ...result, action: 'accepted' };
   }
-  if (amount > 0 && orderId !== null && session.intent_kind === 'checkout') {
+  if (amount > 0 && orderId !== null && hosted) {
     return { ...result, action: 'redirect', lines: checkoutLinesOf(ctx, orderId, description) };
   }
   return { ...result, action: amount > 0 ? 'charge' : 'free' };
@@ -256,6 +291,7 @@ function acceptBankOffer(ctx: CrmContext, session: SessionRow, offer: Offer, ord
   ctx.db.run(`UPDATE crm_orders SET payment_method = 'bank_transfer' WHERE id = ? AND status = 'draft'`, orderId);
   finalizeDraftRow(ctx, getOrderRow(ctx, orderId));
   const d = storedCheckoutDefinition(getCheckoutRow(ctx, session.checkout_id));
+  keepSeatsForTransfer(ctx, d, orderId);
   const outcome: OfferRecord = { key: offer.key, outcome: 'accepted', order_id: orderId, at: ctx.now() };
   record(ctx, session, outcome, nextAfter(d, session, offer, true, [...offersOf(session), outcome]));
 }
@@ -274,6 +310,7 @@ function record(ctx: CrmContext, session: SessionRow, entry: OfferRecord, next: 
   );
   // An offer accepted after the summary went out adds to the transfer: one corrected summary follows.
   scheduleSummary(ctx, session.id, next === null ? 'now' : 'idle', entry.outcome === 'accepted');
+  scheduleConfirmation(ctx, session.id, next === null ? 'now' : 'idle');
 }
 
 function nextAfter(
@@ -411,6 +448,7 @@ function recordOfferPayment(
     profile: ficBillingProfileOf(session),
   });
   const order = finalizeDraftRow(ctx, getOrderRow(ctx, orderId));
+  setSeatsUntil(ctx, order.id, null);
   if (amount <= 0) return false;
   const method = paymentMethod ?? 'card';
   if (intentId !== null) {

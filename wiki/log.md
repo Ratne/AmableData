@@ -18,3 +18,11 @@ Il motore mantiene gli input e gli output dichiarati nella posizione del contatt
 Aggiunti l’editor, il catalogo npm per installazione, il gateway condiviso con le Richieste HTTP e la riconciliazione degli invii. La revisione ha portato a una chiave stabile attraverso i rami ricreati dal ripristino, al controllo finale della finestra del provider e alla conservazione del lockfile npm completo. Il percorso login, prova, pubblicazione, Decisione e scrittura del punteggio ha restituito 42 sul CRM locale. La preview Cloudflare ha verificato l’RPC e il cambio dell’ora di Roma. Il rilascio comprende anche installer e guida pubblica.
 
 [Piano e checklist](../PLAN_AUTOMAZIONI/tasks/todo.md) · [Collaudo](../PLAN_AUTOMAZIONI/13-test-e-accettazione.md) · [Rilascio](../PLAN_AUTOMAZIONI/14-rilascio.md)
+
+## 2026-12-30 · Checkout: posti, condizioni, finestre di vendita, partecipanti
+
+- **Cosa:** campi legati all’opzione e alla quantità (`show_for`), minimo, massimo e passo per opzione, prezzi a scaglioni, capienza per prodotto con posto riservato durante il pagamento, apertura e chiusura vendite per checkout e per opzione, dati per ogni partecipante (ordine, email, CSV), email di conferma, riepilogo sulla thank you page, link di prova per le bozze con le chiavi Stripe di test, stato di Fatture in Cloud via API. Due blocchi nuovi nelle landing: “Posti rimasti” e “Riepilogo acquisto”.
+- **Perché:** vendere eventi a posti limitati senza controlli aggirabili dal browser.
+- **Compatibilità:** ogni opzione nasce spenta. Nei checkout già online cambia solo la descrizione vuota di un articolo, che resta vuota, e il selettore della quantità, che mostra prezzo × quantità.
+- **File:** `apps/core/src/checkout/{seats,holds,intent-facts,participants,details,confirmation,test-mode}.ts`, `packages/checkout/src/rules.ts`, `packages/checkout/src/widget/`, `packages/builder/src/widgets.ts`, `apps/web/src/features/commerce/`, migrazione tenant `0072_checkout_seats`.
+- **Limiti:** la capienza conta gli acquisti singoli, non gli abbonamenti. La prova copre prezzi, campi, pagamento e pagina finale, non offerte, email e automazioni.

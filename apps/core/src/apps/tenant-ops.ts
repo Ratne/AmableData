@@ -499,6 +499,11 @@ function eraseContact(
   erasePortalOf(ctx, input.contactId);
   deleteAppEntityDataOf(ctx, 'contact', input.contactId);
   eraseConversationsOf(ctx, input.contactId);
+  ctx.db.run(`UPDATE crm_orders SET checkout_details = NULL WHERE contact_id = ?`, input.contactId);
+  ctx.db.run(
+    `UPDATE crm_checkout_sessions SET field_values = '{}', summary_hash = NULL WHERE contact_id = ?`,
+    input.contactId,
+  );
   ctx.db.run(`DELETE FROM crm_notes WHERE contact_id = ?`, input.contactId);
   ctx.db.run(`DELETE FROM crm_activities WHERE contact_id = ?`, input.contactId);
   const now = ctx.now();

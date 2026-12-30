@@ -226,6 +226,24 @@ export const WIDGET_SEMANTICS = {
     {},
     ['Place it on the offer page reached from the checkout.'],
   ),
+  'checkout-seats': entry(
+    'checkout-seats',
+    'Shows the seats left of a checkout option, or that it is sold out.',
+    'data-amable-seats="checkout_fixture"',
+    { checkoutId: 'checkout_fixture', itemId: 'item_fixture' },
+    [
+      'itemId is definition.items[].id of the checkout; empty shows its first option. Seats come from the capacity of the product.',
+    ],
+  ),
+  'checkout-summary': entry(
+    'checkout-summary',
+    'Shows what the buyer just purchased on the thank-you page.',
+    'data-amable-purchase',
+    {},
+    [
+      'Needs settings.thank_you_details on the checkout. Visitors who did not come from a purchase see nothing.',
+    ],
+  ),
 } satisfies Readonly<Record<string, ReturnType<typeof entry>>>;
 
 export function widgetSemantics(type: string) {

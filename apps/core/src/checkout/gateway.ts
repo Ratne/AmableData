@@ -4,10 +4,12 @@ import { randomToken, sha256Hex } from '@amable/auth';
 import {
   OFFER_RETURN_PARAM,
   SESSION_PARAM,
+  SUMMARY_PARAM,
   selectionSchema,
   leadPayloadSchema,
   sessionPayloadSchema,
   type CheckoutGatewayOps,
+  type NextStep,
   type OfferActionResult,
   type PublicCheckoutConfig,
 } from '@amable/checkout';
@@ -18,7 +20,6 @@ import { installFor } from '../apps/store';
 import type { StoredStripeAccount } from '../commerce/stripe/account';
 import {
   StripeApiError,
-  stripeChargeSettlementFacts,
   sameMethods,
   type StripeCheckoutSession,
   type StripePaymentIntent,
@@ -37,21 +38,28 @@ import {
   verifyStripeSignature,
 } from '../commerce/stripe/webhook';
 import type { CrmOpOutput } from '../crm/ops';
+import { checkoutFacts, hostedFacts, paymentFacts, setupFacts } from './intent-facts';
 import type { IntentFacts } from './sessions';
+import { completeTestPurchase, isTestToken, openTestPurchase, summaryTokenOf } from './test-mode';
 
 type Output<K extends keyof CheckoutGatewayOps> = CheckoutGatewayOps[K]['output'];
 
 const id = z.string().min(1).max(64);
 const token = z.string().min(16).max(128);
-const refSchema = z.strictObject({ checkoutId: id });
+/** Token of the private test link. */
+const test = token.optional();
+const refSchema = z.strictObject({ checkoutId: id, test });
 const quoteSchema = z.strictObject({
   checkoutId: id,
+  test,
   selection: selectionSchema,
   promoCode: z.string().max(64).default(''),
   paymentMethod: z.enum(['card', 'bank_transfer']).default('card'),
 });
-const sessionSchema = z.strictObject({ checkoutId: id, payload: z.unknown() });
+const leadSchema = z.strictObject({ checkoutId: id, payload: z.unknown() });
+const sessionSchema = leadSchema.extend({ test });
 const tokenSchema = z.strictObject({ token });
+const availabilitySchema = refSchema.extend({ token: token.optional() });
 const offerSchema = z.strictObject({ token, offerKey: z.string().min(1).max(40) });
 const offerAcceptSchema = offerSchema.extend({ returnUrl: z.string().max(2000).default('') });
 const addressSchema = z.strictObject({
@@ -62,6 +70,7 @@ const addressSchema = z.strictObject({
     .regex(/^([A-Za-z]{2})?$/)
     .default(''),
   lang: z.string().max(16).default(''),
+  test,
 });
 const webhookSchema = z.strictObject({
   payload: z.string().max(512 * 1024),
@@ -71,6 +80,13 @@ const webhookSchema = z.strictObject({
 const SESSION_RATE = { name: 'checkout:session:ip', limit: 20, windowMs: 10 * 60_000 } as const;
 const LEAD_RATE = { name: 'checkout:lead:ip', limit: 60, windowMs: 10 * 60_000 } as const;
 const QUOTE_RATE = { name: 'checkout:quote:ip', limit: 120, windowMs: 10 * 60_000 } as const;
+/** The widgets read the seats every half minute. */
+const AVAILABILITY_RATE = {
+  name: 'checkout:availability:ip',
+  limit: 300,
+  windowMs: 10 * 60_000,
+} as const;
+const SUMMARY_RATE = { name: 'checkout:summary:ip', limit: 60, windowMs: 10 * 60_000 } as const;
 const ADDRESS_RATE = { name: 'checkout:address:ip', limit: 60, windowMs: 5 * 60_000 } as const;
 const OFFER_RATE = { name: 'checkout:offer:ip', limit: 30, windowMs: 10 * 60_000 } as const;
 
@@ -149,13 +165,24 @@ function domainAllowed(
   return host !== null && allowed.some((domain) => hostMatches(domain, host));
 }
 
+/** Which checkout, and with which test token (none: the live one). */
+interface CheckoutRef {
+  checkoutId: string;
+  testHash?: string;
+}
+
+async function refOf(input: { checkoutId: string; test?: string | undefined }): Promise<CheckoutRef> {
+  const { checkoutId, test: testToken } = input;
+  return testToken === undefined
+    ? { checkoutId }
+    : { checkoutId, testHash: await sha256Hex(testToken) };
+}
+
 async function publicConfig(
   ctx: GatewayContext,
-  checkoutId: string,
+  ref: CheckoutRef,
 ): Promise<{ config: PublicCheckoutConfig; allowedDomains: string[]; paymentDomains: string[] }> {
-  const { config, allowedDomains, paymentDomains } = await ctx.crm('checkout.public', {
-    checkoutId,
-  });
+  const { config, allowedDomains, paymentDomains } = await ctx.crm('checkout.public', ref);
   if (config.settings.billing_enabled) {
     const install = await installFor(ctx.env.DB, ctx.tenant.id, 'fattureincloud');
     if (
@@ -180,6 +207,7 @@ function registerWalletDomain(
   settled: readonly string[],
 ): void {
   if (
+    cfg.test ||
     cfg.stripe_publishable_key === null ||
     !cfg.payments.card ||
     cfg.payments.card_flow !== 'element'
@@ -202,24 +230,45 @@ function registerWalletDomain(
 }
 
 async function config(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.config'>> {
-  const { checkoutId } = parse(refSchema, input);
-  const { config: cfg, paymentDomains } = await publicConfig(ctx, checkoutId);
+  const ref = await refOf(parse(refSchema, input));
+  const { config: cfg, paymentDomains } = await publicConfig(ctx, ref);
   registerWalletDomain(ctx, cfg, paymentDomains);
   return cfg;
 }
 
 async function hosted(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.hosted'>> {
-  const { checkoutId } = parse(refSchema, input);
-  const { config: cfg } = await publicConfig(ctx, checkoutId);
-  if (!cfg.settings.hosted_enabled) throw new GatewayError(404, 'not_found', 'checkout not found');
+  const ref = await refOf(parse(refSchema, input));
+  const { config: cfg } = await publicConfig(ctx, ref);
+  if (!cfg.settings.hosted_enabled && !cfg.test) throw new GatewayError(404, 'not_found', 'checkout not found');
   return { config: cfg, tenantName: ctx.tenant.name };
 }
 
+async function availability(
+  ctx: GatewayContext,
+  input: unknown,
+): Promise<Output<'checkout.availability'>> {
+  const { token: raw, ...target } = parse(availabilitySchema, input);
+  await limit(ctx, AVAILABILITY_RATE);
+  return ctx.crm('checkout.availability', {
+    ...(await refOf(target)),
+    ...(raw === undefined ? {} : { tokenHash: await sha256Hex(raw) }),
+  });
+}
+
+async function summary(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.summary'>> {
+  const { token: raw } = parse(tokenSchema, input);
+  await limit(ctx, SUMMARY_RATE);
+  const summaryHash = await sha256Hex(raw);
+  return isTestToken(raw)
+    ? ctx.crm('checkout.testSummary', { summaryHash })
+    : ctx.crm('checkout.summary', { summaryHash });
+}
+
 async function quote(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.quote'>> {
-  const { checkoutId, selection, promoCode, paymentMethod } = parse(quoteSchema, input);
+  const { selection, promoCode, paymentMethod, ...target } = parse(quoteSchema, input);
   await limit(ctx, QUOTE_RATE);
   return ctx.crm('checkout.quote', {
-    checkoutId,
+    ...(await refOf(target)),
     selection,
     promoCode,
     paymentMethod,
@@ -229,6 +278,12 @@ async function quote(ctx: GatewayContext, input: unknown): Promise<Output<'check
 
 /** Stripe Checkout Sessions stay payable as long as an open purchase can be resumed. */
 const CHECKOUT_SESSION_TTL_S = 2 * 3600;
+
+/** The Stripe page ends with the reservation of the seats, when there is one. */
+async function hostedExpiry(ctx: GatewayContext, seatsUntil: number | null): Promise<number> {
+  if (seatsUntil !== null) return Math.floor(seatsUntil / 1000);
+  return Math.floor((await commerceRuntime(ctx.env)).now() / 1000) + CHECKOUT_SESSION_TTL_S;
+}
 
 /** Page Stripe Checkout comes back to: the widget page (http(s) only). */
 function returnUrlOf(...candidates: string[]): string | null {
@@ -447,7 +502,7 @@ async function openHostedCheckout(
       email: prepared.email,
       successUrl: withParams(back, { [SESSION_PARAM]: activeToken, redirect_status: 'succeeded' }),
       cancelUrl: back,
-      expiresAt: Math.floor((await commerceRuntime(ctx.env)).now() / 1000) + CHECKOUT_SESSION_TTL_S,
+      expiresAt: await hostedExpiry(ctx, prepared.seatsUntil),
       metadata: intentMetadata(prepared.sessionId, checkoutId, prepared.orderId),
     },
     `checkout-hosted:${prepared.sessionId}:${String(prepared.amountMinor)}:${randomToken(6)}`,
@@ -601,11 +656,11 @@ async function setupIntentFor(
  */
 /** Always answers ok: whether the cart was kept (feature off, honeypot, bad email) is not the page's business. */
 async function lead(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.lead'>> {
-  const { checkoutId, payload: raw } = parse(sessionSchema, input);
+  const { checkoutId, payload: raw } = parse(leadSchema, input);
   const payload = parse(leadPayloadSchema, raw);
   if (payload.hp !== '') return { ok: true };
   await limit(ctx, LEAD_RATE);
-  const { config: cfg, allowedDomains } = await publicConfig(ctx, checkoutId);
+  const { config: cfg, allowedDomains } = await publicConfig(ctx, { checkoutId });
   if (!cfg.settings.abandoned_cart.enabled) return { ok: true };
   if (
     !domainAllowed(
@@ -637,7 +692,9 @@ async function lead(ctx: GatewayContext, input: unknown): Promise<Output<'checko
 }
 
 async function session(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.session'>> {
-  const { checkoutId, payload: raw } = parse(sessionSchema, input);
+  const { payload: raw, ...target } = parse(sessionSchema, input);
+  const ref = await refOf(target);
+  const { checkoutId } = ref;
   const parsedPayload = parse(sessionPayloadSchema, raw);
   const payload =
     parsedPayload.billing === undefined
@@ -658,7 +715,7 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
         };
   if (payload.hp !== '') throw new GatewayError(422, 'validation_failed', 'invalid input');
   await limit(ctx, SESSION_RATE);
-  const { config: cfg, allowedDomains } = await publicConfig(ctx, checkoutId);
+  const { config: cfg, allowedDomains } = await publicConfig(ctx, ref);
   if (
     !domainAllowed(
       allowedDomains,
@@ -671,6 +728,13 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
       403,
       'domain_not_allowed',
       'this checkout cannot be used on this website',
+    );
+  }
+  if (ref.testHash !== undefined) {
+    return openTestPurchase(ctx, { checkoutId, testHash: ref.testHash, payload }).catch(
+      (error: unknown) => {
+        throw error instanceof GatewayError ? error : stripeFailure(error);
+      },
     );
   }
   // A bank transfer purchase never reaches Stripe: the checkout may have no Stripe account.
@@ -733,6 +797,11 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
     existingTokenHash: reuse,
     attemptFingerprint,
     billingPrivateData: protectedBilling,
+    tenantId: ctx.tenant.id,
+    ...(reuse === null
+      ? {}
+      : { summaryHash: await sha256Hex(await summaryTokenOf(payload.session_token)) }),
+    fallbackSummaryHash: await sha256Hex(await summaryTokenOf(freshToken)),
   });
   const activeToken = prepared.keepProvidedToken ? payload.session_token : freshToken;
   if (prepared.intentKind === 'bank_transfer') {
@@ -826,78 +895,17 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
   }
 }
 
-async function paymentFacts(
-  intent: StripePaymentIntent,
-  stripe: OpenStripe['client'],
-): Promise<IntentFacts> {
-  const facts: IntentFacts = {
-    intentId: intent.id,
-    kind: 'payment',
-    status: intent.status,
-    amountReceived: fromStripeAmount(intent.amount_received, intent.currency),
-    customerId: intent.customer,
-    paymentMethodId: intent.payment_method,
-    failureMessage: intent.last_payment_error?.message ?? null,
-  };
-  if (intent.status !== 'succeeded') return facts;
-  const charge =
-    typeof intent.latest_charge === 'string'
-      ? await stripe.retrieveCharge(intent.latest_charge)
-      : intent.latest_charge;
-  const settlement = charge === null ? null : stripeChargeSettlementFacts(charge);
-  if (settlement === null) {
-    throw new GatewayError(
-      502,
-      'payment_details_unavailable',
-      'the successful Stripe charge details are not available yet',
-    );
-  }
-  facts.paymentMethod = settlement.method;
-  facts.paidAt = settlement.paidAt;
-  return facts;
-}
-
-function setupFacts(intent: StripeSetupIntent): IntentFacts {
-  return {
-    intentId: intent.id,
-    kind: 'setup',
-    status: intent.status,
-    amountReceived: 0,
-    customerId: intent.customer,
-    paymentMethodId: intent.payment_method,
-    failureMessage: intent.last_setup_error?.message ?? null,
-  };
-}
-
-/** A Stripe Checkout Session as intent facts (`failed`: its async payment failed). */
-function checkoutFacts(session: StripeCheckoutSession, failed = false): IntentFacts {
-  const paid =
-    session.payment_status === 'paid' || session.payment_status === 'no_payment_required';
-  return {
-    intentId: session.id,
-    kind: 'checkout',
-    status: paid
-      ? 'succeeded'
-      : failed || session.status === 'expired'
-        ? 'canceled'
-        : session.status === 'complete'
-          ? 'processing'
-          : 'requires_payment_method',
-    amountReceived: paid ? fromStripeAmount(session.amount_total ?? 0, session.currency ?? '') : 0,
-    customerId: null,
-    paymentMethodId: null,
-    failureMessage: failed
-      ? 'the payment did not go through'
-      : session.status === 'expired'
-        ? 'the payment page expired'
-        : null,
-    paymentIntentId: session.payment_intent,
-  };
-}
-
 /** The browser says Stripe.js confirmed (or Stripe Checkout came back): read Stripe (never trust the browser) and settle. */
 async function complete(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.complete'>> {
   const { token: raw } = parse(tokenSchema, input);
+  if (isTestToken(raw)) {
+    return withSummary(
+      raw,
+      await completeTestPurchase(ctx, raw).catch((error: unknown) => {
+        throw error instanceof GatewayError ? error : stripeFailure(error);
+      }),
+    );
+  }
   const tokenHash = await sha256Hex(raw);
   const state = await ctx.crm('checkout.completion', { tokenHash });
   if (
@@ -915,7 +923,10 @@ async function complete(ctx: GatewayContext, input: unknown): Promise<Output<'ch
               stripe.client,
             )
           : state.intentKind === 'checkout'
-            ? checkoutFacts(await stripe.client.retrieveCheckoutSession(state.intentId))
+            ? await hostedFacts(
+                await stripe.client.retrieveCheckoutSession(state.intentId),
+                stripe.client,
+              )
             : setupFacts(await stripe.client.retrieveSetupIntent(state.intentId));
       await ctx.crm('checkout.settleIntent', facts);
     } catch (error) {
@@ -929,12 +940,21 @@ async function complete(ctx: GatewayContext, input: unknown): Promise<Output<'ch
     attemptFingerprint: _fingerprint,
     ...result
   } = await ctx.crm('checkout.completion', { tokenHash });
-  return result;
+  return withSummary(raw, result);
+}
+
+/** The thank-you page gets a token that only opens the purchase summary, never the session one. */
+async function withSummary<T extends { next: NextStep | null }>(raw: string, result: T): Promise<T> {
+  const { next } = result;
+  if (next === null || next.url === null || next.details !== true) return result;
+  const url = withParams(next.url, { [SUMMARY_PARAM]: await summaryTokenOf(raw) });
+  return { ...result, next: { ...next, url } };
 }
 
 async function offer(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.offer'>> {
   const { token: raw } = parse(tokenSchema, input);
-  return ctx.crm('checkout.offerState', { tokenHash: await sha256Hex(raw) });
+  const state = await ctx.crm('checkout.offerState', { tokenHash: await sha256Hex(raw) });
+  return state.status === 'done' ? withSummary(raw, state) : state;
 }
 
 async function offerOutcome(
@@ -974,7 +994,7 @@ async function settleHostedOffer(
   if (hosted.status === 'open') {
     return offerOutcome(ctx, sessionId, 'redirect', { redirectUrl: hosted.url });
   }
-  const facts = checkoutFacts(hosted);
+  const facts = await hostedFacts(hosted, stripe.client);
   const result = await ctx.crm('checkout.offerSettle', {
     sessionId,
     offerKey,
@@ -1099,8 +1119,7 @@ async function offerAccept(
           email: charge.receiptEmail,
           successUrl: withParams(back, { [SESSION_PARAM]: raw, [OFFER_RETURN_PARAM]: offerKey }),
           cancelUrl: withParams(back, { [SESSION_PARAM]: raw }),
-          expiresAt:
-            Math.floor((await commerceRuntime(ctx.env)).now() / 1000) + CHECKOUT_SESSION_TTL_S,
+          expiresAt: await hostedExpiry(ctx, charge.seatsUntil),
           metadata,
         },
         `offer-hosted:${charge.sessionId}:${offerKey}:${String(charge.attempt)}`,
@@ -1236,9 +1255,9 @@ async function flushSummary(
 }
 
 async function address(ctx: GatewayContext, input: unknown): Promise<Output<'checkout.address'>> {
-  const { checkoutId, q, country, lang } = parse(addressSchema, input);
+  const { q, country, lang, ...target } = parse(addressSchema, input);
   await limit(ctx, ADDRESS_RATE);
-  const { config: cfg } = await publicConfig(ctx, checkoutId);
+  const { config: cfg } = await publicConfig(ctx, await refOf(target));
   if (cfg.contact.address === 'hidden' || !cfg.contact.address_autocomplete)
     return { data: [], attribution: null };
   return suggestAddresses(ctx.env, ctx.tenant.id, {
@@ -1495,18 +1514,28 @@ function kicking<I, O>(handler: (ctx: GatewayContext, input: I) => Promise<O>) {
   };
 }
 
+/** An offer action that ends the purchase sends the buyer to the thank-you page. */
+function ending(handler: (ctx: GatewayContext, input: unknown) => Promise<OfferActionResult>) {
+  return async (ctx: GatewayContext, input: unknown): Promise<OfferActionResult> => {
+    const result = await handler(ctx, input);
+    return withSummary((input as { token: string }).token, result);
+  };
+}
+
 /** Public ops reachable from the edge worker (see `CheckoutGatewayOps` in @amable/checkout). */
 export const checkoutGatewayHandlers: GatewayHandlers = {
   'checkout.config': config,
   'checkout.hosted': hosted,
+  'checkout.availability': availability,
+  'checkout.summary': summary,
   'checkout.quote': quote,
   'checkout.session': kicking(session),
   'checkout.lead': lead,
   'checkout.complete': kicking(complete),
   'checkout.offer': offer,
-  'checkout.offerAccept': kicking(offerAccept),
-  'checkout.offerConfirm': kicking(offerConfirm),
-  'checkout.offerDecline': offerDecline,
+  'checkout.offerAccept': kicking(ending(offerAccept)),
+  'checkout.offerConfirm': kicking(ending(offerConfirm)),
+  'checkout.offerDecline': ending(offerDecline),
   'checkout.flushSummary': flushSummary,
   'checkout.address': address,
   'checkout.stripeWebhook': kicking(stripeWebhook),

@@ -152,7 +152,10 @@ export function suppressedAtEdge(
 const CONTACT_URL_KEY =
   /^(he|e_?mail|email_address|emailaddress|\w*_email|checkoutemail|cemail|phone|phone_number|\w*_phone\d?|telephone|mobile)$/i;
 
-/** The URL without query params carrying contact data; unparsable URLs are kept as they are. */
+/** Tokens the checkout puts in the address: whoever has one reads (or resumes) the purchase. */
+const PURCHASE_TOKEN_KEY = /^amb_(cs|order)$/;
+
+/** The URL without query params carrying contact data or purchase tokens; unparsable URLs are kept as they are. */
 export function scrubUrl(raw: string | null): string | null {
   if (raw === null || !raw.includes('?')) return raw;
   let url: URL;
@@ -162,7 +165,11 @@ export function scrubUrl(raw: string | null): string | null {
     return raw;
   }
   const drop = [...url.searchParams].filter(
-    ([k, v]) => CONTACT_URL_KEY.test(k) || EMAIL_IN_VALUE.test(v) || profileField(k) !== undefined,
+    ([k, v]) =>
+      CONTACT_URL_KEY.test(k) ||
+      PURCHASE_TOKEN_KEY.test(k) ||
+      EMAIL_IN_VALUE.test(v) ||
+      profileField(k) !== undefined,
   );
   if (drop.length === 0) return raw;
   for (const [k] of drop) url.searchParams.delete(k);

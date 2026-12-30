@@ -347,12 +347,15 @@ export function FieldProperties({
   customFields,
   onPatch,
   disabled,
+  perPerson = false,
 }: {
   field: FormField;
   fields: readonly FormField[];
   customFields: readonly CustomField[];
   onPatch: Patch;
   disabled: boolean;
+  /** Asked for every participant: no prefill from the URL and no contact field to fill in. */
+  perPerson?: boolean;
 }) {
   const { t } = useI18n();
   const valueKind = collectsValue(field.kind);
@@ -432,7 +435,7 @@ export function FieldProperties({
           </label>
         </div>
       ) : null}
-      {valueKind && field.kind !== 'file' ? (
+      {valueKind && field.kind !== 'file' && !perPerson ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label={field.kind === 'hidden' ? t('forms.builder.urlParam') : t('forms.builder.prefillParam')} hint={t('forms.builder.prefillHint')}>
             {(id) => <Input id={id} className="font-mono" value={field.prefill_param} disabled={disabled} onChange={(e) => onPatch({ prefill_param: e.target.value.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 64) })} />}
@@ -442,7 +445,7 @@ export function FieldProperties({
           </Field>
         </div>
       ) : null}
-      {valueKind && field.kind !== 'file' ? (
+      {valueKind && field.kind !== 'file' && !perPerson ? (
         <Field label={t('forms.builder.mapTo')} hint={t('forms.builder.mapToHint')}>
           {(id) => (
             <Choice

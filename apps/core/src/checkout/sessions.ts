@@ -1,10 +1,15 @@
 import {
   CHECKOUT_STRINGS,
+  hiddenBySelection,
+  MAX_PARTICIPANTS,
+  participantSlots,
   paymentMethodTypesFor,
   resolveCheckoutLocale,
   selectionSchema,
   sessionPayloadSchema,
+  quantityRulesOf,
   type BillingProfile,
+  type CheckoutAvailability,
   type CheckoutDefinition,
   type CheckoutLocale,
   type CompleteResult,
@@ -50,19 +55,37 @@ import { getOrderRow } from '../commerce/rows';
 import { startCheckoutSubscription } from '../commerce/subscriptions';
 import { bankAccountById } from '../commerce/bank-accounts';
 import type { CheckoutLine } from '../commerce/stripe/client';
-import { readStripeAccount, settledPaymentDomains } from '../commerce/stripe/account';
+import {
+  readStripeAccount,
+  readStripeTestAccount,
+  settledPaymentDomains,
+  type StoredStripeAccount,
+} from '../commerce/stripe/account';
 import { unsafeMappings } from '../forms/forms';
 import { applyToContact } from '../forms/mapping';
 import { buyerFields, customFields } from './buyer-fields';
 import { bankSnapshot, bankTransferDetails, scheduleSummary } from './bank-transfer';
+import { scheduleConfirmation } from './confirmation';
+import { checkoutDetails, completionSummary } from './details';
 import { convertLead, linkLeadSession } from './leads';
 import { tagBuyer } from './paid-hooks';
 import {
   activeCheckoutRow,
   getCheckoutRow,
   storedCheckoutDefinition,
+  testCheckoutRow,
   type CheckoutRow,
 } from './checkouts';
+import {
+  assertOnSale,
+  assertSeats,
+  availabilityOf,
+  holdUntil,
+  isLive,
+  keepSeatsForTransfer,
+  publicWindow,
+  setSeatsUntil,
+} from './seats';
 import {
   assertSameCurrency,
   buildCart,
@@ -73,6 +96,7 @@ import {
   type Cart,
   type PricedCart,
 } from './pricing';
+import { nextTestPurge, purgeTests } from './test-mode';
 
 export { buyerFields } from './buyer-fields';
 
@@ -204,6 +228,12 @@ export interface SessionRow {
   bank_details: string | null;
   summary_email_due_at: number | null;
   summary_email_sent_at: number | null;
+  /** Workspace the emails are sent for (null: opened before the confirmation email existed). */
+  tenant_id: string | null;
+  /** Hash of the read-only token of the thank-you page. */
+  summary_hash: string | null;
+  confirmation_due_at: number | null;
+  confirmation_sent_at: number | null;
   stripe_customer_id: string | null;
   stripe_payment_method_id: string | null;
   current_offer: string | null;
@@ -301,43 +331,67 @@ export function localeOf(d: CheckoutDefinition, browserLocale: string | null): C
 
 // --------------------------------------------------------------- public config
 
+/** The checkout a buyer opens: an active one or, with the token of its test link, a draft too. */
+function openedCheckoutRow(ctx: CrmContext, checkoutId: string, testHash?: string): CheckoutRow {
+  return testHash === undefined
+    ? activeCheckoutRow(ctx, checkoutId)
+    : testCheckoutRow(ctx, checkoutId, testHash);
+}
+
+/** Account the card payments go to: the test link uses the test keys, always in the page. */
+function paymentAccount(ctx: CrmContext, testHash?: string): StoredStripeAccount | null {
+  return testHash === undefined ? readStripeAccount(ctx) : readStripeTestAccount(ctx);
+}
+
 export function checkoutPublic(
   ctx: CrmContext,
-  input: { checkoutId: string },
+  input: { checkoutId: string; testHash?: string },
 ): {
   config: Omit<PublicCheckoutConfig, 'tenant'>;
   allowedDomains: string[];
   paymentDomains: string[];
 } {
-  const row = activeCheckoutRow(ctx, input.checkoutId);
+  const test = input.testHash !== undefined;
+  const row = openedCheckoutRow(ctx, input.checkoutId, input.testHash);
   const d = storedCheckoutDefinition(row);
   const catalog = resolveCatalog(ctx, d, getSettings(ctx).default_currency);
   const {
     allowed_domains,
-    first_offer: _first,
+    first_offer,
     offer_window_minutes: _window,
+    sales,
+    seats,
+    confirmation_email: _email,
     ...settings
   } = d.settings;
   const buyerContact = d.settings.billing_enabled
     ? { ...d.contact, name: 'required' as const, address: 'required' as const }
     : d.contact;
-  const stripe = readStripeAccount(ctx);
+  const stripe = paymentAccount(ctx, input.testHash);
+  const entries = [...catalog.items, ...catalog.bumps];
   return {
     config: {
       id: row.id,
       name: row.name,
       currency: catalog.currency,
-      items: catalog.items.map((e) => ({
-        id: e.id,
-        kind: e.plan === null ? 'product' : 'plan',
-        name: e.name,
-        description: e.description,
-        image_url: e.imageUrl,
-        unit_price_minor: e.unitPriceMinor,
-        quantity: e.quantity,
-        preselected: e.preselected,
-        recurring: recurringOf(e),
-      })),
+      items: catalog.items.flatMap((e) => {
+        const item = d.items.find((i) => i.id === e.id);
+        if (item === undefined) return [];
+        return {
+          id: e.id,
+          kind: item.kind,
+          name: e.name,
+          description: e.description,
+          image_url: e.imageUrl,
+          unit_price_minor: e.unitPriceMinor,
+          quantity: e.quantity,
+          preselected: e.preselected,
+          recurring: recurringOf(e),
+          ...quantityRulesOf(item, d.participants),
+          price_tiers: item.price_tiers,
+          sales: publicWindow(item, sales.timezone),
+        };
+      }),
       bumps: catalog.bumps.map((e) => {
         const bump = d.bumps.find((b) => b.id === e.id);
         return {
@@ -355,10 +409,21 @@ export function checkoutPublic(
         };
       }),
       fields: customFields(d, buyerFields(buyerContact, 'en')),
+      participants: d.participants,
       contact: buyerContact,
       settings,
+      sales: {
+        ...publicWindow(sales, sales.timezone),
+        timezone: sales.timezone,
+        sold_out_message: sales.sold_out_message,
+        hold_minutes: entries.some((e) => e.plan === null && e.product.capacity !== null)
+          ? seats.hold_minutes
+          : null,
+      },
+      live: isLive(d, catalog),
+      test,
       style: d.style,
-      offers_enabled: d.settings.first_offer !== '',
+      offers_enabled: first_offer !== '' && !test,
       stripe_publishable_key: stripe?.publishable_key ?? null,
       payments: {
         card: d.payments.card && !(d.settings.billing_enabled && stripe?.managed === true),
@@ -370,6 +435,24 @@ export function checkoutPublic(
     allowedDomains: allowed_domains,
     paymentDomains: stripe === null ? [] : settledPaymentDomains(ctx, stripe.publishable_key),
   };
+}
+
+export function checkoutAvailability(
+  ctx: CrmContext,
+  input: { checkoutId: string; testHash?: string; tokenHash?: string },
+): CheckoutAvailability {
+  const row = openedCheckoutRow(ctx, input.checkoutId, input.testHash);
+  const d = storedCheckoutDefinition(row);
+  const catalog = resolveCatalog(ctx, d, getSettings(ctx).default_currency);
+  const purchase =
+    input.tokenHash === undefined
+      ? undefined
+      : ctx.db.all<Pick<SessionRow, 'order_id' | 'created_at'>>(
+          `SELECT order_id, created_at FROM crm_checkout_sessions WHERE token_hash = ? AND checkout_id = ? AND status = 'open'`,
+          input.tokenHash,
+          row.id,
+        )[0];
+  return availabilityOf(ctx, d, catalog, input.testHash !== undefined, purchase ?? null);
 }
 
 function bankTransferAvailable(ctx: CrmContext, d: CheckoutDefinition): boolean {
@@ -391,8 +474,12 @@ export function cartOf(
 }
 
 /** Card payments of a Managed Payments account: Stripe is the seller and charges the taxes. */
-function paidWithManagedPayments(ctx: CrmContext, method: 'card' | 'bank_transfer'): boolean {
-  return method === 'card' && readStripeAccount(ctx)?.managed === true;
+function paidWithManagedPayments(
+  ctx: CrmContext,
+  method: 'card' | 'bank_transfer',
+  testHash?: string,
+): boolean {
+  return method === 'card' && paymentAccount(ctx, testHash)?.managed === true;
 }
 
 export function checkoutQuote(
@@ -403,9 +490,10 @@ export function checkoutQuote(
     promoCode: string;
     locale: string | null;
     paymentMethod?: 'card' | 'bank_transfer';
+    testHash?: string;
   },
 ): Quote {
-  const row = activeCheckoutRow(ctx, input.checkoutId);
+  const row = openedCheckoutRow(ctx, input.checkoutId, input.testHash);
   const selection = selectionSchema.parse(input.selection);
   const d = storedCheckoutDefinition(row);
   const locale = localeOf(d, input.locale);
@@ -413,7 +501,7 @@ export function checkoutQuote(
   // No card on this checkout: bank transfer whatever the (older) widget sends.
   const method = d.payments.card ? (input.paymentMethod ?? 'card') : 'bank_transfer';
   return priceCart(ctx, {
-    cart: paidWithManagedPayments(ctx, method)
+    cart: paidWithManagedPayments(ctx, method, input.testHash)
       ? { ...cart, lines: withoutTaxes(cart.lines) }
       : cart,
     currency: catalog.currency,
@@ -459,6 +547,8 @@ export interface PrepareResult {
   description: string;
   /** Lines of the Stripe Checkout Session (`redirect` only). */
   lines: CheckoutLine[];
+  /** Until when the seats are reserved (null: nothing bought has a capacity). */
+  seatsUntil: number | null;
   quote: Quote;
 }
 
@@ -587,10 +677,16 @@ export function prepareCheckoutSession(
     existingTokenHash: string | null;
     attemptFingerprint?: string;
     billingPrivateData?: { adKey: string; ciphertext: string } | null;
+    tenantId?: string;
+    /** Hashes of the thank-you page token, for the caller's session token and for the fallback one. */
+    summaryHash?: string;
+    fallbackSummaryHash?: string;
+    /** Private test link: the caller rolls everything back (`testPurchase`). */
+    testHash?: string;
   },
 ): PrepareResult {
   const payload = sessionPayloadSchema.parse(input.payload);
-  const row = activeCheckoutRow(ctx, input.checkoutId);
+  const row = openedCheckoutRow(ctx, input.checkoutId, input.testHash);
   const d = storedCheckoutDefinition(row);
   const chosen = payload.payment_method;
   if (chosen === 'bank_transfer' && !bankTransferAvailable(ctx, d)) {
@@ -603,10 +699,10 @@ export function prepareCheckoutSession(
       { path: 'payment_method', message: 'card payments are not available for this checkout' },
     ]);
   }
-  const stripe = readStripeAccount(ctx);
+  const stripe = paymentAccount(ctx, input.testHash);
   if (chosen === 'card' && stripe === null)
     throw new CrmError('conflict', 'payments are not configured');
-  const managed = paidWithManagedPayments(ctx, chosen);
+  const managed = paidWithManagedPayments(ctx, chosen, input.testHash);
   const locale = localeOf(d, payload.meta.locale);
   const now = ctx.now();
   let keepProvidedToken = payload.session_token !== '';
@@ -640,6 +736,19 @@ export function prepareCheckoutSession(
     }
   }
 
+  const built = cartOf(ctx, row, payload.selection, locale);
+  let seatsLimited = false;
+  if (input.testHash === undefined) {
+    // Before anything is written: a sold out purchase leaves no contact behind.
+    assertOnSale(ctx, d, built.cart, existing?.created_at ?? null);
+    seatsLimited = assertSeats(
+      ctx,
+      [...built.catalog.items, ...built.catalog.bumps],
+      built.cart.lines,
+      existing?.order_id ?? null,
+    );
+  }
+
   const buyerContact = d.settings.billing_enabled
     ? { ...d.contact, name: 'required' as const, address: 'required' as const }
     : d.contact;
@@ -660,13 +769,29 @@ export function prepareCheckoutSession(
     address_region: b.address.region,
     address_country: b.address.country,
   };
-  const checked = validateSubmission(form, raw);
+  const checked = validateSubmission(form, raw, hiddenBySelection(d.fields, built.cart.items));
   const issues: Array<{ path: string; message: string }> = checked.ok
     ? []
     : Object.entries(checked.errors).map(([key, code]) => ({
         path: `values.${key}`,
         message: code,
       }));
+  const slots = participantSlots(d.participants, built.cart.items);
+  if (slots.length > MAX_PARTICIPANTS) {
+    throw invalidMany([{ path: 'selection.quantities', message: 'too many participants' }]);
+  }
+  const people = slots.map((itemId, i) => {
+    const answers = validateSubmission(d.participants, tidyValues(payload.participants[i] ?? {}));
+    if (!answers.ok) {
+      issues.push(
+        ...Object.entries(answers.errors).map(([key, code]) => ({
+          path: `participants.${String(i)}.${key}`,
+          message: code,
+        })),
+      );
+    }
+    return { itemId, values: answers.ok ? answers.values : {} };
+  });
   if (d.settings.terms_url !== '' && !payload.terms_accepted) {
     issues.push({ path: 'terms_accepted', message: 'required' });
   }
@@ -700,7 +825,6 @@ export function prepareCheckoutSession(
   }
 
   const tracking = trackingFrom(payload.tracking);
-  const built = cartOf(ctx, row, payload.selection, locale);
   const catalog = built.catalog;
   const mixedBillingTaxClasses = new Set(built.cart.lines.map((line) => line.taxRateBps)).size > 1;
   if (d.settings.billing_enabled && mixedBillingTaxClasses) {
@@ -753,7 +877,9 @@ export function prepareCheckoutSession(
   // A free purchase has nothing to transfer: it settles as a card one.
   const method = amount > 0 ? chosen : 'card';
   const save =
-    method === 'card' && !managed && (plan.subscription !== null || d.settings.first_offer !== '');
+    method === 'card' &&
+    !managed &&
+    (plan.subscription !== null || (d.settings.first_offer !== '' && input.testHash === undefined));
   const intentKind: PrepareResult['intentKind'] =
     amount > 0
       ? method === 'bank_transfer'
@@ -787,6 +913,16 @@ export function prepareCheckoutSession(
   const attemptId = ctx.newId();
   const attemptLockUntil = now + 5 * 60_000;
   const sessionTokenHash = keepProvidedToken ? input.tokenHash : input.fallbackTokenHash;
+  const seatsUntil = seatsLimited ? holdUntil(ctx, d, intentKind === 'redirect') : null;
+  if (orderId !== null) {
+    const details = checkoutDetails(ctx, d, built, checked.values, people, locale);
+    ctx.db.run(
+      `UPDATE crm_orders SET checkout_details = ?, seats_until = ? WHERE id = ?`,
+      details === null ? null : JSON.stringify(details),
+      seatsUntil,
+      orderId,
+    );
+  }
 
   const customerId =
     ctx.db.all<{ customer_id: string }>(
@@ -904,6 +1040,13 @@ export function prepareCheckoutSession(
       throw new CrmError('conflict', 'another checkout attempt is already being prepared');
     }
   }
+  const summaryHash = keepProvidedToken ? input.summaryHash : input.fallbackSummaryHash;
+  ctx.db.run(
+    `UPDATE crm_checkout_sessions SET tenant_id = ?, summary_hash = ? WHERE id = ?`,
+    input.tenantId ?? null,
+    summaryHash ?? null,
+    sessionId,
+  );
   linkLeadSession(ctx, row.id, b.email, sessionId);
   const name = [b.given_name, b.family_name].filter((v) => v !== '').join(' ');
   const description = order === null ? row.name : `${row.name} — ${order.number}`;
@@ -930,6 +1073,7 @@ export function prepareCheckoutSession(
       intentKind === 'redirect' && orderId !== null
         ? checkoutLinesOf(ctx, orderId, description)
         : [],
+    seatsUntil,
     quote: priced.quote,
   };
 }
@@ -1177,6 +1321,7 @@ export function nextStepOf(
   return {
     kind: 'thank_you',
     url: d.settings.thank_you_url === '' ? null : d.settings.thank_you_url,
+    details: d.settings.thank_you_details,
   };
 }
 
@@ -1213,6 +1358,8 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
       );
     }
     const order = finalizeDraftRow(ctx, getOrderRow(ctx, draft.id));
+    if (bank) keepSeatsForTransfer(ctx, d, order.id);
+    else setSeatsUntil(ctx, order.id, null);
     const amount =
       facts.kind === 'setup'
         ? 0
@@ -1286,6 +1433,7 @@ function settleRow(ctx: CrmContext, session: SessionRow, facts: IntentFacts): vo
     now,
     session.id,
   );
+  if (!bank) scheduleConfirmation(ctx, session.id, firstOffer === null ? 'now' : 'idle');
 }
 
 /**
@@ -1365,6 +1513,7 @@ export function expireCheckoutSessions(
     limit,
   );
   for (const s of old) ctx.db.run(`DELETE FROM crm_checkout_sessions WHERE id = ?`, s.id);
+  purgeTests(ctx);
   return { expired: stale.length, deleted: old.length };
 }
 
@@ -1378,6 +1527,7 @@ export function nextSessionCleanup(db: CrmContext['db']): number | null {
   const open = row?.open ?? null;
   const expired = row?.expired ?? null;
   const due = [
+    nextTestPurge(db),
     open === null ? null : open + SESSION_CLEANUP_MS,
     expired === null ? null : expired + EXPIRED_SESSION_RETENTION_MS,
   ].filter((t): t is number => t !== null);
@@ -1505,6 +1655,7 @@ export function checkoutCompletion(
     order_number: orderNumber,
     success_message: success,
     bank_transfer: null,
+    summary: d.settings.thank_you_details ? completionSummary(ctx, session) : null,
   };
   if (
     (session.status === 'paid' || session.status === 'completed') &&
@@ -1526,11 +1677,8 @@ export function checkoutCompletion(
       ...base,
       status: 'processing',
       message: null,
-      next: {
-        kind: 'thank_you',
-        url: d.settings.thank_you_url === '' ? null : d.settings.thank_you_url,
-      },
+      next: nextStepOf(d, { current_offer: null }),
     };
   }
-  return { ...base, status: 'failed', message: session.last_error, next: null };
+  return { ...base, status: 'failed', message: session.last_error, next: null, summary: null };
 }

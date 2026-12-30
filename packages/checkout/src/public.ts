@@ -1,13 +1,17 @@
-import { submissionMetaSchema, type FormField } from '@amable/forms';
+import { submissionMetaSchema } from '@amable/forms';
 import { z } from 'zod';
 import { isCountryCode } from './countries';
 import type { StripeMethodChoice } from './payment-methods';
+import { MAX_PARTICIPANTS, type AvailabilityState, type ItemAvailability } from './rules';
 import type {
   BumpSkin,
   CheckoutContact,
+  CheckoutField,
   CheckoutItemKind,
+  CheckoutParticipants,
   CheckoutSettings,
   CheckoutStyle,
+  PriceTier,
 } from './schema';
 
 /** Recurring terms of a subscription plan line. */
@@ -29,6 +33,19 @@ export interface PublicCheckoutItem {
   readonly quantity: number;
   readonly preselected: boolean;
   readonly recurring: PublicRecurring | null;
+  readonly min_quantity: number;
+  readonly max_quantity: number | null;
+  readonly quantity_step: number;
+  readonly price_tiers: readonly PriceTier[];
+  readonly sales: PublicSalesWindow;
+}
+
+/** Opening and closing instants (epoch ms) with the messages shown outside them. */
+export interface PublicSalesWindow {
+  readonly opens_at: number | null;
+  readonly closes_at: number | null;
+  readonly before_message: string;
+  readonly after_message: string;
 }
 
 export interface PublicBump {
@@ -54,12 +71,28 @@ export interface PublicCheckoutConfig {
   readonly currency: string;
   readonly items: readonly PublicCheckoutItem[];
   readonly bumps: readonly PublicBump[];
-  readonly fields: readonly FormField[];
+  readonly fields: readonly CheckoutField[];
+  readonly participants: CheckoutParticipants;
   readonly contact: CheckoutContact;
   readonly settings: Omit<
     CheckoutSettings,
-    'allowed_domains' | 'first_offer' | 'offer_window_minutes'
+    | 'allowed_domains'
+    | 'first_offer'
+    | 'offer_window_minutes'
+    | 'sales'
+    | 'seats'
+    | 'confirmation_email'
   >;
+  readonly sales: PublicSalesWindow & {
+    readonly timezone: string;
+    readonly sold_out_message: string;
+    /** Minutes the seats stay reserved while paying; null: nothing sold here has a capacity. */
+    readonly hold_minutes: number | null;
+  };
+  /** Something opens, closes or can sell out: the widget reads the availability. */
+  readonly live: boolean;
+  /** Private test link: Stripe test keys, nothing is written in the CRM. */
+  readonly test: boolean;
   readonly style: CheckoutStyle;
   /** Post-purchase offers follow: the card is saved for one-click charges. */
   readonly offers_enabled: boolean;
@@ -193,23 +226,25 @@ export const billingProfileSchema = z.strictObject({
 });
 export type BillingProfile = z.infer<typeof billingProfileSchema>;
 
+const submittedValues = z.record(
+  z.string().max(64),
+  z.union([
+    z.string().max(10_000),
+    z.number(),
+    z.boolean(),
+    z.array(z.string().max(200)).max(200),
+    z.null(),
+  ]),
+);
+
 export const sessionPayloadSchema = z.object({
   selection: selectionSchema.default({ items: [], quantities: {}, bumps: [] }),
   promo_code: z.string().trim().max(64).default(''),
   buyer: buyerSchema,
   billing: billingProfileSchema.optional(),
-  values: z
-    .record(
-      z.string().max(64),
-      z.union([
-        z.string().max(10_000),
-        z.number(),
-        z.boolean(),
-        z.array(z.string().max(200)).max(200),
-        z.null(),
-      ]),
-    )
-    .default({}),
+  values: submittedValues.default({}),
+  /** One entry per person, in the order of `participantSlots`. */
+  participants: z.array(submittedValues).max(MAX_PARTICIPANTS).default([]),
   tracking: z.record(z.string().max(64), z.string().max(500)).default({}),
   meta: submissionMetaSchema.default(() => submissionMetaSchema.parse({})),
   terms_accepted: z.boolean().default(false),
@@ -261,6 +296,8 @@ export interface SessionResult {
 export interface NextStep {
   readonly kind: 'offer' | 'thank_you';
   readonly url: string | null;
+  /** The thank-you page can show the purchase (`thank_you_details`): its token is in the URL. */
+  readonly details?: boolean;
 }
 
 export interface CompleteResult {
@@ -270,6 +307,42 @@ export interface CompleteResult {
   readonly next: NextStep | null;
   readonly order_number: string | null;
   readonly success_message: string;
+  readonly bank_transfer: BankTransferDetails | null;
+  /** Purchase details of the built-in confirmation (`thank_you_details`). */
+  readonly summary: PurchaseSummary | null;
+}
+
+/** State and seats of a checkout right now (never cached for long). */
+export interface CheckoutAvailability {
+  readonly state: AvailabilityState;
+  readonly items: readonly ItemAvailability[];
+  /** Order bumps that cannot be bought any more. */
+  readonly sold_out_bumps: readonly string[];
+}
+
+export interface PurchaseAnswer {
+  readonly label: string;
+  readonly value: string;
+}
+
+/**
+ * What the buyer sees of a purchase on the thank-you page. Read with a token
+ * that only opens this view; email addresses and phone numbers stay out.
+ */
+export interface PurchaseSummary {
+  readonly locale: string;
+  readonly status: 'paid' | 'pending' | 'processing' | 'cancelled' | 'refunded';
+  readonly order_number: string | null;
+  readonly currency: string;
+  readonly total_minor: number;
+  readonly items: ReadonlyArray<{ readonly name: string; readonly quantity: number }>;
+  readonly answers: readonly PurchaseAnswer[];
+  readonly participants_title: string;
+  readonly participants: ReadonlyArray<{
+    readonly item: string;
+    readonly answers: readonly PurchaseAnswer[];
+  }>;
+  /** Coordinates while the bank transfer is awaited. */
   readonly bank_transfer: BankTransferDetails | null;
 }
 
