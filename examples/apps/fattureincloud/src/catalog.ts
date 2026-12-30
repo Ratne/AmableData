@@ -113,7 +113,7 @@ const verifiedEInvoice = z.object({
 const viesResult = z.object({ valid: z.boolean() });
 const currencies = z.array(
   z.object({
-    id: z.string().regex(/^[A-Z]{3}$/),
+    id: z.string().regex(/^[A-Z]{2,3}$/),
     symbol: z.string().min(1).max(16),
     exchange_rate: z.string().regex(/^\d+(?:\.\d+)?$/),
   }),
@@ -158,12 +158,18 @@ async function boundedPdf(response: Response): Promise<Uint8Array> {
 
 // Only projected fields are returned. The original payload can include tokens and bank details.
 export function provider(token: string, fetcher: Fetch) {
+  // Workers on the app's 2026-10-01 compatibility date reject redirect: 'error' before sending.
+  const request = async (url: string, init: RequestInit) => {
+    const response = await fetcher(url, { ...init, redirect: 'manual' }).catch(() => null);
+    // A redirect on a write leaves its outcome unknown. Never follow it or replay the request.
+    if (response && response.status >= 300 && response.status < 400) return null;
+    return response;
+  };
   const get = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
-    const response = await fetcher(API_BASE + path, {
+    const response = await request(API_BASE + path, {
       headers: { authorization: 'Bearer ' + token, accept: 'application/json' },
-      redirect: 'error',
       signal: AbortSignal.timeout(8000),
-    }).catch(() => null);
+    });
     if (response === null) throw new Failure(502, 'unavailable');
     if (response.status === 401) throw new Failure(422, 'token');
     if (response.status === 429 || (response.status === 403 && response.headers.has('retry-after')))
@@ -180,7 +186,7 @@ export function provider(token: string, fetcher: Fetch) {
     schema: z.ZodType<T>,
     uncertainOnFailure = false,
   ): Promise<T> => {
-    const response = await fetcher(API_BASE + path, {
+    const response = await request(API_BASE + path, {
       method: 'POST',
       headers: {
         authorization: 'Bearer ' + token,
@@ -188,9 +194,8 @@ export function provider(token: string, fetcher: Fetch) {
         'content-type': 'application/json',
       },
       body: JSON.stringify(body),
-      redirect: 'error',
       signal: AbortSignal.timeout(8000),
-    }).catch(() => null);
+    });
     if (response === null) throw new Failure(502, uncertainOnFailure ? 'uncertain' : 'unavailable');
     if (!response.ok) {
       const error = apiError(response);
@@ -203,11 +208,10 @@ export function provider(token: string, fetcher: Fetch) {
     return result.data.data as T;
   };
   const raw = async <T>(path: string, schema: z.ZodType<T>): Promise<T> => {
-    const response = await fetcher(API_BASE + path, {
+    const response = await request(API_BASE + path, {
       headers: { authorization: 'Bearer ' + token, accept: 'application/json' },
-      redirect: 'error',
       signal: AbortSignal.timeout(8000),
-    }).catch(() => null);
+    });
     if (response === null) throw new Failure(502, 'unavailable');
     if (!response.ok) throw apiError(response);
     const result = schema.safeParse(await response.json().catch(() => null));
@@ -264,7 +268,9 @@ export function provider(token: string, fetcher: Fetch) {
     },
     countries: countryCatalog,
     async currencies() {
-      return get('/info/currencies', currencies);
+      // Fatture in Cloud also lists two-letter IDs such as SR. CRM orders use three letters.
+      const data = await get('/info/currencies', currencies);
+      return data.filter((entry) => entry.id.length === 3);
     },
     async totals(companyId: number, data: Record<string, unknown>) {
       return post('/c/' + companyId + '/issued_documents/totals', { data }, totals);
@@ -328,10 +334,9 @@ export function provider(token: string, fetcher: Fetch) {
           ))
       )
         throw new Failure(502, 'pdf_unavailable');
-      const response = await fetcher(parsed.toString(), {
-        redirect: 'error',
+      const response = await request(parsed.toString(), {
         signal: AbortSignal.timeout(15000),
-      }).catch(() => null);
+      });
       if (response === null || !response.ok) throw new Failure(502, 'pdf_unavailable');
       return boundedPdf(response);
     },
@@ -346,16 +351,15 @@ export function provider(token: string, fetcher: Fetch) {
         }
       }
       if (vatNumber === '') throw new Failure(422, 'invalid_vat');
-      const response = await fetcher(
+      const response = await request(
         'https://ec.europa.eu/taxation_customs/vies/rest-api/check-vat-number',
         {
           method: 'POST',
           headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: JSON.stringify({ countryCode, vatNumber }),
-          redirect: 'error',
           signal: AbortSignal.timeout(8000),
         },
-      ).catch(() => null);
+      );
       if (response === null || !response.ok) throw new Failure(503, 'vies_unavailable');
       const result = viesResult.safeParse(await response.json().catch(() => null));
       if (!result.success) throw new Failure(503, 'vies_unavailable');

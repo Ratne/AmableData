@@ -2,7 +2,7 @@
   "schema_version": 1,
   "id": "fattureincloud",
   "name": "fattureincloud",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "tagline": {
     "it": "Fattura ogni incasso positivo e gestisci rimborsi",
     "en": "Invoice each positive payment and manage refunds",

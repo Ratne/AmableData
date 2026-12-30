@@ -26,6 +26,7 @@ async function setup(status = 'active') {
     install = testInstall();
   await d1InstallStore(DB).put(install);
   const provider = fixtureFetch([companies, info, invoice, countries] as Fixture[]);
+  const crmFetch = vi.fn(crm.fetch);
   let installationLookups = 0;
   crm.on('PUT', /^\/apps\/fattureincloud\/config$/, (call) => {
     const body = call.body as { revision: string };
@@ -47,7 +48,7 @@ async function setup(status = 'active') {
               });
             })()
           : null,
-      crm.fetch,
+      crmFetch,
       provider.fetch,
     ),
   });
@@ -85,6 +86,7 @@ async function setup(status = 'active') {
     install,
     screen,
     crm,
+    crmFetch,
     provider,
     DB,
     scheduled: () => worker.scheduled({ DB }),
@@ -92,6 +94,69 @@ async function setup(status = 'active') {
   };
 }
 describe('fattureincloud', () => {
+  it('can verify a token and load the company on Workers with only manual and follow modes', async () => {
+    const fixtures = fixtureFetch([companies, info, countries, invoice] as Fixture[]);
+    const api = fattureInCloud(token, async (url, init) => {
+      if (init?.redirect === 'error') throw new TypeError('Invalid redirect value');
+      return fixtures.fetch(url, init);
+    });
+
+    const [company] = await api.companies();
+    expect(company).toEqual({ id: 12345, name: 'Studio Commercialista', vat: '3881520161' });
+    expect((await api.catalog(company!.id)).methods[0]?.code).toBe('MP05');
+    expect(fixtures.calls).toHaveLength(4);
+    expect(fixtures.calls.every((call) => call.headers.authorization === 'Bearer ' + token)).toBe(
+      true,
+    );
+  });
+
+  it('blocks redirects on every outbound path and treats redirected writes as uncertain', async () => {
+    const modes: (RequestRedirect | undefined)[] = [];
+    const api = fattureInCloud(token, async (_url, init) => {
+      modes.push(init?.redirect);
+      return Response.redirect('https://other.invalid/', 307);
+    });
+
+    await expect(api.companies()).rejects.toThrow('unavailable');
+    await expect(api.findDocuments(12345, 'invoice', 'ref')).rejects.toThrow('unavailable');
+    await expect(api.createDocument(12345, {})).rejects.toThrow('uncertain');
+    await expect(api.sendEInvoice(12345, 1)).rejects.toThrow('uncertain');
+    await expect(api.downloadPdf('https://fattureincloud.it/a.pdf')).rejects.toThrow(
+      'pdf_unavailable',
+    );
+    await expect(api.checkVies('FR', '123')).rejects.toThrow('vies_unavailable');
+    expect(modes).toEqual(Array(6).fill('manual'));
+  });
+
+  it('does not follow a CRM redirect when storing the connection token', async () => {
+    const { crm, crmFetch, screen } = await setup();
+    crm.on('PUT', /^\/apps\/data\/connection$/, () =>
+      Response.redirect('https://other.invalid/', 307),
+    );
+
+    expect(await screen(connect)).toEqual({ status: 503, data: { error: 'storage' } });
+    const writes = crmFetch.mock.calls.filter(
+      ([url, init]) => url.endsWith('/apps/data/connection') && init?.method === 'PUT',
+    );
+    expect(writes.map(([, init]) => init?.redirect)).toEqual(['manual']);
+    expect(crm.data.has('connection')).toBe(false);
+  });
+
+  it('keeps EUR when the live currency list also contains the two-letter code SR', async () => {
+    const eur = { id: 'EUR', symbol: '€', exchange_rate: '1' };
+    const api = fattureInCloud(token, async () =>
+      Response.json({ data: [{ id: 'SR', symbol: 'SR', exchange_rate: '2' }, eur] }),
+    );
+    expect(await api.currencies()).toEqual([eur]);
+  });
+
+  it('rejects invalid exchange rates even with a valid currency code', async () => {
+    const api = fattureInCloud(token, async () =>
+      Response.json({ data: [{ id: 'EUR', symbol: '€', exchange_rate: 'invalid' }] }),
+    );
+    await expect(api.currencies()).rejects.toThrow('unexpected');
+  });
+
   it('uses the API reference issued_documents totals endpoint', async () => {
     const calls: string[] = [];
     const api = fattureInCloud(token, async (input) => {

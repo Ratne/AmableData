@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+- Corregge l'errore 502 durante la verifica del token su Cloudflare Workers.
+- Mantiene disponibili le valute a tre lettere, incluso EUR, anche quando il catalogo contiene codici brevi come SR.
+- Blocca i reindirizzamenti delle chiamate a Fatture in Cloud, VIES e PDF. Se la creazione o l'invio allo SdI restituisce un reindirizzamento, l'esito resta da verificare.
+
 ## 0.2.0
 
 - Emette una fattura per ogni incasso positivo e non emette documenti per importi a zero.

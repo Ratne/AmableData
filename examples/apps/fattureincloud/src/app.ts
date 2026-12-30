@@ -267,7 +267,11 @@ async function audit(db: SqlDatabase, session: SessionClaims, action: string, co
 export function createWorker(deps: { fetch?: Fetch } = {}) {
   const fetcher = deps.fetch ?? fetch;
   const outbound: Fetch = (url, init) =>
-    fetcher(url, { ...init, signal: init?.signal ?? AbortSignal.timeout(8000) });
+    fetcher(url, {
+      ...init,
+      redirect: 'manual',
+      signal: init?.signal ?? AbortSignal.timeout(8000),
+    });
   const countryCache = new Map<
     string,
     { until: number; data: Array<{ id: string; name: string }> }

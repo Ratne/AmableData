@@ -1,6 +1,6 @@
 # fattureincloud
 
-App facoltativa AmableData, categoria Commercio. La versione **0.2.0** implementa l’emissione di una fattura per ogni incasso positivo, le note di credito dopo rimborsi riusciti, VIES, IVA configurabile e copie PDF private nell’ordine. Richiede CRM **2026.12.33 o successivo**; l’invio automatico allo SdI parte disattivato.
+App facoltativa AmableData, categoria Commercio. La versione **0.2.1** implementa l’emissione di una fattura per ogni incasso positivo, le note di credito dopo rimborsi riusciti, VIES, IVA configurabile e copie PDF private nell’ordine. Richiede CRM **2026.12.33 o successivo**; l’invio automatico allo SdI parte disattivato.
 
 [Guida online](https://amabledata.com/docs/apps/fattureincloud)
 
@@ -22,7 +22,7 @@ La regola fiscale per l’estero e i profili dei documenti devono essere approva
 
 Il [manifest](manifest.json) segue il [modello delle app ufficiali](../../../docs/apps/README.md). Il CRM installa un Worker e un database D1 sul Cloudflare dell’installazione. L’app è gratuita; si applicano i limiti e i costi dei piani Cloudflare e Fatture in Cloud del titolare.
 
-In **Impostazioni → App** aggiornare il catalogo, cercare **fattureincloud** e installare la versione 0.2.0. Il CRM verifica il pacchetto tramite il catalogo firmato [amable-apps](https://github.com/Ratne/amable-apps). Il dominio `deployed-app.invalid` nel sorgente viene sostituito durante l’installazione. Chi aggiorna dalla 0.1.0 deve approvare il nuovo permesso `orders:read` e salvare di nuovo le impostazioni dell’app.
+In **Impostazioni → App** aggiornare il catalogo, cercare **fattureincloud** e installare la versione 0.2.1. Il CRM verifica il pacchetto tramite il catalogo firmato [amable-apps](https://github.com/Ratne/amable-apps). Il dominio `deployed-app.invalid` nel sorgente viene sostituito durante l’installazione. Chi aggiorna dalla 0.1.0 deve approvare il nuovo permesso `orders:read` e salvare di nuovo le impostazioni dell’app.
 
 Per configurare l’account Fatture in Cloud:
 
