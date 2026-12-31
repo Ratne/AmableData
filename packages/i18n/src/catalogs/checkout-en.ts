@@ -139,6 +139,7 @@ export const checkoutEn = {
   'checkout.contact.phone': 'Phone',
   'checkout.contact.company': 'Company',
   'checkout.contact.address': 'Billing address',
+  'checkout.contact.address_line2': 'Apartment, suite',
   'checkout.contact.mode.required': 'Required',
   'checkout.contact.mode.optional': 'Optional',
   'checkout.contact.mode.hidden': 'Hidden',

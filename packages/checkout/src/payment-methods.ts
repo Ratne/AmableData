@@ -35,6 +35,25 @@ export interface StripeMethodChoice {
   readonly wallets: boolean;
 }
 
+interface ElementWallets {
+  applePay?: 'never';
+  googlePay?: 'never';
+  link?: 'never';
+}
+
+/**
+ * `wallets` option of the Payment Element, absent when nothing is turned off.
+ * Link needs its own switch: with `card` alone Stripe still adds its box to
+ * the card form.
+ */
+export function elementWallets(choice: StripeMethodChoice): { wallets?: ElementWallets } {
+  const wallets: ElementWallets = {
+    ...(choice.wallets ? {} : { applePay: 'never', googlePay: 'never' }),
+    ...(choice.mode === 'custom' && !choice.types.includes('link') ? { link: 'never' } : {}),
+  };
+  return Object.keys(wallets).length === 0 ? {} : { wallets };
+}
+
 /**
  * Explicit `payment_method_types` of the intent, or null to let Stripe pick
  * (`automatic`). When the method is saved (`save`) only reusable ones stay.

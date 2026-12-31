@@ -782,7 +782,10 @@ async function session(ctx: GatewayContext, input: unknown): Promise<Output<'che
             family_name: payload.buyer.family_name,
             email: payload.buyer.email,
             company_name: payload.buyer.company_name,
-            address: payload.buyer.address,
+            address: {
+              ...payload.buyer.address,
+              ...(cfg.contact.address_line2 === 'hidden' ? { line2: '' } : {}),
+            },
           },
         }),
         `appdata:${ctx.tenant.id}:fattureincloud:${adKey}`,

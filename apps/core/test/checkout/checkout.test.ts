@@ -134,6 +134,50 @@ describe('checkout sessions', () => {
     });
   });
 
+  it('saves the second address line unless the checkout hides it', () => {
+    const w = commerceWorld();
+    connectStripe(w);
+    const items = [{ id: 'i1', kind: 'product', ref_id: w.course }];
+    const buy = (contact: Record<string, unknown>, token: string, old = false) => {
+      const c = checkout(w, { items, contact: { address: 'required', ...contact } });
+      if (old) {
+        // Saved before the option existed.
+        w.t.db.run(
+          `UPDATE crm_checkouts SET definition = json_remove(definition, '$.contact.address_line2') WHERE id = ?`,
+          c.id,
+        );
+        expect(w.t.op('checkouts.get', { id: c.id }).definition).toMatchObject({
+          contact: { address_line2: 'optional' },
+        });
+      }
+      expect(w.t.op('checkout.public', { checkoutId: c.id }).config.contact.address_line2).toBe(
+        contact['address_line2'] ?? 'optional',
+      );
+      const { contactId } = prepare(w, c.id, token, {
+        buyer: {
+          ...BUYER,
+          email: `${token}@example.com`,
+          address: {
+            line1: 'Via Roma 1',
+            line2: 'Scala B',
+            city: 'Roma',
+            postal_code: '00100',
+            country: 'IT',
+          },
+        },
+      });
+      return w.t.op('contacts.get', { id: contactId }).addresses.map((x) => [x.line1, x.line2]);
+    };
+    expect(buy({ address_line2: 'optional' }, 'line2-optional')).toEqual([
+      ['Via Roma 1', 'Scala B'],
+    ]);
+    expect(buy({}, 'line2-absent', true)).toEqual([['Via Roma 1', 'Scala B']]);
+    expect(buy({ address_line2: 'hidden' }, 'line2-hidden')).toEqual([['Via Roma 1', null]]);
+    expect(failure(() => checkout(w, { items, contact: { address_line2: 'required' } })).code).toBe(
+      'validation_failed',
+    );
+  });
+
   it('refuses to sell before Stripe is connected', () => {
     const w = commerceWorld();
     const c = checkout(w, { items: [{ id: 'i1', kind: 'product', ref_id: w.course }] });

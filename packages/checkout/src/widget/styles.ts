@@ -92,6 +92,9 @@ ${purchaseStyles(s)}
 :where(.ac-ok) { color: #15803d; font-size: .85em; }
 :where(.ac-warn) { color: #b45309; font-size: .85em; }
 :where(.ac-payment) { min-height: 40px; }
+:where(.ac-actions) { flex-direction: column; }
+:where(.ac-actions .af-button) { flex: none; width: 100%; }
+:where(.ac-actions .ac-muted) { text-align: center; }
 :where(.ac-offer) { display: flex; flex-direction: column; gap: 14px; text-align: center; align-items: center; padding: 8px; }
 :where(.ac-offer-img) { width: 100%; max-width: 420px; max-height: 320px; object-fit: contain; border-radius: ${s.radius}; }
 :where(.ac-offer-title) { font-size: 1.4em; font-weight: 800; margin: 0; }

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { overrideAuthServices, type AuthServices } from '../../src/auth/services';
+import * as apps from '../../src/apps/store';
 import { checkoutGatewayHandlers } from '../../src/checkout/gateway';
 import type { StripePaymentIntent, StripeRefund } from '../../src/commerce/stripe/client';
 import { overrideCommerceRuntime } from '../../src/commerce/stripe/runtime';
@@ -210,11 +211,68 @@ async function webhook(
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   overrideCommerceRuntime(null);
   overrideAuthServices(null);
 });
 
 describe('checkout gateway', () => {
+  it.each([
+    ['hidden', ''],
+    ['optional', 'Scala B'],
+  ])('bills an address whose second line is %s', async (address_line2, line2) => {
+    const w = commerceWorld();
+    w.t.clock.now = Date.now();
+    const { call } = gateway(w);
+    vi.spyOn(apps, 'installFor').mockResolvedValue({
+      status: 'active',
+      source: 'catalog',
+      scopes: ['orders:read'],
+    } as never);
+    const mapping = { method: 1, account: 1, code: 'MP08' };
+    const vat = { type_id: 1, rate_bps: 2200, nature: '' };
+    w.t.op('fic.config.publish', {
+      appId: 'fattureincloud',
+      revision: '00000000-0000-4000-8000-000000000001',
+      companyId: 123,
+      config: {
+        payments: { card: mapping, paypal: mapping, direct_debit: mapping, other: mapping },
+        vat: { IT: vat, DE: vat, EU_B2B: { type_id: 4, rate_bps: 0, nature: 'N4' } },
+        template: null,
+        auto_send_sdi: false,
+      },
+    });
+    // The address stays hidden: billing asks for it anyway.
+    const checkout = w.t.op('checkouts.create', {
+      name: 'Billed',
+      status: 'active',
+      definition: {
+        items: [{ id: 'i1', kind: 'product', ref_id: w.course }],
+        contact: { address_line2 },
+        settings: { billing_enabled: true },
+      },
+    });
+    const address = { line1: 'Via Roma 1', city: 'Roma', postal_code: '00100', country: 'IT' };
+    await call('checkout.session', {
+      checkoutId: checkout.id,
+      payload: {
+        buyer: {
+          email: 'billed@example.test',
+          given_name: 'Anna',
+          family_name: 'Esempio',
+          address: { ...address, line2: 'Scala B' },
+        },
+        billing: { customer_type: 'private', tax_code: 'RSSMRA80A01H501U' },
+      },
+    });
+    const [stored] = w.t.db.all<{ billing_protected_data: string }>(
+      'SELECT billing_protected_data FROM crm_checkout_sessions',
+    );
+    expect(JSON.parse(stored!.billing_protected_data.slice(4))).toMatchObject({
+      buyer: { address: { ...address, line2 } },
+    });
+  });
+
   it('settles a payment while ignoring a historical sensitive mapping to an ordinary CRM field', async () => {
     const w = commerceWorld();
     w.t.clock.now = Date.now();

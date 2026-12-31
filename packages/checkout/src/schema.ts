@@ -134,6 +134,7 @@ export type Offer = z.infer<typeof offerSchema>;
 
 export const CONTACT_FIELD_MODES = ['hidden', 'optional', 'required'] as const;
 export type ContactFieldMode = (typeof CONTACT_FIELD_MODES)[number];
+export const ADDRESS_LINE2_MODES = ['hidden', 'optional'] as const;
 
 /** Buyer fields always present (email is always required: receipts, contact matching). */
 export const checkoutContactSchema = z.object({
@@ -141,6 +142,8 @@ export const checkoutContactSchema = z.object({
   phone: z.enum(CONTACT_FIELD_MODES).default('optional'),
   company: z.enum(CONTACT_FIELD_MODES).default('hidden'),
   address: z.enum(CONTACT_FIELD_MODES).default('hidden'),
+  /** Apartment, suite: shown with the address, never required. */
+  address_line2: z.enum(ADDRESS_LINE2_MODES).default('optional'),
   /** Suggestions while typing the street (the CRM address lookup). */
   address_autocomplete: z.boolean().default(true),
   default_country: z

@@ -26,3 +26,11 @@ Aggiunti l’editor, il catalogo npm per installazione, il gateway condiviso con
 - **Compatibilità:** ogni opzione nasce spenta. Nei checkout già online cambia solo la descrizione vuota di un articolo, che resta vuota, e il selettore della quantità, che mostra prezzo × quantità.
 - **File:** `apps/core/src/checkout/{seats,holds,intent-facts,participants,details,confirmation,test-mode}.ts`, `packages/checkout/src/rules.ts`, `packages/checkout/src/widget/`, `packages/builder/src/widgets.ts`, `apps/web/src/features/commerce/`, migrazione tenant `0072_checkout_seats`.
 - **Limiti:** la capienza conta gli acquisti singoli, non gli abbonamenti. La prova copre prezzi, campi, pagamento e pagina finale, non offerte, email e automazioni.
+
+## 2026-12-31 · Checkout: Link, “Interno, scala”, pulsante di pagamento
+
+- **Cosa:** con i metodi scelti a mano e senza Link, il Payment Element riceve `wallets.link: "never"` (`elementWallets` in `packages/checkout/src/payment-methods.ts`). Nuovo `contact.address_line2` (`hidden` | `optional`, predefinito `optional`) nell’editor, nel modulo, nella configurazione pubblica e nella validazione del server. Pulsante di pagamento e “Continua” a tutta larghezza, nota sui posti sotto e centrata.
+- **Perché:** Stripe aggiunge il riquadro di Link anche quando l’unico metodo è la carta, e il pulsante divideva la riga con la nota.
+- **Compatibilità:** nessun dato da modificare. Un checkout o una configurazione senza `address_line2` mostra il campo come prima. La classe `ac-actions` esiste solo nel checkout: i moduli non cambiano.
+- **Limite:** con Stripe Managed Payments (pagina ospitata da Stripe) non viene inviato nulla su Link. Lì Link è il venditore ufficiale e Stripe non lascia scegliere i metodi.
+- **Verifica:** Payment Element vero in modalità di test, prima e dopo, a 320, 390 e 1100 px. Test in `payment-methods.test.ts`, `checkout.test.ts`, `checkout-seats.test.ts`.

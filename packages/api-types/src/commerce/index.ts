@@ -808,7 +808,12 @@ export type CheckoutSummary = z.infer<typeof checkoutSummarySchema>;
 export const createCheckoutSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
   status: z.enum(CHECKOUT_STATUSES).optional(),
-  definition: z.record(z.string(), z.unknown()).optional(),
+  definition: z
+    .record(z.string(), z.unknown())
+    .optional()
+    .describe(
+      'Checkout definition (schema of @amable/checkout). contact: name, phone, company and address are hidden | optional | required; address_line2 (apartment, suite) is hidden | optional, default optional, and only shows with the address.',
+    ),
 });
 export type CreateCheckoutInput = z.infer<typeof createCheckoutSchema>;
 

@@ -209,6 +209,67 @@ describe('fields by option and quantity', () => {
   });
 });
 
+describe('second address line', () => {
+  const ADDRESS = {
+    'ac-address_line1': 'Via Roma 1',
+    'ac-address_city': 'Roma',
+    'ac-address_postal_code': '00100',
+  };
+  async function order(contact: object, extra: Partial<PublicCheckoutConfig> = {}) {
+    show({ items: DATES, contact: { address: 'required', ...contact } }, extra);
+    for (const [id, value] of Object.entries(ADDRESS)) await type(id, value);
+    const shown = host.querySelector<HTMLInputElement>('#ac-address_line2')?.value ?? null;
+    await buy();
+    const buyer = calls.session[0]?.['buyer'] as { address: { line2: string } };
+    return { shown, sent: buyer.address.line2 };
+  }
+  beforeEach(() => history.replaceState(null, '', '/?address_line2=Scala+B'));
+  afterEach(() => history.replaceState(null, '', '/'));
+
+  it('takes the value of the page URL and never stops the purchase', async () => {
+    const seen = { shown: 'Scala B', sent: 'Scala B' };
+    expect(await order({ address_line2: 'optional' })).toEqual(seen);
+  });
+
+  it('hidden: not shown, and the value of the page URL is not sent', async () => {
+    expect(await order({ address_line2: 'hidden' })).toEqual({ shown: null, sent: '' });
+  });
+
+  it('is shown when the configuration does not mention it', async () => {
+    const { address_line2: _, ...contact } = publicConfig({
+      contact: { address: 'required' },
+    }).contact;
+    const seen = { shown: 'Scala B', sent: 'Scala B' };
+    expect(await order({}, { contact: contact as never })).toEqual(seen);
+  });
+});
+
+describe('payment element', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['only the card', ['card'], { layout: 'tabs', wallets: { link: 'never' } }],
+    ['card and Link', ['card', 'link'], { layout: 'tabs' }],
+  ] as const)('%s', async (name, types, options) => {
+    const create = vi.fn(() => ({ mount: () => undefined }));
+    vi.stubGlobal('Stripe', () => ({ elements: () => ({ create, update: () => undefined }) }));
+    show(
+      { items: DATES, payments: { stripe_methods: { mode: 'custom', types: [...types] } } },
+      {
+        stripe_publishable_key: `pk_test_${name}`,
+        payments: {
+          ...publicConfig({ payments: { stripe_methods: { mode: 'custom', types: [...types] } } })
+            .payments,
+          card: true,
+          card_flow: 'element',
+        },
+      },
+    );
+    await until(() => create.mock.calls.length > 0);
+    expect(create.mock.calls).toEqual([['payment', options]]);
+  });
+});
+
 describe('participants', () => {
   const participants = {
     enabled: true,

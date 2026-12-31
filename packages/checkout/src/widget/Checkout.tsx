@@ -7,7 +7,7 @@ import { formatLocale } from '@amable/i18n/locale';
 import type { ComponentChildren } from 'preact';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { countryOptions } from '../countries';
-import { paymentMethodTypesFor } from '../payment-methods';
+import { elementWallets, paymentMethodTypesFor } from '../payment-methods';
 import {
   hiddenBySelection,
   participantSlots,
@@ -463,10 +463,7 @@ export function Checkout({
         if (cancelled || stripe.current !== null) return;
         const elements = js.elements({ ...options, appearance: appearanceOf(config.style) });
         elements
-          .create('payment', {
-            layout: 'tabs',
-            ...(methodChoice.wallets ? {} : { wallets: { applePay: 'never', googlePay: 'never' } }),
-          })
+          .create('payment', { layout: 'tabs', ...elementWallets(methodChoice) })
           .mount(paymentHost);
         stripe.current = { js, elements };
         setStripeReady(true);
@@ -720,7 +717,8 @@ export function Checkout({
           company_name: buyer.company_name,
           address: {
             line1: buyer.address_line1,
-            line2: buyer.address_line2,
+            // A value from the page URL is not sent when the buyer cannot see it.
+            line2: config.contact.address_line2 === 'hidden' ? '' : buyer.address_line2,
             city: buyer.address_city,
             postal_code: buyer.address_postal_code,
             region: buyer.address_region,
@@ -1017,13 +1015,15 @@ export function Checkout({
                         );
                       }}
                     />
-                    {input(
-                      'address_line2',
-                      strings.addressLine2,
-                      'optional',
-                      'text',
-                      'address-line2',
-                    )}
+                    {c.address_line2 === 'hidden'
+                      ? null
+                      : input(
+                          'address_line2',
+                          strings.addressLine2,
+                          'optional',
+                          'text',
+                          'address-line2',
+                        )}
                     <div class="ac-row">
                       {input(
                         'address_postal_code',
@@ -1216,7 +1216,7 @@ export function Checkout({
                 fieldStrings={fieldStrings}
               />
               {twoStep ? (
-                <div class="af-actions">
+                <div class="af-actions ac-actions">
                   <button type="submit" class="af-button" disabled={busy}>
                     {config.settings.continue_label !== ''
                       ? config.settings.continue_label
@@ -1323,7 +1323,7 @@ export function Checkout({
           ) : null}
           {stepBox(
             2,
-            <div class="af-actions">
+            <div class="af-actions ac-actions">
               <button
                 type="submit"
                 class="af-button"

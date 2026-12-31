@@ -1,4 +1,4 @@
-import { paymentMethodTypesFor } from '@amable/checkout';
+import { elementWallets, paymentMethodTypesFor } from '@amable/checkout';
 import { describe, expect, it } from 'vitest';
 import { settledPaymentDomains } from '../../src/commerce/stripe/account';
 import { sameMethods } from '../../src/commerce/stripe/client';
@@ -20,6 +20,22 @@ describe('payment methods of a checkout', () => {
     };
     expect(paymentMethodTypesFor(choice, false)).toEqual(['card', 'link', 'klarna', 'sepa_debit']);
     expect(paymentMethodTypesFor(choice, true)).toEqual(['card', 'link', 'sepa_debit']);
+  });
+
+  it.each([
+    ['custom', ['card'], true, { wallets: { link: 'never' } }],
+    [
+      'custom',
+      ['card'],
+      false,
+      { wallets: { applePay: 'never', googlePay: 'never', link: 'never' } },
+    ],
+    ['custom', ['card', 'link'], true, {}],
+    ['custom', ['card', 'link'], false, { wallets: { applePay: 'never', googlePay: 'never' } }],
+    ['automatic', ['card'], true, {}],
+    ['automatic', ['card'], false, { wallets: { applePay: 'never', googlePay: 'never' } }],
+  ] as const)('%s with %j and wallets %s in the Payment Element', (mode, types, wallets, out) => {
+    expect(elementWallets({ mode, types, wallets })).toEqual(out);
   });
 
   it('an intent is reused only when it offers the same methods', () => {

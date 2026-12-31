@@ -74,13 +74,17 @@ export function buyerFields(contact: CheckoutContact, locale: CheckoutLocale): F
         required,
         map_to: ADDRESS_TARGETS.address_line1,
       },
-      {
-        id: 'b_line2',
-        kind: 'text',
-        key: 'address_line2',
-        label: s.addressLine2,
-        map_to: ADDRESS_TARGETS.address_line2,
-      },
+      ...(contact.address_line2 === 'hidden'
+        ? []
+        : [
+            {
+              id: 'b_line2',
+              kind: 'text' as const,
+              key: 'address_line2',
+              label: s.addressLine2,
+              map_to: ADDRESS_TARGETS.address_line2,
+            },
+          ]),
       {
         id: 'b_city',
         kind: 'text',

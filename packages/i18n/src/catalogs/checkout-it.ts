@@ -137,6 +137,7 @@ export const checkoutIt: Readonly<Record<CheckoutMessageKey, string>> = {
   'checkout.contact.phone': 'Telefono',
   'checkout.contact.company': 'Azienda',
   'checkout.contact.address': 'Indirizzo di fatturazione',
+  'checkout.contact.address_line2': 'Interno, scala',
   'checkout.contact.mode.required': 'Obbligatorio',
   'checkout.contact.mode.optional': 'Facoltativo',
   'checkout.contact.mode.hidden': 'Nascosto',

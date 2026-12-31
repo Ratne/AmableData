@@ -33,7 +33,11 @@ export interface StripeElements {
     options?: {
       layout?: 'tabs' | 'accordion';
       fields?: unknown;
-      wallets?: { applePay?: 'auto' | 'never'; googlePay?: 'auto' | 'never' };
+      wallets?: {
+        applePay?: 'auto' | 'never';
+        googlePay?: 'auto' | 'never';
+        link?: 'auto' | 'never';
+      };
     },
   ): StripePaymentElement;
   update(options: Partial<StripeElementsOptions>): void;

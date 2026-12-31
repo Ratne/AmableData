@@ -1,5 +1,6 @@
 import type { Checkout } from '@amable/api-types';
 import {
+  ADDRESS_LINE2_MODES,
   CHECKOUT_STATUSES,
   CONTACT_FIELD_MODES,
   REUSABLE_PAYMENT_METHOD_TYPES,
@@ -270,21 +271,25 @@ function Editor({ checkout }: { checkout: Checkout }) {
     disabled: !writable,
   };
 
-  const modeChoice = (key: 'name' | 'phone' | 'company' | 'address') => (
+  const modeChoice = (
+    key: 'name' | 'phone' | 'company' | 'address' | 'address_line2',
+    modes: readonly ContactFieldMode[] = CONTACT_FIELD_MODES,
+    disabled = !writable,
+  ) => (
     <FormField label={t(`checkout.contact.${key}`)}>
       {(id) => (
         <ChoiceSelect
           id={id}
           value={contact[key]}
-          disabled={!writable}
+          disabled={disabled}
           onChange={(value) =>
             setContact({
-              [key]: (CONTACT_FIELD_MODES as readonly string[]).includes(value)
+              [key]: (modes as readonly string[]).includes(value)
                 ? (value as ContactFieldMode)
                 : 'optional',
             })
           }
-          choices={CONTACT_FIELD_MODES.map((value) => ({
+          choices={modes.map((value) => ({
             value,
             label: t(`checkout.contact.mode.${value}`),
           }))}
@@ -402,6 +407,12 @@ function Editor({ checkout }: { checkout: Checkout }) {
                   {modeChoice('phone')}
                   {modeChoice('company')}
                   {modeChoice('address')}
+                  {modeChoice(
+                    'address_line2',
+                    ADDRESS_LINE2_MODES,
+                    // Billing always asks for the address.
+                    !writable || (contact.address === 'hidden' && !settings.billing_enabled),
+                  )}
                   <FormField label={t('checkout.contact.defaultCountry')}>
                     {(id) => (
                       <Input
@@ -421,7 +432,7 @@ function Editor({ checkout }: { checkout: Checkout }) {
                       />
                     )}
                   </FormField>
-                  <label className="flex items-center gap-2 self-end pb-2 text-sm sm:col-span-3">
+                  <label className="flex items-center gap-2 self-end pb-2 text-sm sm:col-span-2">
                     <Switch
                       checked={contact.address_autocomplete}
                       disabled={!writable || contact.address === 'hidden'}
