@@ -6,6 +6,7 @@ import {
   type ShortlinkGatewayOps,
 } from '@amable/api-types';
 import { z } from 'zod';
+import { hostParams, SERVES_HOST } from '../domains/hosts';
 import type { Env } from '../env';
 import { GatewayError, type GatewayContext, type GatewayHandlers } from '../public/context';
 
@@ -36,32 +37,41 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
  * like workspace hostnames) or a portal domain verified at least once. Only a
  * verified portal is ever served (sessions exist only there), and a workspace
  * must never take a hostname over by just adding it; a verified portal whose
- * later check failed stays isolated (its sessions are still valid).
+ * later check failed stays isolated (its sessions are still valid). The `www.`
+ * of a connected domain answers like the domain.
  */
 export async function findShortlinkHost(
   env: Env,
   hostname: string,
-): Promise<{ tenant: GatewayTenantInfo; domainId: string; kind: 'shortlink' | 'portal' } | null> {
+): Promise<{
+  tenant: GatewayTenantInfo;
+  domainId: string;
+  kind: 'shortlink' | 'portal';
+  hostname: string;
+} | null> {
   const row = await env.DB.prepare(
-    `SELECT t.id AS id, t.slug AS slug, t.name AS name, d.id AS domain_id, d.kind AS kind
+    `SELECT t.id AS id, t.slug AS slug, t.name AS name, d.id AS domain_id, d.kind AS kind,
+            d.hostname AS hostname
        FROM domains d JOIN tenants t ON t.id = d.tenant_id
-      WHERE d.hostname = ?
-        AND ((d.kind = 'shortlink' AND (d.status = 'verified' OR ? = 'dev'))
+      WHERE ${SERVES_HOST}
+        AND ((d.kind = 'shortlink' AND (d.status = 'verified' OR ?3 = 'dev'))
           OR (d.kind = 'portal' AND (d.status = 'verified' OR d.verified_at IS NOT NULL)))`,
   )
-    .bind(hostname.toLowerCase(), env.ENVIRONMENT ?? '')
+    .bind(...hostParams(env, hostname), env.ENVIRONMENT ?? '')
     .first<{
       id: string;
       slug: string;
       name: string;
       domain_id: string;
       kind: 'shortlink' | 'portal';
+      hostname: string;
     }>();
   if (row === null) return null;
   return {
     tenant: { id: row.id, slug: row.slug, name: row.name },
     domainId: row.domain_id,
     kind: row.kind,
+    hostname: row.hostname,
   };
 }
 

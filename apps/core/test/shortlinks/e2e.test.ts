@@ -2,6 +2,7 @@ import { app as edgeApp, type Env as EdgeEnv } from '@amable/app-edge';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { handleEdgeGateway } from '../../src/public/gateway';
 import type { TestTenant } from '../crm/helpers';
+import { clearHostCache } from '../../../edge/src/public/hosts';
 import { collectWaits, inspectableTenantDb } from '../forms/helpers';
 import { createHarness, seedTenant, type Harness } from '../helpers/harness';
 
@@ -34,7 +35,19 @@ beforeAll(async () => {
     `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at) VALUES
        ('dom_go', ?1, 'go.acme.test', 'shortlink', 'verified', 0),
        ('dom_pending', ?1, 'pending.acme.test', 'shortlink', 'pending', 0),
-       ('dom_site', ?1, 'www.acme.test', 'app', 'verified', 0)`,
+       ('dom_site', ?1, 'www.acme.test', 'app', 'verified', 0),
+       ('dom_apex', ?1, 'links.test', 'shortlink', 'verified', 0),
+       ('dom_apex_two', ?1, 'mixed.test', 'shortlink', 'verified', 0),
+       ('dom_apex_site', ?1, 'www.mixed.test', 'app', 'verified', 0),
+       ('dom_apex_app', ?1, 'site.test', 'app', 'verified', 0),
+       ('dom_apex_track', ?1, 'tracked.test', 'shortlink', 'verified', 0),
+       ('dom_apex_new', ?1, 'new.test', 'shortlink', 'pending', 0)`,
+  )
+    .bind(acme.id)
+    .run();
+  await h.env.DB.prepare(
+    `INSERT INTO tracking_domains (id, tenant_id, site_id, hostname, cname_target, created_at)
+     VALUES ('track', ?1, 'site', 'www.tracked.test', 'edge.example.net', 0)`,
   )
     .bind(acme.id)
     .run();
@@ -70,6 +83,9 @@ beforeAll(async () => {
   });
   db.op('shortlinks.create', { domain_id: 'dom_go', key: 'shelved', url: 'https://shop.example/a', archived: true });
   db.op('shortlinks.create', { domain_id: 'dom_pending', key: 'p', url: 'https://shop.example/p' });
+  for (const domain_id of ['dom_apex', 'dom_apex_two', 'dom_apex_track', 'dom_apex_new']) {
+    db.op('shortlinks.create', { domain_id, key: 'promo', url: `https://shop.example/${domain_id}` });
+  }
 
   edgeEnv = {
     EDGE_GATEWAY_SECRET: SECRET,
@@ -141,6 +157,36 @@ describe('shortlink redirect (edge → core)', () => {
     }
     // Only verified shortlink domains are dedicated (outside dev).
     expect((await visit('https://pending.acme.test/p')).status).not.toBe(302);
+  });
+
+  it('answers on the www. of a first-level domain with the same links and one counter', async () => {
+    for (const host of ['links.test', 'www.links.test', 'WWW.links.test']) {
+      const res = await visit(`https://${host}/promo`);
+      expect([res.status, res.headers.get('location')], host).toEqual([302, 'https://shop.example/dom_apex']);
+    }
+    await waits.flush();
+    expect(db.op('shortlinks.list', { domain_id: 'dom_apex' }).data[0]?.clicks).toBe(3);
+    expect((await visit('https://www.links.test/nope')).status).toBe(404);
+    // A www. with a function of its own keeps it, and a domain still to verify answers on neither.
+    expect((await visit('https://mixed.test/promo')).status).toBe(302);
+    expect((await visit('https://www.mixed.test/promo')).status).not.toBe(302);
+    expect((await visit('https://tracked.test/promo')).status).toBe(302);
+    expect((await visit('https://www.tracked.test/promo')).status).not.toBe(302);
+    expect((await visit('https://www.new.test/promo')).status).not.toBe(302);
+  });
+
+  it("the www. of the installation's own hostname is never taken by a workspace domain", async () => {
+    h.env.EDGE_HOSTNAME = 'www.links.test';
+    clearHostCache();
+    expect((await visit('https://www.links.test/promo')).status).not.toBe(302);
+    expect((await visit('https://links.test/promo')).status).toBe(302);
+    delete h.env.EDGE_HOSTNAME;
+    clearHostCache();
+  });
+
+  it('serves a site on the www. of its first-level domain too', async () => {
+    const sitemap = async (host: string) => (await visit(`https://${host}/sitemap.xml`)).status;
+    expect([await sitemap('site.test'), await sitemap('www.site.test'), await sitemap('www.unknown.test')]).toEqual([200, 200, 404]);
   });
 
   it('keeps /health for the domain verification and leaves other hostnames alone', async () => {

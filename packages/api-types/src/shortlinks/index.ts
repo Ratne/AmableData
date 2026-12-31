@@ -120,6 +120,54 @@ export const updateShortlinkSchema = z.strictObject({
 });
 export type UpdateShortlinkInput = z.infer<typeof updateShortlinkSchema>;
 
+export const SHORTLINK_IMPORT_MAX = 5000;
+export const SHORTLINK_IMPORT_MAX_CLICKS = 1_000_000_000;
+export const SHORTLINK_IMPORT_ISSUES = [
+  'invalid_key',
+  'invalid_url',
+  /** The key appears more than once in the import: the first row wins. */
+  'duplicate',
+  /** The key is already used on the domain; that link is left as it is. */
+  'exists',
+] as const;
+export type ShortlinkImportIssue = (typeof SHORTLINK_IMPORT_ISSUES)[number];
+
+/** Links moved from another service. Rows are checked one by one: a bad row never stops the others. */
+export const importShortlinksSchema = z.strictObject({
+  domain_id: idSchema,
+  folder_id: idSchema.nullable().optional(),
+  /** Checks every row and writes nothing. */
+  dry_run: z.boolean().optional(),
+  links: z
+    .array(
+      z.strictObject({
+        key: z.string(),
+        url: z.string(),
+        /** Cut at 300 characters. */
+        title: z.string().nullable().optional(),
+        /** Clicks counted by the previous service: the total starts from here. */
+        clicks: z.number().int().min(0).max(SHORTLINK_IMPORT_MAX_CLICKS).optional(),
+      }),
+    )
+    .min(1)
+    .max(SHORTLINK_IMPORT_MAX),
+});
+export type ImportShortlinksInput = z.infer<typeof importShortlinksSchema>;
+
+export const shortlinkImportResultSchema = z.object({
+  /** Links created (with `dry_run`: that would be created). */
+  created: z.number().int(),
+  skipped: z.array(
+    z.object({
+      /** Position in `links`, from 0. */
+      index: z.number().int(),
+      key: z.string(),
+      reason: z.enum(SHORTLINK_IMPORT_ISSUES),
+    }),
+  ),
+});
+export type ShortlinkImportResult = z.infer<typeof shortlinkImportResultSchema>;
+
 export const shortlinkIdParamSchema = z.object({ id: idSchema });
 
 /** A `shortlink` domain of the workspace (Settings > Domains). */
@@ -208,6 +256,8 @@ export interface ShortlinkHostValue {
   /** Absent in answers of a core older than the portal: a shortlink domain. */
   readonly kind?: 'shortlink' | 'portal';
   readonly domainId: string | null;
+  /** The connected domain, also for a request on its `www.`; absent in answers of an older core. */
+  readonly hostname?: string;
 }
 
 /** What the edge needs to answer a visit. */

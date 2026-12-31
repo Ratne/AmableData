@@ -1,6 +1,7 @@
 import { monotonicFactory } from 'ulid';
 import { marketingProvider } from '../email/runtime';
 import type { Env } from '../env';
+import { reservedHostnames } from './hosts';
 import { DomainService, type DomainDeps } from './service';
 import { CloudflareZoneAutomation, FakeZoneAutomation, probeEdgeHost, type ZoneAutomation } from './zone';
 
@@ -31,14 +32,6 @@ export function edgeHostname(env: Env): string {
   }
 }
 
-function hostOf(origin: string | undefined): string[] {
-  try {
-    return origin === undefined || origin === '' ? [] : [new URL(origin).hostname.toLowerCase()];
-  } catch {
-    return [];
-  }
-}
-
 export function domainService(env: Env): DomainService {
   const base: DomainDeps = {
     db: env.DB,
@@ -46,7 +39,7 @@ export function domainService(env: Env): DomainService {
     zone: zoneAutomation(env),
     probeEdge: (hostname) => probeEdgeHost(hostname, (input, init) => fetch(input, init)),
     edgeHostname: edgeHostname(env),
-    reservedHostnames: [...hostOf(env.EDGE_ORIGIN), ...hostOf(env.APP_ORIGIN)],
+    reservedHostnames: reservedHostnames(env),
     edgeScript: env.EDGE_SCRIPT_NAME ?? 'amable-edge',
     now: () => Date.now(),
     newId: () => nextId(),

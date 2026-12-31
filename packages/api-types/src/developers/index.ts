@@ -64,6 +64,8 @@ export interface TenantDomain {
   readonly verified_at: string | null;
   readonly checked_at: string | null;
   readonly last_error: string | null;
+  /** The `www.` of a first-level domain, connected with it; null for the others or when it has a function of its own. */
+  readonly www: { hostname: string; status: DomainStatus; last_error: string | null } | null;
   /** Sending: the provider changed the records (cluster move); publish them and verify again. */
   readonly dns_changed_at: string | null;
   readonly created_at: string;

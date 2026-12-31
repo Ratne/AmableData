@@ -72,6 +72,67 @@ describe('shortlinks ops', () => {
     expect(errorCode(() => t.op('shortlinks.update', { id: 'nope', data: { title: 'x' } }))).toBe('not_found');
   });
 
+  it('imports links row by row, keeping their clicks, and is harmless when repeated', () => {
+    const kept = t.op('shortlinks.create', { domain_id: 'dom_a', key: 'taken', url: 'https://mine.test' });
+    t.op('shortlinks.create', { domain_id: 'dom_b', key: 'first', url: 'https://other-domain.test' });
+    const input = {
+      domain_id: 'dom_a',
+      links: [
+        { key: 'first', url: 'https://one.test/?utm_source=a&utm_source=b', title: ' First ', clicks: 120 },
+        { key: 'First', url: 'https://two.test' },
+        { key: 'first', url: 'https://three.test' },
+        { key: 'taken', url: 'https://four.test', clicks: 9 },
+        { key: 'with/slash', url: 'https://five.test' },
+        { key: '', url: 'https://six.test' },
+        { key: 'script', url: 'javascript:alert(1)' },
+        { key: 'long', url: 'https://seven.test', title: 'x'.repeat(400) },
+      ],
+    };
+    const skipped = [
+      { index: 2, key: 'first', reason: 'duplicate' },
+      { index: 3, key: 'taken', reason: 'exists' },
+      { index: 4, key: 'with/slash', reason: 'invalid_key' },
+      { index: 5, key: '', reason: 'invalid_key' },
+      { index: 6, key: 'script', reason: 'invalid_url' },
+    ];
+    const list = () => t.op('shortlinks.list', { domain_id: 'dom_a' }).data;
+
+    expect(t.op('shortlinks.import', { ...input, dry_run: true })).toEqual({ created: 3, skipped });
+    expect(list().map((l) => l.key)).toEqual(['taken']);
+
+    expect(t.op('shortlinks.import', input)).toEqual({ created: 3, skipped });
+    const byKey = new Map(list().map((l) => [l.key, l]));
+    expect([...byKey.keys()].sort()).toEqual(['First', 'first', 'long', 'taken']);
+    expect(byKey.get('first')).toMatchObject({
+      url: 'https://one.test/?utm_source=a&utm_source=b',
+      title: 'First',
+      clicks: 120,
+      utm_source: null,
+      folder_id: null,
+    });
+    expect(byKey.get('First')).toMatchObject({ clicks: 0, title: null });
+    expect(byKey.get('long')?.title).toHaveLength(300);
+    expect(byKey.get('taken')).toEqual(kept);
+
+    // The counter goes on from the imported total.
+    click(byKey.get('first')?.id ?? '');
+    expect(t.op('shortlinks.get', { id: byKey.get('first')?.id ?? '' }).clicks).toBe(121);
+
+    expect(t.op('shortlinks.import', input).created).toBe(0);
+    expect(list()).toHaveLength(4);
+  });
+
+  it('imports into a folder only on the domains of the folder', () => {
+    const folder = t.op('shortlinks.folders.create', { name: 'Old service', domain_ids: ['dom_a'] });
+    const links = [{ key: 'one', url: 'https://one.test' }];
+    const run = (domain_id: string, folder_id: string) => () =>
+      t.op('shortlinks.import', { domain_id, folder_id, links, dry_run: true });
+    expect(errorCode(run('dom_b', folder.id))).toBe('validation_failed');
+    expect(errorCode(run('dom_a', 'nope'))).not.toBe('none');
+    t.op('shortlinks.import', { domain_id: 'dom_a', folder_id: folder.id, links });
+    expect(t.op('shortlinks.list', { folder_id: folder.id }).data.map((l) => l.key)).toEqual(['one']);
+  });
+
   it('lists with folder, domain, search and archived filters', () => {
     const folder = t.op('shortlinks.folders.create', { name: 'Spring' });
     t.op('shortlinks.create', { domain_id: 'dom_a', key: 'one', url: 'https://one.test', folder_id: folder.id });

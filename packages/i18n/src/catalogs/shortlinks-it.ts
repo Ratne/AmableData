@@ -81,7 +81,7 @@ export const shortlinksIt: Readonly<Record<ShortlinksMessageKey, string>> = {
   'shortlinks.stats.direct': 'Diretto / nessuno',
   'shortlinks.stats.noData': 'Nessun click nel periodo.',
   'shortlinks.stats.humanOnly':
-    'I dettagli contano solo le persone; i giorni sono in UTC. I click totali includono i bot e tutti i giorni dalla creazione.',
+    'I dettagli contano solo le persone; i giorni sono in UTC. I click totali includono i bot e tutti i giorni dalla creazione, più quelli importati.',
 
   'shortlinks.folders.title': 'Cartelle',
   'shortlinks.folders.description':
@@ -97,6 +97,24 @@ export const shortlinksIt: Readonly<Record<ShortlinksMessageKey, string>> = {
   'shortlinks.folders.linkCount': '{count} link',
   'shortlinks.folders.empty': 'Ancora nessuna cartella.',
   'shortlinks.folders.noDomains': 'Nessun dominio short link collegato.',
+
+  'shortlinks.import.title': 'Importa link',
+  'shortlinks.import.unverified': '{host} (da verificare)',
+  'shortlinks.import.checking': 'Controllo il file…',
+  'shortlinks.import.run': 'Importa ({count})',
+  'shortlinks.import.created': 'Link importati: {count}',
+  'shortlinks.import.skipped': 'Righe non importate: {count}',
+  'shortlinks.import.outcome': 'Esito',
+  'shortlinks.import.imported': 'Importato',
+  'shortlinks.import.download': 'Scarica esito',
+  'shortlinks.import.close': 'Chiudi',
+  'shortlinks.import.empty': 'Il file non contiene righe.',
+  'shortlinks.import.tooLarge': 'Il file supera i 10 MB.',
+  'shortlinks.import.tooMany': 'Massimo {max} link per file.',
+  'shortlinks.import.reason.invalid_key': 'Key non valida: solo lettere, cifre, - e _ (max 64)',
+  'shortlinks.import.reason.invalid_url': 'URL di destinazione non valido',
+  'shortlinks.import.reason.duplicate': 'Key ripetuta nel file',
+  'shortlinks.import.reason.exists': 'Key già usata sul dominio',
 
   'shortlinks.error.forbidden': 'Non hai accesso agli short link.',
   'shortlinks.error.notFound': 'Questo link non esiste più.',

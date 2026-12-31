@@ -21,6 +21,8 @@ export interface EdgeHost {
   readonly tenantSlug: string;
   /** Null for the dev portal mirror. */
   readonly domainId: string | null;
+  /** The connected domain (the visit may be on its `www.`); null for the dev mirror and older answers. */
+  readonly hostname: string | null;
 }
 
 class HostLookupError extends Error {
@@ -82,6 +84,7 @@ function parseHost(value: unknown): EdgeHost | null {
     tenantId,
     tenantSlug: v['tenantSlug'],
     domainId: typeof v['domainId'] === 'string' ? v['domainId'] : null,
+    hostname: typeof v['hostname'] === 'string' ? v['hostname'] : null,
   };
 }
 
@@ -138,7 +141,7 @@ export async function lookupDevPortal(
       NO_CLIENT,
       {},
     );
-    value = { kind: 'portal', tenantId: tenant.id, tenantSlug: tenant.slug, domainId: null };
+    value = { kind: 'portal', tenantId: tenant.id, tenantSlug: tenant.slug, domainId: null, hostname: null };
   } catch (error) {
     if (!(error instanceof GatewayCallError) || error.body.status !== 404) {
       throw new HostLookupError(`dev portal lookup failed: ${String(error)}`);

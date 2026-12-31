@@ -26,6 +26,10 @@ const domainSchema = z
     verified_at: z.string().nullable(),
     checked_at: z.string().nullable(),
     last_error: z.string().nullable(),
+    www: z
+      .object({ hostname: z.string(), status: z.enum(['pending', 'verified', 'failed']), last_error: z.string().nullable() })
+      .nullable()
+      .describe('The `www.` of a first-level domain, connected together with it; null when it has a function of its own, for subdomains, for `sending` and for a site on some `paths`'),
     dns_changed_at: z
       .string()
       .nullable()
@@ -124,7 +128,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       tags,
       summary: 'Connect a domain',
       description:
-        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect. `portal`: dedicated hostname of the student portal of the courses (`learn.example.com`), every path answered by the edge; one per workspace (409 `portal_exists`). A hostname belongs to one workspace and can have more functions: `sending` together with any other, `app` (whole host) together with `tracking`; otherwise 409 `hostname_taken`.',
+        '`sending`: registered with the email provider, returns its SPF / DKIM / DMARC records. `tracking`: click / open / tracker hostname (CNAME or Workers custom domain to the edge). `app`: landing pages and booking pages on a hostname — whole host, or only `paths` of an existing site via Workers Routes. `shortlink`: dedicated short link hostname (`go.example.com/<key>`), every path answered by the edge with the link redirect. `portal`: dedicated hostname of the student portal of the courses (`learn.example.com`), every path answered by the edge; one per workspace (409 `portal_exists`). A hostname belongs to one workspace and can have more functions: `sending` together with any other, `app` (whole host) together with `tracking`; otherwise 409 `hostname_taken`. A first-level domain (`example.com`) comes with its `www.`, which answers the same way: `www` holds its state. Connect `www.example.com` on its own to give it another function, or for a site on some `paths`, where the `www.` is not included.',
       request: { body: jsonBody(createSchema) },
       responses: { 201: json(domainSchema, 'The connected domain') },
     }, { stepUp: true }),
@@ -148,7 +152,7 @@ function registerDomainRoutes(app: OpenAPIHono<AppEnv>): void {
       tags,
       summary: 'Create the DNS records on the Cloudflare zone',
       description:
-        'Needs the Cloudflare API token of the installation (409 `automation_unavailable` otherwise). An A, AAAA or CNAME record already on the hostname is never overwritten: 409 `dns_record_exists` until it is deleted from the zone.',
+        'Needs the Cloudflare API token of the installation (409 `automation_unavailable` otherwise). An A, AAAA or CNAME record already on the hostname is never overwritten: 409 `dns_record_exists` until it is deleted from the zone. A record on the `www.` of a first-level domain does not stop the domain: it is reported in `www.last_error`.',
       request: { params: idParam },
       responses: { 200: json(domainSchema, 'Domain after the zone changes') },
     }, { stepUp: true }),

@@ -154,7 +154,8 @@ describe('tracking domains', () => {
     ).toBe(409);
     await h.env.DB.prepare(
       `INSERT INTO domains (id, tenant_id, hostname, kind, status, created_at)
-       SELECT 'dom_x', id, 'app.other.test', 'app', 'verified', 0 FROM tenants WHERE slug = 'other'`,
+       SELECT 'dom_x', id, 'app.other.test', 'app', 'verified', 0 FROM tenants WHERE slug = 'other'
+       UNION ALL SELECT 'dom_y', id, 'other.test', 'shortlink', 'verified', 0 FROM tenants WHERE slug = 'other'`,
     ).run();
     expect(
       (
@@ -173,6 +174,8 @@ describe('tracking domains', () => {
     const add = async (hostname: string) =>
       (await owner.post(`${BASE}/tracking-domains`, { site_id: siteId, hostname })).status;
     expect(await add('mail.other.test')).toBe(409);
+    // The www. of a domain belongs to the workspace of the domain.
+    expect(await add('www.other.test')).toBe(409);
     expect(await add('mail.acme.test')).toBe(201);
   });
 

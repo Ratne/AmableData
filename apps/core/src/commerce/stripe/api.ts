@@ -82,7 +82,8 @@ async function deleteManagedWebhook(
 /** Site domains of the workspace and the hosted checkout origin, registered for wallets once the keys are saved. */
 async function registerWalletDomains(c: Ctx, account: StoredStripeAccount): Promise<void> {
   const sites = await c.env.DB.prepare(
-    `SELECT hostname FROM domains WHERE tenant_id = ? AND kind = 'app' AND status = 'verified'`,
+    `SELECT hostname FROM domains WHERE tenant_id = ?1 AND kind = 'app' AND status = 'verified'
+     UNION SELECT 'www.' || hostname FROM domains WHERE tenant_id = ?1 AND kind = 'app' AND www_status = 'verified'`,
   )
     .bind(getTenant(c).tenant.id)
     .all<{ hostname: string }>();

@@ -34,3 +34,20 @@ Aggiunti l’editor, il catalogo npm per installazione, il gateway condiviso con
 - **Compatibilità:** nessun dato da modificare. Un checkout o una configurazione senza `address_line2` mostra il campo come prima. La classe `ac-actions` esiste solo nel checkout: i moduli non cambiano.
 - **Limite:** con Stripe Managed Payments (pagina ospitata da Stripe) non viene inviato nulla su Link. Lì Link è il venditore ufficiale e Stripe non lascia scegliere i metodi.
 - **Verifica:** Payment Element vero in modalità di test, prima e dopo, a 320, 390 e 1100 px. Test in `payment-methods.test.ts`, `checkout.test.ts`, `checkout-seats.test.ts`.
+
+## 2026-12-31 · Short link: importazione da CSV
+
+- **Cosa:** “Importa link” nella pagina degli short link: file CSV di un altro servizio, dominio e cartella, colonne riconosciute dal nome (it/en/es) e correggibili, controllo di tutte le righe prima di scrivere, esito scaricabile. API `POST /shortlinks/import` (`shortlinks:write`, massimo 5000 righe, `dry_run`), operazione `shortlinks.import`.
+- **Perché:** spostare i redirect da un altro servizio senza ricrearli uno a uno.
+- **Regole:** una riga sbagliata non ferma le altre. Una key già usata sul dominio non viene mai sovrascritta, quindi ripetere l’importazione non fa danni. I click del file diventano il totale di partenza. Gli UTM restano nell’URL di destinazione. Vanno bene anche i domini ancora da verificare, così i link sono pronti prima di spostare l’hostname.
+- **Limiti:** niente key con `/`. Il CRM risponde sempre 302, anche se il file indica 301 o 307. Click unici, storico per giorno, scadenze e cartelle del vecchio servizio non vengono importati.
+- **File:** `apps/core/src/shortlinks/{ops,api}.ts`, `packages/api-types/src/shortlinks/index.ts`, `apps/web/src/features/shortlinks/{lib/import.ts,components/import-dialog.tsx}`.
+
+## 2026-12-31 · Domini: il `www` è compreso
+
+- **Cosa:** chi collega un dominio di primo livello ottiene anche il `www`: record o aggancio Cloudflare, verifica e stato nella stessa scheda, campo `www` nell’API `/domains`.
+- **Perché:** per gli short link il `www` non c’era e dava 404, per i siti andava aggiunto a mano.
+- **Compatibilità:** i domini già collegati continuano come prima. Il `www` parte quando si preme di nuovo il pulsante dei DNS e poi “Verifica”. Le coppie dominio e `www` già collegate a mano restano due schede.
+- **Escluso:** i siti collegati solo su alcuni percorsi, dove il `www` si aggiunge a mano come prima.
+- **Limite:** il riconoscimento copre i registri nazionali comuni (`co.uk`, `com.br`), non tutta la Public Suffix List. Per gli altri il `www` si collega a mano.
+- **File:** `apps/core/src/domains/{hosts,service,api}.ts`, `apps/core/src/{shortlinks,public}/gateway.ts`, `apps/edge/src/public/{dedicated,hosts,origin}.ts`, `packages/api-types/src/hostnames.ts`, migrazione d’installazione `0025_domain_www`, `apps/web/src/features/developers/pages/domains.tsx`.

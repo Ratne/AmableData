@@ -36,6 +36,7 @@ import {
   pagesGatewayRawHandlers,
 } from '../pages/gateway';
 import { reportError } from '../platform/telemetry';
+import { hostParams, SERVES_HOST } from '../domains/hosts';
 import { findShortlinkHost, shortlinksGatewayHandlers } from '../shortlinks/gateway';
 import {
   createGatewayContext,
@@ -152,9 +153,10 @@ async function resolveTenant(env: Env, ref: GatewayTenantRef): Promise<GatewayTe
       : await env.DB.prepare(
           `SELECT t.id AS id, t.slug AS slug, t.name AS name
            FROM domains d JOIN tenants t ON t.id = d.tenant_id
-           WHERE d.hostname = ? AND d.kind NOT IN ('shortlink', 'portal') AND (d.status = 'verified' OR ? = 'dev')`,
+           WHERE ${SERVES_HOST} AND d.kind NOT IN ('shortlink', 'portal') AND (d.status = 'verified' OR ?3 = 'dev')
+           ORDER BY d.kind = 'sending'`,
         )
-          .bind(ref.host.toLowerCase(), env.ENVIRONMENT ?? '')
+          .bind(...hostParams(env, ref.host), env.ENVIRONMENT ?? '')
           .first<GatewayTenantInfo>();
   if (row === null) throw new GatewayError(404, 'not_found', 'site not found');
   return row;
@@ -216,7 +218,7 @@ async function shortlinkHost(env: Env, ref: GatewayTenantRef): Promise<Response>
   }
   const found = await findShortlinkHost(env, ref.host);
   if (found === null) return failure(new GatewayError(404, 'not_found', 'shortlink domain not found'));
-  return reply({ ok: true, tenant: found.tenant, value: { kind: found.kind, domainId: found.domainId } });
+  return reply({ ok: true, tenant: found.tenant, value: { kind: found.kind, domainId: found.domainId, hostname: found.hostname } });
 }
 
 /** Ad platform token for the edge outbound queue: the tenant travels in the input, not in the envelope. */

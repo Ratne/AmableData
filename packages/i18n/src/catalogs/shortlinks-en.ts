@@ -79,7 +79,7 @@ export const shortlinksEn = {
   'shortlinks.stats.direct': 'Direct / none',
   'shortlinks.stats.noData': 'No clicks in the period.',
   'shortlinks.stats.humanOnly':
-    'Breakdowns count people only; days are UTC. Total clicks include bots and every day since creation.',
+    'Breakdowns count people only; days are UTC. Total clicks include bots and every day since creation, plus the imported ones.',
 
   'shortlinks.folders.title': 'Folders',
   'shortlinks.folders.description':
@@ -94,6 +94,24 @@ export const shortlinksEn = {
   'shortlinks.folders.linkCount': '{count} links',
   'shortlinks.folders.empty': 'No folders yet.',
   'shortlinks.folders.noDomains': 'No short link domain connected.',
+
+  'shortlinks.import.title': 'Import links',
+  'shortlinks.import.unverified': '{host} (not verified yet)',
+  'shortlinks.import.checking': 'Checking the file…',
+  'shortlinks.import.run': 'Import ({count})',
+  'shortlinks.import.created': 'Links imported: {count}',
+  'shortlinks.import.skipped': 'Rows not imported: {count}',
+  'shortlinks.import.outcome': 'Outcome',
+  'shortlinks.import.imported': 'Imported',
+  'shortlinks.import.download': 'Download outcome',
+  'shortlinks.import.close': 'Close',
+  'shortlinks.import.empty': 'The file has no rows.',
+  'shortlinks.import.tooLarge': 'The file is larger than 10 MB.',
+  'shortlinks.import.tooMany': 'At most {max} links per file.',
+  'shortlinks.import.reason.invalid_key': 'Invalid key: only letters, digits, - and _ (max 64)',
+  'shortlinks.import.reason.invalid_url': 'Invalid destination URL',
+  'shortlinks.import.reason.duplicate': 'Key repeated in the file',
+  'shortlinks.import.reason.exists': 'Key already used on the domain',
 
   'shortlinks.error.forbidden': 'You do not have access to short links.',
   'shortlinks.error.notFound': 'This link no longer exists.',

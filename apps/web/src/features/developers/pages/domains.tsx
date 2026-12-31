@@ -46,6 +46,11 @@ function useConnectError() {
   };
 }
 
+function StatusPill({ status }: { status: TenantDomain['status'] }) {
+  const { t } = useI18n();
+  return <Pill tone={status === 'verified' ? 'success' : status === 'failed' ? 'danger' : 'warning'}>{t(`dev.domains.status.${status}`)}</Pill>;
+}
+
 /** Landing folders that use the domain, with or without `www.`. */
 function DomainFolders({ hostname }: { hostname: string }) {
   const { t } = useI18n();
@@ -63,7 +68,7 @@ function DomainCard({
 }: {
   domain: TenantDomain;
   automation: 'cloudflare' | 'fake' | 'manual';
-  /** Site without its `www.` twin. */
+  /** Site without its `www.` twin, not included for a site on some paths. */
   canAddWww: boolean;
   canReadPages: boolean;
 }) {
@@ -101,6 +106,10 @@ function DomainCard({
   const pathSite = domain.kind === 'app' && domain.paths.length > 0;
   const dnsChanged = domain.dns_changed_at !== null;
   const applyLabel = domain.dns_applied_at ? t('dev.domains.reapply') : t('dev.domains.apply');
+  const problem = (host: string, error: string) =>
+    error === 'dns_record_exists'
+      ? t('dev.error.dns_record_exists', { host, button: applyLabel })
+      : t('dev.domains.lastError', { error });
 
   return (
     <Card data-testid={`domain-${domain.kind}`} className={dnsChanged ? 'border-amber-500 ring-1 ring-amber-500' : undefined}>
@@ -110,7 +119,7 @@ function DomainCard({
             <Icon className="size-4" />
             <span className="font-mono text-sm">{domain.hostname}</span>
             <Pill tone="neutral">{t(`dev.domains.kind.${domain.kind}`)}</Pill>
-            <Pill tone={verified ? 'success' : domain.status === 'failed' ? 'danger' : 'warning'}>{t(`dev.domains.status.${domain.status}`)}</Pill>
+            <StatusPill status={domain.status} />
             {dnsChanged ? <Pill tone="warning">{t('dev.domains.dnsChanged.pill')}</Pill> : null}
           </span>
           <span className="flex flex-wrap gap-2">
@@ -163,6 +172,15 @@ function DomainCard({
           <Step done={domain.dns_applied_at !== null || verified} label={automation === 'manual' ? t('dev.domains.step.dnsManual') : t('dev.domains.step.dns')} />
           <Step done={verified} label={t('dev.domains.step.verified')} />
         </div>
+        {domain.www ? (
+          <div className="flex flex-wrap items-center gap-2" data-testid="domain-www">
+            <span className="font-mono">{domain.www.hostname}</span>
+            <StatusPill status={domain.www.status} />
+            {domain.www.last_error ? (
+              <span className="text-xs text-red-600">{problem(domain.www.hostname, domain.www.last_error)}</span>
+            ) : null}
+          </div>
+        ) : null}
         <p className="text-(--obsidian-dashboard-shell-text-subtle)">{t(`dev.domains.help.${pathSite ? 'paths' : domain.kind}`)}</p>
         {domain.records.length > 0 ? (
           <Table>
@@ -202,11 +220,7 @@ function DomainCard({
           {domain.zone_id ? <span>{t('dev.domains.zone', { zone: domain.zone_id })}</span> : null}
           <span>{t('dev.domains.checked', { at: formatDateTime(locale, domain.checked_at) })}</span>
           {domain.last_error ? (
-            <span className="text-red-600">
-              {domain.last_error === 'dns_record_exists'
-                ? t('dev.error.dns_record_exists', { host: domain.hostname, button: applyLabel })
-                : t('dev.domains.lastError', { error: domain.last_error })}
-            </span>
+            <span className="text-red-600">{problem(domain.hostname, domain.last_error)}</span>
           ) : null}
           {apply.error && !['step_up_required', domain.last_error].includes(apiErrorCode(apply.error)) ? (
             <span className="text-red-600">{errorMessage(t, apply.error)}</span>
@@ -256,7 +270,7 @@ export function DomainsPage() {
       const site = kind === 'app' ? { paths: paths.split(/[\s,]+/).filter((p) => p !== '') } : {};
       const domain = await api.domains.add({ kind, hostname: hostname.trim(), ...site });
       const twin = `www.${domain.hostname}`;
-      if (kind === 'app' && www && !isWww(domain.hostname) && !hasSite(twin)) {
+      if (kind === 'app' && domain.paths.length > 0 && www && !isWww(domain.hostname) && !hasSite(twin)) {
         // The site itself is connected: the card offers www again.
         await api.domains.add({ kind, hostname: twin, ...site }).catch(() => toast.error(t('dev.domains.wwwFailed', { host: twin })));
       }
@@ -345,7 +359,7 @@ export function DomainsPage() {
               {t('dev.domains.add')}
             </Button>
           </form>
-          {kind === 'app' && !isWww(hostname) ? (
+          {kind === 'app' && paths.trim() !== '' && !isWww(hostname) ? (
             <label className="flex w-fit cursor-pointer items-center gap-2 text-sm">
               <Checkbox checked={www} onCheckedChange={(checked) => setWww(checked === true)} />
               {t('dev.domains.www')}
@@ -359,7 +373,7 @@ export function DomainsPage() {
           key={domain.id}
           domain={domain}
           automation={automation}
-          canAddWww={domain.kind === 'app' && !isWww(domain.hostname) && !hasSite(`www.${domain.hostname}`)}
+          canAddWww={domain.kind === 'app' && domain.www === null && !isWww(domain.hostname) && !hasSite(`www.${domain.hostname}`)}
           canReadPages={access.can('pages:read')}
         />
       ))}

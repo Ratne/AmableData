@@ -1,5 +1,6 @@
 import { EmailProviderError, type DnsRecord, type EmailMarketingProvider } from '@amable/core';
-import type { DomainKind, DomainStatus, TenantDomain } from '@amable/api-types';
+import { isFirstLevelDomain, wwwParent, type DomainKind, type DomainStatus, type TenantDomain } from '@amable/api-types';
+import { hasOwnFunction } from './hosts';
 import { CF_DNS_RECORD_EXISTS, ZoneAutomationError, type ZoneAutomation } from './zone';
 import { toIso } from '../crm/util';
 
@@ -38,8 +39,14 @@ interface DomainRow {
   checked_at: number | null;
   last_error: string | null;
   dns_changed_at: number | null;
+  www_status: DomainStatus;
+  www_error: string | null;
+  /** The `www.` of the hostname is connected on its own. */
+  www_used: number;
   created_at: number;
 }
+
+const SELECT_DOMAIN = `SELECT d.*, ${hasOwnFunction("'www.' || d.hostname")} AS www_used FROM domains d`;
 
 export class DomainError extends Error {
   constructor(
@@ -63,6 +70,12 @@ async function providerCall<T>(work: () => Promise<T>): Promise<T> {
     if (error.retryable) throw new DomainError(503, 'email_provider_unavailable', error.message);
     throw new DomainError(502, 'email_provider_error', error.message);
   }
+}
+
+/** What to remember of a failed attach: the record in the way has its own code. */
+function attachProblem(error: unknown): string {
+  if (!(error instanceof ZoneAutomationError)) return 'Cloudflare API unreachable';
+  return error.codes.includes(CF_DNS_RECORD_EXISTS) ? 'dns_record_exists' : error.message.slice(0, 300);
 }
 
 const HOSTNAME_RE = /^(?=.{4,253}$)(?!-)([a-z0-9-]{1,63}\.)+[a-z]{2,63}$/;
@@ -111,14 +124,33 @@ export class DomainService {
     return this.deps.zone?.kind ?? 'manual';
   }
 
+  /** The installation's own hosts serve every workspace (email links, webhooks, the edge origin). */
+  private isReserved(hostname: string): boolean {
+    return [this.deps.edgeHostname, ...(this.deps.reservedHostnames ?? [])].includes(hostname);
+  }
+
+  /**
+   * Rule: a first-level domain comes with its `www.`, unless that hostname has a function of its
+   * own. Not for a site on some paths: the rest of the host is the customer's, and Workers Routes
+   * would take those paths from whatever site answers on the `www.`.
+   */
+  private wwwOf(row: DomainRow): string | null {
+    const www = `www.${row.hostname}`;
+    return row.kind === 'sending' || row.paths !== '[]' || row.www_used === 1 || !isFirstLevelDomain(row.hostname) || this.isReserved(www)
+      ? null
+      : www;
+  }
+
   private toDomain(row: DomainRow): TenantDomain {
     const paths = parseList<string>(row.paths);
+    const www = this.wwwOf(row);
+    const hosts = www === null ? [row.hostname] : [row.hostname, www];
     return {
       id: row.id,
       hostname: row.hostname,
       kind: row.kind,
       status: row.status,
-      records: parseList<DnsRecord>(row.records),
+      records: row.kind === 'sending' ? parseList<DnsRecord>(row.records) : hosts.flatMap((h) => this.manualRecords(row.kind, h, paths)),
       paths,
       routes: row.kind === 'app' ? siteRoutes(row.hostname, paths) : [],
       zone_id: row.zone_id,
@@ -126,6 +158,7 @@ export class DomainService {
       verified_at: toIso(row.verified_at),
       checked_at: toIso(row.checked_at),
       last_error: row.last_error,
+      www: www === null ? null : { hostname: www, status: row.www_status, last_error: row.www_error },
       dns_changed_at: toIso(row.dns_changed_at),
       created_at: new Date(row.created_at).toISOString(),
     };
@@ -133,7 +166,7 @@ export class DomainService {
 
   private async row(tenantId: string, id: string): Promise<DomainRow> {
     const row = await this.deps.db
-      .prepare(`SELECT * FROM domains WHERE id = ? AND tenant_id = ?`)
+      .prepare(`${SELECT_DOMAIN} WHERE d.id = ? AND d.tenant_id = ?`)
       .bind(id, tenantId)
       .first<DomainRow>();
     if (row === null) throw new DomainError(404, 'not_found', 'domain not found');
@@ -142,7 +175,7 @@ export class DomainService {
 
   async list(tenantId: string): Promise<TenantDomain[]> {
     const rows = await this.deps.db
-      .prepare(`SELECT * FROM domains WHERE tenant_id = ? ORDER BY kind, created_at`)
+      .prepare(`${SELECT_DOMAIN} WHERE d.tenant_id = ? ORDER BY d.kind, d.created_at`)
       .bind(tenantId)
       .all<DomainRow>();
     return rows.results.map((r) => this.toDomain(r));
@@ -192,9 +225,10 @@ export class DomainService {
       if (paths.length > MAX_SITE_PATHS) throw new DomainError(422, 'invalid_path', 'too many paths');
     }
     const taken = new DomainError(409, 'hostname_taken', 'hostname already connected');
-    // The installation's own hosts serve every workspace (email links, webhooks, the edge origin).
-    const reserved = [this.deps.edgeHostname, ...(this.deps.reservedHostnames ?? [])];
-    if (input.kind !== 'sending' && reserved.includes(hostname)) throw taken;
+    if (input.kind !== 'sending' && this.isReserved(hostname)) throw taken;
+    // `www.example.com` comes with `example.com`: another workspace cannot take it, this one may
+    // give it a function of its own (its site, next to short links on `example.com`).
+    const parent = wwwParent(hostname);
     // One student portal per workspace: its hostname is where the magic links point.
     const portalExists = new DomainError(409, 'portal_exists', 'the workspace already has a portal domain');
     const hasPortal = async () =>
@@ -206,13 +240,18 @@ export class DomainService {
     if (await hasPortal()) throw portalExists;
     const { results: connected } = await this.deps.db
       .prepare(
-        `SELECT tenant_id, kind, paths FROM domains WHERE hostname = ?
-         UNION ALL SELECT tenant_id, 'analytics' AS kind, '[]' AS paths FROM tracking_domains WHERE hostname = ?`,
+        `SELECT tenant_id, hostname, kind, paths FROM domains WHERE hostname = ?1 OR (hostname = ?2 AND kind <> 'sending')
+         UNION ALL SELECT tenant_id, hostname, 'analytics' AS kind, '[]' AS paths FROM tracking_domains WHERE hostname = ?1`,
       )
-      .bind(hostname, hostname)
-      .all<{ tenant_id: string; kind: DomainKind | 'analytics'; paths: string }>();
+      .bind(hostname, parent)
+      .all<{ tenant_id: string; hostname: string; kind: DomainKind | 'analytics'; paths: string }>();
     for (const other of connected) {
       if (other.tenant_id !== tenantId) throw taken;
+      if (other.hostname !== hostname) {
+        // The same links on both hostnames: a second short link domain would split them.
+        if (input.kind === 'shortlink' && other.kind === 'shortlink') throw taken;
+        continue;
+      }
       // The link hostname of an analytics site only leaves room for email sending.
       if (other.kind === 'analytics' ? input.kind !== 'sending' : functionsConflict({ kind: input.kind, paths }, { kind: other.kind, paths: parseList(other.paths) })) {
         throw taken;
@@ -237,11 +276,12 @@ export class DomainService {
       .prepare(
         `INSERT INTO domains (id, tenant_id, hostname, kind, status, records, paths, verified_at, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9
-          WHERE NOT EXISTS (SELECT 1 FROM domains WHERE hostname = ?3 AND tenant_id <> ?2)
+          WHERE NOT EXISTS (SELECT 1 FROM domains
+                             WHERE (hostname = ?3 OR (hostname = ?10 AND kind <> 'sending')) AND tenant_id <> ?2)
             AND NOT (?4 = 'portal' AND EXISTS (SELECT 1 FROM domains WHERE tenant_id = ?2 AND kind = 'portal'))`,
       )
       .bind(id, tenantId, hostname, input.kind, status, JSON.stringify(records), JSON.stringify(paths),
-        status === 'verified' ? now : null, now)
+        status === 'verified' ? now : null, now, parent)
       .run();
     if (inserted.meta.changes === 0) throw (await hasPortal()) ? portalExists : taken;
     return this.toDomain(await this.row(tenantId, id));
@@ -263,6 +303,17 @@ export class DomainService {
       } else if (row.kind === 'app' && domain.paths.length > 0) {
         await zone.addWorkerRoutes(found.id, domain.routes, this.deps.edgeScript);
       } else {
+        // First the `www.`: one attempt says every record in the way, and a `www.` that stays
+        // where it is never blocks the domain.
+        if (domain.www !== null) {
+          const wwwError = await zone
+            .attachWorkerDomain(found.id, domain.www.hostname, this.deps.edgeScript)
+            .then(() => null, attachProblem);
+          await this.deps.db
+            .prepare(`UPDATE domains SET www_error = ? WHERE id = ? AND tenant_id = ?`)
+            .bind(wwwError, id, tenantId)
+            .run();
+        }
         await zone.attachWorkerDomain(found.id, row.hostname, this.deps.edgeScript);
       }
       await this.deps.db
@@ -271,13 +322,12 @@ export class DomainService {
         .run();
     } catch (error) {
       if (error instanceof DomainError) throw error;
-      const recordExists = error instanceof ZoneAutomationError && error.codes.includes(CF_DNS_RECORD_EXISTS);
-      const message = error instanceof ZoneAutomationError ? error.message : 'Cloudflare API unreachable';
+      const message = attachProblem(error);
       await this.deps.db
         .prepare(`UPDATE domains SET last_error = ? WHERE id = ? AND tenant_id = ?`)
-        .bind(recordExists ? 'dns_record_exists' : message.slice(0, 300), id, tenantId)
+        .bind(message, id, tenantId)
         .run();
-      if (recordExists) {
+      if (message === 'dns_record_exists') {
         throw new DomainError(
           409,
           'dns_record_exists',
@@ -297,6 +347,8 @@ export class DomainService {
     let ok: boolean;
     let error: string | null = null;
     let records: DnsRecord[] | null = null;
+    const www = this.wwwOf(row);
+    let wwwOk: boolean | null = null;
     if (row.kind === 'sending') {
       const providerTenantId = await this.providerTenantId(tenantId);
       const result = await providerCall(() => this.deps.provider.verifyDomain(row.hostname, providerTenantId));
@@ -305,16 +357,20 @@ export class DomainService {
       if (!ok) error = result.status === 'failed' ? 'records_invalid' : 'records_not_found_yet';
     } else {
       const probe = this.deps.zone === null ? this.deps.probeEdge : (h: string) => this.deps.zone?.probeEdge(h) ?? Promise.resolve(false);
-      ok = await probe(row.hostname);
+      [ok, wwwOk] = await Promise.all([probe(row.hostname), www === null ? null : probe(www)]);
       if (!ok) error = 'edge_unreachable';
     }
-    const status: DomainStatus = ok ? 'verified' : row.status === 'verified' ? 'failed' : 'pending';
+    const next = (reached: boolean, before: DomainStatus): DomainStatus =>
+      reached ? 'verified' : before === 'verified' ? 'failed' : 'pending';
+    const status = next(ok, row.status);
     await this.deps.db
       .prepare(
         `UPDATE domains SET status = ?, checked_at = ?, last_error = ?, verified_at = CASE WHEN ? THEN COALESCE(verified_at, ?) ELSE verified_at END,
-           records = COALESCE(?, records), dns_changed_at = CASE WHEN ? THEN NULL ELSE dns_changed_at END WHERE id = ? AND tenant_id = ?`,
+           records = COALESCE(?, records), dns_changed_at = CASE WHEN ? THEN NULL ELSE dns_changed_at END,
+           www_status = ?, www_error = ? WHERE id = ? AND tenant_id = ?`,
       )
-      .bind(status, now, error, ok ? 1 : 0, now, records === null ? null : JSON.stringify(records), ok ? 1 : 0, id, tenantId)
+      .bind(status, now, error, ok ? 1 : 0, now, records === null ? null : JSON.stringify(records), ok ? 1 : 0,
+        wwwOk === null ? row.www_status : next(wwwOk, row.www_status), wwwOk === false ? (row.www_error ?? 'edge_unreachable') : null, id, tenantId)
       .run();
     return this.toDomain(await this.row(tenantId, id));
   }

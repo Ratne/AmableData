@@ -5,7 +5,7 @@ import type { Env } from '../env';
 import { handlePortal } from '../portal/routes';
 import { handleShortlinkRequest, isShortlinkPath } from '../shortlinks/redirect';
 import { fromPublicCache } from './cached';
-import { lookupDevPortal, lookupHost, type EdgeHost } from './hosts';
+import { lookupDevPortal, lookupHost, normalizeHost, type EdgeHost } from './hosts';
 
 /**
  * Hostnames dedicated to one function of a workspace: short links and the
@@ -14,7 +14,7 @@ import { lookupDevPortal, lookupHost, type EdgeHost } from './hosts';
  *
  * - portal host: the portal answers every path and method (its own
  *   whitelist, 404 for the rest); nothing else ever runs on that origin, where
- *   the students' session cookie lives;
+ *   the students' session cookie lives; its `www.` redirects to it;
  * - shortlink host: `GET /` and `GET /<key>` are the link redirect, the rest
  *   goes on to the other routes (which never serve a shortlink hostname);
  * - any other host: the other routes.
@@ -135,7 +135,14 @@ export const dedicatedHostMiddleware: MiddlewareHandler<{ Bindings: Env }> = asy
     return plain(503, 'Service unavailable');
   }
   if (host === null) return next();
-  if (host.kind === 'portal') return handlePortal(c, host, '', url.pathname);
+  if (host.kind === 'portal') {
+    // One origin for the students' session cookie: the `www.` leads to the domain.
+    if (host.hostname !== null && host.hostname !== normalizeHost(url.hostname)) {
+      url.hostname = host.hostname;
+      return c.redirect(url.toString(), 308);
+    }
+    return handlePortal(c, host, '', url.pathname);
+  }
   if (!isShortlinkPath(c.req.method, url.pathname)) return next();
   return handleShortlinkRequest(
     c.req.raw,

@@ -58,3 +58,10 @@ Una scrittura dall’esito incerto conserva la propria chiave nei tentativi succ
 - **Rimborsi e bonifici.** Il rimborso totale libera sempre i posti. Con il parziale si liberano a mano (predefinito) o in proporzione all’importo. Il bonifico tiene il posto fino all’annullamento (predefinito) o per un numero di giorni scelto.
 - **Regole condivise.** Widget e server usano le stesse funzioni di `packages/checkout/src/rules.ts`; il server ricalcola tutto e rifiuta con 422. Le condizioni nuove stanno in `show_for`, non in operatori nuovi di `visible_if`, così una versione precedente le ignora invece di scartare il checkout.
 - **Prova isolata.** Il link di prova usa solo le chiavi Stripe di test e non crea contatti, ordini o eventi nel CRM.
+
+## 2026-12-31 · Un dominio di primo livello porta sempre il suo `www`
+
+- **Regola.** `example.com` collegato per una funzione web (short link, sito, portale, tracking) comprende `www.example.com`, nella stessa riga e nella stessa scheda. Per un sito collegato solo su alcuni percorsi resta una scelta (spunta e pulsante “Aggiungi www”): il resto dell’hostname è del cliente e sul `www` può esserci un altro sito.
+- **Stesso contenuto.** Gli short link rispondono su entrambi, con gli stessi link e un solo contatore. Il sito risponde su entrambi senza redirect, come deciso il 4 dicembre. Il portale fa eccezione: il `www` rimanda al dominio, perché il cookie della sessione vive su un solo indirizzo.
+- **Un `www` occupato non si tocca.** Se ha già un record DNS o un altro Worker, il dominio funziona lo stesso e la scheda dice che cosa c’è sul `www`. Se il workspace gli dà una funzione propria, vince quella.
+- **Appartenenza.** Un altro workspace non può collegare il `www` di un dominio già collegato. L’hostname dell’installazione non viene mai preso.

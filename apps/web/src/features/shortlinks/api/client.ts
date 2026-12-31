@@ -1,9 +1,11 @@
 import type {
   CreateShortlinkFolderInput,
   CreateShortlinkInput,
+  ImportShortlinksInput,
   Shortlink,
   ShortlinkDomain,
   ShortlinkFolder,
+  ShortlinkImportResult,
   ShortlinkStats,
   UpdateShortlinkFolderInput,
   UpdateShortlinkInput,
@@ -21,6 +23,8 @@ export function shortlinksClient(slug: string) {
       list: (query: { include_archived?: 'true' | 'false' } = {}) =>
         get<{ data: Shortlink[] }>('/shortlinks', query),
       create: (input: CreateShortlinkInput) => post<Shortlink>('/shortlinks', input),
+      import: (input: ImportShortlinksInput) =>
+        post<ShortlinkImportResult>('/shortlinks/import', input),
       update: (linkId: string, input: UpdateShortlinkInput) =>
         patch<Shortlink>(`/shortlinks/${id(linkId)}`, input),
       remove: (linkId: string) => del(`/shortlinks/${id(linkId)}`),

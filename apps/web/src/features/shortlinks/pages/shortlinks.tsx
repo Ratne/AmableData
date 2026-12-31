@@ -13,7 +13,7 @@ import { Button } from '@amable/ui/ui/button';
 import { Switch } from '@amable/ui/ui/switch';
 import { useQueryClient } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { BarChart3, Copy, FolderCog, Pencil, Plus, QrCode, Waypoints } from 'lucide-react';
+import { BarChart3, Copy, FolderCog, Pencil, Plus, QrCode, Upload, Waypoints } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ApiErrorNotice, ChoiceSelect, Pill, SearchInput } from '../../../components/feature-kit';
 import { useI18n } from '../../../i18n';
@@ -28,6 +28,7 @@ import {
   useShortlinks,
 } from '../api/hooks';
 import { FoldersDialog } from '../components/folders-dialog';
+import { ImportDialog } from '../components/import-dialog';
 import { LinkDialog } from '../components/link-dialog';
 import { QrDialog } from '../components/qr-dialog';
 import { StatsDialog } from '../components/stats-dialog';
@@ -38,6 +39,7 @@ type Open =
   | { kind: 'qr'; link: Shortlink }
   | { kind: 'stats'; link: Shortlink }
   | { kind: 'folders' }
+  | { kind: 'import' }
   | null;
 
 function copy(text: string, done: string): void {
@@ -194,13 +196,21 @@ export function ShortlinksPage() {
               <FolderCog aria-hidden /> {t('shortlinks.folders.title')}
             </DashboardButton>
             {writable ? (
-              <DashboardButton
-                variant="primary"
-                disabled={verifiedDomains.length === 0}
-                onClick={() => setOpen({ kind: 'edit', link: null })}
-              >
-                <Plus aria-hidden /> {t('shortlinks.new')}
-              </DashboardButton>
+              <>
+                <DashboardButton
+                  disabled={domainList.length === 0}
+                  onClick={() => setOpen({ kind: 'import' })}
+                >
+                  <Upload aria-hidden /> {t('shortlinks.import.title')}
+                </DashboardButton>
+                <DashboardButton
+                  variant="primary"
+                  disabled={verifiedDomains.length === 0}
+                  onClick={() => setOpen({ kind: 'edit', link: null })}
+                >
+                  <Plus aria-hidden /> {t('shortlinks.new')}
+                </DashboardButton>
+              </>
             ) : null}
           </>
         }
@@ -283,6 +293,14 @@ export function ShortlinksPage() {
       ) : null}
       {open?.kind === 'qr' ? <QrDialog link={open.link} onClose={() => setOpen(null)} /> : null}
       {open?.kind === 'stats' ? <StatsDialog link={open.link} onClose={() => setOpen(null)} /> : null}
+      {open?.kind === 'import' ? (
+        <ImportDialog
+          domains={domainList}
+          folders={folderList}
+          defaultFolderId={folderFilter === 'none' ? '' : folderFilter}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
       {open?.kind === 'folders' ? (
         <FoldersDialog
           folders={folderList}

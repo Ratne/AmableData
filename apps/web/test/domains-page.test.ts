@@ -33,6 +33,7 @@ const domain = (
   verified_at: null,
   checked_at: null,
   last_error: null,
+  www: null,
   dns_changed_at: null,
   created_at: '2026-12-18T00:00:00.000Z',
   ...more,
@@ -152,6 +153,52 @@ describe('disconnecting a domain', () => {
     const { textContent } = await askToRemove();
     expect(textContent).not.toContain(links);
     expect(textContent).not.toContain('Spring');
+  });
+});
+
+describe('the www. of a first-level domain', () => {
+  const card = () => document.querySelector('[data-testid="domain-shortlink"]');
+  const www = () => document.querySelector('[data-testid="domain-www"]');
+
+  it('shows its state and the record in the way next to the domain', async () => {
+    domains = [
+      domain('shortlink', 'example.com', {
+        www: { hostname: 'www.example.com', status: 'pending', last_error: 'dns_record_exists' },
+      }),
+    ];
+    await open();
+    expect(www()?.textContent).toBe(
+      `www.example.com${en('dev.domains.status.pending')}${en('dev.error.dns_record_exists', {
+        host: 'www.example.com',
+        button: en('dev.domains.apply'),
+      })}`,
+    );
+    expect(card()?.textContent).toContain(en('dev.domains.status.verified'));
+  });
+
+  it('stays a choice for a site on some paths only', async () => {
+    const button = () =>
+      [...document.querySelectorAll('button')].filter(
+        (b) => b.textContent === en('dev.domains.addWww'),
+      );
+    domains = [domain('app', 'example.com', { paths: ['/offers'] })];
+    await open();
+    expect(button()).toHaveLength(1);
+    act(() => root.unmount());
+    document.body.innerHTML = '';
+    domains = [
+      domain('app', 'example.com', {
+        www: { hostname: 'www.example.com', status: 'verified', last_error: null },
+      }),
+    ];
+    await open();
+    expect(button()).toHaveLength(0);
+  });
+
+  it('is not there for the other hostnames', async () => {
+    domains = [domain('shortlink', 'go.example.com')];
+    await open();
+    expect(www()).toBeNull();
   });
 });
 

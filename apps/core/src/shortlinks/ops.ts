@@ -1,11 +1,15 @@
 import {
+  createShortlinkSchema,
   SHORTLINK_RANDOM_KEY_LENGTH,
   SHORTLINK_UTM_FIELDS,
+  shortlinkKeySchema,
   type CreateShortlinkFolderInput,
   type CreateShortlinkInput,
+  type ImportShortlinksInput,
   type Shortlink,
   type ShortlinkClickInput,
   type ShortlinkFolder,
+  type ShortlinkImportResult,
   type ShortlinkListQuery,
   type ShortlinkStats,
   type ShortlinkTarget,
@@ -184,17 +188,25 @@ function createLink(ctx: CrmContext, input: CreateShortlinkInput): ShortlinkReco
       { path: 'key', message: 'already used on this domain' },
     ]);
   }
+  return serialize(getRow(ctx, insertLink(ctx, { ...input, folder_id: folderId, key }, 0)));
+}
+
+function insertLink(
+  ctx: CrmContext,
+  input: CreateShortlinkInput & { folder_id: string | null; key: string },
+  clicks: number,
+): string {
   const id = ctx.newId();
   const now = ctx.now();
   ctx.db.run(
     `INSERT INTO short_links (id, domain_id, folder_id, key, url, title, utm_source, utm_medium,
        utm_campaign, utm_term, utm_content, pass_query, expires_at, expired_url, og_title,
        og_description, og_image, archived, clicks, created_by, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     input.domain_id,
-    folderId,
-    key,
+    input.folder_id,
+    input.key,
     input.url,
     clean(input.title),
     clean(input.utm_source),
@@ -209,11 +221,49 @@ function createLink(ctx: CrmContext, input: CreateShortlinkInput): ShortlinkReco
     clean(input.og_description),
     clean(input.og_image),
     input.archived === true ? 1 : 0,
+    clicks,
     ctx.actor.id,
     now,
     now,
   );
-  return serialize(getRow(ctx, id));
+  return id;
+}
+
+/** Links of another service: keys already on the domain are left alone, so running it twice is harmless. */
+function importLinks(ctx: CrmContext, input: ImportShortlinksInput): ShortlinkImportResult {
+  const folderId = input.folder_id ?? null;
+  checkFolder(ctx, folderId, input.domain_id);
+  const taken = new Set(
+    ctx.db
+      .all<{ key: string }>(`SELECT key FROM short_links WHERE domain_id = ?`, input.domain_id)
+      .map((r) => r.key),
+  );
+  const seen = new Set<string>();
+  const skipped: ShortlinkImportResult['skipped'] = [];
+  input.links.forEach((row, index) => {
+    const key = shortlinkKeySchema.safeParse(row.key);
+    const url = createShortlinkSchema.shape.url.safeParse(row.url);
+    const skip = (reason: ShortlinkImportResult['skipped'][number]['reason']) =>
+      skipped.push({ index, key: row.key, reason });
+    if (!key.success) return skip('invalid_key');
+    if (!url.success) return skip('invalid_url');
+    if (seen.has(key.data)) return skip('duplicate');
+    if (taken.has(key.data)) return skip('exists');
+    seen.add(key.data);
+    if (input.dry_run === true) return;
+    insertLink(
+      ctx,
+      {
+        domain_id: input.domain_id,
+        folder_id: folderId,
+        key: key.data,
+        url: url.data,
+        title: row.title?.trim().slice(0, 300) ?? null,
+      },
+      row.clicks ?? 0,
+    );
+  });
+  return { created: seen.size, skipped };
 }
 
 function updateLink(
@@ -480,6 +530,7 @@ export const shortlinksOps = {
   'shortlinks.list': listLinks,
   'shortlinks.get': getLink,
   'shortlinks.create': createLink,
+  'shortlinks.import': importLinks,
   'shortlinks.update': updateLink,
   'shortlinks.delete': deleteLink,
   'shortlinks.folders.list': listFolders,

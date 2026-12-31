@@ -64,8 +64,13 @@ function fakeCore(hosts: Record<string, 'portal' | 'shortlink'>) {
           return call.tenant.slug === 'acme'
             ? ok({ kind: 'portal', domainId: null })
             : fail(404, 'not_found');
-        const kind = hosts[call.tenant.host];
-        return kind === undefined ? fail(404, 'not_found') : ok({ kind, domainId: `dom_${kind}` });
+        // The core answers the `www.` of a connected domain with the domain.
+        const hostname =
+          call.tenant.host in hosts ? call.tenant.host : call.tenant.host.replace(/^www\./, '');
+        const kind = hosts[hostname];
+        return kind === undefined
+          ? fail(404, 'not_found')
+          : ok({ kind, domainId: `dom_${kind}`, hostname });
       }
       case 'portal.config':
         return ok(CONFIG);
@@ -220,6 +225,20 @@ describe('portal host isolation', () => {
         .filter((c) => c.op === 'portal.config')
         .every((c) => 'host' in c.tenant && c.tenant.host === PORTAL),
     ).toBe(true);
+  });
+
+  it('sends the www. of a first-level portal domain to the domain, where the session lives', async () => {
+    const { core, request } = setup({ hosts: { 'school.test': 'portal' } });
+    for (const method of ['GET', 'POST']) {
+      const res = await request('https://www.school.test/accesso?token=a%20b', { method });
+      expect([res.status, res.headers.get('location')], method).toEqual([
+        308,
+        'https://school.test/accesso?token=a%20b',
+      ]);
+      expect(res.headers.get('set-cookie')).toBeNull();
+    }
+    expect(core.calls.some((c) => c.op.startsWith('portal.'))).toBe(false);
+    expect((await request('https://school.test/accesso')).status).toBe(200);
   });
 
   it('serves nothing of the portal on shortlink and other hosts', async () => {

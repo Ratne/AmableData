@@ -1278,6 +1278,10 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     reason: 'Rename a folder or change its domains.',
   },
   'publishing.post_shortlinks': { class: 'publish', reason: 'Create a short link.' },
+  'publishing.post_shortlinks_import': {
+    class: 'publish',
+    reason: 'Create many short links at once.',
+  },
   'publishing.delete_shortlinks_id': {
     class: 'irreversible',
     reason: 'Delete a short link and its statistics.',

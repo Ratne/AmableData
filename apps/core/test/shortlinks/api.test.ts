@@ -92,6 +92,46 @@ describe('short links REST v2', () => {
     );
   });
 
+  it('imports links on own shortlink domains, verified or not, and audits only real runs', async () => {
+    const path = `${BASE}/shortlinks/import`;
+    const links = [
+      { key: 'moved-1', url: 'https://shop.example/1', title: 'One', clicks: 40 },
+      { key: 'moved/2', url: 'https://shop.example/2' },
+    ];
+    expectByRole(
+      await forEachRole((c) => c.post(path, { domain_id: 'dom_two', dry_run: true, links }).then((r) => r.status)),
+      WRITERS,
+      200,
+    );
+    for (const domain of ['dom_site', 'dom_foreign', 'missing']) {
+      expect((await clients.owner.post(path, { domain_id: domain, links })).status, domain).toBe(422);
+    }
+    expect((await clients.owner.post(path, { domain_id: 'dom_two', links: [] })).status).toBe(422);
+    expect(
+      (await clients.owner.post(path, { domain_id: 'dom_two', links: Array.from({ length: 5001 }, () => links[0]) })).status,
+    ).toBe(422);
+
+    const run = await clients.marketer.post(path, { domain_id: 'dom_two', links });
+    expect(run.status).toBe(200);
+    expect(run.body).toEqual({ created: 1, skipped: [{ index: 1, key: 'moved/2', reason: 'invalid_key' }] });
+    const list = await clients.viewer.get(`${BASE}/shortlinks?domain_id=dom_two`);
+    expect(list.body['data']).toEqual([
+      expect.objectContaining({
+        short_url: 'https://two.acme.test/moved-1',
+        title: 'One',
+        clicks: 40,
+        created_by_name: 'The marketer',
+      }),
+    ]);
+    const audit = await h.env.DB.prepare(`SELECT target, details FROM audit_log WHERE action = 'shortlinks.imported'`).all<{
+      target: string;
+      details: string;
+    }>();
+    expect(audit.results.map((r) => [r.target, JSON.parse(r.details)])).toEqual([
+      ['dom_two', expect.objectContaining({ created: 1, skipped: 1 })],
+    ]);
+  });
+
   it('updates, reports statistics and deletes', async () => {
     const created = await clients.owner.post(`${BASE}/shortlinks`, { domain_id: 'dom_go', url: 'https://x.test' });
     const id = String(created.body['id']);

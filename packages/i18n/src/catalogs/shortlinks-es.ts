@@ -81,7 +81,7 @@ export const shortlinksEs: Readonly<Record<ShortlinksMessageKey, string>> = {
   'shortlinks.stats.direct': 'Directo / ninguno',
   'shortlinks.stats.noData': 'No hay clics en el periodo.',
   'shortlinks.stats.humanOnly':
-    'Los desgloses cuentan solo personas; los días están en UTC. Los clics totales incluyen los bots y todos los días desde la creación.',
+    'Los desgloses cuentan solo personas; los días están en UTC. Los clics totales incluyen los bots y todos los días desde la creación, más los importados.',
 
   'shortlinks.folders.title': 'Carpetas',
   'shortlinks.folders.description':
@@ -97,6 +97,24 @@ export const shortlinksEs: Readonly<Record<ShortlinksMessageKey, string>> = {
   'shortlinks.folders.linkCount': '{count} enlaces',
   'shortlinks.folders.empty': 'Todavía no hay carpetas.',
   'shortlinks.folders.noDomains': 'No hay ningún dominio conectado para enlaces cortos.',
+
+  'shortlinks.import.title': 'Importar enlaces',
+  'shortlinks.import.unverified': '{host} (sin verificar)',
+  'shortlinks.import.checking': 'Comprobando el archivo…',
+  'shortlinks.import.run': 'Importar ({count})',
+  'shortlinks.import.created': 'Enlaces importados: {count}',
+  'shortlinks.import.skipped': 'Filas no importadas: {count}',
+  'shortlinks.import.outcome': 'Resultado',
+  'shortlinks.import.imported': 'Importado',
+  'shortlinks.import.download': 'Descargar resultado',
+  'shortlinks.import.close': 'Cerrar',
+  'shortlinks.import.empty': 'El archivo no contiene filas.',
+  'shortlinks.import.tooLarge': 'El archivo supera los 10 MB.',
+  'shortlinks.import.tooMany': 'Máximo {max} enlaces por archivo.',
+  'shortlinks.import.reason.invalid_key': 'Alias no válido: solo letras, números, - y _ (máx. 64)',
+  'shortlinks.import.reason.invalid_url': 'URL de destino no válida',
+  'shortlinks.import.reason.duplicate': 'Alias repetido en el archivo',
+  'shortlinks.import.reason.exists': 'Alias ya usado en el dominio',
 
   'shortlinks.error.forbidden': 'No tienes acceso a los enlaces cortos.',
   'shortlinks.error.notFound': 'Este enlace ya no existe.',

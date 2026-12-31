@@ -4,9 +4,11 @@ import {
   createShortlinkSchema,
   deletedResponseSchema,
   idSchema,
+  importShortlinksSchema,
   shortlinkDomainListSchema,
   shortlinkFolderListSchema,
   shortlinkFolderSchema,
+  shortlinkImportResultSchema,
   shortlinkListQuerySchema,
   shortlinkListSchema,
   shortlinkSchema,
@@ -212,6 +214,30 @@ export function registerShortlinksRoutes(router: OpenAPIHono<AppEnv>): void {
       const link = await completeOne(c, await callCrm(c, 'shortlinks.create', body));
       await audit(c, 'shortlinks.link_created', { target: link.id, details: { short_url: link.short_url } });
       return c.json(link, 201);
+    },
+  );
+  router.openapi(
+    crmRoute('shortlinks:write', {
+      method: 'post',
+      path: '/shortlinks/import',
+      tags: linksTag,
+      summary: 'Import short links from another service',
+      description:
+        'Up to 5000 links in one domain and folder. Every row is checked on its own: rows with an invalid key or URL, repeated keys and keys already used on the domain are listed in `skipped` and the others are created. `dry_run: true` checks without writing. Send `key` without the leading slash; UTM parameters stay in the URL.',
+      request: { body: jsonBody(importShortlinksSchema) },
+      responses: { 200: json(shortlinkImportResultSchema, 'What was created and skipped') },
+    }),
+    async (c) => {
+      const body = c.req.valid('json');
+      await assertDomain(c, body.domain_id);
+      const result = await callCrm(c, 'shortlinks.import', body);
+      if (body.dry_run !== true) {
+        await audit(c, 'shortlinks.imported', {
+          target: body.domain_id,
+          details: { created: result.created, skipped: result.skipped.length },
+        });
+      }
+      return c.json(result, 200);
     },
   );
   router.openapi(

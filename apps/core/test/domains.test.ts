@@ -1,5 +1,6 @@
 import { EmailProviderError, FakeEmailMarketingProvider } from '@amable/core';
 import { createD1MigrationStore, installationMigrations, runMigrations } from '@amable/db';
+import { isFirstLevelDomain, wwwParent } from '@amable/api-types';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { overrideAuthServices } from '../src/auth/services';
 import { overrideDomainDeps } from '../src/domains/runtime';
@@ -50,6 +51,99 @@ describe('hostnames and routes', () => {
       'www.example.com/m/*',
       'www.example.com/b/*',
     ]);
+  });
+});
+
+describe('the www. of a first-level domain', () => {
+  const zoneState = async (name: string) => {
+    const row = await h.env.DB.prepare(`SELECT value FROM installation_meta WHERE key = ?`).bind(`dev_zone:${name}`).first<{ value: string }>();
+    return JSON.parse(row?.value ?? '{}') as { workerDomains: string[]; routes: string[] };
+  };
+  const wwwOf = async (service: DomainService, id: string) => (await service.list('t_acme')).find((d) => d.id === id)?.www ?? null;
+
+  it('tells first-level domains from their subdomains', () => {
+    for (const host of ['example.com', 'my-example.it', 'example.co.uk', 'example.com.br']) expect(isFirstLevelDomain(host), host).toBe(true);
+    for (const host of ['www.example.com', 'go.example.com', 'co.example.it', 'go.example.co.uk', 'www.example.co.uk']) {
+      expect(isFirstLevelDomain(host), host).toBe(false);
+    }
+    expect(['www.example.com', 'example.com', 'www.go.example.com'].map(wwwParent)).toEqual(['example.com', 'example.com', 'www.go.example.com']);
+  });
+
+  it('is connected, created and verified with the domain, for every web function', async () => {
+    const service = new DomainService(deps());
+    for (const [kind, hostname] of [['shortlink', 'links.it'], ['app', 'site.it'], ['portal', 'school.it'], ['tracking', 'track.it']] as const) {
+      const added = await service.add('t_acme', { kind, hostname });
+      const www = `www.${hostname}`;
+      expect(added.www, kind).toEqual({ hostname: www, status: 'pending', last_error: null });
+      expect(added.records.map((r) => r.name)).toEqual([hostname, www]);
+      await service.applyDns('t_acme', added.id);
+      expect((await zoneState(hostname)).workerDomains.sort()).toEqual([hostname, www]);
+      expect(await service.verify('t_acme', added.id)).toMatchObject({ status: 'verified', www: { status: 'verified', last_error: null } });
+    }
+    const paths = await service.add('t_acme', { kind: 'app', hostname: 'paths.it', paths: ['/offers'] });
+    // The rest of that host is the customer's site: its www. may be another one, so it stays a choice.
+    expect([paths.www, paths.routes]).toEqual([null, siteRoutes('paths.it', ['/offers'])]);
+    await service.applyDns('t_acme', paths.id);
+    expect((await zoneState('paths.it')).routes).toEqual(siteRoutes('paths.it', ['/offers']));
+    expect((await service.add('t_acme', { kind: 'app', hostname: 'www.paths.it', paths: ['/offers'] })).routes).toContain('www.paths.it/offers/*');
+
+    expect((await service.add('t_acme', { kind: 'shortlink', hostname: 'go.links.it' })).www).toBeNull();
+    const sending = await service.add('t_acme', { kind: 'sending', hostname: 'mail-only.it' });
+    expect([sending.www, sending.records.some((r) => r.name.startsWith('www.'))]).toEqual([null, false]);
+  });
+
+  it('a domain connected before the rule gets it with the usual two buttons', async () => {
+    await h.env.DB.prepare(
+      `INSERT INTO domains (id, tenant_id, hostname, kind, status, records, verified_at, created_at)
+       VALUES ('dom_old', 't_acme', 'old.it', 'shortlink', 'verified', '[{"type":"CNAME","name":"old.it","value":"edge.example.net"}]', 1, 1)`,
+    ).run();
+    const service = new DomainService(deps());
+    expect((await service.list('t_acme'))[0]).toMatchObject({ status: 'verified', www: { hostname: 'www.old.it', status: 'pending' } });
+    await service.applyDns('t_acme', 'dom_old');
+    expect(await service.verify('t_acme', 'dom_old')).toMatchObject({ status: 'verified', www: { status: 'verified' } });
+  });
+
+  it('belongs to the workspace of the domain, which may give it another function', async () => {
+    await seedTenant(h, 'other');
+    const service = new DomainService(deps());
+    const links = await service.add('t_acme', { kind: 'shortlink', hostname: 'links.it' });
+    const taken = { status: 409, code: 'hostname_taken' };
+    for (const kind of ['app', 'shortlink', 'tracking', 'sending'] as const) {
+      await expect(service.add('t_other', { kind, hostname: 'www.links.it' }), kind).rejects.toMatchObject(taken);
+    }
+    // The same links on both: a second short link domain would split them.
+    await expect(service.add('t_acme', { kind: 'shortlink', hostname: 'www.links.it' })).rejects.toMatchObject(taken);
+    const site = await service.add('t_acme', { kind: 'app', hostname: 'www.links.it' });
+    expect(await wwwOf(service, links.id)).toBeNull();
+    await service.applyDns('t_acme', links.id);
+    expect((await zoneState('links.it')).workerDomains).toEqual(['links.it']);
+    await service.remove('t_acme', site.id);
+    expect(await wwwOf(service, links.id)).toMatchObject({ hostname: 'www.links.it' });
+
+    // A www. another workspace already had stays there, and email sending never claims one.
+    await service.add('t_other', { kind: 'app', hostname: 'www.theirs.it' });
+    expect((await service.add('t_acme', { kind: 'shortlink', hostname: 'theirs.it' })).www).toBeNull();
+    await service.add('t_acme', { kind: 'sending', hostname: 'mail-only.it' });
+    expect((await service.add('t_other', { kind: 'app', hostname: 'www.mail-only.it' })).kind).toBe('app');
+  });
+
+  it('two workspaces adding a domain and its www. at once: the www. goes with the domain', async () => {
+    await seedTenant(h, 'other');
+    const service = new DomainService(deps());
+    const [domain, www] = await Promise.allSettled([
+      service.add('t_acme', { kind: 'shortlink', hostname: 'race.it' }),
+      service.add('t_other', { kind: 'app', hostname: 'www.race.it' }),
+    ]);
+    expect(domain).toMatchObject({ status: 'fulfilled', value: { www: { hostname: 'www.race.it' } } });
+    expect(www).toMatchObject({ status: 'rejected', reason: { code: 'hostname_taken' } });
+  });
+
+  it("never takes the installation's own hostname", async () => {
+    const service = new DomainService(deps({ reservedHostnames: ['www.crm.it'] }));
+    const links = await service.add('t_acme', { kind: 'shortlink', hostname: 'crm.it' });
+    expect(links.www).toBeNull();
+    await service.applyDns('t_acme', links.id);
+    expect((await zoneState('crm.it')).workerDomains).toEqual(['crm.it']);
   });
 });
 
@@ -239,7 +333,7 @@ describe('domain_functions migration', () => {
     const rows = async () => (await db.prepare(`SELECT * FROM domains ORDER BY id`).all()).results;
     const saved = await rows();
 
-    await runMigrations(store, installationMigrations);
+    await runMigrations(store, installationMigrations.filter((m) => m.id <= 20));
     expect(await rows()).toEqual(saved);
     expect(await columns()).toEqual(before);
     const add = async (id: string, kind: string) =>
@@ -325,14 +419,45 @@ describe('a DNS record of the customer in the way of a Workers custom domain', (
     const refused = await o.post(`/api/v2/t/acme/domains/${id}/apply-dns`);
     expect(refused.status).toBe(409);
     expect(refused.body).toMatchObject({ error: 'dns_record_exists', details: [{ path: 'hostname', message: 'example.com' }] });
-    expect(bodies).toEqual([{ hostname: 'example.com', service: 'amable-edge', zone_id: 'z1', environment: 'production' }]);
+    // One attempt names both records in the way.
+    expect(bodies).toEqual(
+      ['www.example.com', 'example.com'].map((hostname) => ({ hostname, service: 'amable-edge', zone_id: 'z1', environment: 'production' })),
+    );
     const [saved] = (await o.get('/api/v2/t/acme/domains')).body.data as TenantDomain[];
-    expect(saved).toMatchObject({ last_error: 'dns_record_exists', dns_applied_at: null });
+    expect(saved).toMatchObject({ last_error: 'dns_record_exists', dns_applied_at: null, www: { last_error: 'dns_record_exists' } });
 
     failure = null;
     const applied = await o.post(`/api/v2/t/acme/domains/${id}/apply-dns`);
     expect(applied.status).toBe(200);
-    expect(applied.body).toMatchObject({ zone_id: 'z1', last_error: null });
+    expect(applied.body).toMatchObject({ zone_id: 'z1', last_error: null, www: { last_error: null } });
+  });
+
+  it('a www. used by something else is reported and never stops the domain', async () => {
+    let problem = recordExists;
+    const { zone, bodies } = cloudflare(() => {
+      const { hostname } = bodies.at(-1) as { hostname: string };
+      return hostname.startsWith('www.') ? problem : null;
+    });
+    zone.probeEdge = (hostname) => Promise.resolve(!hostname.startsWith('www.'));
+    const service = new DomainService(deps({ zone }));
+    const { id } = await service.add('t_acme', { kind: 'shortlink', hostname: 'example.com' });
+    expect(await service.applyDns('t_acme', id)).toMatchObject({
+      zone_id: 'z1',
+      last_error: null,
+      dns_applied_at: expect.any(String) as string,
+      www: { status: 'pending', last_error: 'dns_record_exists' },
+    });
+    expect(await service.verify('t_acme', id)).toMatchObject({
+      status: 'verified',
+      last_error: null,
+      www: { status: 'pending', last_error: 'dns_record_exists' },
+    });
+
+    // On another Worker (`override_existing_origin` is never sent): Cloudflare refuses, the reason is kept.
+    const message = "Hostname 'www.example.com' already in use by another Worker";
+    problem = { code: 100116, message };
+    expect(await service.applyDns('t_acme', id)).toMatchObject({ last_error: null, www: { last_error: expect.stringContaining(message) as string } });
+    expect(JSON.stringify(bodies)).not.toContain('override');
   });
 
   it('keeps the answer of Cloudflare for any other failure', async () => {

@@ -10,6 +10,7 @@ import {
   type TrackingDomain,
   type TrackingDomainKind,
   type TrackingDomainStatus,
+  wwwParent,
 } from '@amable/api-types';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -363,13 +364,17 @@ export async function runScheduledTrackingDomains(
   return { removed, checked };
 }
 
-/** Connected elsewhere, or already serving something; sending email from it in the same workspace is fine. */
+/**
+ * Connected elsewhere (also as the `www.` of a domain of another workspace), or already serving
+ * something; sending email from it in the same workspace is fine.
+ */
 async function hostnameTaken(env: Env, tenantId: string, hostname: string): Promise<boolean> {
   const row = await env.DB.prepare(
     `SELECT 1 AS taken FROM tracking_domains WHERE hostname = ?
-     UNION ALL SELECT 1 AS taken FROM domains WHERE hostname = ? AND NOT (kind = 'sending' AND tenant_id = ?) LIMIT 1`,
+     UNION ALL SELECT 1 AS taken FROM domains WHERE hostname = ? AND NOT (kind = 'sending' AND tenant_id = ?)
+     UNION ALL SELECT 1 AS taken FROM domains WHERE hostname = ? AND kind <> 'sending' AND tenant_id <> ? LIMIT 1`,
   )
-    .bind(hostname, hostname, tenantId)
+    .bind(hostname, hostname, tenantId, wwwParent(hostname), tenantId)
     .first<{ taken: number }>();
   return row !== null;
 }

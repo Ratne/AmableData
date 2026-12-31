@@ -113,6 +113,7 @@ async function shortlinkHost(env: Env, url: URL): Promise<Response> {
         tenantId: tenant.id,
         tenantSlug: tenant.slug,
         domainId: value.domainId,
+        hostname: value.hostname ?? null,
       },
       { headers },
     );
