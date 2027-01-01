@@ -3,5 +3,5 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "dependencies": {"esbuild":"0.28.2","npm":"11.20.0"}
+  "dependencies": {"esbuild":"0.28.2","npm":"11.21.3"}
 }
