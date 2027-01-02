@@ -107,7 +107,7 @@ export type { SuppressInput, SuppressResult, SuppressedKeyType } from './store/s
 export { deliverDirect, type DirectIngestEnv } from './pipeline';
 export type { IdentityKind } from './store/crm';
 export type { UpdateFunnelGraphOutcome } from './store/funnel-graphs';
-export { crmTransactionId } from './store/crm';
+export { crmTransactionId, PROVEN_LINK_SOURCES } from './store/crm';
 export {
   enrichServerEvent,
   eventIdOf,

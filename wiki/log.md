@@ -51,3 +51,29 @@ Aggiunti l’editor, il catalogo npm per installazione, il gateway condiviso con
 - **Escluso:** i siti collegati solo su alcuni percorsi, dove il `www` si aggiunge a mano come prima.
 - **Limite:** il riconoscimento copre i registri nazionali comuni (`co.uk`, `com.br`), non tutta la Public Suffix List. Per gli altri il `www` si collega a mano.
 - **File:** `apps/core/src/domains/{hosts,service,api}.ts`, `apps/core/src/{shortlinks,public}/gateway.ts`, `apps/edge/src/public/{dedicated,hosts,origin}.ts`, `packages/api-types/src/hostnames.ts`, migrazione d’installazione `0025_domain_www`, `apps/web/src/features/developers/pages/domains.tsx`.
+
+## 2027-01-02 · Piano Video con player a conversione (PLAN_VIDEO)
+
+- **Cosa:** piano completo per la sezione Video a conversione sopra la pipeline R2 → HLS dei corsi: player a conversione (autoplay muto con invito, resume, smart pause, barra accelerata, ricerca per chi torna, temi, capitoli, template, sostituzione senza cambiare l'embed), CTA a tempo con moduli CRM e automazioni, embed su pagine esterne con script `window.amableVideo`, analytics di retention, API `videos:*`, tool MCP. Mockup interattivi del CRM e demo della pagina esterna, verificati con Playwright (zero errori console, persistenza al reload provata), 10 anteprime PNG.
+- **Perché:** sostituire il servizio esterno usato oggi con una funzione interna al CRM, dati e costi nell'account Cloudflare dell'installazione, CTA collegate a contatti, tag e automazioni senza Zapier.
+- **Review:** worker Codex (gpt-6.3-astra) in sola lettura: 15 rilievi (4 critici: cache che aggirava firma e scadenza, identità `em` falsificabile, HTML custom con permesso troppo largo, rollback del kind dei job), tutti accolti e incorporati; esito in `PLAN_VIDEO/12-revisione-avversaria.md`.
+- **File:** `PLAN_VIDEO/` (README, 12 capitoli, tasks/plan.md, tasks/todo.md T01-T33, mockup/, anteprime/). Nessuna riga di prodotto toccata; la versione precedente su Cloudflare Stream solo letta come riferimento.
+- **Esito:** decisioni approvate dall'utente lo stesso giorno. Da misurare sul campo: hit ratio della cache, autoplay su Safari iOS reale, carico ingest.
+
+## 2027-01-02 · Video: automazioni, scheda contatto, webhook, MCP, documentazione
+
+- **Cosa:** cinque trigger delle automazioni (video avviato, momento raggiunto, percentuale, completato, clic su una CTA) con scelta di video, momenti e CTA, avviso sui riferimenti mancanti e dati dell'evento nei passi; eventi video nella cronologia del contatto, con “Identità non verificata” per quelli solo dichiarati; classi di rischio di tutte le scritture video per gli agenti e guida `amable://reference/videos`; `docs/videos.md`.
+- **Perché:** usare i video da automazioni, webhook e agenti senza toccare il limite di 128 tool né i nomi già pubblicati.
+- **File:** `packages/api-types/src/automation/`, `apps/core/src/automation/`, `apps/core/src/videos/automation.ts`, `apps/core/src/mcp/` (risk, reference), `apps/web/src/features/automations/`, `apps/web/src/features/crm/`, cataloghi `automations-*` e `crm-*`, `docs/videos.md`, `docs/mcp.md`.
+- **Verifica:** typecheck di core e web puliti, 816 test mirati verdi, esempi bash della guida eseguiti contro l'app di test, review indipendente senza critici e rilievi corretti.
+- **Corretti subito dopo:** i domini consentiti di un video non si aggirano più da una landing di un altro workspace; un fatto dichiarato con `?em=` non blocca più lo stesso fatto verificato del giorno.
+
+## 2027-01-02 · Sezione Video online
+
+- **Cosa:** sezione Video del CRM (libreria, cartelle, modelli, gallerie, editor con anteprima, statistiche), player `/video.js` per qualsiasi pagina, CTA a tempo (pulsante, modulo del CRM, checkout, HTML), contenuti della pagina mostrati a un secondo, script `amableVideo`, scadenza, domini consentiti, sottotitoli, sostituzione del file con lo stesso codice, blocchi “Video del CRM” e “Galleria video” nelle landing con “Mostra al minuto”.
+- **File:** `apps/core/src/videos/`, `apps/edge/src/video/`, `packages/video-embed/`, `packages/api-types/src/videos/`, `apps/web/src/features/videos/`, `packages/builder/`, migrazioni `0073_videos` (workspace) e `0026_video_jobs_kind` (installazione). Motore di elaborazione condiviso con i corsi.
+- **Prova reale in locale:** file da 62 MB elaborato dal container in 16 secondi, guardato da una pagina su un altro dominio, modulo inviato sopra il video, contatto creato, momento raggiunto, automazione partita, tag applicato, statistiche lette. Poi sostituzione, domini limitati, iframe, scadenza e una landing con video, modulo e checkout insieme, su desktop e telefono.
+- **Review indipendente:** nessun critico, 3 importanti corretti con test rosso/verde. Un visitatore che dichiarava un'email al tracker risultava verificato (ora contano solo link email, moduli e prenotazioni). Il countdown chiudeva il checkout di chi stava pagando. L'HTML personalizzato restava tagliato nelle landing del builder.
+- **Secondo giro di review:** corretti altri casi. Il tracker legge l'email appena scritta, prima dell'invio del modulo: la prova del modulo ora sostituisce quella dichiarata (`linkVisitor` in `apps/edge/src/analytics/store/crm.ts`, `applyBatch` in `apps/core/src/analytics/sync.ts`). Chi ha scritto in un modulo non perde il testo a fine finestra. La scadenza del video aspetta chi sta pagando. Esc chiude un pannello alla volta.
+- **Non provato:** iPhone vero, pagamento completo della CTA prodotto, costi con traffico reale.
+- **Guida:** `docs/videos.md`, differenze dal piano in `PLAN_VIDEO/13-realizzazione.md`.

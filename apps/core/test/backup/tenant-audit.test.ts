@@ -535,7 +535,10 @@ it('lists the lesson videos a restore leaves queued or processing, only inside t
   await expect(stub.backupPendingVideos(1)).rejects.toThrow();
   const restore = await stub.backupBeginRestore();
   if (restore === null) throw new Error('test restore not started');
-  expect(await stub.backupPendingVideos(restore)).toEqual(['en', 'it']);
+  expect(await stub.backupPendingVideos(restore)).toEqual([
+    { id: 'en', kind: 'course' },
+    { id: 'it', kind: 'course' },
+  ]);
   await stub.backupEndRestore(restore);
 });
 

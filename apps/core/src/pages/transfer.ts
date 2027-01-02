@@ -10,7 +10,7 @@ import { sha256Hex } from '@amable/auth';
  * (the manifest, written last) and `media/<file>` (the library images the page
  * uses, stored uncompressed: they are already compressed formats).
  *
- * Forms, bookings and checkouts are not exported: their widgets keep the
+ * Forms, bookings, checkouts and videos are not exported: their widgets keep the
  * source ids and must be relinked to resources of the destination.
  */
 
@@ -118,7 +118,7 @@ export function retargetString(value: string, input: RetargetInput): string {
   const toEdge = input.to.edge.replace(/\/+$/, '');
   let out = rewriteMediaUrls(value, input.files, `${toEdge}/m/${input.to.slug}/`);
   const edge = escapeRegExp(fromEdge);
-  out = out.replace(new RegExp(`${edge}/(forms|booking|checkout|checkout-live|s)\\.js`, 'g'), `${toEdge}/$1.js`);
+  out = out.replace(new RegExp(`${edge}/(forms|booking|checkout|checkout-live|video|s)\\.js`, 'g'), `${toEdge}/$1.js`);
   out = out.replace(
     new RegExp(`${edge}/p/${escapeRegExp(input.from.slug)}(?=[/?#"'\\s)]|$)`, 'g'),
     `${toEdge}/p/${input.to.slug}`,
@@ -140,17 +140,19 @@ export interface RelinkCounts {
   forms: number;
   bookings: number;
   checkouts: number;
+  videos: number;
 }
 
 const filled = (v: unknown): boolean => typeof v === 'string' && v.trim() !== '';
 
-/** Form / booking / checkout embeds of a document (widgets and hand-written snippets). */
+/** Form / booking / checkout / video embeds of a document (widgets and hand-written snippets). */
 export function countRelinkEmbeds(document: PageDocument): RelinkCounts {
-  const counts: RelinkCounts = { forms: 0, bookings: 0, checkouts: 0 };
+  const counts: RelinkCounts = { forms: 0, bookings: 0, checkouts: 0, videos: 0 };
   const scan = (s: string) => {
     counts.forms += s.match(/data-amable-form=/g)?.length ?? 0;
     counts.bookings += s.match(/data-amable-booking=/g)?.length ?? 0;
     counts.checkouts += s.match(/data-amable-(?:checkout|seats)=/g)?.length ?? 0;
+    counts.videos += s.match(/data-amable-video(?:-gallery)?=/g)?.length ?? 0;
   };
   if (isHtmlDocument(document)) {
     scan(document.html);
@@ -165,6 +167,11 @@ export function countRelinkEmbeds(document: PageDocument): RelinkCounts {
         filled(node.settings.checkoutId)
       )
         counts.checkouts += 1;
+      if (
+        (node.type === 'video-embed' || node.type === 'video-gallery') &&
+        filled(node.settings.embedId)
+      )
+        counts.videos += 1;
       eachString(node.settings, scan);
       walk(node.children);
     }

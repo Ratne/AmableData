@@ -11,6 +11,7 @@ import type { ConnectorContext, ConnectorResult, ConnectorSubmission } from './c
 import { decryptSecret, decryptSubmission } from './crypto';
 import { formsRuntime, tenantOp, type FormsRuntime } from './runtime';
 import type { ConnectionRow, SubmissionContent } from './submissions';
+import { viewerHash } from '../videos/model';
 
 /**
  * Processing of a stored submission (queue consumer, inline fallback,
@@ -150,6 +151,14 @@ export async function processSubmission(
       contactId = applied.contactId;
       if (contactId !== null) {
         await applyFormValidation(env, tenantId, contactId, form.definition, content.values, content.ordinaryValueKeys);
+        // Sent from a video player: what this browser watches now belongs to the contact.
+        const viewer = content.meta.video_viewer;
+        if (viewer !== undefined) {
+          await tenantOp(env, tenantId, SYSTEM_ACTOR, 'videos.linkViewer', {
+            viewer: await viewerHash(tenantId, viewer),
+            contact_id: contactId,
+          });
+        }
       }
     } catch (error) {
       if (!(error instanceof CrmError)) throw error;

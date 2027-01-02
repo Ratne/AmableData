@@ -1184,9 +1184,20 @@ export class AutomationEngine implements StepHost {
       : null;
   }
 
-  /** Items and participants of a paid order are read from it: they never travel in the event. */
+  /** Texts of a paid order or of a video are read from it: they never travel in the event. */
   private async eventData(event: EngineEvent) {
     const values = eventValues(event);
+    const { videoId, momentId, ctaId } = values;
+    if (typeof videoId === 'string') {
+      return {
+        ...values,
+        ...(await crmCall(this.ports.crm, 'videos.eventTexts', {
+          videoId,
+          ...(typeof momentId === 'string' ? { momentId } : {}),
+          ...(typeof ctaId === 'string' ? { ctaId } : {}),
+        })),
+      };
+    }
     const orderId = event.type === 'order.paid' ? values['orderId'] : undefined;
     if (typeof orderId !== 'string') return values;
     return { ...values, ...(await crmCall(this.ports.crm, 'checkout.orderTexts', { orderId })) };

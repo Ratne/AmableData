@@ -186,6 +186,7 @@ function ActivityList({ items, tagName }: { items: Activity[]; tagName: (id: str
                 : activity.actor.type === 'api_key'
                   ? ` · ${t('crm.timeline.api')}`
                   : ''}
+              {activity.data['declared'] === true ? ` · ${t('crm.timeline.declared')}` : null}
             </p>
           </li>
         );

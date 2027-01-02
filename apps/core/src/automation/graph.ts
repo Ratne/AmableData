@@ -50,6 +50,11 @@ export const TRIGGER_EVENTS: Record<GoalTrigger['type'], readonly string[]> = {
   course_completed: ['course.completed'],
   // The outbox event has no contact: the engine fans it out to the lesson audience.
   lesson_published: ['course.lesson_published'],
+  video_played: ['video.play'],
+  video_moment_reached: ['video.moment_reached'],
+  video_percent_reached: ['video.percent_reached'],
+  video_completed: ['video.completed'],
+  video_cta_clicked: ['video.cta_clicked'],
 };
 
 interface GoalRef {

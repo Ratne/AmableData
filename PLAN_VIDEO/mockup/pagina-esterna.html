@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Demo · Il player su una pagina esterna</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; color:#1d1a14; background:#faf7f2 }
+  .demo-bar { position:sticky; top:0; z-index:9; display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:8px 14px; background:#141414; color:#eee; font-size:12px }
+  .demo-bar b { letter-spacing:.12em; font-size:10px; background:#e8a34e; color:#141414; border-radius:4px; padding:2px 7px }
+  .demo-bar button { font:inherit; cursor:pointer; border:1px solid #555; background:#222; color:#eee; border-radius:6px; padding:4px 10px }
+  .demo-bar button[aria-pressed=true] { background:#e8a34e; color:#141414; border-color:#e8a34e }
+  .demo-bar a { color:#e8a34e }
+  .wrap { max-width:780px; margin:0 auto; padding:34px 18px 80px }
+  .kicker { text-align:center; font-size:12px; font-weight:700; letter-spacing:.14em; color:#b26a13; text-transform:uppercase }
+  h1 { text-align:center; font-size:clamp(26px,4.6vw,40px); line-height:1.12; letter-spacing:-.02em; margin:10px 0 8px }
+  .sub { text-align:center; color:#6c6453; margin:0 0 26px }
+
+  /* ── Player (come lo monterebbe video.js) ── */
+  .av-player { position:relative; aspect-ratio:16/9; background:#0c0d12; border-radius:14px; overflow:hidden; box-shadow:0 18px 50px #3a2c1430; isolation:isolate; cursor:pointer }
+  .av-screen { position:absolute; inset:0; display:grid; place-items:center; text-align:center; padding:7%; background:radial-gradient(130% 140% at 18% 0%, #2a3560 0%, #171a2e 55%, #0b0c14 100%) }
+  .av-screen b { color:#fff; font-size:clamp(20px,4vw,38px); line-height:1.1; text-transform:uppercase; letter-spacing:-.015em; transition:opacity .35s }
+  .av-screen b.dim { opacity:0 }
+  .av-overlay { position:absolute; inset:0; z-index:4; display:grid; place-items:center; background:#00000055; border:0; padding:0; cursor:pointer; color:#fff; font:inherit }
+  .av-overlay > span { display:grid; gap:4px; justify-items:center; background:#e8a34ef0; color:#191104; padding:20px 30px; border-radius:14px; box-shadow:0 10px 40px #0008 }
+  .av-overlay svg { width:34px; height:34px }
+  .av-overlay .t1 { font-size:20px; font-weight:800 } .av-overlay .t2 { font-size:13px; font-weight:600; opacity:.85 }
+  .av-overlay .t3 { font-size:11px; opacity:.7 }
+  .av-overlay[hidden] { display:none }
+  .av-resume span { background:#fffffff2 } .av-resume .bt { display:flex; gap:8px; margin-top:6px }
+  .av-resume button { font:inherit; font-weight:700; cursor:pointer; border-radius:8px; border:1px solid #d8c9a8; padding:8px 14px; background:#fff }
+  .av-resume button.pri { background:#e8a34e; border-color:#e8a34e }
+  .av-exit span { background:#fffffff2; color:#1d1a14; max-width:420px }
+  .av-exit img { width:100%; border-radius:8px }
+  .av-bar { position:absolute; left:0; right:0; bottom:0; height:6px; background:#ffffff26; z-index:3 }
+  .av-bar i { display:block; height:100%; width:0; background:#e8a34e }
+  .av-ctrl { position:absolute; left:0; right:0; bottom:6px; z-index:3; display:flex; align-items:center; gap:10px; padding:10px 12px; background:linear-gradient(transparent,#000b); opacity:0; transition:opacity .25s }
+  .av-player:hover .av-ctrl, .av-player.paused .av-ctrl { opacity:1 }
+  .av-ctrl button { cursor:pointer; border:1px solid #ffffff38; background:#ffffff20; color:#fff; border-radius:7px; min-width:34px; min-height:30px; font-size:13px }
+  .av-live { margin-left:auto; font-size:11px; color:#ffffffb0 }
+
+  /* ── CTA e reveal sulla pagina ── */
+  .cta-zone { margin-top:22px; opacity:0; transform:translateY(14px); transition:.5s; pointer-events:none }
+  .cta-zone.on { opacity:1; transform:none; pointer-events:auto }
+  .countdown { text-align:center; font-size:13px; color:#8a3c0f; font-weight:700; margin-bottom:10px }
+  .countdown b { font-variant-numeric:tabular-nums; font-size:17px }
+  .cta-btn { display:block; width:100%; text-align:center; text-decoration:none; background:#d44f11; color:#fff; font-size:22px; font-weight:800; padding:20px 26px; border-radius:12px; box-shadow:0 12px 30px #d44f1140; letter-spacing:-.01em }
+  .cta-btn small { display:block; font-size:13px; font-weight:600; opacity:.85 }
+  .reveal { margin-top:46px; opacity:0; transform:translateY(14px); transition:.6s }
+  .reveal.on { opacity:1; transform:none }
+  .reveal h2 { font-size:24px; letter-spacing:-.02em; margin:0 0 6px }
+  .pack { display:grid; gap:10px; margin:16px 0 }
+  .pack div { background:#fff; border:1px solid #eadfcb; border-radius:10px; padding:13px 16px; display:flex; gap:10px; align-items:baseline }
+  .pack b { color:#b26a13; flex:none }
+  .proof { margin-top:46px; display:grid; gap:10px }
+  .proof figure { margin:0; background:#fff; border:1px solid #eadfcb; border-radius:10px; padding:14px 16px; font-size:14px; color:#4d4636 }
+  .proof figcaption { margin-top:6px; font-size:12px; font-weight:700; color:#8c7c57 }
+  details.embed { margin-top:50px; font-size:13px; color:#6c6453 }
+  details.embed pre { background:#181818; color:#e7e0cf; padding:14px; border-radius:8px; overflow:auto; font-size:12px; line-height:1.6 }
+  .flash { position:fixed; right:14px; bottom:14px; z-index:9; background:#141414; color:#fff; font-size:13px; padding:10px 15px; border-radius:8px; opacity:0; transition:.3s; pointer-events:none }
+  .flash.on { opacity:1 }
+  @media (max-width:560px){ .av-overlay .t1 { font-size:16px } .cta-btn { font-size:18px } }
+</style>
+</head>
+<body>
+
+<div class="demo-bar">
+  <b>DEMO</b>
+  <span>La visione è simulata e accelerata: 1 s = 37 s di video (24:13 totali).</span>
+  <button id="d-restart">⟲ Riavvia</button>
+  <button id="d-skip">Vai a 14:30</button>
+  <button id="d-return">Simula chi torna (resume)</button>
+  <button id="d-tab">Simula cambio scheda</button>
+  <a href="index.html" style="margin-left:auto">← Mockup del CRM</a>
+</div>
+
+<div class="wrap">
+  <p class="kicker">Formazione gratuita · Acme Srl</p>
+  <h1>Come triplicare le vendite del tuo funnel senza spendere un euro in più</h1>
+  <p class="sub">Guarda il video fino in fondo: a un certo punto succede qualcosa su questa pagina.</p>
+
+  <!-- ═══ Quello che nel sito vero è: <div data-amable-video="ve_M6MsP5rgC3o9USVh" data-amable-tenant="acme"></div> ═══ -->
+  <div class="av-player" id="player" aria-label="Video">
+    <div class="av-screen"><b id="slide">Quello che nessuno ti dice sul tuo funnel</b></div>
+
+    <button class="av-overlay" id="ov-mute">
+      <span>
+        <svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 9v6h4l5 4V5L8 9H4Zm13.6 3 2.2-2.2-1.4-1.4-2.2 2.2-2.2-2.2-1.4 1.4 2.2 2.2-2.2 2.2 1.4 1.4 2.2-2.2 2.2 2.2 1.4-1.4L17.6 12Z"/></svg>
+        <span class="t1">Il video è già iniziato</span>
+        <span class="t2">Clicca per ascoltare</span>
+      </span>
+    </button>
+
+    <button class="av-overlay av-resume" id="ov-resume" hidden>
+      <span>
+        <span class="t1" style="color:#1d1a14">Eri arrivato a 09:12</span>
+        <span class="bt"><button class="pri" id="r-go">Riprendi da dove eri</button><button id="r-zero">Ricomincia</button></span>
+      </span>
+    </button>
+
+    <button class="av-overlay av-exit" id="ov-exit" hidden>
+      <span>
+        <span class="t1" style="color:#1d1a14">Aspetta! Il meglio arriva al minuto 15</span>
+        <span class="t3" style="color:#6c6453">Ti manca pochissimo al punto che cambia tutto.</span>
+        <span class="bt" style="display:flex;justify-content:center;margin-top:6px"><button class="pri" id="x-resume">▶ Riprendi il video</button></span>
+      </span>
+    </button>
+
+    <div class="av-ctrl">
+      <button id="c-play" aria-label="Pausa">❚❚</button>
+      <button id="c-vol" aria-label="Volume">🔇</button>
+      <span class="av-live" id="c-note">anteprima silenziosa</span>
+    </div>
+    <div class="av-bar"><i id="bar"></i></div>
+  </div>
+
+  <!-- CTA rivelata dal video (momento 14:40) -->
+  <div class="cta-zone" id="cta" data-amable-show-at="ve_M6MsP5rgC3o9USVh:880">
+    <p class="countdown">Offerta riservata a chi sta guardando · scade tra <b id="cd">15:00</b></p>
+    <a class="cta-btn" href="#" onclick="return false">Sì! Voglio il Metodo Acme →
+      <small>197 € invece di 497 € · garanzia 30 giorni</small></a>
+  </div>
+
+  <!-- Sezione rivelata insieme alla CTA -->
+  <div class="reveal" id="reveal" data-amable-show-at="ve_M6MsP5rgC3o9USVh:880">
+    <h2>Cosa ricevi oggi</h2>
+    <div class="pack">
+      <div><b>01</b><span>Il sistema completo in 6 moduli video (HLS, ovviamente)</span></div>
+      <div><b>02</b><span>I 12 template di pagina che convertono di più</span></div>
+      <div><b>03</b><span>Bonus: la checklist pre-lancio usata dai nostri clienti</span></div>
+    </div>
+  </div>
+
+  <div class="proof">
+    <figure>«Ho spostato la CTA dove la curva di retention crollava: +31% di click in una settimana.»<figcaption>Marco V. · e-commerce</figcaption></figure>
+    <figure>«Stesso video, stesso embed: l'ho sostituito tre volte senza toccare la pagina.»<figcaption>Sara L. · corsi online</figcaption></figure>
+  </div>
+
+  <details class="embed">
+    <summary>Com'è fatta davvero questa pagina (codice embed)</summary>
+<pre>&lt;div data-amable-video="ve_M6MsP5rgC3o9USVh" data-amable-tenant="acme"&gt;&lt;/div&gt;
+&lt;script async src="https://video.acme.it/video.js"&gt;&lt;/script&gt;
+
+&lt;!-- la CTA e la sezione «Cosa ricevi» hanno solo un attributo: --&gt;
+&lt;div data-amable-show-at="ve_M6MsP5rgC3o9USVh:880"&gt; … &lt;/div&gt;</pre>
+  </details>
+</div>
+
+<div class="flash" id="flash"></div>
+
+<script>
+(function () {
+  'use strict';
+  /* Simulazione: DEMO_RATE secondi di video per ogni secondo reale. */
+  var DURATION = 1453;            /* 24:13 */
+  var CTA_AT = 880;               /* 14:40 */
+  var DEMO_RATE = 37;
+  var SLIDES = [
+    [0,    'Quello che nessuno ti dice sul tuo funnel'],
+    [180,  'Il 90% dei visitatori se ne va prima dell\u2019offerta'],
+    [420,  'Non è colpa del traffico. È il minuto 3 del tuo video'],
+    [880,  'Ecco il Metodo: guarda qui sotto \u2193'],
+    [1200, 'Riassumendo: i 3 passi del Metodo']
+  ];
+
+  var t = 0, muted = true, paused = false, ctaShown = false, raf = null, last = null;
+  var saved = null; try { saved = JSON.parse(localStorage.getItem('av-demo') || 'null'); } catch (e) {}
+  var deadline = saved && saved.deadline ? saved.deadline : null;
+  var $ = function (id) { return document.getElementById(id); };
+  var bar = $('bar'), slide = $('slide'), flash = $('flash');
+
+  function fmt(s) { s = Math.max(0, Math.round(s)); return Math.floor(s / 60) + ':' + ('0' + s % 60).slice(-2); }
+  function say(msg) { flash.textContent = msg; flash.classList.add('on'); setTimeout(function () { flash.classList.remove('on'); }, 2600); }
+
+  /* Rapid Engage Bar: ease-out, finisce al 100% con il video */
+  function engage(p) { return 1 - Math.pow(1 - p, 2.2); }
+
+  function setSlide() {
+    var txt = SLIDES[0][1];
+    for (var i = 0; i < SLIDES.length; i++) if (t >= SLIDES[i][0]) txt = SLIDES[i][1];
+    if (slide.textContent !== txt) {
+      slide.classList.add('dim');
+      setTimeout(function () { slide.textContent = txt; slide.classList.remove('dim'); }, 180);
+    }
+  }
+
+  function showCta(fresh) {
+    if (ctaShown) return;
+    ctaShown = true;
+    $('cta').classList.add('on');
+    $('reveal').classList.add('on');
+    if (!deadline) {
+      deadline = Date.now() + 900000; /* 15 minuti per spettatore, persistiti */
+      try { localStorage.setItem('av-demo', JSON.stringify({ deadline: deadline })); } catch (e) {}
+    }
+    if (fresh) say('Momento 14:40: CTA e sezione rivelate. Contatto noto → automazione avviata.');
+    setInterval(function () { /* il countdown corre anche in pausa, come nel prodotto */
+      $('cd').textContent = fmt(Math.max(0, Math.round((deadline - Date.now()) / 1000)));
+    }, 500);
+  }
+
+  function tick(now) {
+    if (last == null) last = now;
+    var dt = (now - last) / 1000; last = now;
+    if (!paused) {
+      t += dt * DEMO_RATE;
+      if (t >= DURATION) { t = DURATION; pause(true); $('c-note').textContent = 'fine · 100%'; }
+      bar.style.width = (engage(t / DURATION) * 100).toFixed(2) + '%';
+      setSlide();
+      if (t >= CTA_AT) showCta(true);
+      if (!muted) $('c-note').textContent = fmt(t) + ' · barra al ' + Math.round(engage(t / DURATION) * 100) + '%';
+    }
+    raf = requestAnimationFrame(tick);
+  }
+
+  function pause(soft) {
+    paused = true;
+    document.getElementById('player').classList.add('paused');
+    $('c-play').textContent = '▶';
+    if (!soft && !muted) $('ov-exit').hidden = false;   /* Exit thumbnail solo su pausa manuale */
+  }
+  function play() {
+    paused = false;
+    document.getElementById('player').classList.remove('paused');
+    $('ov-exit').hidden = true; $('ov-resume').hidden = true;
+    $('c-play').textContent = '❚❚';
+  }
+
+  /* Smart Autoplay: overlay di smutamento, al clic riparte da zero con l'audio */
+  $('ov-mute').addEventListener('click', function (e) {
+    e.stopPropagation();
+    this.hidden = true; muted = false; t = 0;
+    $('c-vol').textContent = '🔊';
+    say('Audio attivo: il video riparte dall\u2019inizio. Questo è il "play" nelle statistiche.');
+  });
+
+  /* Pausa manuale sul video → exit thumbnail */
+  document.getElementById('player').addEventListener('click', function (e) {
+    if (e.target.closest('.av-overlay') || e.target.closest('.av-ctrl')) return;
+    if (muted) { $('ov-mute').click(); return; }
+    paused ? play() : pause(false);
+  });
+  $('c-play').addEventListener('click', function (e) { e.stopPropagation(); paused ? play() : pause(false); });
+  $('c-vol').addEventListener('click', function (e) { e.stopPropagation(); if (muted) $('ov-mute').click(); });
+  $('x-resume').addEventListener('click', function (e) { e.stopPropagation(); play(); });
+
+  /* Resume per chi torna */
+  $('d-return').addEventListener('click', function () {
+    muted = false; pause(true);
+    $('ov-mute').hidden = true; $('ov-exit').hidden = true; $('ov-resume').hidden = false;
+    $('c-vol').textContent = '🔊';
+  });
+  $('r-go').addEventListener('click', function (e) { e.stopPropagation(); t = 552; play(); say('Ripreso da 09:12, salvato sul dispositivo dello spettatore.'); });
+  $('r-zero').addEventListener('click', function (e) { e.stopPropagation(); t = 0; play(); });
+
+  /* Smart Pause */
+  $('d-tab').addEventListener('click', function () {
+    if (muted || paused) { say('La Smart Pause agisce durante la riproduzione con audio.'); return; }
+    pause(true); say('Scheda in secondo piano: video in pausa. Al ritorno riprende da qui.');
+    setTimeout(function () { if (paused && $('ov-exit').hidden) { play(); say('Bentornato: il video riprende.'); } }, 2500);
+  });
+
+  /* Controlli demo */
+  $('d-restart').addEventListener('click', function () {
+    try { localStorage.removeItem('av-demo'); } catch (e) {}
+    location.reload();
+  });
+  if (deadline) showCta(false); /* chi torna ritrova CTA, sezione e countdown dove erano */
+  $('d-skip').addEventListener('click', function () {
+    t = CTA_AT - 10; if (muted) { $('ov-mute').click(); t = CTA_AT - 10; }
+    play(); say('Salto a 14:30: la CTA compare tra 10 secondi di video.');
+  });
+
+  raf = requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

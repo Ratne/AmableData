@@ -73,6 +73,7 @@ export function pageIdOf(element: Element): string {
 export function collectMeta(element: Element): SubmissionMeta {
   const touch = firstTouch();
   const visitor = readCookie('amb_vid');
+  const viewer = element.getAttribute('data-amable-video-viewer');
   let timeZone = '';
   try {
     timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -92,6 +93,7 @@ export function collectMeta(element: Element): SubmissionMeta {
     fbp: readCookie('_fbp').slice(0, 512),
     fbc: readCookie('_fbc').slice(0, 512),
     ttp: readCookie('_ttp').slice(0, 512),
+    ...(viewer === null ? {} : { video_viewer: viewer }),
     ip: '',
     user_agent: '',
   };

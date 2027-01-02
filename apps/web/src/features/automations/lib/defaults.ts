@@ -37,6 +37,11 @@ export const GOAL_TYPES: readonly GoalTriggerType[] = [
   'lesson_completed',
   'course_completed',
   'lesson_published',
+  'video_played',
+  'video_moment_reached',
+  'video_percent_reached',
+  'video_completed',
+  'video_cta_clicked',
 ];
 
 export function defaultTrigger(type: GoalTriggerType): GoalTrigger {
@@ -78,7 +83,13 @@ export function defaultTrigger(type: GoalTriggerType): GoalTrigger {
     case 'lesson_completed':
     case 'course_completed':
     case 'lesson_published':
+    case 'video_played':
+    case 'video_moment_reached':
+    case 'video_completed':
+    case 'video_cta_clicked':
       return { type };
+    case 'video_percent_reached':
+      return { type, percent: 50 };
   }
 }
 

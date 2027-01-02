@@ -21,6 +21,7 @@ import { billingEn } from './billing-en';
 import { membersEn } from './members-en';
 import { generalEn } from './general-en';
 import { shortlinksEn } from './shortlinks-en';
+import { videosEn } from './videos-en';
 import { coursesEn } from './courses-en';
 
 /** English catalog — the default language and the source of truth for message keys. */
@@ -48,6 +49,7 @@ export const en = {
   ...membersEn,
   ...generalEn,
   ...shortlinksEn,
+  ...videosEn,
   ...coursesEn,
   'common.appName': 'amabledata',
   'common.loading': 'Loading…',

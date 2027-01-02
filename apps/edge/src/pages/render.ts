@@ -1,4 +1,4 @@
-import { hostMatches, type GatewayTenantRef } from '@amable/api-types';
+import { hostMatches, VIDEO_FRAME_SCRIPT, type GatewayTenantRef } from '@amable/api-types';
 import {
   builderPageCsp,
   renderBuilderPage,
@@ -9,6 +9,7 @@ import '@amable/builder/phosphor-all';
 import { BOOKING_WIDGET_BUNDLE_HASH } from '@amable/booking/bundle';
 import { CHECKOUT_LIVE_BUNDLE_HASH, CHECKOUT_WIDGET_BUNDLE_HASH } from '@amable/checkout/bundle';
 import { FORMS_WIDGET_BUNDLE_HASH } from '@amable/forms/bundle';
+import { VIDEO_BUNDLE_HASH } from '@amable/video-embed/bundle';
 import { siteStub, tenantSitesStub } from '../analytics/rpc';
 import { CHECKOUT_PERMISSIONS } from '../checkout/routes';
 import type { Env } from '../env';
@@ -191,6 +192,7 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
       booking: BOOKING_WIDGET_BUNDLE_HASH,
       checkout: CHECKOUT_WIDGET_BUNDLE_HASH,
       'checkout-live': CHECKOUT_LIVE_BUNDLE_HASH,
+      video: VIDEO_BUNDLE_HASH,
     },
     tenantSlug: tenant.slug,
     pageId: published.page.id,
@@ -208,7 +210,11 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
       siteName: tenant.name,
     },
   });
-  const hashes = await Promise.all(rendered.inlineScripts.map(sha256Base64));
+  const scripts = [
+    ...rendered.inlineScripts,
+    ...(rendered.embeds.includes('video') ? [VIDEO_FRAME_SCRIPT] : []),
+  ];
+  const hashes = await Promise.all(scripts.map(sha256Base64));
   return new Response(rendered.html, {
     headers: {
       'content-type': 'text/html; charset=utf-8',
@@ -217,7 +223,8 @@ export async function pageResponse(env: Env, address: PageAddress): Promise<Resp
       'content-security-policy': builderPageCsp(rendered, hashes),
       'x-content-type-options': 'nosniff',
       'referrer-policy': 'strict-origin-when-cross-origin',
-      ...(rendered.embeds.includes('checkout')
+      // A call to action of a video can open a checkout.
+      ...(rendered.embeds.includes('checkout') || rendered.embeds.includes('video')
         ? { 'permissions-policy': CHECKOUT_PERMISSIONS }
         : {}),
       ...(seo.noindex ? { 'x-robots-tag': 'noindex' } : {}),

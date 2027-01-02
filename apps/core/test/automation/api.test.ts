@@ -1,4 +1,4 @@
-import type { StepOf } from '@amable/api-types';
+import type { StepOf, Video } from '@amable/api-types';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { AutomationEngine } from '../../src/automation/engine';
 import { app } from '../../src/app';
@@ -698,6 +698,77 @@ describe('automation REST v2', () => {
     await stepUp(h, owner);
     const key = await owner.post('/api/t/acme/api-keys', {
       name: 'Automations without courses',
+      scopes: ['automations:read'],
+    });
+    expect(key.status).toBe(201);
+    const blind = await h
+      .client()
+      .post(
+        `${BASE}/automations/validate`,
+        { graph: draft },
+        { authorization: `Bearer ${String(key.body['key'])}` },
+      );
+    expect(blind).toMatchObject({ status: 200, body: { valid: true, issues: [] } });
+  });
+
+  it('reports unknown and deleted videos, moments and calls to action to video readers only', async () => {
+    const create = async (name: string) => {
+      const { status, body } = await owner.post(`${BASE}/videos`, {
+        name,
+        definition: {
+          moments: [{ name: 'Offer', at_s: 60 }],
+          ctas: [
+            {
+              label: 'Buy',
+              type: 'button',
+              start_s: 60,
+              button: { text: 'Buy', url: 'https://a.example.com' },
+            },
+          ],
+        },
+      });
+      expect(status).toBe(201);
+      const video = body as unknown as Video;
+      return {
+        id: video.id,
+        moment: video.definition.moments[0]?.id ?? '',
+        cta: video.definition.ctas[0]?.id ?? '',
+      };
+    };
+    const live = await create('Live');
+    const gone = await create('Deleted');
+    expect((await owner.delete(`${BASE}/videos/${gone.id}`)).status).toBe(200);
+    const draft = graph(
+      [
+        goal('g', [
+          { type: 'video_played', video_ids: [live.id, 'missing-video'] },
+          {
+            type: 'video_moment_reached',
+            video_ids: [live.id],
+            moment_ids: [live.moment, 'missing-moment', gone.moment],
+          },
+          { type: 'video_cta_clicked', cta_ids: [live.cta, 'missing-cta'] },
+          { type: 'video_percent_reached', percent: 75, video_ids: [gone.id] },
+          { type: 'video_completed' },
+        ]),
+        seq('s', [{ id: 'end', type: 'end' }]),
+      ],
+      [edge('g', 's')],
+    );
+    const seen = await owner.post(`${BASE}/automations/validate`, { graph: draft });
+    expect(seen).toMatchObject({ status: 200, body: { valid: true } });
+    const issues = seen.body['issues'] as Array<{ code: string; path: string }>;
+    expect(issues.every(({ code }) => code === 'unknown_reference')).toBe(true);
+    expect(issues.map(({ path }) => path).sort()).toEqual([
+      'nodes[0].triggers[0].video_ids[1]',
+      'nodes[0].triggers[1].moment_ids[1]',
+      'nodes[0].triggers[1].moment_ids[2]',
+      'nodes[0].triggers[2].cta_ids[1]',
+      'nodes[0].triggers[3].video_ids[0]',
+    ]);
+    await stepUp(h, owner);
+    const key = await owner.post('/api/t/acme/api-keys', {
+      name: 'Automations without videos',
       scopes: ['automations:read'],
     });
     expect(key.status).toBe(201);

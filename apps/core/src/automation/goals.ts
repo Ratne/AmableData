@@ -119,5 +119,16 @@ export function triggerMatches(trigger: GoalTrigger, event: EngineEvent): boolea
         anyOf(trigger.course_ids, str(p, 'courseId')) &&
         anyOf(trigger.lesson_ids, str(p, 'lessonId'))
       );
+    case 'video_played':
+    case 'video_completed':
+      return anyOf(trigger.video_ids, str(p, 'videoId'));
+    case 'video_moment_reached':
+      return (
+        anyOf(trigger.video_ids, str(p, 'videoId')) && anyOf(trigger.moment_ids, str(p, 'momentId'))
+      );
+    case 'video_percent_reached':
+      return anyOf(trigger.video_ids, str(p, 'videoId')) && num(p, 'percent') === trigger.percent;
+    case 'video_cta_clicked':
+      return anyOf(trigger.video_ids, str(p, 'videoId')) && anyOf(trigger.cta_ids, str(p, 'ctaId'));
   }
 }

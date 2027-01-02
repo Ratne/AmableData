@@ -995,7 +995,7 @@ export function publishPage(
       readSeo(row.seo).og_image,
     ])
   ) {
-    throw new CrmError('forbidden', 'Publishing external browser resources or native Form, Booking, or Checkout widgets requires outbound.');
+    throw new CrmError('forbidden', 'Publishing external browser resources or native Form, Booking, Checkout or Video widgets requires outbound.');
   }
   const warnings = pageReferenceWarnings(ctx, document);
   if (row.kind === 'page' && !isHtmlDocument(document)) {

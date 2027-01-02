@@ -484,4 +484,16 @@ export const landingEs: Readonly<Record<LandingMessageKey, string>> = {
 
   'landing.editor.firstOption': 'Primera opción',
   'landing.editor.missingOption': 'Opción no encontrada ({id})',
+  'landing.editor.chooseVideo': '— Elige un vídeo —',
+  'landing.editor.noVideos': 'Todavía no hay vídeos: sube uno primero en Vídeos.',
+  'landing.editor.missingVideo': 'Vídeo no encontrado ({id})',
+  'landing.editor.chooseVideoGallery': '— Elige una galería —',
+  'landing.editor.noVideoGalleries': 'Todavía no hay galerías: crea una primero en Vídeos.',
+  'landing.editor.missingVideoGallery': 'Galería no encontrada ({id})',
+  'landing.editor.embedIdPlaceholder': 'ID de inserción',
+  'landing.editor.videosUnavailable': 'No se pudo cargar la lista: introduce el ID de inserción.',
+  'landing.editor.firstPageVideo': 'Primer vídeo de la página',
+  'landing.editor.noPageVideos': 'Añade primero un vídeo del CRM a la página, fuera de este contenedor.',
+  'landing.editor.videoNotOnPage': 'No está en la página ({id})',
+  'landing.transfer.relinkVideos': '{count} widgets de vídeo necesitan un vídeo de este espacio de trabajo.',
 };

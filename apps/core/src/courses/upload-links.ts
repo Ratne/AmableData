@@ -13,10 +13,12 @@ import type { Env } from '../env';
 import { appOrigin, HttpError, type AppEnv } from '../middleware';
 import { completeFileUpload, fileKey } from './files-api';
 import { actorIo, deferOf, type MediaActor } from './media-io';
-import { completeVideoUpload, detail, uploadingVideo } from './videos-api';
+import { sourceView } from '../videos/sources';
+import { VIDEO_DOMAINS } from './transcode/domains';
+import { completeVideoUpload, detail, dropVideoParts, uploadingVideo } from './videos-api';
 
 /**
- * Signed upload links of lesson videos and files, for agents with a shell
+ * Signed upload links of videos and lesson files, for agents with a shell
  * (curl): `PUT <prefix>/<token>/parts/<n>`, `POST <prefix>/<token>/complete`,
  * `DELETE <prefix>/<token>`, outside the session, API key and CSRF guards.
  * The token is stateless: its claims (tenant, video or file, R2 upload id,
@@ -34,10 +36,11 @@ interface UploadClaims {
   v: 1;
   /** Tenant id. */
   t: string;
-  k: 'video' | 'file';
-  /** Video id, or `<file id>.<ext>` of a lesson file. */
+  /** Lesson video, lesson file, or version of a video of the videos module. */
+  k: 'video' | 'file' | 'version';
+  /** Video or version id, or `<file id>.<ext>` of a lesson file. */
   i: string;
-  /** Lesson id. */
+  /** Lesson id, or video id of a version. */
   l: string;
   /** R2 multipart upload id. */
   u: string;
@@ -160,6 +163,10 @@ const goneUpload = () =>
     message: 'this upload is complete, cancelled or replaced',
   });
 
+/** Module of the video of a link, null for a lesson file. */
+const domainOf = ({ k }: UploadClaims) =>
+  k === 'file' ? null : k === 'version' ? VIDEO_DOMAINS.video : VIDEO_DOMAINS.course;
+
 const ioOf = (c: Context<AppEnv>, claims: UploadClaims) =>
   actorIo(c.env, claims.t, claims.a, deferOf(c));
 
@@ -183,8 +190,9 @@ uploadLinkRoutes.put('/:token/parts/:part', async (c) => {
   // A finished, cancelled or replaced upload answers 409 whatever is sent.
   const io = ioOf(c, claims);
   let key: string;
-  if (claims.k === 'video') {
-    key = (await uploadingVideo(io, claims.i)).source_key;
+  const domain = domainOf(claims);
+  if (domain !== null) {
+    key = (await uploadingVideo(io, domain, claims.i)).source_key;
   } else {
     if ((await io.crm('courses.files.byId', { id: claims.i.slice(0, 26) })) !== null)
       throw goneUpload();
@@ -246,13 +254,15 @@ uploadLinkRoutes.post('/:token/complete', async (c) => {
   }
   const io = ioOf(c, claims);
   const via = { via: 'upload_link' };
-  if (claims.k === 'video') {
-    const done = await completeVideoUpload(io, claims.i, claims.u, body.data.parts, via);
+  const domain = domainOf(claims);
+  if (domain !== null) {
+    const done = await completeVideoUpload(io, domain, claims.i, claims.u, body.data.parts, via);
     if (done.refused !== null) {
       const { status, error, message } = done.refused;
       return c.json({ error, message }, status);
     }
-    return c.json(detail(c, done.video), 200);
+    const video = done.video;
+    return c.json('lesson_id' in video ? detail(c, video) : sourceView(video), 200);
   }
   const file = claims.f;
   if (file === undefined)
@@ -278,13 +288,12 @@ uploadLinkRoutes.post('/:token/complete', async (c) => {
 uploadLinkRoutes.delete('/:token', async (c) => {
   const claims = await claimsOf(c);
   const io = ioOf(c, claims);
-  if (claims.k === 'video') {
-    const video = await uploadingVideo(io, claims.i);
-    await c.env.FILES.resumeMultipartUpload(video.source_key, claims.u)
-      .abort()
-      .catch(() => undefined);
-    const result = await io.crm('courses.videos.abortUpload', { id: video.id });
-    await io.audit('courses.video_upload_cancelled', video.id, { via: 'upload_link' });
+  const domain = domainOf(claims);
+  if (domain !== null) {
+    const video = await uploadingVideo(io, domain, claims.i);
+    await dropVideoParts(c, video.source_key, claims.u);
+    const result = await io.crm(domain.ops.abortUpload, { id: video.id });
+    await io.audit(`${domain.audit}_upload_cancelled`, video.id, { via: 'upload_link' });
     return c.json(result, 200);
   }
   if ((await io.crm('courses.files.byId', { id: claims.i.slice(0, 26) })) !== null) {

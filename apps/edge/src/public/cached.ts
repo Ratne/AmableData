@@ -13,7 +13,27 @@ import { publicOrigin } from './origin';
  * visitor's request is passed on (query, cookies, headers).
  */
 
-type CacheKind = 'page' | 'sitemap' | 'media' | 'font' | 'form' | 'host';
+type CacheKind =
+  | 'page'
+  | 'sitemap'
+  | 'media'
+  | 'font'
+  | 'form'
+  | 'host'
+  | 'video'
+  | 'video-gallery'
+  | 'video-caption'
+  | 'video-file';
+/** Files, forms and videos carry the workspace in their path, fonts are the same for all: one copy for every host. */
+const ANY_HOST: ReadonlySet<CacheKind> = new Set([
+  'media',
+  'form',
+  'font',
+  'video',
+  'video-gallery',
+  'video-caption',
+  'video-file',
+]);
 
 /** The entrypoint as `ctx.exports` exposes it. */
 interface PublicCacheStub {
@@ -27,8 +47,7 @@ interface PublicCacheStub {
  */
 export function cacheKey(kind: CacheKind, address: string, variant = ''): Request {
   const { origin, pathname } = new URL(address);
-  // Files and forms carry the workspace slug in their path, fonts are the same for all: one copy for every host.
-  const site = ['media', 'form', 'font'].includes(kind) ? 'https://any.internal' : origin;
+  const site = ANY_HOST.has(kind) ? 'https://any.internal' : origin;
   return new Request(
     `https://public-cache.internal/${kind}?url=${encodeURIComponent(site + pathname)}${variant && `&variant=${variant}`}`,
   );

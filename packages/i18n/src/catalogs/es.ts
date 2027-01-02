@@ -21,6 +21,7 @@ import { billingEs } from './billing-es';
 import { membersEs } from './members-es';
 import { generalEs } from './general-es';
 import { shortlinksEs } from './shortlinks-es';
+import { videosEs } from './videos-es';
 import { coursesEs } from './courses-es';
 import type { MessageKey } from './en';
 
@@ -49,6 +50,7 @@ export const es: Readonly<Record<MessageKey, string>> = {
   ...membersEs,
   ...generalEs,
   ...shortlinksEs,
+  ...videosEs,
   ...coursesEs,
   'common.appName': 'amabledata',
   'common.loading': 'Cargando…',

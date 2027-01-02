@@ -1,4 +1,4 @@
-import type { MediaPart, MediaUpload, TemplateSync } from '@amable/api-types';
+import type { MediaPart, MediaUpload, TemplateSync, VideoGallery, VideoList } from '@amable/api-types';
 import { elementNodeSchema, type ElementNode, type PageDocument, type TemplateContent } from '@amable/builder';
 import { stepUpFetch } from '../../../lib/step-up';
 import { parseClipEntries, parseClipEntry, type ClipEntry } from '../hooks/use-block-clipboard';
@@ -244,6 +244,11 @@ export function landingClient(slug: string) {
             out.push({ id: checkoutId, name: typeof name === 'string' ? name : checkoutId });
         }
         return out;
+      },
+      /** Videos or galleries, by the public id their embed code carries. */
+      videos: async (path: '/videos' | '/videoGalleries'): Promise<FormOption[]> => {
+        const payload = await get<VideoList | { data: VideoGallery[] }>(path, path === '/videos' ? { per_page: 200 } : {});
+        return payload.data.map(({ embed_id, name }) => ({ id: embed_id, name }));
       },
       /** One-time products sold by a checkout: the options that can have seats. */
       checkoutItems: async (checkoutId: string): Promise<FormOption[]> => {

@@ -49,11 +49,13 @@ const RESERVED_EXACT = [
   '/health',
   '/sign.js',
   '/checkout-live.js',
+  '/video.js',
+  '/video-hls.js',
   '/s.cookieless.js',
   '/s.hash.js',
   '/_portal',
 ];
-const RESERVED_UNDER = ['/a', '/go', '/o', '/pb', '/r', '/s', '/sign', '/unsub', '/_portal'];
+const RESERVED_UNDER = ['/a', '/go', '/o', '/pb', '/r', '/s', '/sign', '/unsub', '/vd', '/_portal'];
 const MAX_PATH = 300;
 
 export interface PageAddress {

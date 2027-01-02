@@ -1,4 +1,3 @@
-import type { CourseVideoDetail, CourseVideoUpload } from '@amable/api-types';
 import type { Locale } from '@amable/i18n/client';
 import { useMemo, useSyncExternalStore } from 'react';
 import {
@@ -9,14 +8,19 @@ import {
 } from '../../landing/lib/upload-file';
 
 /**
- * Video uploads in progress, one per lesson language. They live outside the
+ * Video uploads in progress, one per lesson language (or per video of the
+ * Videos module, with its id as `lessonId`). They live outside the
  * pages (a 10 GB upload takes a while): leaving the lesson and coming back
  * shows them again. A part that keeps failing stops the upload without
  * losing it: "retry" goes on from the parts already stored, "cancel" frees
  * them on the server.
  */
 
-export type VideoUploader = PartUploader<CourseVideoUpload, CourseVideoDetail>;
+/** What the two kinds of video have in common. */
+type OpenUpload = { readonly part_size: number };
+type UploadedVideo = { readonly id: string };
+
+export type VideoUploader = PartUploader<OpenUpload, UploadedVideo>;
 
 export interface VideoTransfer {
   readonly key: string;
@@ -36,17 +40,17 @@ interface Entry {
   transfer: VideoTransfer;
   readonly file: File;
   readonly uploader: VideoUploader;
-  readonly state: UploadState<CourseVideoUpload>;
+  readonly state: UploadState<OpenUpload>;
   readonly retryWaitMs: number | undefined;
   /** Sends a video to the trash (a cancel that arrives once the parts are joined). */
   readonly discard: (videoId: string) => Promise<unknown>;
   /** Refreshes what the page shows; the row stays until it is done. */
-  readonly onUploaded: (video: CourseVideoDetail) => Promise<unknown>;
+  onUploaded(video: UploadedVideo): Promise<unknown>;
   /** The server state of the slot changed (cancelled, refused). */
   readonly onChanged: () => void;
   abort: AbortController | null;
   /** Set once the parts are joined: the video is waiting for its processing. */
-  video: CourseVideoDetail | null;
+  video: UploadedVideo | null;
   cancelled: boolean;
 }
 
@@ -133,7 +137,7 @@ export function startVideoUpload(input: {
   file: File;
   uploader: VideoUploader;
   discard: (videoId: string) => Promise<unknown>;
-  onUploaded: (video: CourseVideoDetail) => Promise<unknown>;
+  onUploaded(video: UploadedVideo): Promise<unknown>;
   onChanged: () => void;
   /** Tests only: wait between the automatic retries of a part. */
   retryWaitMs?: number;

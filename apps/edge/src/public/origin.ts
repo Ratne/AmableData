@@ -2,8 +2,10 @@ import {
   SHORTLINK_HOST_GATEWAY_OP,
   type GatewayTenantRef,
   type ShortlinkGatewayOps,
+  type VideosGatewayOps,
 } from '@amable/api-types';
 import type { FormsGatewayOps } from '@amable/forms';
+import { hlsContentType } from '@amable/portal';
 import type { Env } from '../env';
 import { callCore, callCoreRaw, GatewayCallError, NO_CLIENT } from '../gateway';
 import { fontFile } from '../pages/fonts';
@@ -91,6 +93,71 @@ async function form(env: Env, url: URL): Promise<Response> {
   }
 }
 
+/** An unknown or deleted video is an answer too (`null`): pages that still have its code keep asking. */
+async function video<K extends 'videos.delivery' | 'videos.gallery'>(
+  env: Env,
+  url: URL,
+  op: K,
+): Promise<Response> {
+  const parts = url.pathname.split('/');
+  const slug = parts[2] ?? '';
+  const embedId = parts.at(-1) ?? '';
+  const headers = {
+    'cache-control': 'public, max-age=30, stale-while-revalidate=60, stale-if-error=3600',
+    'cache-tag': `video:${embedId}`,
+  };
+  try {
+    const { value } = await callCore<VideosGatewayOps, K>(env, op, { slug }, NO_CLIENT, { embedId });
+    return Response.json(value, { headers });
+  } catch (error) {
+    if (error instanceof GatewayCallError && error.body.status === 404) {
+      return Response.json(null, { headers });
+    }
+    return failed(error);
+  }
+}
+
+async function videoCaption(env: Env, url: URL): Promise<Response> {
+  const [, , slug = '', embedId = '', , locale = ''] = url.pathname.split('/');
+  try {
+    const { value } = await callCore<VideosGatewayOps, 'videos.caption'>(
+      env,
+      'videos.caption',
+      { slug },
+      NO_CLIENT,
+      { embedId, locale },
+    );
+    return new Response(value.vtt, {
+      headers: {
+        'content-type': 'text/vtt; charset=utf-8',
+        'cache-control': 'public, max-age=300, stale-if-error=3600',
+        'cache-tag': `video:${embedId}`,
+      },
+    });
+  } catch (error) {
+    return failed(error);
+  }
+}
+
+/** File of a processed version: its folder is never written again. */
+async function videoFile(env: Env, url: URL): Promise<Response> {
+  const [, tenantId = '', sourceId = '', jobId = '', file = ''] = url.pathname.split('/');
+  const object = await env.FILES?.get(
+    `tenants/${tenantId}/videos/${sourceId}/hls/${jobId}/${file}`,
+  );
+  if (object === undefined || object === null) {
+    return new Response('Not found', { status: 404, headers: NO_STORE });
+  }
+  return new Response(object.body, {
+    headers: {
+      'content-type': hlsContentType(file),
+      'content-length': String(object.size),
+      'cache-control': 'public, max-age=2592000, immutable',
+      'cache-tag': `video-version:${sourceId}`,
+    },
+  });
+}
+
 /** Dedicated hostname (short links, student portal), `null` for any other: asked before every request. */
 async function shortlinkHost(env: Env, url: URL): Promise<Response> {
   const host = url.hostname.toLowerCase();
@@ -164,6 +231,14 @@ export async function makeAnswer(request: Request, env: Env): Promise<Response> 
       return form(env, url);
     case '/host':
       return shortlinkHost(env, url);
+    case '/video':
+      return video(env, url, 'videos.delivery');
+    case '/video-gallery':
+      return video(env, url, 'videos.gallery');
+    case '/video-caption':
+      return videoCaption(env, url);
+    case '/video-file':
+      return videoFile(env, url);
     default:
       return new Response('Not found', { status: 404, headers: NO_STORE });
   }

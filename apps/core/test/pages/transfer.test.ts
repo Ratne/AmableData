@@ -145,7 +145,7 @@ describe('landing page export / import', () => {
       media_imported: 2,
       media_reused: 0,
       warnings: {
-        relink: { forms: 2, bookings: 0, checkouts: 0 },
+        relink: { forms: 2, bookings: 0, checkouts: 0, videos: 0 },
         media_missing: [],
         path_renamed: '/offer-copy',
         analytics_disconnected: true,
@@ -193,7 +193,7 @@ describe('landing page export / import', () => {
     h.env.EDGE_ORIGIN = BETA_EDGE;
     const res = await importZip(BETA, exported);
     expect(res.status).toBe(201);
-    expect(res.body['warnings'].relink).toEqual({ forms: 0, bookings: 1, checkouts: 0 });
+    expect(res.body['warnings'].relink).toEqual({ forms: 0, bookings: 1, checkouts: 0, videos: 0 });
     expect(res.body['media_reused']).toBe(1);
     const html = String(res.body['page'].draft.html);
     expect(html).toContain('data-amable-tenant="beta"');
@@ -283,9 +283,11 @@ describe('transfer helpers', () => {
       to: { edge: 'https://other.example', slug: 'beta', pageId: 'p2' },
       files: new Map(),
     };
-    expect(
-      retargetString(`<script async src="${ACME_EDGE}/checkout-live.js"></script>`, input),
-    ).toBe('<script async src="https://other.example/checkout-live.js"></script>');
+    for (const script of ['checkout-live.js', 'video.js']) {
+      expect(retargetString(`<script async src="${ACME_EDGE}/${script}"></script>`, input)).toBe(
+        `<script async src="https://other.example/${script}"></script>`,
+      );
+    }
   });
 
   it('counts embeds to relink', () => {
@@ -298,8 +300,12 @@ describe('transfer helpers', () => {
           { id: 'b', type: 'checkout', settings: { checkoutId: '' }, styles: [], children: [], locked: false },
           { id: 'c', type: 'checkout', settings: { checkoutId: 'co_1' }, styles: [], children: [], locked: false },
           { id: 'd', type: 'checkout-seats', settings: { checkoutId: 'co_1' }, styles: [], children: [], locked: false },
+          { id: 'e', type: 'video-embed', settings: { embedId: 'v_1' }, styles: [], children: [], locked: false },
+          { id: 'f', type: 'video-gallery', settings: {}, styles: [], children: [], locked: false },
+          { id: 'g', type: 'video', settings: { url: 'https://youtu.be/x' }, styles: [], children: [], locked: false },
+          { id: 'h', type: 'html', settings: { html: '<div data-amable-video-gallery="g_1"></div>' }, styles: [], children: [], locked: false },
         ],
       }),
-    ).toEqual({ forms: 0, bookings: 1, checkouts: 2 });
+    ).toEqual({ forms: 0, bookings: 1, checkouts: 2, videos: 2 });
   });
 });

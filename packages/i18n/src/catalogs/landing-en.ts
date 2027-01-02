@@ -466,6 +466,18 @@ export const landingEn = {
 
   'landing.editor.firstOption': 'First option',
   'landing.editor.missingOption': 'Missing option ({id})',
+  'landing.editor.chooseVideo': '— Choose a video —',
+  'landing.editor.noVideos': 'No videos yet: upload one in Videos first.',
+  'landing.editor.missingVideo': 'Missing video ({id})',
+  'landing.editor.chooseVideoGallery': '— Choose a gallery —',
+  'landing.editor.noVideoGalleries': 'No galleries yet: create one in Videos first.',
+  'landing.editor.missingVideoGallery': 'Missing gallery ({id})',
+  'landing.editor.embedIdPlaceholder': 'Embed id',
+  'landing.editor.videosUnavailable': 'The list could not be loaded: enter the embed id.',
+  'landing.editor.firstPageVideo': 'First video of the page',
+  'landing.editor.noPageVideos': 'Add a CRM video to the page first, outside this container.',
+  'landing.editor.videoNotOnPage': 'Not on the page ({id})',
+  'landing.transfer.relinkVideos': '{count} video widgets need a video of this workspace.',
 } as const;
 
 export type LandingMessageKey = keyof typeof landingEn;

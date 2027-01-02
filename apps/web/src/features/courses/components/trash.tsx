@@ -68,7 +68,7 @@ function useRestore() {
 }
 
 /** One item of a trash list: title, what comes back with it, dates, "Ripristina". */
-function TrashRow({
+export function TrashRow({
   title,
   details,
   deletedAt,

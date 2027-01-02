@@ -2,7 +2,6 @@ import { COURSE_HLS_FILE_RE } from '@amable/api-types';
 import { z } from 'zod';
 import type { Env } from '../../env';
 import { rangedObject } from '../hls';
-import type { VideoJobSource } from '../videos';
 import {
   auditVideo,
   dispatch,
@@ -10,7 +9,9 @@ import {
   tenantVideoOp,
   type TranscodeEnv,
 } from './dispatch';
+import { VIDEO_DOMAINS, videoFolder, type VideoKind } from './domains';
 import { dropVideoJob, extendVideoJob, runningVideoJob } from './jobs';
+import type { VideoJobSource } from './store';
 
 /**
  * The only channel of a transcoding container (spec §4.3): its HTTP calls to
@@ -28,6 +29,8 @@ export interface TranscodeGatewayProps {
   tenantId: string;
   videoId: string;
   jobId: string;
+  /** Left out by the jobs started before the videos module: a lesson video. */
+  kind?: VideoKind;
 }
 
 export type TranscodeGatewayEnv = TranscodeEnv & Pick<Env, 'FILES'>;
@@ -114,9 +117,11 @@ async function readJson<T>(request: Request, schema: z.ZodType<T>): Promise<T | 
   }
 }
 
-/** Prefix of every object of the job: `tenants/<tid>/courses/videos/<videoId>/hls/<jobId>/`. */
+const domainOf = (props: TranscodeGatewayProps) => VIDEO_DOMAINS[props.kind ?? 'course'];
+
+/** Prefix of every object of the job: `tenants/<tid>/<folder>/<videoId>/hls/<jobId>/`. */
 function jobPrefix(props: TranscodeGatewayProps): string {
-  return `tenants/${props.tenantId}/courses/videos/${props.videoId}/hls/${props.jobId}/`;
+  return `${videoFolder(domainOf(props), props.tenantId, props.videoId)}hls/${props.jobId}/`;
 }
 
 /** The source of the video while the job is current in D1 and in the TenantDb, else null. */
@@ -125,7 +130,7 @@ async function fence(
   props: TranscodeGatewayProps,
 ): Promise<VideoJobSource | null> {
   if ((await runningVideoJob(env.DB, props.videoId, props.jobId)) === null) return null;
-  return tenantVideoOp(env, props.tenantId, 'courses.videos.fence', {
+  return tenantVideoOp(env, props.tenantId, domainOf(props).ops.fence, {
     id: props.videoId,
     job_id: props.jobId,
   });
@@ -183,7 +188,7 @@ async function putFile(
     await request.body?.cancel();
     return superseded();
   }
-  const reserved = await tenantVideoOp(env, props.tenantId, 'courses.videos.reserveFile', {
+  const reserved = await tenantVideoOp(env, props.tenantId, domainOf(props).ops.reserveFile, {
     id: props.videoId,
     job_id: props.jobId,
     bytes: length,
@@ -242,7 +247,7 @@ async function heartbeat(
   const body = await readJson(request, heartbeatSchema);
   if (body === null) return json(400, { error: 'bad_request' });
   if (!(await extendVideoJob(env.DB, { ...props, now: Date.now() }))) return superseded();
-  const current = await tenantVideoOp(env, props.tenantId, 'courses.videos.heartbeat', {
+  const current = await tenantVideoOp(env, props.tenantId, domainOf(props).ops.heartbeat, {
     id: props.videoId,
     job_id: props.jobId,
     progress: body.progress,
@@ -281,7 +286,7 @@ async function complete(
       return json(422, { error: 'missing_file', file });
   }
   const poster = (await env.FILES.head(`${prefix}poster.jpg`)) === null ? null : 'poster.jpg';
-  const done = await tenantVideoOp(env, props.tenantId, 'courses.videos.complete', {
+  const done = await tenantVideoOp(env, props.tenantId, domainOf(props).ops.complete, {
     id: props.videoId,
     job_id: props.jobId,
     duration_s: body.duration_s,
@@ -294,7 +299,7 @@ async function complete(
   await dropVideoJob(env.DB, props.videoId, props.jobId);
   await auditVideo(env, {
     tenantId: props.tenantId,
-    action: 'courses.video_ready',
+    action: `${domainOf(props).audit}_ready`,
     videoId: props.videoId,
     details: {
       job_id: props.jobId,

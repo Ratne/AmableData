@@ -11,6 +11,13 @@ import { afterGoal, convertGoal, markDirty, newBatchState, refundPayment, type B
  */
 export type CrmLinkSource = 'form' | 'booking' | 'email' | 'identify' | 'order' | 'api';
 
+/** Links made by something the contact did; the others come from an address anyone can write. */
+export const PROVEN_LINK_SOURCES: ReadonlySet<string> = new Set<CrmLinkSource>([
+  'form',
+  'booking',
+  'email',
+]);
+
 export type CrmFact =
   | {
       kind: 'link';
@@ -58,8 +65,17 @@ export interface CrmApplyResult {
   applied: number;
   duplicates: number;
   skipped: number;
-  /** Visitors newly linked (site id implied) — the core mirrors them in the tenant registry. */
-  linked: Array<{ visitorId: string; contactId: string; source: CrmLinkSource; ts: number }>;
+  /**
+   * Visitors newly linked (site id implied) — the core mirrors them in the tenant registry.
+   * `known`: the contact is the one it already had, only the proof is better.
+   */
+  linked: Array<{
+    visitorId: string;
+    contactId: string;
+    source: CrmLinkSource;
+    ts: number;
+    known: boolean;
+  }>;
   pending: boolean;
   live: RealtimeEvent[];
 }
@@ -103,21 +119,30 @@ function sessionAround(db: SqlDb, visitorId: string, ts: number): string | null 
   );
 }
 
-/** Links a visitor to a contact (the most recent identification wins) and adopts its orphan payments. */
+/**
+ * Links a visitor to a contact (the most recent identification wins) and adopts its orphan payments.
+ * `known`: it already had this contact, from an address only declared, and now there is a proof.
+ */
 function linkVisitor(
   db: SqlDb,
   visitorId: string,
   contactId: string,
   source: CrmLinkSource,
   ts: number,
-): boolean {
-  const row = first<{ contact_id: string | null }>(
+): 'new' | 'known' | null {
+  const row = first<{ contact_id: string | null; link_source: string | null }>(
     db,
-    `SELECT contact_id FROM visitors WHERE id = ? AND ${LIVE}`,
+    `SELECT contact_id, link_source FROM visitors WHERE id = ? AND ${LIVE}`,
     visitorId,
   );
-  if (row === undefined) return false;
-  if (row.contact_id === contactId) return false;
+  if (row === undefined) return null;
+  if (row.contact_id === contactId) {
+    if (!PROVEN_LINK_SOURCES.has(source) || PROVEN_LINK_SOURCES.has(row.link_source ?? '')) {
+      return null;
+    }
+    db.run(`UPDATE visitors SET link_source = ? WHERE id = ?`, source, visitorId);
+    return 'known';
+  }
   db.run(
     `UPDATE visitors SET contact_id = ?, linked_at = ?, link_source = ? WHERE id = ?`,
     contactId,
@@ -130,7 +155,7 @@ function linkVisitor(
     visitorId,
     contactId,
   );
-  return true;
+  return 'new';
 }
 
 function applyPayment(
@@ -296,16 +321,19 @@ export function applyCrmFacts(
       }
       let ok = false;
       switch (f.kind) {
-        case 'link':
-          ok = linkVisitor(db, f.visitorId, f.contactId, f.source, f.ts);
+        case 'link': {
+          const link = linkVisitor(db, f.visitorId, f.contactId, f.source, f.ts);
+          ok = link !== null;
           if (ok)
             result.linked.push({
               visitorId: f.visitorId,
               contactId: f.contactId,
               source: f.source,
               ts: f.ts,
+              known: link === 'known',
             });
           break;
+        }
         case 'payment':
           ok = applyPayment(db, f, currency, out);
           break;

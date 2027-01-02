@@ -813,7 +813,7 @@ const searchTool: McpTool = {
     name: 'search_operations',
     title: 'Search the amabledata API',
     description:
-      'Finds REST operations of the whole amabledata API (CRM, commerce, checkouts, email, automations, forms, bookings, landing pages, e-sign, analytics, reports, webhooks, domains). Without query and module it lists the modules. Results only include what this API key may call unless include_unavailable is true. Then use describe_operation for the arguments and call_operation to run it.',
+      'Finds REST operations of the whole amabledata API (CRM, commerce, checkouts, email, automations, forms, bookings, landing pages, videos, e-sign, analytics, reports, webhooks, domains). Without query and module it lists the modules. Results only include what this API key may call unless include_unavailable is true. Then use describe_operation for the arguments and call_operation to run it.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -8,6 +8,7 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarPlus,
+  CircleCheck,
   CircleStop,
   ClipboardList,
   Clock,
@@ -26,8 +27,11 @@ import {
   ListMinus,
   ListPlus,
   Mail,
+  MapPin,
   MousePointerClick,
   PencilLine,
+  Percent,
+  Play,
   ShoppingBag,
   ShoppingCart,
   StickyNote,
@@ -64,6 +68,11 @@ const GOAL_ICONS: Record<GoalTriggerType, LucideIcon> = {
   lesson_completed: BookCheck,
   course_completed: Award,
   lesson_published: BookPlus,
+  video_played: Play,
+  video_moment_reached: MapPin,
+  video_percent_reached: Percent,
+  video_completed: CircleCheck,
+  video_cta_clicked: MousePointerClick,
 };
 
 const STEP_ICONS: Record<StepType, LucideIcon> = {

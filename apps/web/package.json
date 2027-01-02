@@ -21,6 +21,7 @@
     "@amable/forms": "workspace:*",
     "@amable/i18n": "workspace:*",
     "@amable/ui": "workspace:*",
+    "@amable/video-embed": "workspace:*",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/lang-javascript": "6.2.5",
     "@codemirror/state": "^6.7.6",

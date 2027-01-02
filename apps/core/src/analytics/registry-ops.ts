@@ -39,7 +39,7 @@ const NAME_FIELDS = ['given_name', 'family_name'] as const;
 type NameField = (typeof NAME_FIELDS)[number];
 
 /** Live contact a (possibly merged) contact id ends at, or null when deleted. */
-function liveContact(ctx: CrmContext, id: string): string | null {
+export function liveContact(ctx: CrmContext, id: string): string | null {
   let current = id;
   for (let hop = 0; hop < 10; hop += 1) {
     const row = ctx.db.all<{ merged_into_id: string | null; deleted_at: number | null }>(

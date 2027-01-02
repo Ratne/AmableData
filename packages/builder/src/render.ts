@@ -14,6 +14,9 @@ import {
   canonicalFontFamily,
   BREAKPOINT_MAXWIDTH,
   collectPageMenu,
+  listPageVideos,
+  showAtSeconds,
+  showAtVideo,
 } from "./schema";
 import { esc, wrapperClass, buildNodeCss, cssForStyleTag, mediaResolver, mediaUrl, safeUrl } from "./css";
 import { lighterBackground, lighterImages, type ImageSizes, type PageImages } from "./images";
@@ -37,10 +40,10 @@ ${n} .b-nav__cta{margin:8px 14px 6px;justify-content:center}
 /**
  * What stays clickable above the link of a linked container: interactive
  * elements, a nested linked card, and the hosts of the shadow-DOM embeds
- * (form, booking, checkout, offer), whose fields page CSS cannot reach.
+ * (form, booking, checkout, offer, video), whose fields page CSS cannot reach.
  */
 const LINK_LIFT =
-  "a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer],[data-amable-purchase]";
+  "a,button,input,select,textarea,label,summary,iframe,video,audio,[data-b-open-popup],.b-has-link,[data-amable-form],[data-amable-booking],[data-amable-checkout],[data-amable-offer],[data-amable-purchase],[data-amable-video],[data-amable-video-gallery]";
 
 export const BASE_CSS = `
 *{box-sizing:border-box}
@@ -91,6 +94,8 @@ h1,h2,h3,h4,h5,h6{font-family:var(--b-font-heading,Poppins),system-ui,sans-serif
 :where(.b-has-link) :where(:has(${LINK_LIFT})){position:relative;z-index:1;pointer-events:none}
 :where(.b-has-link) :where(${LINK_LIFT}){pointer-events:auto}
 .b-has-link .b-bgvideo video{pointer-events:none}
+/* shown at a second of a video: the container sets a display of its own */
+[data-amable-show-at][hidden]{display:none!important}
 /* background video: below the overlay (::before z-index 0) and the content,
    above the section background colour/image (isolation keeps z-index -1
    inside the section). Specificity 0,1,0 beats :where(.b-has-overlay)>*. */
@@ -300,6 +305,8 @@ const EDIT_OVERLAY_CSS = `
 [data-b-id][data-b-selected="1"]{outline:2px solid var(--b-color-primary,#2563eb);outline-offset:-2px}
 [data-b-type="container"]{min-height:40px}
 [data-b-type="container"]:empty::after,[data-b-container-empty]::after{content:"Empty container";display:block;text-align:center;color:#94a3b8;font:13px/1.4 system-ui;padding:24px;border:1px dashed #cbd5e1;border-radius:8px}
+[data-b-show-at]:not([data-b-container-empty])::after{content:"▶ " attr(data-b-show-at);position:absolute;z-index:9990;top:4px;right:4px;background:#0f766e;color:#fff;font:600 10px/1 system-ui;padding:4px 8px;border-radius:999px;pointer-events:none}
+[data-b-container-empty][data-b-show-at]::after{content:"▶ " attr(data-b-show-at) " · Empty container"}
 #b-move-handle{position:fixed;z-index:99999;height:22px;padding:0 6px;border-radius:6px;background:var(--b-color-primary,#2563eb);color:#fff;display:none;align-items:center;gap:4px;cursor:grab;box-shadow:0 2px 6px rgba(0,0,0,.3);font:600 11px/1 system-ui}
 #b-move-handle.on{display:inline-flex}
 #b-move-handle:active{cursor:grabbing}
@@ -458,6 +465,8 @@ export const RUNTIME_JS = `
     window.addEventListener("scroll",function(){if(!raf)raf=requestAnimationFrame(function(){raf=0;spy()})},{passive:true});
     window.addEventListener("resize",later);
     window.addEventListener("load",later);
+    // A section shown later (a video reached its second) gets its item back.
+    if("ResizeObserver" in window)new ResizeObserver(later).observe(root);
     if(document.fonts&&document.fonts.ready)document.fonts.ready.then(later);
     scan();
     window.__bPageMenu=scan;
@@ -598,7 +607,8 @@ export const RUNTIME_JS = `
       recs.forEach(release);
       recs=[];
       document.querySelectorAll("[data-b-sticky]").forEach(function(el){
-        if(el.closest(".b-popup"))return;
+        // Hidden ones have no measures yet: the page grows when they show up.
+        if(el.closest(".b-popup")||!el.getClientRects().length)return;
         var r={el:el,ph:null,fixed:false};
         measure(r);
         if(r.active)recs.push(r);
@@ -1044,7 +1054,9 @@ interface RenderPass {
   /** The next big image is the one the visitor is waiting for. */
   heroPending: boolean;
   heroFound: boolean;
-  /** Inside an element that some devices hide, or a popup. */
+  /** CRM videos a container can wait for (live page only: elsewhere no player runs, so everything shows). */
+  videos: readonly string[];
+  /** Inside an element that some devices hide, a popup, or a container shown during a video. */
   hiddenDepth: number;
   /** Inside a synced template in the editor: shown, not selectable. */
   inTemplate: boolean;
@@ -1132,6 +1144,7 @@ function widgetImages(node: ElementNode, inner: string, pass: RenderPass): strin
 
 const hiddenSomewhere = (node: ElementNode): boolean =>
   node.type === "popup" ||
+  showAtSeconds(node) !== null ||
   [node.settings._hideDesktop, node.settings._hideTablet, node.settings._hideMobile].includes("yes");
 
 /**
@@ -1278,6 +1291,15 @@ function withPageMenu(body: ElementNode[]): ElementNode[] {
   return walk(body, false);
 }
 
+/** "Show at minute": hidden in the served HTML, the player removes `hidden`. The editor only shows a badge. */
+function showAtAttr(node: ElementNode, pass: RenderPass): string {
+  const at = showAtSeconds(node);
+  if (at === null) return "";
+  if (pass.editable) return ` data-b-show-at="${Math.floor(at / 60)}:${String(at % 60).padStart(2, "0")}"`;
+  const embedId = showAtVideo(node, pass.videos);
+  return embedId === undefined ? "" : ` data-amable-show-at="${esc(embedId)}:${at}" hidden`;
+}
+
 function renderNode(node: ElementNode, pass: RenderPass): string {
   const hidden = hiddenSomewhere(node) ? 1 : 0;
   pass.hiddenDepth += hidden;
@@ -1332,7 +1354,7 @@ function renderElement(node: ElementNode, pass: RenderPass): string {
       ? ` data-b-embed="${embedSignature(inner)}"`
       : "";
   const stickyAttr = stickyPageAttr(node);
-  return `<${tag} class="${nodeClasses(node)}${linkHtml ? " b-has-link" : ""}"${idAttr}${dataAttrs}${emptyAttr}${embedAttr}${stickyAttr}>${inner}</${tag}>`;
+  return `<${tag} class="${nodeClasses(node)}${linkHtml ? " b-has-link" : ""}"${idAttr}${dataAttrs}${emptyAttr}${embedAttr}${stickyAttr}${showAtAttr(node, pass)}>${inner}</${tag}>`;
 }
 
 /** Head metadata of a published page (SEO + social cards). */
@@ -1408,6 +1430,7 @@ const EMBED_SCRIPTS: Record<EmbedKind, string> = {
   booking: "/booking.js",
   checkout: "/checkout.js",
   "checkout-live": "/checkout-live.js",
+  video: "/video.js",
 };
 
 function trackerStub(): string {
@@ -1536,6 +1559,7 @@ export function renderBuilderPage(doc: PageDocument, opts: RenderOptions = {}): 
     ),
     heroPending: true,
     heroFound: false,
+    videos: live ? listPageVideos(doc.body) : [],
     hiddenDepth: 0,
     inTemplate: false,
     templateLabels: opts.templateLabels ?? TEMPLATE_LABELS,
@@ -1626,10 +1650,14 @@ export function renderBuilderDocumentHtml(doc: PageDocument, opts: RenderOptions
  * styles, fonts and sockets that third-party snippets (chats, banners) load.
  */
 export function builderPageCsp(page: RenderedPage, scriptHashes: readonly string[]): string {
+  const video = page.embeds.includes("video");
   // The forms widget renders a Turnstile challenge when the form enables it.
-  const turnstile = page.embeds.includes("forms") ? " https://challenges.cloudflare.com" : "";
+  // The calls to action of a video open forms and checkouts: it needs what both need.
+  const turnstile = video || page.embeds.includes("forms") ? " https://challenges.cloudflare.com" : "";
   // The checkout widget loads Stripe.js, which frames the card fields and 3-D Secure.
-  const stripe = page.embeds.includes("checkout");
+  const stripe = video || page.embeds.includes("checkout");
+  // The player feeds the browser through MediaSource, from a worker. Author HTML can hold the code of a video too.
+  const player = video || page.hasRawHtml;
   const script = page.hasRawHtml
     ? "script-src 'self' 'unsafe-inline' https:"
     : `script-src 'self' ${scriptHashes.map((h) => `'sha256-${h}'`).join(" ")}${turnstile}${stripe ? " https://js.stripe.com" : ""}`;
@@ -1642,7 +1670,8 @@ export function builderPageCsp(page: RenderedPage, scriptHashes: readonly string
     `style-src 'self' 'unsafe-inline' ${page.hasPageCode ? "https:" : "https://fonts.googleapis.com"}`,
     `font-src 'self' ${page.hasPageCode ? "https:" : "https://fonts.gstatic.com"} data:`,
     "img-src 'self' https: data:",
-    "media-src 'self' https:",
+    `media-src 'self' https:${player ? " blob:" : ""}`,
+    ...(player ? ["worker-src 'self' blob:"] : []),
     frames,
     `connect-src 'self'${page.hasPageCode ? " https: wss:" : page.hasRawHtml ? " https:" : stripe ? " https://api.stripe.com" : ""}`,
     "form-action 'self'",

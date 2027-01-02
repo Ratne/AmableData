@@ -72,3 +72,6 @@ export * from './developers/index';
 
 /** Operations page: stuck queues and syncs of a workspace, recovery actions. */
 export * from './ops/index';
+
+/** Videos: embeddable player settings, versions, templates, galleries, statistics, public contract. */
+export * from './videos/index';

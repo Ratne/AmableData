@@ -3,6 +3,7 @@ import {
   evalCondition,
   getStyleValue,
   getWidgetDef,
+  listPageVideos,
   responsiveSettingKey,
   responsiveSettingKeys,
   sectionsForType,
@@ -81,6 +82,7 @@ export function ControlsPanel({
   disabled,
   popups,
   anchors,
+  pageVideos,
   onUpdateSettings,
   onSetStyle,
   onToggleLock,
@@ -94,6 +96,8 @@ export function ControlsPanel({
   disabled?: boolean;
   popups: { id: string; name: string }[];
   anchors: { id: string; label: string }[];
+  /** Embed ids of the CRM videos of the page. */
+  pageVideos: readonly string[];
   onUpdateSettings: (patch: Record<string, unknown>) => void;
   onSetStyle: (key: string, value: unknown, bp: Breakpoint, state: ElementState) => void;
   onToggleLock: () => void;
@@ -202,6 +206,8 @@ export function ControlsPanel({
     }
   };
 
+  // A container cannot wait for a video it hides.
+  const inside = listPageVideos(node.children);
   const hasHover = visibleSections.some((s) => s.controls.some((c) => c.group === 'style' && c.states?.includes('hover')));
   const deviceName = t(`landing.device.${breakpoint}`);
 
@@ -310,6 +316,7 @@ export function ControlsPanel({
                         anchors={anchors}
                         widgetType={node.type}
                         checkoutId={typeof node.settings.checkoutId === 'string' ? node.settings.checkoutId : undefined}
+                        pageVideos={pageVideos.filter((id) => !inside.includes(id))}
                         labelBadge={ctrl.responsive && breakpoint !== 'desktop' ? deviceName : undefined}
                         onChange={(v) => changeOf(ctrl, v)}
                       />

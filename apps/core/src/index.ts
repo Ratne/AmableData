@@ -18,6 +18,7 @@ import { consumeEsignSeal } from './esign/queue';
 import { ESIGN_SEAL_QUEUE } from './esign/runner';
 import { consumeFormSubmissions, FORM_SUBMISSIONS_QUEUE } from './forms/queue';
 import { serveSpa } from './middleware/spa';
+import { consumeVideoEvents, EVENTS_ROLLUP_QUEUE } from './videos/consumer';
 import { parkRegistryDeadLetters } from './ops/registry-dlq';
 import { platformScheduled } from './platform/mount';
 import { withErrorReporting } from './platform/telemetry';
@@ -69,7 +70,7 @@ const handler = {
   },
 
   // Queue consumers: email-send (apps/core/src/email), webhooks-out
-  // (apps/core/src/webhooks); events-rollup is still a stub.
+  // (apps/core/src/webhooks), events-rollup (viewing events of the videos, apps/core/src/videos).
   // Failures are reported to the fleet monitor (no personal data), then rethrown for retry.
   async queue(batch: MessageBatch<unknown>, env: Env, ctx: ExecutionContext): Promise<void> {
     // The managed installer prefixes queue names (`amable-email-send`) so they cannot clash
@@ -84,6 +85,7 @@ const handler = {
         if (queue === FORM_SUBMISSIONS_QUEUE) return consumeFormSubmissions(batch, env);
         if (queue === WEBHOOKS_QUEUE) return consumeWebhooks(batch, env);
         if (queue === ESIGN_SEAL_QUEUE) return consumeEsignSeal(batch, env);
+        if (queue === EVENTS_ROLLUP_QUEUE) return consumeVideoEvents(batch, env);
         // Parked in R2, replayed from the operations page of the workspace.
         if (queue === 'registry-dlq')
           return parkRegistryDeadLetters(batch as MessageBatch<RegistryMessage>, env);
@@ -128,7 +130,7 @@ const handler = {
     await job('usage-telemetry', () => runTelemetryPing(env, controller.scheduledTime));
     // Marketplace apps: catalog sync (every 6 hours), uninstall cleanup, metrics retention.
     await job('apps', () => runAppsCron(env, controller.scheduledTime));
-    // Lesson videos: jobs without heartbeat for 10 minutes, then free transcoding slots.
+    // Videos: jobs without heartbeat for 10 minutes, then free transcoding slots.
     await job('videos', () => runTranscodeCron(env));
   },
 } satisfies ExportedHandler<Env>;

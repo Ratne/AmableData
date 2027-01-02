@@ -43,6 +43,8 @@ export { ESIGN_OUTBOX_EVENT_TYPES } from './esign-events';
 export type { EsignEventPayloads, EsignOutboxEventType } from './esign-events';
 export { COURSES_OUTBOX_EVENT_TYPES } from './courses-events';
 export type { CoursesEventPayloads, CoursesOutboxEventType } from './courses-events';
+export { VIDEOS_OUTBOX_EVENT_TYPES } from './videos-events';
+export type { VideosEventPayloads, VideosOutboxEventType } from './videos-events';
 export { OAUTH_SCOPES, devOAuthProvider, unavailableOAuthProvider } from './oauth';
 export type {
   OAuthProviderId,

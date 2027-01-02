@@ -403,8 +403,13 @@ export const pagePreviewSchema = z.object({ html: z.string() });
 
 /** What the importer could not carry over: shown to the user after `POST /pages/import`. */
 export const pageImportWarningsSchema = z.object({
-  /** Embeds still pointing at the source installation's forms, event types and checkouts. */
-  relink: z.object({ forms: z.number().int(), bookings: z.number().int(), checkouts: z.number().int() }),
+  /** Embeds still pointing at the source installation's forms, event types, checkouts and videos. */
+  relink: z.object({
+    forms: z.number().int(),
+    bookings: z.number().int(),
+    checkouts: z.number().int(),
+    videos: z.number().int(),
+  }),
   /** Images listed in the export but missing or invalid in the archive (file names). */
   media_missing: z.array(z.string()),
   /** Images the export left out (over the size cap or missing at the source). */

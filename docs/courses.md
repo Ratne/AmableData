@@ -503,7 +503,8 @@ one the admin revoked) survives the restore.
 ## Video upload and processing
 
 Students never get the uploaded file: every lesson video is converted to HLS (adaptive
-streaming) first, and the lesson shows "video being processed" until it is ready.
+streaming) first, and the lesson shows "video being processed" until it is ready. The
+[Videos module](videos.md) uses the same uploads, imports and processing queue.
 
 **From the admin.** Open the lesson, section Video: one slot for the course language and one per
 other language. "Upload video" sends the file in parts with a progress bar (an interrupted upload

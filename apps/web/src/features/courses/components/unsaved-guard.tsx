@@ -7,7 +7,14 @@ import { useI18n } from '../../../i18n';
  * Unsaved changes: the browser asks before closing the tab, and a dialog asks
  * before any navigation inside the app (links, tabs, back buttons).
  */
-export function UnsavedChangesGuard({ dirty }: { dirty: boolean }) {
+export function UnsavedChangesGuard({
+  dirty,
+  keptAcrossTabs = false,
+}: {
+  dirty: boolean;
+  /** The tabs of this page share the changes: switching between them asks nothing. */
+  keptAcrossTabs?: boolean;
+}) {
   const { t } = useI18n();
   useEffect(() => {
     if (!dirty) return undefined;
@@ -16,7 +23,8 @@ export function UnsavedChangesGuard({ dirty }: { dirty: boolean }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
   const blocker = useBlocker({
-    shouldBlockFn: () => dirty,
+    shouldBlockFn: ({ current, next }) =>
+      dirty && !(keptAcrossTabs && current.pathname === next.pathname),
     enableBeforeUnload: false,
     withResolver: true,
   });

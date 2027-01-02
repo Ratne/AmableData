@@ -12,7 +12,7 @@ import {
   enqueueVideoJob,
   VIDEO_JOB_LEASE_MS,
 } from '../../src/courses/transcode/jobs';
-import { HLS_MAX_BYTES_PER_SECOND, HLS_MAX_FILES } from '../../src/courses/videos';
+import { HLS_MAX_BYTES_PER_SECOND, HLS_MAX_FILES } from '../../src/courses/transcode/store';
 import { SHUTDOWN_FAIL } from '../../../../containers/video-transcoder/lib.mjs';
 import { createHarness, type Harness } from '../helpers/harness';
 import { fakeR2, installFixedLengthStream } from '../pages/helpers';

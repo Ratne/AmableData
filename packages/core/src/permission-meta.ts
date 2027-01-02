@@ -64,6 +64,11 @@ export const PERMISSION_GROUPS = {
     'courses:write': 'write',
     'courses:publish': 'outbound',
   },
+  videos: {
+    'videos:read': 'read',
+    'videos:write': 'write',
+    'videos:html': 'outbound',
+  },
   email: {
     'emails:send_single': 'outbound',
     'conversations:read': 'read',
@@ -150,6 +155,7 @@ export const AGENT_PRESETS = {
       'forms:write',
       'pages:write',
       'courses:write',
+      'videos:write',
       'checkouts:write',
     ],
     classes: [],

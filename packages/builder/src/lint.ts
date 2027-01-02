@@ -1,9 +1,20 @@
 import { type ControlDef, responsiveSettingKeys } from './controls';
-import { isHtmlDocument, listAnchors, listPopups, utf8Bytes, type PageDocument } from './document';
+import {
+  isHtmlDocument,
+  listAnchors,
+  listPageVideos,
+  listPopups,
+  showAtSeconds,
+  showAtVideo,
+  utf8Bytes,
+  type ElementNode,
+  type PageDocument,
+} from './document';
 import { sectionsForType } from './factory';
 import { mediaResolver, mediaUrl } from './css';
 import { icon } from './icons';
 import { shapeDividerById } from './shapes';
+import { templateRefIds } from './templates';
 import { tokenFontFamilies } from './tokens';
 
 export interface BuilderWarning {
@@ -19,13 +30,26 @@ const EMBEDS = new Set([
   'checkout-offer',
   'checkout-seats',
   'checkout-summary',
+  'video-embed',
+  'video-gallery',
 ]);
 /** Attributes of hand-written embeds whose name is not the type of the widget. */
 const EMBED_ATTRIBUTES: Readonly<Record<string, string>> = {
   offer: 'checkout-offer',
   seats: 'checkout-seats',
   purchase: 'checkout-summary',
+  video: 'video-embed',
 };
+const DEVICES = [
+  ['desktop', '_hideDesktop'],
+  ['tablet', '_hideTablet'],
+  ['mobile', '_hideMobile'],
+] as const;
+/** Every node of the tree a device shows, by its "Hide on" switch. */
+const shownNodes = (nodes: readonly ElementNode[], hideKey: string): ElementNode[] =>
+  nodes.flatMap((n) =>
+    n.settings[hideKey] === 'yes' ? [] : [n, ...shownNodes(n.children, hideKey)],
+  );
 const SHAPE_FIELDS = ['Type', 'Color', 'Height', 'Flip', 'Invert', 'Front', 'Svg'];
 const DIMENSIONS = ['top', 'right', 'bottom', 'left'];
 
@@ -100,7 +124,7 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
   // Advisory only. Enforcing preview isolation belongs to the preview renderer.
   const lintMarkup = (markup: string, path: string) => {
     for (const match of markup.matchAll(
-      /\bdata-amable-(?:(form|booking|checkout|seats)\s*=|(offer|purchase)(?=[\s=>]))/gi,
+      /\bdata-amable-(?:(form|booking|checkout|seats|video|video-gallery)\s*=|(offer|purchase)(?=[\s=>]))/gi,
     )) {
       const name = (match[1] ?? match[2]!).toLowerCase();
       embeds.add(EMBED_ATTRIBUTES[name] ?? name);
@@ -123,6 +147,9 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
   } else {
     const anchors = new Set(listAnchors(doc.body).map(({ id }) => id));
     const popups = new Set(listPopups(doc.body).map(({ id }) => id));
+    const videos = listPageVideos(doc.body);
+    // The video can be in a template, whose content is not here.
+    const hasTemplates = templateRefIds(doc.body).length > 0;
     for (const family of tokenFontFamilies(doc.tokens)) fonts.add(family);
     for (const key of ['customCss', 'headHtml', 'footerHtml'] as const) {
       if (doc[key] !== undefined) lintMarkup(doc[key], key);
@@ -304,6 +331,36 @@ export function lintBuilderDocument(doc: PageDocument, workspaceMediaBase?: stri
           (node.settings.videoType === 'youtube' || node.settings.videoType === 'vimeo')
         ) {
           warnExternal(at + '.settings.url');
+        }
+        if (node.type === 'container' && (node.settings._showAt ?? '') !== '') {
+          if (showAtSeconds(node) === null) {
+            warn(
+              at + '.settings._showAt',
+              'Unreadable time: the container is always visible.',
+              'Use minutes and seconds, for example "14:40", or seconds, for example "880".',
+            );
+          } else if (!hasTemplates) {
+            const embedId = showAtVideo(node, videos);
+            const without = DEVICES.filter(([, hideKey]) => {
+              const shown = shownNodes(doc.body, hideKey);
+              const plays = (n: ElementNode) =>
+                n.type === 'video-embed' && String(n.settings.embedId).trim() === embedId;
+              return shown.includes(node) && !shown.some(plays);
+            }).map(([device]) => device);
+            if (embedId === undefined) {
+              warn(
+                at + '.settings._showAtVideo',
+                'The video this container waits for is not on the page, or only inside the container: the container is always visible.',
+                'Add a video-embed widget outside the container, or put the embedId of one of the page in _showAtVideo.',
+              );
+            } else if (without.length > 0) {
+              warn(
+                at + '.settings._showAtVideo',
+                `The video this container waits for is hidden on ${without.join(', ')}: there the container never appears.`,
+                'Use the same video on every device, or hide the container where its video is hidden.',
+              );
+            }
+          }
         }
         let keys = widgetKeys.get(node.type);
         if (!keys) {

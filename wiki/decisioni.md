@@ -65,3 +65,18 @@ Una scrittura dall’esito incerto conserva la propria chiave nei tentativi succ
 - **Stesso contenuto.** Gli short link rispondono su entrambi, con gli stessi link e un solo contatore. Il sito risponde su entrambi senza redirect, come deciso il 4 dicembre. Il portale fa eccezione: il `www` rimanda al dominio, perché il cookie della sessione vive su un solo indirizzo.
 - **Un `www` occupato non si tocca.** Se ha già un record DNS o un altro Worker, il dominio funziona lo stesso e la scheda dice che cosa c’è sul `www`. Se il workspace gli dà una funzione propria, vince quella.
 - **Appartenenza.** Un altro workspace non può collegare il `www` di un dominio già collegato. L’hostname dell’installazione non viene mai preso.
+
+## 2027-01-02 · Video negli agenti e nelle automazioni
+
+- **Nessun tool MCP dedicato ai video.** Il limite di 128 tool e i nomi già pubblicati restano: gli agenti usano `search_operations` e `call_operation`, con la guida `amable://reference/videos`. L'alternativa (sette tool video al posto di sette esistenti) aspetta una scelta dell'utente.
+- **Percentuale obbligatoria** nel trigger “percentuale vista”; video, momenti e CTA vuoti valgono “qualsiasi”.
+- **Solo identità verificate** avviano automazioni e webhook; quelle dichiarate restano nella cronologia, segnate come tali.
+
+## 2027-01-02 · Video: dati, conteggi e pubblicazione
+
+- **Entità separata, motore condiviso.** I video hanno tabelle proprie; upload, importazione ed elaborazione sono quelli dei corsi, distinti da `kind`. I due moduli dividono gli stessi posti di elaborazione.
+- **Il codice embed non cambia mai.** Sostituire il file è un nuovo upload sullo stesso video. Chi guarda la versione vecchia ha 48 ore per finire.
+- **Conta solo l’ascolto con audio.** L’anteprima silenziosa non è una riproduzione e non avvia automazioni. Pulsanti, contenuti della pagina e script la seguono comunque.
+- **Nessun conteggio per evento.** Le visioni diventano totali per video e giorno, con tetti fissi, perché arrivano da un indirizzo pubblico. Passano dalla coda `events-rollup` già esistente, senza email né IP.
+- **Domini consentiti.** Chi li imposta riceve file con firma valida 4 ore. È un limite all’uso su altri siti, non una protezione dalla copia. Le landing del workspace sono sempre ammesse, sui suoi domini e su `/p/<slug>`.
+- **HTML libero dietro un permesso.** Le CTA in HTML richiedono `videos:html`, mai compreso in `videos:write`.

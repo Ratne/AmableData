@@ -11,6 +11,7 @@ import { emit } from './events';
 import { mergeAppEntityData } from '../apps/tenant-ops';
 import { mergeConversations } from '../conversations/ops';
 import { mergePortal } from '../courses/portal/gdpr';
+import { mergeVideoViewers } from '../videos/purge';
 import * as calendar from './calendar';
 import * as deals from './deals';
 import {
@@ -216,6 +217,7 @@ export function mergeContacts(
     mergeAppEntityData(ctx, target.id, [source.id]);
     mergeConversations(ctx, target.id, [source.id]);
     mergePortal(ctx, target.id, [source.id]);
+    mergeVideoViewers(ctx.db, target.id, source.id);
     purgeContactSatellites(ctx, source.id);
     ctx.db.run(
       `UPDATE crm_contacts SET deleted_at = ?, updated_at = ?, merged_into_id = ?, primary_email = NULL,

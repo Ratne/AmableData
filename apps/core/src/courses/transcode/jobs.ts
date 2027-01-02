@@ -1,3 +1,5 @@
+import type { VideoKind } from './domains';
+
 /**
  * Transcoding queue on the installation D1 (`video_jobs`, migration 0024): the
  * source of truth of the scheduling for every workspace (one container
@@ -18,6 +20,8 @@ export const VIDEO_JOB_MAX_ATTEMPTS = 3;
 export interface VideoJobRow {
   video_id: string;
   tenant_id: string;
+  /** Lesson video or version of the videos module (0026). */
+  kind: VideoKind;
   status: 'queued' | 'running' | 'failing';
   job_id: string | null;
   attempts: number;
@@ -27,33 +31,42 @@ export interface VideoJobRow {
   last_error: string | null;
 }
 
+/** Without `kind` a lesson video. */
+interface VideoJobInput {
+  tenantId: string;
+  videoId: string;
+  kind?: VideoKind;
+  now: number;
+}
+
 /** Puts a video in the queue for a new run (new upload, retry, re-processing). */
 export async function enqueueVideoJob(
   db: D1Database,
-  input: { tenantId: string; videoId: string; now: number },
+  input: VideoJobInput,
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT INTO video_jobs (video_id, tenant_id, status, attempts, enqueued_at)
-       VALUES (?, ?, 'queued', 0, ?)
-       ON CONFLICT (video_id) DO UPDATE SET tenant_id = excluded.tenant_id, status = 'queued', job_id = NULL,
-         attempts = 0, enqueued_at = excluded.enqueued_at, started_at = NULL, lease_until = NULL, last_error = NULL`,
+      `INSERT INTO video_jobs (video_id, tenant_id, kind, status, attempts, enqueued_at)
+       VALUES (?, ?, ?, 'queued', 0, ?)
+       ON CONFLICT (video_id) DO UPDATE SET tenant_id = excluded.tenant_id, kind = excluded.kind,
+         status = 'queued', job_id = NULL, attempts = 0, enqueued_at = excluded.enqueued_at,
+         started_at = NULL, lease_until = NULL, last_error = NULL`,
     )
-    .bind(input.videoId, input.tenantId, input.now)
+    .bind(input.videoId, input.tenantId, input.kind ?? 'course', input.now)
     .run();
 }
 
 /** Queues a video unless it already has a job (a completion sent again keeps the running job). */
 export async function ensureVideoJob(
   db: D1Database,
-  input: { tenantId: string; videoId: string; now: number },
+  input: VideoJobInput,
 ): Promise<void> {
   await db
     .prepare(
-      `INSERT OR IGNORE INTO video_jobs (video_id, tenant_id, status, attempts, enqueued_at)
-       VALUES (?, ?, 'queued', 0, ?)`,
+      `INSERT OR IGNORE INTO video_jobs (video_id, tenant_id, kind, status, attempts, enqueued_at)
+       VALUES (?, ?, ?, 'queued', 0, ?)`,
     )
-    .bind(input.videoId, input.tenantId, input.now)
+    .bind(input.videoId, input.tenantId, input.kind ?? 'course', input.now)
     .run();
 }
 

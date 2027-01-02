@@ -9,6 +9,8 @@ import {
 } from './data';
 import { filterGroupSchema } from '../crm/search';
 import { TASK_PRIORITIES, TASK_TYPES } from '../crm/sales';
+import { videoItemIdSchema } from '../videos/definition';
+import { VIDEO_PERCENTS } from '../videos/steps';
 
 /**
  * Automation graph JSON, schema version 1.
@@ -70,6 +72,8 @@ export const contactDateFieldSchema = z
   );
 
 const idList = z.array(idSchema).max(100);
+/** Moments or calls to action of the videos. */
+const videoItemList = z.array(videoItemIdSchema).max(100);
 const userRefSchema = z.union([z.literal('contact_owner'), z.strictObject({ user_id: idSchema })]);
 export type UserRef = z.infer<typeof userRefSchema>;
 
@@ -106,6 +110,11 @@ export const GOAL_TRIGGER_TYPES = [
   'lesson_completed',
   'course_completed',
   'lesson_published',
+  'video_played',
+  'video_moment_reached',
+  'video_percent_reached',
+  'video_completed',
+  'video_cta_clicked',
 ] as const;
 
 /** Marketplace app id (same rule as the manifest `id`). */
@@ -196,6 +205,29 @@ export const goalTriggerSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('course_completed'), course_ids: idList.optional() }),
   /** A lesson published in a course already live: fires for every contact who can see it. */
   z.strictObject({ type: z.literal('lesson_published'), course_ids: idList.optional() }),
+  /**
+   * What an identified viewer does on a video (any video when omitted), each at
+   * most once a day per video. Played: with sound, silent starts do not count.
+   */
+  z.strictObject({ type: z.literal('video_played'), video_ids: idList.optional() }),
+  /** With both lists, the moment must match both. */
+  z.strictObject({
+    type: z.literal('video_moment_reached'),
+    video_ids: idList.optional(),
+    moment_ids: videoItemList.optional(),
+  }),
+  z.strictObject({
+    type: z.literal('video_percent_reached'),
+    video_ids: idList.optional(),
+    percent: z.literal(VIDEO_PERCENTS),
+  }),
+  z.strictObject({ type: z.literal('video_completed'), video_ids: idList.optional() }),
+  /** With both lists, the call to action must match both. */
+  z.strictObject({
+    type: z.literal('video_cta_clicked'),
+    video_ids: idList.optional(),
+    cta_ids: videoItemList.optional(),
+  }),
 ]);
 export type GoalTrigger = z.infer<typeof goalTriggerSchema>;
 export type GoalTriggerType = GoalTrigger['type'];

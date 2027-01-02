@@ -90,7 +90,7 @@ const GUIDE = [
   'courses.video.guide.languages',
 ] as const;
 
-const ACCEPT = 'video/*,.mp4,.m4v,.mov,.webm,.mkv';
+export const ACCEPT = 'video/*,.mp4,.m4v,.mov,.webm,.mkv';
 
 type Translate = ReturnType<typeof useI18n>['t'];
 
@@ -524,7 +524,8 @@ function ReadyVideo({
   );
 }
 
-function TransferRow({
+/** A video this browser is sending (also in the Videos module). */
+export function TransferRow({
   transfer,
   onRetry,
   onCancel,
@@ -590,7 +591,8 @@ function TransferRow({
   );
 }
 
-function PendingVideo({
+/** A video on its way on the server, or the one that failed (also in the Videos module). */
+export function PendingVideo({
   summary,
   detail,
   writable,
@@ -598,11 +600,17 @@ function PendingVideo({
   onRetry,
   onDelete,
 }: {
-  summary: CourseVideoSummary;
-  detail: CourseVideoDetail | undefined;
+  summary: Pick<CourseVideoSummary, 'status' | 'progress'>;
+  detail:
+    | Pick<
+        CourseVideoDetail,
+        'status' | 'progress' | 'error' | 'source_filename' | 'attempts' | 'transcoder_available'
+      >
+    | undefined;
   writable: boolean;
   retrying: boolean;
-  onRetry: () => void;
+  /** null: nothing to process again (the file never arrived). */
+  onRetry: (() => void) | null;
   onDelete: () => void;
 }) {
   const { t } = useI18n();
@@ -686,7 +694,7 @@ function PendingVideo({
               t(`courses.video.error.${known}`)
             )}
           </Notice>
-          {writable ? (
+          {writable && onRetry !== null ? (
             <Button
               type="button"
               size="sm"

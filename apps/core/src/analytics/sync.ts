@@ -208,18 +208,25 @@ export async function applyBatch(
   onMissingSite?: (siteId: string) => void,
 ): Promise<number> {
   const links: ContactVisitor[] = [];
+  /** Same contact as before, with a better proof: nothing new for the timeline. */
+  const proven: ContactVisitor[] = [];
   const identified: IdentifiedVisitor[] = [];
   for (const [siteId, facts] of batch.bySite) {
     const result = await siteStub(ports.ns, siteId).applyCrmFacts(facts);
     if (result === null) onMissingSite?.(siteId);
     for (const l of result?.linked ?? []) {
-      links.push({
+      const link = {
         siteId,
         visitorId: l.visitorId,
         contactId: l.contactId,
         linkedAt: l.ts,
         source: l.source,
-      });
+      };
+      if (l.known) {
+        proven.push(link);
+        continue;
+      }
+      links.push(link);
       identified.push({ siteId, visitorId: l.visitorId, contactId: l.contactId, ts: l.ts });
     }
     for (const f of facts) {
@@ -228,8 +235,8 @@ export async function applyBatch(
       }
     }
   }
-  if (links.length > 0) {
-    await tenantSitesStub(ports.ns, tenantId).registerLinks(links);
+  if (links.length + proven.length > 0) {
+    await tenantSitesStub(ports.ns, tenantId).registerLinks([...links, ...proven]);
     const bySite = new Map<string, WebTimelineItem[]>();
     for (const l of links) {
       const list = bySite.get(l.siteId) ?? [];

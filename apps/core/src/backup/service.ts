@@ -1,5 +1,6 @@
 import { beginHttpRestore, endHttpRestore } from '../automation/javascript-policy/restore';
 import { ulid } from 'ulid';
+import type { VideoKind } from '../courses/transcode/domains';
 import { ensureVideoJob } from '../courses/transcode/jobs';
 import type { Env } from '../env';
 import {
@@ -53,7 +54,7 @@ export interface BackupDoStub {
   backupRestore(table: string, rows: BackupRow[], restore: number): Promise<number>;
   backupRestored(restore: number): Promise<void>;
   /** TenantDb alone: lesson videos left queued or processing by the restore. */
-  backupPendingVideos?(restore: number): Promise<string[]>;
+  backupPendingVideos?(restore: number): Promise<Array<{ id: string; kind: VideoKind }>>;
 }
 
 export interface BackupDeps {
@@ -847,8 +848,8 @@ export async function restoreTenantBackup(
     for (const stub of stubs.values()) await stub.backupRestored(restore);
     // The transcoding queue lives in D1, outside the backup: a video restored as queued or
     // processing gets its job again (a job still there is kept).
-    for (const videoId of (await tenantDb.backupPendingVideos?.(restore)) ?? []) {
-      await ensureVideoJob(deps.db, { tenantId: tenant.id, videoId, now: deps.now() });
+    for (const { id, kind } of (await tenantDb.backupPendingVideos?.(restore)) ?? []) {
+      await ensureVideoJob(deps.db, { tenantId: tenant.id, videoId: id, kind, now: deps.now() });
     }
     // Let scheduled retention prune. A superseded worker must not delete recovery backups.
     await endHttpRestore(deps.bucket, tenant.id, httpFence);

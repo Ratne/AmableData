@@ -12,6 +12,7 @@ import { CONVERSATION_EVENT_TYPES, type ConversationEventPayloads } from './conv
 import { COURSES_OUTBOX_EVENT_TYPES, type CoursesEventPayloads } from './courses-events';
 import { ESIGN_OUTBOX_EVENT_TYPES, type EsignEventPayloads } from './esign-events';
 import { PUBLISHING_EVENT_TYPES, type PublishingEventPayloads } from './publishing-events';
+import { VIDEOS_OUTBOX_EVENT_TYPES, type VideosEventPayloads } from './videos-events';
 
 /** Typed payload of every CRM event. Keys are the event type strings. */
 export interface CrmEventPayloads {
@@ -309,13 +310,14 @@ type MissingCommerceEvent = Exclude<CommerceEventType, (typeof COMMERCE_EVENT_TY
 const commerceEventListIsComplete: MissingCommerceEvent extends never ? true : never = true;
 void commerceEventListIsComplete;
 
-/** Every event the tenant outbox can hold (CRM + e-commerce + forms, bookings, pages + conversations + signatures + courses). */
+/** Every event the tenant outbox can hold (CRM + e-commerce + forms, bookings, pages + conversations + signatures + courses + videos). */
 export type OutboxEventPayloads = CrmEventPayloads &
   CommerceEventPayloads &
   PublishingEventPayloads &
   ConversationEventPayloads &
   EsignEventPayloads &
-  CoursesEventPayloads;
+  CoursesEventPayloads &
+  VideosEventPayloads;
 export type OutboxEventType = keyof OutboxEventPayloads;
 
 /** Events emitted by later modules (forms, email, booking). */
@@ -338,6 +340,7 @@ export const EVENT_TYPES = [
   ...CONVERSATION_EVENT_TYPES,
   ...ESIGN_OUTBOX_EVENT_TYPES,
   ...COURSES_OUTBOX_EVENT_TYPES,
+  ...VIDEOS_OUTBOX_EVENT_TYPES,
 ] as const;
 
 export type EventType = (typeof EVENT_TYPES)[number];

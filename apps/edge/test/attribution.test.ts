@@ -11,6 +11,7 @@ import {
 import { RealtimeHub, type RealtimeSocket } from '../src/analytics/store/realtime';
 import type { AnalyticsRealtime, RealtimeEvent } from '@amable/api-types';
 import { createStore, ev, siteInit, T0 } from './helpers';
+import type { CrmLinkSource } from '../src/analytics/store/crm';
 import { sha256Hex } from '../src/analytics/store/identity';
 
 const MIN = 60_000;
@@ -313,6 +314,38 @@ describe('identity: visitor ↔ contact', () => {
     expect(store.pullCoreWork().identities).toEqual([
       expect.objectContaining({ visitorId: 'v9', kind: 'contact_token', value: 'abc.def' }),
     ]);
+  });
+});
+
+describe('proof of a link', () => {
+  const link = (id: string, source: CrmLinkSource, contactId = 'c1', ts = T0 + MIN) => ({
+    kind: 'link' as const,
+    id,
+    visitorId: 'v1',
+    contactId,
+    source,
+    ts,
+  });
+
+  it('a form, a booking or an email link proves a contact so far only declared', () => {
+    for (const source of ['form', 'booking', 'email'] as const) {
+      const { store, db } = seededStore();
+      store.ingest([ev({ vid: 'v1', sid: 's1', ts: T0 })], []);
+      const visitor = () => db.all(`SELECT contact_id, linked_at, link_source FROM visitors WHERE id = 'v1'`);
+      // The tracker reads the address as soon as it is written, before the form is sent.
+      expect(store.applyCrmFacts([link('l1', 'identify')])?.linked).toMatchObject([{ known: false }]);
+      expect(store.applyCrmFacts([link('l2', source, 'c1', T0 + 2 * MIN)])?.linked).toMatchObject([
+        { contactId: 'c1', source, known: true },
+      ]);
+      expect(visitor()).toEqual([{ contact_id: 'c1', linked_at: T0 + MIN, link_source: source }]);
+      // Proven stays proven, and is told once.
+      for (const [id, later] of [['l3', 'identify'], ['l4', 'order'], ['l5', 'form']] as const)
+        expect(store.applyCrmFacts([link(id, later)])?.linked).toEqual([]);
+      expect(visitor()).toMatchObject([{ link_source: source }]);
+      // Another contact, only declared: nothing is proven about it.
+      expect(store.applyCrmFacts([link('l6', 'identify', 'c2')])?.linked).toMatchObject([{ known: false }]);
+      expect(visitor()).toMatchObject([{ contact_id: 'c2', link_source: 'identify' }]);
+    }
   });
 });
 

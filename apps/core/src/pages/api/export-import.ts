@@ -82,7 +82,7 @@ export function registerExportImportRoutes(router: OpenAPIHono<AppEnv>): void {
       path: '/pages/import',
       tags: pagesTag,
       summary:
-        'Create a draft from a page export (.zip): images join the library, forms/bookings/checkouts must be relinked',
+        'Create a draft from a page export (.zip): images join the library, forms/bookings/checkouts/videos must be relinked',
       request: {
         body: {
           required: true,

@@ -473,6 +473,8 @@ describe('pages in and out of a folder with a domain', () => {
 
     for (const refused of [
       () => page('/s/altra', null, 'a.example'),
+      () => page('/vd/altra', null, 'a.example'),
+      () => page('/video.js', null, 'a.example'),
       () => t.op('pages.update', { id, data: { host: 'a.example' } }),
     ]) {
       expect(failure(refused).details?.[0]?.path).toBe('path');

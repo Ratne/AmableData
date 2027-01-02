@@ -35,24 +35,38 @@ export function emit<K extends OutboxEventType>(
     ctx.actor.suppressOutbound === true ? 1 : 0,
   );
 
-  const refs = refsOf(payload);
-  if (refs.contactId !== null || refs.companyId !== null || refs.opportunityId !== null) {
-    ctx.db.run(
-      `INSERT INTO crm_activities
-         (id, type, contact_id, company_id, opportunity_id, actor_type, actor_id, data, occurred_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id,
-      type,
-      refs.contactId,
-      refs.companyId,
-      refs.opportunityId,
-      actorType,
-      actorId,
-      JSON.stringify({ ...payload, ...timeline }),
-      occurredAt,
-    );
-  }
+  recordActivity(ctx, id, type, payload, occurredAt, timeline);
   return id;
+}
+
+/**
+ * The timeline row of an event. On its own (without `emit`) it only shows the
+ * fact: no automation starts from it.
+ */
+export function recordActivity<K extends OutboxEventType>(
+  ctx: CrmContext,
+  id: string,
+  type: K,
+  payload: OutboxEventPayloads[K],
+  occurredAt: number,
+  timeline: Record<string, unknown> = {},
+): void {
+  const refs = refsOf(payload);
+  if (refs.contactId === null && refs.companyId === null && refs.opportunityId === null) return;
+  ctx.db.run(
+    `INSERT INTO crm_activities
+       (id, type, contact_id, company_id, opportunity_id, actor_type, actor_id, data, occurred_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    type,
+    refs.contactId,
+    refs.companyId,
+    refs.opportunityId,
+    ctx.actor.type,
+    ctx.actor.id,
+    JSON.stringify({ ...payload, ...timeline }),
+    occurredAt,
+  );
 }
 
 function refsOf(payload: object): {

@@ -21,6 +21,7 @@ import { billingIt } from './billing-it';
 import { membersIt } from './members-it';
 import { generalIt } from './general-it';
 import { shortlinksIt } from './shortlinks-it';
+import { videosIt } from './videos-it';
 import { coursesIt } from './courses-it';
 import type { MessageKey } from './en';
 
@@ -49,6 +50,7 @@ export const it: Readonly<Record<MessageKey, string>> = {
   ...membersIt,
   ...generalIt,
   ...shortlinksIt,
+  ...videosIt,
   ...coursesIt,
   'common.appName': 'amabledata',
   'common.loading': 'Caricamento…',

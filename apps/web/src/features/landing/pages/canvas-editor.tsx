@@ -6,6 +6,7 @@ import {
   getWidgetDef,
   isContainerType,
   listAnchors,
+  listPageVideos,
   listPopups,
   locateNode,
   setStyleValue,
@@ -189,6 +190,8 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
     return refIds.length === 0 ? scoped : expandTemplates(scoped, templates.data ?? {});
   }, [doc, scopeBody, refIds, templates.data]);
   const popupList = listPopups(doc.body);
+  // The preview has the content of the templates, the document also the popups.
+  const pageVideos = listPageVideos([...previewDoc.body, ...doc.body]);
   const folderCode = useFolderCode(meta.folder_id);
   const scopeRef = useRef(scopeBody);
   scopeRef.current = scopeBody;
@@ -594,6 +597,7 @@ function Editor({ initial, meta }: { initial: CanvasPageWithDraft; meta: CanvasP
                 node={selected}
                 breakpoint={breakpoint}
                 popups={popupList}
+                pageVideos={pageVideos}
                 anchors={listAnchors(doc.body)}
                 disabled={!editable}
                 onUpdateSettings={(patch) => b.updateSettings(selected.id, patch)}

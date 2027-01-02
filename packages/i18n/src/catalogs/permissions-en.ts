@@ -85,6 +85,14 @@ export const permissionsEn = {
   'perm.courses:write.desc': 'Create and edit course content, attachments and access rules.',
   'perm.courses:publish.label': 'Publish courses',
   'perm.courses:publish.desc': 'Make courses and lessons visible to students on the portal.',
+  'perm.videos:read.label': 'Read videos',
+  'perm.videos:read.desc': 'View videos, galleries, player settings and viewing statistics.',
+  'perm.videos:write.label': 'Manage videos',
+  'perm.videos:write.desc':
+    'Upload and replace videos, change the player and its calls to action. Changes are live at once on every page with the video.',
+  'perm.videos:html.label': 'Use custom HTML in videos',
+  'perm.videos:html.desc':
+    'Add calls to action made of custom HTML, which run on the pages showing the video.',
   'perm.emails:send_single.label': 'Send individual emails',
   'perm.emails:send_single.desc': 'Send email directly to a recipient.',
   'perm.conversations:read.label': 'Read conversations',
@@ -197,6 +205,7 @@ export const permissionsEn = {
   'perm.group.booking': 'Booking',
   'perm.group.esign': 'Signatures',
   'perm.group.courses': 'Courses',
+  'perm.group.videos': 'Videos',
   'perm.group.email': 'Email',
   'perm.group.commerce': 'Commerce',
   'perm.group.analytics': 'Analytics',

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { pagesOps } from '../pages/ops';
+import type { videosOps } from '../videos/ops';
 import type { CrmContext } from './context';
 import { first } from './db/sql';
 import { CrmError } from './errors';
@@ -71,7 +72,15 @@ const UNPUBLISHED_WORK = new Set<string>([
   'pages.mediaFolders.update',
   'pages.mediaFolders.delete',
   'pages.mediaFolders.moveItems',
-] satisfies (keyof typeof pagesOps)[]);
+  // A new video is on no page yet; templates and folders are never seen by visitors.
+  'videos.create',
+  'videos.folders.create',
+  'videos.folders.update',
+  'videos.folders.delete',
+  'videos.templates.create',
+  'videos.templates.update',
+  'videos.templates.delete',
+] satisfies (keyof typeof pagesOps | keyof typeof videosOps)[]);
 
 /** Whether a write by an agent key without `outbound` has to pause scheduled sends. */
 export function writeNeedsHold(ctx: Pick<CrmContext, 'db'>, op: string, input: unknown): boolean {

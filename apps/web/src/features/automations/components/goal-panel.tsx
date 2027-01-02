@@ -1,4 +1,9 @@
-import type { GoalNode, GoalTrigger, GoalTriggerType } from '@amable/api-types';
+import {
+  VIDEO_PERCENTS,
+  type GoalNode,
+  type GoalTrigger,
+  type GoalTriggerType,
+} from '@amable/api-types';
 import { Button } from '@amable/ui/ui/button';
 import { Input } from '@amable/ui/ui/input';
 import { useQueries } from '@tanstack/react-query';
@@ -8,6 +13,7 @@ import { useI18n } from '../../../i18n';
 import { courseKeys, useCourses } from '../../courses/api/hooks';
 import { useCustomFields, usePipelines } from '../../crm/api/hooks';
 import { ChoiceSelect, MultiChoice, TagMultiSelect } from '../../crm/components/inputs';
+import { automationKeys, useAutomationApi } from '../api/hooks';
 import { clean } from '../lib/clean';
 import { defaultTrigger, GOAL_TYPES } from '../lib/defaults';
 import { AppEventTriggerForm } from './app-forms';
@@ -18,6 +24,7 @@ import {
   NumberInput,
   ReferenceMultiPicker,
   ReferenceSelect,
+  splitIds,
   SwitchRow,
   TimeInput,
   TimeZoneSelect,
@@ -114,6 +121,64 @@ function LessonMulti({
       values={values}
       choices={choices}
       placeholder={t('auto.goal.anyLesson')}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
+/** Moments or calls to action of the chosen videos. */
+function VideoItemMulti({
+  list,
+  videoIds,
+  values,
+  onChange,
+  disabled,
+}: {
+  list: 'moments' | 'ctas';
+  videoIds: readonly string[];
+  values: readonly string[];
+  onChange: (values: string[]) => void;
+  disabled: boolean;
+}) {
+  const { t } = useI18n();
+  const { slug, api } = useAutomationApi();
+  const videos = useQueries({
+    queries: videoIds.map((id) => ({
+      queryKey: automationKeys.video(slug, id),
+      queryFn: () => api.video(id),
+      retry: false,
+    })),
+  });
+  if (videoIds.length === 0 && values.length === 0) {
+    return <p className="text-xs text-muted-foreground">{t(`auto.goal.${list}PickVideo`)}</p>;
+  }
+  if (videoIds.length === 0 || videos.some((q) => q.isError)) {
+    // No readable video (deleted or no videos:read): the ids as text.
+    return (
+      <Input
+        value={values.join(', ')}
+        placeholder={t('auto.goal.idsHint')}
+        disabled={disabled}
+        className="h-8"
+        onChange={(e) => onChange(splitIds(e.target.value))}
+      />
+    );
+  }
+  const choices = videos.flatMap(({ data }) =>
+    (list === 'moments'
+      ? (data?.definition.moments ?? []).map(({ id, name }) => ({ id, name }))
+      : (data?.definition.ctas ?? []).map(({ id, label }) => ({ id, name: label }))
+    ).map(({ id, name }) => ({
+      value: id,
+      label: videoIds.length > 1 ? `${data?.name ?? ''} · ${name}` : name,
+    })),
+  );
+  return (
+    <MultiChoice
+      values={values}
+      choices={choices}
+      placeholder={t(list === 'moments' ? 'auto.goal.anyMoment' : 'auto.goal.anyCta')}
       disabled={disabled}
       onChange={onChange}
     />
@@ -559,6 +624,86 @@ function TriggerFields({
           </Field>
         </div>
       );
+    case 'video_played':
+    case 'video_completed':
+    case 'video_moment_reached':
+    case 'video_percent_reached':
+    case 'video_cta_clicked': {
+      const videoIds = trigger.video_ids ?? [];
+      return (
+        <div className="grid gap-2">
+          <Field label={t('auto.goal.videos')}>
+            <ReferenceMultiPicker
+              path="/videos"
+              values={videoIds}
+              placeholder={t('auto.goal.anyVideo')}
+              disabled={disabled}
+              // Moments and calls to action belong to the chosen videos: a new choice starts them over.
+              onChange={(ids) =>
+                onChange({
+                  ...defaultTrigger(trigger.type),
+                  ...(trigger.type === 'video_percent_reached' ? { percent: trigger.percent } : {}),
+                  ...(ids.length > 0 ? { video_ids: ids } : {}),
+                } as GoalTrigger)
+              }
+            />
+          </Field>
+          {trigger.type === 'video_percent_reached' ? (
+            <Field label={t('auto.goal.videoPercent')}>
+              <ChoiceSelect
+                value={String(trigger.percent)}
+                allowEmpty={false}
+                disabled={disabled}
+                className="w-full"
+                choices={VIDEO_PERCENTS.map((p) => ({ value: String(p), label: `${String(p)}%` }))}
+                onChange={(value) =>
+                  onChange({
+                    ...trigger,
+                    percent: VIDEO_PERCENTS.find((p) => String(p) === value) ?? trigger.percent,
+                  })
+                }
+              />
+            </Field>
+          ) : null}
+          {trigger.type === 'video_moment_reached' ? (
+            <Field label={t('auto.goal.moments')}>
+              <VideoItemMulti
+                list="moments"
+                videoIds={videoIds}
+                values={trigger.moment_ids ?? []}
+                disabled={disabled}
+                onChange={(ids) =>
+                  onChange(
+                    clean<Of<'video_moment_reached'>>({
+                      ...trigger,
+                      moment_ids: ids.length > 0 ? ids : undefined,
+                    }),
+                  )
+                }
+              />
+            </Field>
+          ) : null}
+          {trigger.type === 'video_cta_clicked' ? (
+            <Field label={t('auto.goal.ctas')}>
+              <VideoItemMulti
+                list="ctas"
+                videoIds={videoIds}
+                values={trigger.cta_ids ?? []}
+                disabled={disabled}
+                onChange={(ids) =>
+                  onChange(
+                    clean<Of<'video_cta_clicked'>>({
+                      ...trigger,
+                      cta_ids: ids.length > 0 ? ids : undefined,
+                    }),
+                  )
+                }
+              />
+            </Field>
+          ) : null}
+        </div>
+      );
+    }
   }
 }
 

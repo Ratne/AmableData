@@ -118,6 +118,16 @@ export const AUTOMATION_EVENT_FIELDS = [
   'moduleId',
   'lessonId',
   'publishedAt',
+  'videoId',
+  'percent',
+  'momentId',
+  'ctaId',
+  /** `video.*`: read from the video when the event starts an automation. */
+  'embedId',
+  'videoName',
+  'momentName',
+  'ctaLabel',
+  'second',
 ] as const;
 export const automationContactFieldSchema = z.union([
   z.enum(AUTOMATION_CONTACT_FIELDS),

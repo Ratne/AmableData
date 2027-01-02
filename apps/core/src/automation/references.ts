@@ -53,6 +53,9 @@ const referencePermissions = {
   signature_template: 'esign:read',
   course: 'courses:read',
   course_lesson: 'courses:read',
+  video: 'videos:read',
+  video_moment: 'videos:read',
+  video_cta: 'videos:read',
   site: 'analytics:read',
   user: 'contacts:read',
   email_template: 'broadcasts:read',
@@ -111,6 +114,19 @@ function triggerReferences(trigger: GoalTrigger, add: AddReference): void {
     case 'lesson_completed':
       addList(add, 'course', trigger.course_ids, 'course_ids');
       addList(add, 'course_lesson', trigger.lesson_ids, 'lesson_ids');
+      break;
+    case 'video_played':
+    case 'video_completed':
+    case 'video_percent_reached':
+      addList(add, 'video', trigger.video_ids, 'video_ids');
+      break;
+    case 'video_moment_reached':
+      addList(add, 'video', trigger.video_ids, 'video_ids');
+      addList(add, 'video_moment', trigger.moment_ids, 'moment_ids');
+      break;
+    case 'video_cta_clicked':
+      addList(add, 'video', trigger.video_ids, 'video_ids');
+      addList(add, 'video_cta', trigger.cta_ids, 'cta_ids');
       break;
   }
 }

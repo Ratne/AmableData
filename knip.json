@@ -48,6 +48,10 @@
       "entry": ["src/entries/*.ts", "test/**/*.ts"],
       "project": ["src/**/*.ts"]
     },
+    "packages/video-embed": {
+      "entry": ["src/widget/main.tsx", "src/widget/hls.ts", "test/**/*.ts"],
+      "project": ["src/**/*.{ts,tsx}"]
+    },
     "packages/ui": {
       "entry": ["scripts/*.mjs"],
       "project": ["src/**/*.{ts,tsx}"]

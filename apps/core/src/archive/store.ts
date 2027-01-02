@@ -26,6 +26,13 @@ import {
   type StaleHlsVideo,
 } from '../courses/purge';
 import { purgePortal } from '../courses/portal/gdpr';
+import {
+  clearStaleVideoHls,
+  expiredSources,
+  forgetSources,
+  purgeVideoRows,
+  staleVideoHls,
+} from '../videos/purge';
 
 /**
  * Archive operations of a Durable Object (TenantDb or MailDb), reached only by
@@ -251,13 +258,15 @@ function coursesForget(host: ArchiveHost, input: { kind?: unknown; ids?: unknown
 }
 
 /** Live videos with leftovers of earlier jobs under other `hls/<jobId>` prefixes (see courses/purge.ts). */
-function coursesStaleHls(host: ArchiveHost, input: { limit?: unknown }): StaleHlsVideo[] {
-  const limit = typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 100;
-  return staleHlsVideos(host.db, limit);
-}
+const staleHlsOp =
+  (list: typeof staleHlsVideos) =>
+  (host: ArchiveHost, input: { limit?: unknown }): StaleHlsVideo[] => {
+    const limit = typeof input.limit === 'number' ? Math.min(Math.max(Math.floor(input.limit), 1), 1000) : 100;
+    return list(host.db, limit);
+  };
 
 /** The worker removed those leftovers: the videos are clean unless a job started meanwhile. */
-function coursesStaleHlsDone(host: ArchiveHost, input: { items?: unknown }): { cleared: number } {
+const staleHlsDoneOp = (clear: typeof clearStaleHls) => (host: ArchiveHost, input: { items?: unknown }): { cleared: number } => {
   const items = (Array.isArray(input.items) ? input.items : [])
     .filter(
       (item): item is { id: string; job_id: string | null } =>
@@ -267,7 +276,27 @@ function coursesStaleHlsDone(host: ArchiveHost, input: { items?: unknown }): { c
         (typeof (item as { job_id?: unknown }).job_id === 'string' || (item as { job_id?: unknown }).job_id === null),
     )
     .slice(0, 1000);
-  return host.db.transaction(() => clearStaleHls(host.db, items));
+  return host.db.transaction(() => clear(host.db, items));
+};
+
+const beforeOf = (input: { before?: unknown }): number => {
+  if (typeof input.before !== 'number' || !Number.isFinite(input.before)) throw new ArchiveOpError('bad_request', 'before is required');
+  return input.before;
+};
+
+/** Versions of the videos module whose files can leave the storage (see videos/purge.ts). */
+function videosExpired(host: ArchiveHost, input: { before?: unknown }): string[] {
+  return expiredSources(host.db, { before: beforeOf(input), now: host.now(), limit: 100 });
+}
+
+function videosForget(host: ArchiveHost, input: { ids?: unknown }): { forgotten: number } {
+  const ids = Array.isArray(input.ids) ? input.ids.filter((id): id is string => typeof id === 'string').slice(0, 1000) : [];
+  return host.db.transaction(() => forgetSources(host.db, ids));
+}
+
+function videosPurge(host: ArchiveHost, input: { before?: unknown }): { more: boolean } {
+  const before = beforeOf(input);
+  return host.db.transaction(() => purgeVideoRows(host.db, { before, now: host.now() }));
 }
 
 /** Student portal retention: ended sessions after 30 days, expired magic links after a day (courses/portal/gdpr.ts). */
@@ -369,8 +398,13 @@ const OPS = {
   forgetMedia,
   'courses.expired': coursesExpired,
   'courses.forget': coursesForget,
-  'courses.staleHls': coursesStaleHls,
-  'courses.staleHlsDone': coursesStaleHlsDone,
+  'courses.staleHls': staleHlsOp(staleHlsVideos),
+  'courses.staleHlsDone': staleHlsDoneOp(clearStaleHls),
+  'videos.expired': videosExpired,
+  'videos.forget': videosForget,
+  'videos.purge': videosPurge,
+  'videos.staleHls': staleHlsOp(staleVideoHls),
+  'videos.staleHlsDone': staleHlsDoneOp(clearStaleVideoHls),
   'portal.purge': portalPurge,
   catalog: archiveCatalog,
   months: archiveMonths,

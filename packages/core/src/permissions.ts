@@ -67,6 +67,12 @@ export const PERMISSIONS = [
   'courses:write',
   /** Publish courses and lessons: published content becomes visible to students on the portal. */
   'courses:publish',
+  // Videos (player for any page)
+  'videos:read',
+  /** Videos, player settings and calls to action: changes are live at once wherever the video is embedded. */
+  'videos:write',
+  /** Calls to action made of custom HTML, which run on the pages showing the video. */
+  'videos:html',
   'emails:send_single',
   /** Shared inbox: read conversations and messages of every channel. */
   'conversations:read',
@@ -142,6 +148,7 @@ const READ_ALL: readonly Permission[] = [
   'booking:read',
   'esign:read',
   'courses:read',
+  'videos:read',
   'conversations:read',
   'orders:read',
   'products:read',
@@ -207,6 +214,9 @@ export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
     'courses:read',
     'courses:write',
     'courses:publish',
+    'videos:read',
+    'videos:write',
+    'videos:html',
     'emails:send_single',
     'conversations:read',
     'conversations:write',

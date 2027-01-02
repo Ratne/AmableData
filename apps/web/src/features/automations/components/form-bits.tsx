@@ -257,7 +257,7 @@ export function SendWindowEditor({
   );
 }
 
-function splitIds(text: string): string[] {
+export function splitIds(text: string): string[] {
   return text
     .split(/[\s,]+/)
     .map((part) => part.trim())

@@ -146,6 +146,11 @@ const triggerFields: Readonly<Record<string, readonly string[]>> = {
   'course.completed': ['courseId'],
   'course.lesson_completed': ['courseId', 'moduleId', 'lessonId'],
   'course.lesson_published': ['courseId', 'moduleId', 'lessonId', 'publishedAt'],
+  'video.play': ['videoId'],
+  'video.moment_reached': ['videoId', 'momentId'],
+  'video.percent_reached': ['videoId', 'percent'],
+  'video.completed': ['videoId'],
+  'video.cta_clicked': ['videoId', 'ctaId'],
 };
 export function eventValues(event: EngineEvent): DataRecord {
   const values: DataRecord = { id: event.id, type: event.type, occurred_at: event.occurredAt };

@@ -1140,7 +1140,7 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
   'publishing.post_pages_import': {
     class: 'write',
     reason:
-      'Create a draft from a page export (.zip): images join the library, forms/bookings/checkouts must be relinked.',
+      'Create a draft from a page export (.zip): images join the library, forms/bookings/checkouts/videos must be relinked.',
   },
   'publishing.put_pages_id_draft': {
     class: 'write',
@@ -1505,6 +1505,103 @@ export const RISK_ENTRIES: Readonly<Record<string, RiskEntry>> = {
     class: 'irreversible',
     reason:
       'Unlink the student portal account of a contact: sessions end, the password and pending sign-in links are deleted.',
+  },
+
+  // Videos
+  'publishing.patch_video_settings': {
+    class: 'admin',
+    reason:
+      'Change the default player template of new videos, or trust the email in the page address: automations then start from an address anyone can type.',
+  },
+  'publishing.post_video_folders': { class: 'write', reason: 'Create a video folder.' },
+  'publishing.patch_video_folders_id': { class: 'write', reason: 'Rename a video folder.' },
+  'publishing.delete_video_folders_id': {
+    class: 'irreversible',
+    reason: 'Delete a video folder (its videos stay, without folder).',
+  },
+  'publishing.post_video_templates': { class: 'write', reason: 'Create a player template.' },
+  'publishing.patch_video_templates_id': {
+    class: 'write',
+    reason: 'Change a player template (the videos that used it keep their settings).',
+  },
+  'publishing.delete_video_templates_id': {
+    class: 'irreversible',
+    reason: 'Delete a player template (the videos keep their settings).',
+  },
+  'publishing.post_video_galleries': {
+    class: 'write',
+    reason: 'Create a video gallery (on no page until its code is pasted).',
+  },
+  'publishing.patch_video_galleries_id': {
+    class: 'publish',
+    reason: 'Change a video gallery: the pages that show it change too.',
+  },
+  'publishing.delete_video_galleries_id': {
+    class: 'irreversible',
+    reason: 'Delete a video gallery: the pages that show it lose it (the videos stay).',
+  },
+  'publishing.post_videos': {
+    class: 'write',
+    reason: 'Create a video without its file (on no page until its code is pasted).',
+  },
+  'publishing.patch_videos_id': {
+    class: 'publish',
+    reason:
+      'Change a video or its settings (calls to action, chapters, expiry, domains): the pages that show it change within a minute.',
+  },
+  'publishing.post_videos_id_apply_template': {
+    class: 'publish',
+    reason: 'Overwrite the player settings of a video with a template: the pages that show it change.',
+  },
+  'publishing.delete_videos_id': {
+    class: 'publish',
+    reason: 'Move a video to the trash: pages stop showing it (restorable for 30 days).',
+  },
+  'publishing.post_videos_id_restore': {
+    class: 'publish',
+    reason: 'Take a video out of the trash: its embed code works again.',
+  },
+  'publishing.put_videos_id_captions_locale': {
+    class: 'publish',
+    reason: 'Add or replace the captions of a language: visitors see them.',
+  },
+  'publishing.delete_videos_id_captions_locale': {
+    class: 'publish',
+    reason: 'Remove the captions of a language: visitors stop seeing them.',
+  },
+  'publishing.post_videos_id_uploads': {
+    class: 'write',
+    reason:
+      'Start the upload of a video file up to 10 GiB. Another version still uploading or processing is dropped; the one online stays.',
+  },
+  'publishing.put_videos_id_uploads_parts_part': {
+    class: 'write',
+    reason: 'Send one part of a video upload.',
+  },
+  'publishing.post_videos_id_uploads_complete': {
+    class: 'publish',
+    reason:
+      'Complete a video upload: once processed, the pages with its embed code show it, replacing the version online.',
+  },
+  'publishing.delete_videos_id_uploads': {
+    class: 'irreversible',
+    reason:
+      'Drop the version of a video that is not online yet (upload, import, processing, failed): its file must be sent again.',
+  },
+  'publishing.post_videos_id_import': {
+    class: 'publish',
+    reason:
+      'The server downloads a video file from a URL: once processed, the pages with its embed code show it, replacing the version online.',
+    external: true,
+  },
+  'publishing.post_videos_id_upload_url': {
+    class: 'publish',
+    reason:
+      'Signed links (24 hours) to upload and complete a video file without the API key: once processed, the pages with its embed code show it.',
+  },
+  'publishing.post_videos_id_retry': {
+    class: 'publish',
+    reason: 'Process a failed video file again: once ready, the pages with its embed code show it.',
   },
 
   // Reports

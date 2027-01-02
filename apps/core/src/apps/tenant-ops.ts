@@ -12,6 +12,7 @@ import { emit } from '../crm/events';
 import { removeDocument } from '../crm/search/index-store';
 import { eraseConversationsOf } from '../conversations/ops';
 import { erasePortalOf } from '../courses/portal/gdpr';
+import { eraseVideoViewers } from '../videos/purge';
 import * as fattureInCloud from '../commerce/fattureincloud';
 
 /**
@@ -497,6 +498,7 @@ function eraseContact(
   fattureInCloud.eraseFattureInCloudPrivateData(ctx, input);
   purgeContactSatellites(ctx, input.contactId);
   erasePortalOf(ctx, input.contactId);
+  eraseVideoViewers(ctx.db, input.contactId);
   deleteAppEntityDataOf(ctx, 'contact', input.contactId);
   eraseConversationsOf(ctx, input.contactId);
   ctx.db.run(`UPDATE crm_orders SET checkout_details = NULL WHERE contact_id = ?`, input.contactId);

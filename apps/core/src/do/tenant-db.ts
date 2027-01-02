@@ -30,7 +30,7 @@ import { nextBillingDue, nextChargeDue } from '../commerce/subscriptions';
 import { queuesCourseRecalc } from '../courses/ops';
 import { PORTAL_SECRET_TABLES } from '../courses/portal/gdpr';
 import { hasCourseRecalc, queueAllCourseRecalcs } from '../courses/progress';
-import { pendingVideoIds } from '../courses/videos';
+import { pendingVideoJobs } from '../videos/sources';
 import { createCrmContext, SYSTEM_ACTOR, type CrmActor, type SearchMode } from '../crm/context';
 import { createDoSqlDb } from '../crm/db/do-sql';
 import type { SqlDb } from '../crm/db/sql';
@@ -627,11 +627,11 @@ export class TenantDb extends DurableObject<Env> {
     this.armAlarm();
   }
 
-  /** Lesson videos left queued or processing by a restore: the caller queues their jobs again. */
-  async backupPendingVideos(restore: number): Promise<string[]> {
+  /** Videos left queued or processing by a restore: the caller queues their jobs again. */
+  async backupPendingVideos(restore: number): Promise<ReturnType<typeof pendingVideoJobs>> {
     await this.initialize();
     this.requireBackupRestore(restore);
-    return pendingVideoIds(createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode));
+    return pendingVideoJobs(createCrmContext(this.crmDb, SYSTEM_ACTOR, this.searchMode));
   }
 
   /** Dev-only: fills the tenant with fake CRM data (idempotent). */

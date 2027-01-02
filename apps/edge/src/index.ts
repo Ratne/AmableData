@@ -14,6 +14,7 @@ import type { Env } from './env';
 import { reportEdgeError, withEdgeErrorReporting } from './errors';
 import { httpsRedirect } from './https';
 import { dedicatedHostMiddleware } from './public/dedicated';
+import { videoEdgeRoutes } from './video/routes';
 
 export type { Env } from './env';
 export { AnalyticsDO } from './analytics/do';
@@ -77,6 +78,9 @@ app.route('/', pagesEdgeRoutes);
 
 /** Checkout widget `/checkout.js`, hosted checkout and offer pages `/c/…`, Stripe webhooks. */
 app.route('/', checkoutEdgeRoutes);
+
+/** Video player `/video.js`, and what it plays under `/vd/<slug>/<embedId>`. */
+app.route('/', videoEdgeRoutes);
 
 /** Document signing pages `/sign/:slug/:token` and the signing app `/sign.js`. */
 app.route('/', esignEdgeRoutes);

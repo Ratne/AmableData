@@ -198,7 +198,7 @@ describe('VideoTranscoder', () => {
     expect(s.state.alarm()).not.toBeNull();
     expect(s.fake.log).toEqual([]);
     await s.object.alarm();
-    const props = { tenantId: TENANT, videoId: s.videoId, jobId: s.jobId };
+    const props = { tenantId: TENANT, videoId: s.videoId, jobId: s.jobId, kind: 'course' };
     expect(s.fake.log).toEqual([
       `intercept transcode.internal ${JSON.stringify(props)}`,
       `start ${JSON.stringify({ enableInternet: false, env: { GATEWAY_ORIGIN: 'http://transcode.internal' } })}`,

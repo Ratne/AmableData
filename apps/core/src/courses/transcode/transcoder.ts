@@ -1,6 +1,7 @@
 import { DurableObject, WorkerEntrypoint } from 'cloudflare:workers';
 import type { Env } from '../../env';
 import { dispatch, endVideoAttempt, type TranscodeJobBody } from './dispatch';
+import type { VideoKind } from './domains';
 import { handleTranscodeRequest, TRANSCODE_HOST, type TranscodeGatewayProps } from './gateway';
 
 /**
@@ -28,6 +29,8 @@ const JOB_MAX_MS = 6 * 60 * 60 * 1000;
 
 interface StoredJob {
   tenantId: string;
+  /** Left out by the jobs started before the videos module: a lesson video. */
+  kind?: VideoKind;
   body: TranscodeJobBody;
   state: 'booting' | 'running';
   deadline: number;
@@ -66,8 +69,14 @@ export class VideoTranscoder extends DurableObject<Env> {
   }
 
   /** RPC of `dispatch()`: the job replaces any other of this video; the alarm boots it. */
-  async startJob(tenantId: string, body: TranscodeJobBody): Promise<void> {
-    const job: StoredJob = { tenantId, body, state: 'booting', deadline: Date.now() + JOB_MAX_MS };
+  async startJob(tenantId: string, body: TranscodeJobBody, kind: VideoKind = 'course'): Promise<void> {
+    const job: StoredJob = {
+      tenantId,
+      kind,
+      body,
+      state: 'booting',
+      deadline: Date.now() + JOB_MAX_MS,
+    };
     await this.ctx.storage.put(JOB_KEY, job);
     await this.ctx.storage.setAlarm(Date.now());
   }
@@ -130,7 +139,9 @@ export class VideoTranscoder extends DurableObject<Env> {
       const exports = this.ctx.exports as unknown as GatewayExports;
       await container.interceptOutboundHttp(
         TRANSCODE_HOST,
-        exports.TranscodeGateway({ props: { tenantId: job.tenantId, videoId, jobId } }),
+        exports.TranscodeGateway({
+          props: { tenantId: job.tenantId, videoId, jobId, kind: job.kind ?? 'course' },
+        }),
       );
       container.start({
         enableInternet: false,

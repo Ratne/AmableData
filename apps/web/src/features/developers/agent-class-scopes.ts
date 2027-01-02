@@ -18,6 +18,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'pages:write',
     'products:write',
     'shortlinks:write',
+    'videos:write',
   ],
   outbound: [
     'analytics:configure',
@@ -48,6 +49,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'suppressions:write',
     'tasks:write',
     'templates:write',
+    'videos:write',
     'webhooks:manage',
   ],
   irreversible: [
@@ -71,6 +73,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'settings:manage',
     'shortlinks:write',
     'templates:write',
+    'videos:write',
   ],
   money: ['orders:refund', 'orders:write', 'subscriptions:write'],
   admin: [
@@ -85,6 +88,7 @@ const CLASS_SCOPES: Record<PolicyClass, readonly Permission[]> = {
     'sales:manage',
     'sales:write',
     'settings:manage',
+    'videos:write',
     'webhooks:manage',
   ],
 };

@@ -1,4 +1,5 @@
 import type { SqlDb } from '../crm/db/sql';
+import { videoFileStore } from './transcode/store';
 
 /**
  * Purge of the courses trash (archive job, `apps/core/src/archive/scheduler.ts`):
@@ -190,37 +191,7 @@ export function forgetCourseItems(
   return { deleted, more: false };
 }
 
-/** A live video whose earlier jobs may have left files outside `hls_prefix`. */
-export interface StaleHlsVideo {
-  id: string;
-  job_id: string | null;
-  /** `hls/<jobId>` of the ready video (kept), null for a failed one. */
-  hls_prefix: string | null;
-}
-
-/** Ready or failed videos flagged with leftovers of earlier jobs (never one being processed). */
-export function staleHlsVideos(db: SqlDb, limit: number): StaleHlsVideo[] {
-  return db.all<StaleHlsVideo>(
-    `SELECT id, job_id, hls_prefix FROM course_videos
-     WHERE deleted_at IS NULL AND status IN ('ready', 'failed') AND hls_stale = 1
-     ORDER BY updated_at, id LIMIT ?`,
-    limit,
-  );
-}
-
-/** Clears the flag of the videos cleaned, unless a new job started on them meanwhile. */
-export function clearStaleHls(
-  db: SqlDb,
-  items: ReadonlyArray<{ id: string; job_id: string | null }>,
-): { cleared: number } {
-  let cleared = 0;
-  for (const item of items) {
-    cleared += db.all<{ id: string }>(
-      `UPDATE course_videos SET hls_stale = 0
-       WHERE id = ? AND job_id IS ? AND status IN ('ready', 'failed') AND hls_stale = 1 RETURNING id`,
-      item.id,
-      item.job_id,
-    ).length;
-  }
-  return { cleared };
-}
+export { type StaleHlsVideo } from './transcode/store';
+const lessonVideos = videoFileStore('course_videos', 'course video');
+export const staleHlsVideos = lessonVideos.staleHls;
+export const clearStaleHls = lessonVideos.clearStaleHls;

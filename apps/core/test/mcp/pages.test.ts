@@ -441,6 +441,7 @@ it('denies publishing native Form, Booking and Checkout without outbound and emi
       ['form', { formId: 'fixture' }],
       ['booking', { eventSlug: 'fixture' }],
       ['checkout', { checkoutId: 'fixture' }],
+      ['video-embed', { embedId: 'fixture' }],
     ] as const) {
       const created = await owner.post('/api/v2/t/acme/pages', {
         title: 'Native embed fixture',
@@ -459,7 +460,7 @@ it('denies publishing native Form, Booking and Checkout without outbound and emi
       expect(JSON.parse(content.text)).toMatchObject({
         status: 403,
         error: 'forbidden',
-        message: expect.stringContaining('Form, Booking, or Checkout'),
+        message: expect.stringContaining('Form, Booking, Checkout or Video'),
       });
       const path = `/api/v2/t/acme/pages/${String(id)}`;
       expect(await owner.get(path)).toMatchObject({ status: 200, body: { status: 'draft' } });

@@ -28,6 +28,7 @@ import { landingRoutes } from './features/landing/routes';
 import { opsRoutes } from './features/ops/routes';
 import { membersRoutes } from './features/members/routes';
 import { supportPublicRoutes, supportRoutes } from './features/support/routes';
+import { videosRoutes } from './features/videos/routes';
 import { reportRoutes } from './features/reports/routes';
 import { workspaceRoutes } from './features/workspace/routes';
 import { useMe } from './lib/api';
@@ -109,6 +110,7 @@ const featureRoutes = [
   ...bookingRoutes,
   ...esignRoutes,
   ...coursesRoutes,
+  ...videosRoutes,
   ...shortlinksRoutes,
   ...landingRoutes,
   ...commerceRoutes,

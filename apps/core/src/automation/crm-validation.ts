@@ -18,6 +18,18 @@ const referenceSources = {
   signature_template: ['esign_templates', 'id', ''],
   course: ['courses', 'id', ''],
   course_lesson: ['course_lessons', 'id', ''],
+  video: ['videos', 'id', ''],
+  // Kept in the settings of each video, not in a table.
+  video_moment: [
+    `videos, json_each(videos.definition, '$.moments') AS item`,
+    `json_extract(item.value, '$.id')`,
+    '',
+  ],
+  video_cta: [
+    `videos, json_each(videos.definition, '$.ctas') AS item`,
+    `json_extract(item.value, '$.id')`,
+    '',
+  ],
 } as const;
 
 export type CrmReferenceKind = keyof typeof referenceSources;

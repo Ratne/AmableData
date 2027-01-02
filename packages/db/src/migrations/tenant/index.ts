@@ -71,6 +71,7 @@ import { t0069FattureInCloudPdfErasure } from './0069_fattureincloud_pdf_erasure
 import { t0070FattureInCloudPdfUploadReservation } from './0070_fattureincloud_pdf_upload_reservation';
 import { t0071FattureInCloudPdfErasureGeneration } from './0071_fattureincloud_pdf_erasure_generation';
 import { t0072CheckoutSeats } from './0072_checkout_seats';
+import { t0073Videos } from './0073_videos';
 
 /**
  * Ordered list of tenant-DO SQLite migrations.
@@ -149,4 +150,5 @@ export const tenantMigrations: readonly Migration[] = [
   t0070FattureInCloudPdfUploadReservation,
   t0071FattureInCloudPdfErasureGeneration,
   t0072CheckoutSeats,
+  t0073Videos,
 ];

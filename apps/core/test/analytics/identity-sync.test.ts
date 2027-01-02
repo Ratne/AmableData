@@ -108,4 +108,74 @@ describe('CRM → analytics identity keys', () => {
     expect(journey?.merged_visitor_ids).toEqual([]);
     expect(journey?.funnel_touches?.map((x) => x.id)).toEqual(['hit_1']);
   });
+
+  it('a form sent after the tracker read its email proves who the visitor is', async () => {
+    const clock = { now: T0 + 3 * DAY };
+    const ns = new FakeAnalyticsNamespace(() => clock.now);
+    const t = createTestTenant();
+    const nextId = monotonicFactory();
+    const site = ns.store(`site:${SITE}`);
+    site.initSite(siteInit());
+    const registry = ns.store(`tenant:${TENANT}`);
+    registry.indexAdd(SITE);
+    const ports: SyncPorts = {
+      ns: ns as unknown as AnalyticsNamespace,
+      crm: <T>(op: string, input: unknown) =>
+        Promise.resolve(structuredClone(t.op(op as CrmOpName, input as never)) as T),
+      engine: null,
+      contactTokenSecrets: [],
+      deliverAlert: () => Promise.resolve([]),
+      now: () => clock.now,
+    };
+    const contact = t.op('contacts.create', {
+      given_name: 'Ada',
+      emails: [{ email: 'ada@example.com' }],
+    });
+    const linked = () =>
+      t.db.all(
+        `SELECT 1 FROM crm_activities WHERE type = 'web.linked' AND contact_id = ?`,
+        contact.id,
+      ).length;
+    const visit = ev({ vid: 'v1', sid: 's1', ts: clock.now, firstSeen: clock.now });
+    site.ingest([visit], []);
+    site.ingest(
+      [
+        ev({
+          vid: 'v1',
+          sid: 's1',
+          ts: clock.now + 1000,
+          type: 'identify',
+          identity: { userId: null, email: 'ada@example.com', name: null, traits: null },
+        }),
+      ],
+      [],
+    );
+    await syncTenant(ports, TENANT);
+    expect(registry.contactsOfVisitors(['v1'])).toMatchObject([
+      { contactId: contact.id, source: 'identify' },
+    ]);
+    expect(linked()).toBe(1);
+
+    clock.now += MIN;
+    t.db.run(
+      `INSERT INTO crm_outbox (id, type, payload, actor_type, actor_id, occurred_at) VALUES (?, 'form.submitted', ?, 'system', NULL, ?)`,
+      nextId(clock.now),
+      JSON.stringify({
+        formId: 'f1',
+        submissionId: 'sub1',
+        contactId: contact.id,
+        visitorId: 'v1',
+        fields: {},
+        source: {},
+        contactCreated: false,
+      }),
+      clock.now,
+    );
+    // The visitor is not new: only its proof changes, and the timeline says nothing twice.
+    expect(await syncTenant(ports, TENANT)).toMatchObject({ outboxEvents: 1, linked: 0 });
+    expect(registry.contactsOfVisitors(['v1'])).toMatchObject([
+      { contactId: contact.id, source: 'form' },
+    ]);
+    expect(linked()).toBe(1);
+  });
 });

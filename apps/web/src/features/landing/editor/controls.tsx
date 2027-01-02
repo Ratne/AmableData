@@ -43,7 +43,14 @@ import { FontPicker } from './font-picker';
 import { IconField } from './icon-picker';
 import { RichTextField } from './rich-text';
 import { ShapeDividerControl } from './shape-divider-control';
-import { CheckoutItemPicker, CheckoutPicker, EventTypePicker, FormPicker } from './widget-pickers';
+import {
+  CheckoutItemPicker,
+  CheckoutPicker,
+  EventTypePicker,
+  FormPicker,
+  PageVideoPicker,
+  VideoPicker,
+} from './widget-pickers';
 
 interface FieldProps {
   def: ControlDef;
@@ -60,6 +67,8 @@ interface FieldProps {
   widgetType?: string;
   /** Checkout chosen in the same widget, for the picker of its options. */
   checkoutId?: string;
+  /** Embed ids of the CRM videos a container can wait for. */
+  pageVideos?: readonly string[];
 }
 
 const rec = (v: unknown): Record<string, unknown> =>
@@ -619,6 +628,24 @@ export function ControlField(props: FieldProps) {
       return (
         <CheckoutItemPicker
           checkoutId={props.checkoutId ?? ''}
+          value={str}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
+    if ((widgetType === 'video-embed' || widgetType === 'video-gallery') && def.key === 'embedId')
+      return (
+        <VideoPicker
+          gallery={widgetType === 'video-gallery'}
+          value={str}
+          disabled={disabled}
+          onChange={onChange}
+        />
+      );
+    if (widgetType === 'container' && def.key === '_showAtVideo')
+      return (
+        <PageVideoPicker
+          pageVideos={props.pageVideos ?? []}
           value={str}
           disabled={disabled}
           onChange={onChange}

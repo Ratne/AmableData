@@ -478,4 +478,16 @@ export const landingIt: Readonly<Record<LandingMessageKey, string>> = {
 
   'landing.editor.firstOption': 'Prima opzione',
   'landing.editor.missingOption': 'Opzione mancante ({id})',
+  'landing.editor.chooseVideo': '— Scegli un video —',
+  'landing.editor.noVideos': 'Nessun video: caricane prima uno in Video.',
+  'landing.editor.missingVideo': 'Video mancante ({id})',
+  'landing.editor.chooseVideoGallery': '— Scegli una galleria —',
+  'landing.editor.noVideoGalleries': 'Nessuna galleria: creane prima una in Video.',
+  'landing.editor.missingVideoGallery': 'Galleria mancante ({id})',
+  'landing.editor.embedIdPlaceholder': 'Id di incorporamento',
+  'landing.editor.videosUnavailable': 'Elenco non disponibile: inserisci l’id di incorporamento.',
+  'landing.editor.firstPageVideo': 'Primo video della pagina',
+  'landing.editor.noPageVideos': 'Aggiungi prima un Video del CRM alla pagina, fuori da questo contenitore.',
+  'landing.editor.videoNotOnPage': 'Non è nella pagina ({id})',
+  'landing.transfer.relinkVideos': '{count} widget video vanno collegati a un video di questo workspace.',
 };

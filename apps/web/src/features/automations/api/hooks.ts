@@ -17,6 +17,7 @@ export const automationKeys = {
   enrollments: (slug: string, id: string) =>
     ['automations', slug, 'detail', id, 'enrollments'] as const,
   references: (slug: string, path: string) => ['automations', slug, 'references', path] as const,
+  video: (slug: string, id: string) => ['automations', slug, 'video', id] as const,
   engineSettings: (slug: string) => ['automations', slug, 'engine-settings'] as const,
 };
 

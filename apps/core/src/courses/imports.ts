@@ -10,12 +10,13 @@ import { CrmError } from '../crm/errors';
 import type { Env } from '../env';
 import { finishFileUpload } from './files-api';
 import type { MediaActor, MediaIo } from './media-io';
+import { VIDEO_DOMAINS, type VideoKind } from './transcode/domains';
 import { ensureVideoJob } from './transcode/jobs';
 import { finishVideoUpload } from './videos-api';
 
 /**
- * Lesson videos and files imported from a URL (`CourseImporter`, one Durable
- * Object per import). The server downloads the file itself through the
+ * Videos (lessons and videos module) and lesson files imported from a URL
+ * (`CourseImporter`, one Durable Object per import). The server downloads the file itself through the
  * SSRF-safe fetch (public http/https only, every redirect checked again, at
  * most 5), streams it into R2 multipart parts of 10 MiB (never the whole file
  * in memory) and saves a checkpoint after each part. A run lasts at most
@@ -45,8 +46,11 @@ const USER_AGENT = 'amabledata-course-import/1';
 export interface ImportStart {
   tenantId: string;
   kind: 'video' | 'file';
+  /** Module of the video; left out: a lesson video. */
+  domain?: VideoKind;
   /** Video id, or id of the lesson file to create. */
   id: string;
+  /** Lesson of the video or file, or the video of a new version (videos module). */
   lessonId: string;
   url: string;
   key: string;
@@ -97,6 +101,8 @@ export interface ImportDeps {
 
 /** A reason the import cannot succeed by trying again. */
 class ImportFailure extends Error {}
+
+const domainOf = (job: ImportJob) => VIDEO_DOMAINS[job.domain ?? 'course'];
 
 const permanent = (message: string) => new ImportFailure(message);
 
@@ -275,7 +281,7 @@ async function uploadPart(deps: ImportDeps, job: ImportJob, bytes: Uint8Array): 
   job.updatedAt = deps.now();
   await deps.save(job);
   if (job.kind === 'video') {
-    const live = await deps.io.crm('courses.videos.importProgress', {
+    const live = await deps.io.crm(domainOf(job).ops.importProgress, {
       id: job.id,
       received: job.received,
       total: job.total,
@@ -485,9 +491,12 @@ async function complete(deps: ImportDeps, job: ImportJob): Promise<ImportOutcome
     }
   }
   if (job.kind === 'video') {
-    const current = await io.crm('courses.videos.get', { id: job.id });
+    const domain = domainOf(job);
+    const current = await io.crm(domain.ops.get, { id: job.id });
     if (current.deleted_at !== null || current.status !== 'importing') return { kind: 'stopped' };
-    const done = await finishVideoUpload(io, current, size, { source_host: job.host });
+    const done = await finishVideoUpload(io, domain, current, size, {
+      source_host: job.host,
+    });
     if (done.refused !== null)
       return { kind: 'failed', error: `Import refused: ${done.refused.message}.` };
     return { kind: 'done', file: null };
@@ -528,12 +537,12 @@ async function fail(deps: ImportDeps, job: ImportJob, reason: string): Promise<I
   await dropParts(deps, job);
   if (job.kind === 'video') {
     await io
-      .crm('courses.videos.abortUpload', { id: job.id, error: `Import failed: ${reason}.` })
+      .crm(domainOf(job).ops.abortUpload, { id: job.id, error: `Import failed: ${reason}.` })
       .catch(() => undefined);
   }
   await io
-    .audit(`courses.${job.kind}_import_failed`, job.id, {
-      lesson_id: job.lessonId,
+    .audit(`${job.kind === 'file' ? 'courses.file' : domainOf(job).audit}_import_failed`, job.id, {
+      [job.domain === 'video' ? 'video_id' : 'lesson_id']: job.lessonId,
       source_host: job.host,
       reason: reason.slice(0, 300),
     })
@@ -545,7 +554,7 @@ async function fail(deps: ImportDeps, job: ImportJob, reason: string): Promise<I
 async function settled(deps: ImportDeps, job: ImportJob): Promise<ImportOutcome | null> {
   const { io } = deps;
   if (job.kind === 'video') {
-    const video = await io.crm('courses.videos.get', { id: job.id }).catch((error: unknown) => {
+    const video = await io.crm(domainOf(job).ops.get, { id: job.id }).catch((error: unknown) => {
       if (error instanceof CrmHttpError && error.shape.code === 'not_found') return null;
       throw error;
     });
@@ -556,7 +565,12 @@ async function settled(deps: ImportDeps, job: ImportJob): Promise<ImportOutcome 
     if (video.status === 'importing') return null;
     // An earlier run finished it (its answer was lost), maybe before queuing its job.
     if (video.status === 'queued') {
-      await ensureVideoJob(io.env.DB, { tenantId: io.tenantId, videoId: job.id, now: Date.now() });
+      await ensureVideoJob(io.env.DB, {
+        tenantId: io.tenantId,
+        videoId: job.id,
+        kind: domainOf(job).kind,
+        now: Date.now(),
+      });
       io.kick();
     }
     return { kind: 'done', file: null };

@@ -3,7 +3,7 @@ import { insertAudit } from '../../auth/store';
 import type { CrmActor } from '../../crm/context';
 import type { CrmOpInput, CrmOpName, CrmOpOutput, CrmResult } from '../../crm/ops';
 import type { Env } from '../../env';
-import type { VideoJobSource } from '../videos';
+import { VIDEO_DOMAINS, type VideoKind } from './domains';
 import {
   claimVideoJob,
   dropVideoJob,
@@ -14,6 +14,7 @@ import {
   runningVideoJob,
   VIDEO_JOB_MAX_ATTEMPTS,
 } from './jobs';
+import type { VideoJobSource } from './store';
 
 /**
  * Scheduling of the video transcoding (spec §4.2), without a queue: the D1
@@ -123,6 +124,7 @@ async function failForGood(
   env: TranscodeEnv,
   input: {
     tenantId: string;
+    kind: VideoKind;
     id: string;
     job_id: string;
     error: string;
@@ -130,10 +132,11 @@ async function failForGood(
     attempts: number;
   },
 ): Promise<void> {
-  const { tenantId, attempts, ...op } = input;
+  const { tenantId, kind, attempts, ...op } = input;
+  const domain = VIDEO_DOMAINS[kind];
   let changed: boolean;
   try {
-    changed = await tenantVideoOp(env, tenantId, 'courses.videos.fail', { ...op, final: true });
+    changed = await tenantVideoOp(env, tenantId, domain.ops.fail, { ...op, final: true });
   } catch (failure) {
     console.error(`[videos] marking ${op.id} failed:`, message(failure));
     await markVideoJobFailing(env.DB, { videoId: op.id, jobId: op.job_id, error: op.error });
@@ -143,7 +146,7 @@ async function failForGood(
   if (changed)
     await auditVideo(env, {
       tenantId,
-      action: 'courses.video_failed',
+      action: `${domain.audit}_failed`,
       videoId: op.id,
       details: { job_id: op.job_id, attempts, error: op.error.slice(0, 200) },
     });
@@ -177,7 +180,7 @@ export async function endVideoAttempt(
     counted: input.counted,
   };
   if (!input.retriable || attempts >= VIDEO_JOB_MAX_ATTEMPTS) {
-    await failForGood(env, { tenantId: input.tenantId, attempts, ...op });
+    await failForGood(env, { tenantId: input.tenantId, kind: job.kind, attempts, ...op });
     return 'failed';
   }
   const requeued = await requeueVideoJob(env.DB, {
@@ -188,8 +191,11 @@ export async function endVideoAttempt(
   });
   if (!requeued) return 'stale';
   // Display only: the next start puts the video in processing whatever this says.
-  await tenantVideoOp(env, input.tenantId, 'courses.videos.fail', { ...op, final: false }).catch(
-    (failure: unknown) => console.error(`[videos] requeue of ${input.videoId}:`, message(failure)),
+  await tenantVideoOp(env, input.tenantId, VIDEO_DOMAINS[job.kind].ops.fail, {
+    ...op,
+    final: false,
+  }).catch((failure: unknown) =>
+    console.error(`[videos] requeue of ${input.videoId}:`, message(failure)),
   );
   return 'queued';
 }
@@ -211,7 +217,7 @@ export async function dispatch(env: TranscodeEnv): Promise<{ started: number }> 
     const { video_id: videoId, tenant_id: tenantId, job_id: jobId } = job;
     let source: VideoJobSource | null;
     try {
-      source = await tenantVideoOp(env, tenantId, 'courses.videos.start', {
+      source = await tenantVideoOp(env, tenantId, VIDEO_DOMAINS[job.kind].ops.start, {
         id: videoId,
         job_id: jobId,
       });
@@ -233,7 +239,7 @@ export async function dispatch(env: TranscodeEnv): Promise<{ started: number }> 
     try {
       await transcoder
         .get(transcoder.idFromName(videoId))
-        .startJob(tenantId, transcodeJobBody(videoId, jobId, source));
+        .startJob(tenantId, transcodeJobBody(videoId, jobId, source), job.kind);
       started += 1;
     } catch (error) {
       await endVideoAttempt(env, {
@@ -288,6 +294,7 @@ export async function runTranscodeCron(
     if (job.job_id === null) continue;
     await failForGood(env, {
       tenantId: job.tenant_id,
+      kind: job.kind,
       id: job.video_id,
       job_id: job.job_id,
       error: job.last_error ?? 'The processing failed.',

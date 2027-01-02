@@ -21,6 +21,7 @@ import { m0022McpCalls } from './0022_mcp_calls';
 import { m0023McpAccess } from './0023_mcp_access';
 import { m0024VideoJobs } from './0024_video_jobs';
 import { m0025DomainWww } from './0025_domain_www';
+import { m0026VideoJobsKind } from './0026_video_jobs_kind';
 
 /**
  * Ordered list of installation D1 migrations.
@@ -49,4 +50,5 @@ export const installationMigrations: readonly Migration[] = [
   m0023McpAccess,
   m0024VideoJobs,
   m0025DomainWww,
+  m0026VideoJobsKind,
 ];

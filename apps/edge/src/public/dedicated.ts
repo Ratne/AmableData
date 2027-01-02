@@ -46,7 +46,9 @@ const NON_PAGE_ROUTES: ReadonlyArray<readonly [methods: string, path: RegExp]> =
   ['GET POST OPTIONS', /^\/e$/],
   ['POST', /^\/e\/server$/],
   ['GET', /^\/(?:s\.js|s\.cookieless\.js|s\.hash\.js|s-d\.js)$/],
-  ['GET', /^\/(?:forms|booking|checkout|sign)\.js$/],
+  ['GET', /^\/(?:forms|booking|checkout|sign|video|video-hls)\.js$/],
+  // The data and files of a video; its hosted page (`/vd/<slug>/<id>`) is a page.
+  ['GET POST', /^\/vd\/[^/]+\/[^/]+\/.+$/],
   ['GET', /^\/[ro]\/[^/]+$/],
   [
     'GET',

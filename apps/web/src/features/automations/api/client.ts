@@ -13,6 +13,8 @@ import type {
   Enrollment,
   EnrollmentDetail,
   PublishResult,
+  Video,
+  VideoList,
 } from '@amable/api-types';
 import type { Contact, Page } from '@amable/api-types/crm';
 import { fetchAllPages } from '../../../lib/api';
@@ -144,12 +146,20 @@ export function automationClient(slug: string) {
     contacts: (q: string) =>
       request<Page<Contact>>(`${base}/contacts`, { query: { q, limit: 20 } }),
     contact: (contactId: string) => request<Contact>(`${base}/contacts/${id(contactId)}`),
+    video: (videoId: string) => request<Video>(`${base}/videos/${id(videoId)}`),
     /**
      * Generic reference list (`{ data: [{ id, name|title|subject }] }`) for
      * pickers of other modules (forms, products, templates, sites…).
      */
     references: async (path: string): Promise<NamedRef[]> => {
-      const rows = await fetchAllPages(async (cursor) => {
+      const rows = await fetchAllPages<Listed>(async (cursor) => {
+        // Videos have numbered pages.
+        if (path === '/videos') {
+          const { data, page, per_page, total } = await request<VideoList>(`${base}${path}`, {
+            query: { per_page: 200, page: cursor ?? '1' },
+          });
+          return { data, next_cursor: page * per_page < total ? String(page + 1) : null };
+        }
         const page = await request<{ data: Listed[]; next_cursor?: string | null }>(
           `${base}${path}`,
           { query: { limit: 100, ...(cursor === undefined ? {} : { cursor }) } },

@@ -29,6 +29,7 @@ export const WIDGET_SEMANTICS = {
       [
         'Use _direction in styles[].props.',
         'Set link, or action open_popup with popupId, to make the whole container clickable; add linkLabel for screen readers. Inner buttons and links keep working.',
+        'Set _showAt ("14:40" or seconds) to keep it hidden until the visitor reaches that point of a video-embed of the page: the one in _showAtVideo (embedId), or the first. Keep the video outside the container.',
       ],
     ),
     example: {
@@ -119,7 +120,24 @@ export const WIDGET_SEMANTICS = {
     'Plays workspace video or embeds a video provider.',
     '<video src=',
     { videoType: 'hosted', videoFile: { url: '/m/example/intro.mp4' } },
-    ['Provider embeds can load external resources in the browser.'],
+    [
+      'Provider embeds can load external resources in the browser.',
+      'For a video of the CRM (player, calls to action, statistics) use video-embed.',
+    ],
+  ),
+  'video-embed': entry(
+    'video-embed',
+    'Plays a video of the Videos section with its player, calls to action and statistics.',
+    'data-amable-video="video_fixture"',
+    { embedId: 'video_fixture' },
+    ['embedId is the embed_id of the video, not its id. Player settings live on the video.'],
+  ),
+  'video-gallery': entry(
+    'video-gallery',
+    'Shows a gallery of the Videos section.',
+    'data-amable-video-gallery="gallery_fixture"',
+    { embedId: 'gallery_fixture' },
+    ['embedId is the embed_id of the gallery, not its id.'],
   ),
   divider: entry('divider', 'Adds a horizontal rule.', 'border-top-style:dashed', {
     dividerStyle: 'dashed',

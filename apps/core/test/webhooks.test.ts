@@ -102,6 +102,20 @@ describe('webhook endpoints', () => {
     const { endpoint } = await service.create('t_acme', { url: 'https://a.example.com/h', event_types: courses, createdBy: null });
     expect(endpoint.event_types).toEqual(courses);
   });
+
+  it('lists the video events, so endpoints can subscribe to them', async () => {
+    const videos = [
+      'video.completed',
+      'video.cta_clicked',
+      'video.moment_reached',
+      'video.percent_reached',
+      'video.play',
+    ];
+    expect(WEBHOOK_EVENT_TYPES.filter((t) => t.startsWith('video.'))).toEqual(videos);
+    const service = new WebhookService(await deps());
+    const { endpoint } = await service.create('t_acme', { url: 'https://a.example.com/h', event_types: videos, createdBy: null });
+    expect(endpoint.event_types).toEqual(videos);
+  });
 });
 
 describe('fan-out and delivery', () => {

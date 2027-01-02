@@ -10,7 +10,7 @@ import {
   type BackupSqlRow,
   type BackupSqlValue,
 } from '../../src/backup/sql-dump';
-import { pendingVideoIds } from '../../src/courses/videos';
+import { pendingVideoJobs } from '../../src/videos/sources';
 import { mailMigrations } from '../../src/email/db/migrations';
 import type { CrmActor } from '../../src/crm/context';
 import { runCrmOp } from '../../src/crm/ops';
@@ -160,7 +160,7 @@ export class FakeDos {
               ),
             backupPendingVideos: (restore: number) => {
               requireRestore(restore);
-              return rpc(pendingVideoIds(dos.crm.ctx()));
+              return rpc(pendingVideoJobs(dos.crm.ctx()));
             },
           }
         : { backupFenceRestore: (restore: number) => rpc(backup.fenceRestore(restore)) }),

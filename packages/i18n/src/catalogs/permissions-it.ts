@@ -90,6 +90,14 @@ export const permissionsIt = {
   'perm.courses:write.desc': 'Creare e modificare contenuti, allegati e accessi dei corsi.',
   'perm.courses:publish.label': 'Pubblicare i corsi',
   'perm.courses:publish.desc': 'Rendere corsi e lezioni visibili agli studenti sul portale.',
+  'perm.videos:read.label': 'Leggere i video',
+  'perm.videos:read.desc': 'Consultare video, gallerie, impostazioni del player e statistiche di visione.',
+  'perm.videos:write.label': 'Gestire i video',
+  'perm.videos:write.desc':
+    'Caricare e sostituire i video, modificare il player e le sue CTA. Le modifiche sono subito online in ogni pagina con il video.',
+  'perm.videos:html.label': 'Usare HTML personalizzato nei video',
+  'perm.videos:html.desc':
+    'Aggiungere CTA con HTML personalizzato, eseguito nelle pagine che mostrano il video.',
   'perm.emails:send_single.label': 'Inviare email singole',
   'perm.emails:send_single.desc': "Inviare un'email direttamente a un destinatario.",
   'perm.conversations:read.label': 'Leggere conversazioni',
@@ -204,6 +212,7 @@ export const permissionsIt = {
   'perm.group.booking': 'Prenotazioni',
   'perm.group.esign': 'Firme',
   'perm.group.courses': 'Corsi',
+  'perm.group.videos': 'Video',
   'perm.group.email': 'Email',
   'perm.group.commerce': 'Commercio',
   'perm.group.analytics': 'Statistiche',

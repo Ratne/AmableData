@@ -397,6 +397,13 @@ const container: WidgetDef = {
           "The link is built from the label: renaming it changes it. For a fixed link (e.g. from emails or ads) set the CSS ID in Advanced, which wins.",
       }),
     ]),
+    content("container_showat", "Show during a video", [
+      text("_showAt", "Show at minute", {
+        placeholder: "14:40",
+        description: "Hidden until the visitor reaches this point of the video. On the next visits it shows at once.",
+      }),
+      text("_showAtVideo", "CRM video", { condition: { "_showAt!": "" } }),
+    ]),
   ],
 };
 
@@ -1669,6 +1676,38 @@ const checkoutSummary: WidgetDef = {
   ],
 };
 
+// --- Videos of the CRM (native amable embeds) -------------------------------
+
+const videoEmbed: WidgetDef = {
+  type: "video-embed",
+  title: "CRM video",
+  icon: "clapperboard",
+  category: "media",
+  defaults: { settings: {} },
+  sections: [
+    content("video_embed_content", "CRM video", [
+      text("embedId", "Embed ID", {
+        description: "Pick one of the videos uploaded in the Videos section.",
+      }),
+    ]),
+  ],
+};
+
+const videoGallery: WidgetDef = {
+  type: "video-gallery",
+  title: "Video gallery",
+  icon: "list-video",
+  category: "media",
+  defaults: { settings: {} },
+  sections: [
+    content("video_gallery_content", "Video gallery", [
+      text("embedId", "Embed ID", {
+        description: "Pick one of the galleries created in the Videos section.",
+      }),
+    ]),
+  ],
+};
+
 export const WIDGET_LIST: WidgetDef[] = [
   container,
   popup,
@@ -1684,6 +1723,8 @@ export const WIDGET_LIST: WidgetDef[] = [
   iconBox,
   imageBox,
   video,
+  videoEmbed,
+  videoGallery,
   divider,
   spacer,
   iconList,

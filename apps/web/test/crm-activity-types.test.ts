@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Mail,
   MousePointerClick,
+  Play,
 } from 'lucide-react';
 import { describe, expect, it } from 'vitest';
 import {
@@ -86,6 +87,29 @@ describe('activity types', () => {
     expect(activityDetail(activity('course.lesson_completed', { lessonId: 'l1', title: 'Camera' }), ctx)).toBe(
       'Camera',
     );
+  });
+
+  it('labels the video events in every catalog, with the video and what was reached', () => {
+    for (const type of [
+      'video.play',
+      'video.moment_reached',
+      'video.percent_reached',
+      'video.completed',
+      'video.cta_clicked',
+    ]) {
+      const key = activityLabelKey(type);
+      expect(key, type).not.toBeNull();
+      if (key === null) continue;
+      expect(new Set([t('en', key), t('it', key), t('es', key)]).size, type).toBe(3);
+    }
+    expect(activityIcon('video.play')).toBe(Play);
+    expect(activityIcon('video.cta_clicked')).toBe(MousePointerClick);
+    const detail = (type: string, data: Record<string, unknown>) =>
+      activityDetail(activity(type, { videoId: 'v1', videoName: 'Launch', ...data }), ctx);
+    expect(detail('video.play', {})).toBe('Launch');
+    expect(detail('video.moment_reached', { momentId: 'm1', momentName: 'Offer' })).toBe('Launch · Offer');
+    expect(detail('video.percent_reached', { percent: 75 })).toBe('Launch · 75%');
+    expect(detail('video.cta_clicked', { ctaId: 'a1', ctaLabel: 'Buy now' })).toBe('Launch · Buy now');
   });
 
   it('renders details for the new types', () => {

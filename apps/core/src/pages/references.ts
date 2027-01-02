@@ -19,11 +19,23 @@ const REFS = {
     setting: 'checkoutId',
     sql: "SELECT id FROM crm_checkouts WHERE deleted_at IS NULL AND status = 'active' AND id",
   },
+  video: {
+    setting: 'embedId',
+    sql: 'SELECT embed_id AS id FROM videos WHERE deleted_at IS NULL AND embed_id',
+  },
+  'video-gallery': {
+    setting: 'embedId',
+    sql: 'SELECT embed_id AS id FROM video_galleries WHERE deleted_at IS NULL AND embed_id',
+  },
 } as const;
 type Kind = keyof typeof REFS;
 
 /** Blocks and markup attributes that point to a resource under another name. */
-const SAME_AS: Readonly<Record<string, Kind>> = { 'checkout-seats': 'checkout', seats: 'checkout' };
+const SAME_AS: Readonly<Record<string, Kind>> = {
+  'checkout-seats': 'checkout',
+  seats: 'checkout',
+  'video-embed': 'video',
+};
 
 /** Match the public eligibility rules for linked workspace resources. */
 export function pageReferenceWarnings(ctx: CrmContext, document: PageDocument) {
@@ -31,6 +43,8 @@ export function pageReferenceWarnings(ctx: CrmContext, document: PageDocument) {
     form: new Map(),
     booking: new Map(),
     checkout: new Map(),
+    video: new Map(),
+    'video-gallery': new Map(),
   };
   const add = (kind: Kind, value: unknown, path: string) => {
     if (typeof value !== 'string' || value.trim() === '') return;
@@ -39,7 +53,7 @@ export function pageReferenceWarnings(ctx: CrmContext, document: PageDocument) {
   };
   const markup = (html: string, path: string) => {
     const re =
-      /\bdata-amable-(form|booking|checkout|seats)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+      /\bdata-amable-(form|booking|checkout|seats|video|video-gallery)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
     for (const match of html.matchAll(re)) {
       const name = match[1]!.toLowerCase();
       add(SAME_AS[name] ?? (name as Kind), match[2] ?? match[3] ?? match[4], path);

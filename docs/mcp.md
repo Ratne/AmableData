@@ -87,6 +87,10 @@ supports up to 128 nested containers.
 The client only sees the tools permitted for its key. The registry includes
 contacts and tasks, CRM search and Analytics, automations, templates and
 broadcasts, pages, forms, booking, courses, signatures and checkout operations.
+Videos have no named tools: agents find their operations with `search_operations`
+(English words: "create video", "video embed code", "video statistics") and run them
+with `call_operation`. The `amable://reference/videos` resource has the operation ids,
+the rules and ready examples; see [Videos](videos.md#mcp).
 The table is generated from the server registry. Run
 `MCP_UPDATE_TOOL_DOCS=1 pnpm vitest run apps/core/test/mcp/docs.test.ts`
 after changing the registry.
@@ -266,8 +270,8 @@ and `outbound`.
 Booking availability previews, calendar sync status and Google disconnection
 require `outbound`. Retrying failed signature finalization also requires
 `outbound`, in addition to the `irreversible` risk mode.
-Importing a lesson video or file from a URL (the server downloads it) also
-requires `outbound`.
+Importing a lesson video or file, or the file of a video, from a URL (the
+server downloads it) also requires `outbound`.
 
 CRM writes made with an agent key without `outbound` still save changes and
 update the workspace timeline and analytics. Events from those writes skip

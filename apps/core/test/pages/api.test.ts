@@ -448,6 +448,41 @@ describe('pages REST v2', () => {
     }
   });
 
+  it('reports the videos and galleries of a page that are not in the workspace', async () => {
+    const owner = clients.owner;
+    const video = await owner.post(`${BASE}/videos`, { name: 'Intro' });
+    const gallery = await owner.post(`${BASE}/videoGalleries`, { name: 'Lessons' });
+    expect([video.status, gallery.status]).toEqual([201, 201]);
+    const widget = (id: string, type: string, embedId: unknown) => ({ id, type, settings: { embedId } });
+    const created = await owner.post(`${BASE}/pages`, {
+      title: 'Videos',
+      path: '/with-videos',
+      seo: { title: 'Videos', description: 'Videos of the workspace' },
+      document: {
+        body: [
+          widget('a', 'video-embed', video.body['embed_id']),
+          widget('b', 'video-gallery', gallery.body['embed_id']),
+          // The id of the video is not the public one pages use.
+          widget('c', 'video-embed', video.body['id']),
+          widget('d', 'video-gallery', video.body['embed_id']),
+          { id: 'e', type: 'html', settings: { html: '<div data-amable-video="gone"></div>' } },
+        ],
+      },
+    });
+    expect(created.status).toBe(201);
+    const report = await owner.post(`${BASE}/pages/validate`, { page_id: created.body['id'] });
+    expect(report.status).toBe(200);
+    expect(
+      (report.body['warnings'] as Array<{ path: string; message: string }>).map(
+        ({ path, message }) => `${path} ${message}`,
+      ),
+    ).toEqual([
+      'document.body.2.settings.embedId The linked video is missing or inactive.',
+      'document.body.4.settings.html The linked video is missing or inactive.',
+      'document.body.3.settings.embedId The linked video-gallery is missing or inactive.',
+    ]);
+  });
+
   it('lists workspace page hosts with pages:read and reports inactive form references', async () => {
     const owner = clients.owner;
     await h.env.DB.prepare(

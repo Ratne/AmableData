@@ -105,10 +105,22 @@ function embedSnippets(target: EmbedTarget): { [key: string]: Json } {
       where: 'Thank-you page of a checkout with settings.thank_you_details on.',
       snippet: `<div hidden data-amable-purchase data-amable-tenant="${tenant}"></div>\n<script async src="${edge}/checkout-live.js"></script>`,
     },
+    video: {
+      find_ids: 'search_operations "videos" → embed_id of the video (never its id).',
+      snippet: `<div data-amable-video="<embedId>" data-amable-tenant="${tenant}"></div>\n<script async src="${edge}/video.js"></script>`,
+    },
+    video_gallery: {
+      find_ids: 'search_operations "video galleries" → embed_id of the gallery.',
+      snippet: `<div data-amable-video-gallery="<embedId>" data-amable-tenant="${tenant}"></div>\n<script async src="${edge}/video.js"></script>`,
+    },
+    show_at: {
+      where: 'Any element of a page that also has the video: it appears at that second, and at once on the next visits.',
+      snippet: '<div data-amable-show-at="<embedId>:<seconds>" hidden>…</div>',
+    },
     notes: [
       '<pageId> is the id returned by create_page. Load each script once per page, even with several embeds of the same kind.',
       'The embeds render inside the div and inherit the page fonts; style the surrounding layout freely.',
-      'In canvas documents use the form, booking and checkout widgets instead (settings formId, eventSlug, checkoutId): they emit the same markup.',
+      'In canvas documents use the form, booking, checkout and video-embed widgets instead (settings formId, eventSlug, checkoutId, embedId): they emit the same markup.',
     ],
   };
 }
@@ -296,6 +308,9 @@ export async function builderTopic(
           'checkout-offer': 'Place on the post-payment offer page.',
           'checkout-seats': 'checkoutId and itemId (option of the checkout).',
           'checkout-summary': 'Place on the thank-you page.',
+          'video-embed': 'embedId',
+          'video-gallery': 'embedId',
+          show_at: 'settings._showAt on a container ("14:40" or seconds); _showAtVideo when the page has several videos.',
         },
       };
     case 'popups_menus':

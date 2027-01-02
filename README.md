@@ -70,7 +70,8 @@ English, Italian and Spanish UI, light and dark theme.
 
 You need a Cloudflare account on the **Workers Paid** plan (Durable Objects, Queues,
 Containers) with R2 enabled, Node.js ≥ 20 and pnpm (`corepack enable pnpm`). The lesson
-videos of the Courses module are processed in a Cloudflare Container: every deploy pulls the
+videos of the Courses module and the videos of the [Videos module](docs/videos.md) are
+processed in a Cloudflare Container: every deploy pulls the
 transcoder image named in the `containers` entry of the core config from Docker Hub (see
 [docs/courses.md](docs/courses.md#video-upload-and-processing) for the image, its credentials
 and the costs).

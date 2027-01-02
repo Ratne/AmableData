@@ -79,6 +79,15 @@ function publicCacheChange(
     case 'forms.archive':
     case 'forms.restore':
       return purge(`form:${id}`);
+    case 'videos.update':
+    case 'videos.applyTemplate':
+    case 'videos.delete':
+    case 'videos.restore':
+    case 'videos.captions.put':
+    case 'videos.captions.delete':
+    case 'videos.galleries.update':
+    case 'videos.galleries.delete':
+      return purge(`video:${(value as { embed_id: string }).embed_id}`);
     default:
       return null;
   }
@@ -145,7 +154,7 @@ export function afterCrmOp(
   input: unknown,
   value: unknown,
 ): void {
-  if (!op.startsWith('pages.') && !op.startsWith('forms.')) return;
+  if (!/^(?:pages|forms|videos)\./.test(op)) return;
   const { tenant } = getTenant(c);
   const site = { tenantId: tenant.id, slug: tenant.slug, edge: edgeOrigin(c.env) };
   try {

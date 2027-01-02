@@ -246,6 +246,39 @@ export function listPopups(nodes: ElementNode[]): PopupRef[] {
   return out;
 }
 
+/** Embed ids of the CRM videos in the tree, in page order; those in popups, which may never open, come last. */
+export function listPageVideos(nodes: readonly ElementNode[]): string[] {
+  const page: string[] = [];
+  const popups: string[] = [];
+  const walk = (list: readonly ElementNode[], out: string[]) => {
+    for (const n of list) {
+      const id = n.type === "video-embed" && typeof n.settings.embedId === "string" ? n.settings.embedId.trim() : "";
+      if (id !== "") out.push(id);
+      walk(n.children, n.type === "popup" ? popups : out);
+    }
+  };
+  walk(nodes, page);
+  return [...new Set([...page, ...popups])];
+}
+
+/** Second a container appears at (`"14:40"`, `"1:02:03"`, `880`); null when always visible or unreadable. */
+export function showAtSeconds(node: ElementNode): number | null {
+  const at = node.type === "container" ? String(node.settings._showAt ?? "").trim() : "";
+  return /^\d{1,5}(?::[0-5]?\d){0,2}$/.test(at) ? at.split(":").reduce((sum, part) => sum * 60 + Number(part), 0) : null;
+}
+
+/**
+ * Video a container waits for: the chosen one, else the first of the page.
+ * Undefined when the page does not show it, or only inside the container
+ * itself: nobody could ever reach that second.
+ */
+export function showAtVideo(node: ElementNode, pageVideos: readonly string[]): string | undefined {
+  const inside = listPageVideos(node.children);
+  const outside = pageVideos.filter((id) => !inside.includes(id));
+  const chosen = typeof node.settings._showAtVideo === "string" ? node.settings._showAtVideo.trim() : "";
+  return chosen === "" ? outside[0] : outside.find((id) => id === chosen);
+}
+
 /** A navigable page anchor: CSS id + readable label. */
 export interface AnchorRef {
   id: string;

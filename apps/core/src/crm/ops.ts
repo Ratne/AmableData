@@ -76,6 +76,7 @@ import { conversationOps } from '../conversations/ops';
 import { esignOps } from '../esign/ops';
 import { coursesOps } from '../courses/ops';
 import { shortlinksOps } from '../shortlinks/ops';
+import { videosOps } from '../videos/ops';
 
 function listContacts(ctx: CrmContext, input: ListContactsQuery): Page<Contact> {
   const result = executeSearch(
@@ -399,6 +400,8 @@ const crmOps = {
   ...shortlinksOps,
   // courses: events, courses, modules, lessons, access (apps/core/src/courses)
   ...coursesOps,
+  // videos for any page: settings, versions, statistics (apps/core/src/videos)
+  ...videosOps,
   ...registryCrmOps,
   ...salesCrmOps,
   ...suppressionCrmOps,

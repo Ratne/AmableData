@@ -6,7 +6,7 @@ import { icon, socialIcon } from "./icons";
 type S = Record<string, unknown>;
 
 /** Native amable embeds a page needs the script of (added once per page). */
-export type EmbedKind = "forms" | "booking" | "checkout" | "checkout-live";
+export type EmbedKind = "forms" | "booking" | "checkout" | "checkout-live" | "video";
 
 /** Per-render state shared by the widget renderers. */
 export interface WidgetContext {
@@ -559,6 +559,22 @@ const render: Record<string, (s: S, ctx: WidgetContext) => string> = {
     }
     ctx.embeds.add("checkout-live");
     return `<div class="b-purchase" hidden data-amable-purchase data-amable-tenant="${esc(ctx.tenantSlug)}"></div>`;
+  },
+
+  "video-embed"(s, ctx) {
+    const id = str(s.embedId).trim();
+    if (!id) return `<div class="b-form-ph">Select a video</div>`;
+    if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="video-embed">Video: ${esc(id)}</div>`;
+    ctx.embeds.add("video");
+    return `<div data-amable-video="${esc(id)}" data-amable-tenant="${esc(ctx.tenantSlug)}"></div>`;
+  },
+
+  "video-gallery"(s, ctx) {
+    const id = str(s.embedId).trim();
+    if (!id) return `<div class="b-form-ph">Select a gallery</div>`;
+    if (ctx.editable || ctx.restrictedPreview) return `<div class="b-form-ph" data-b-embed-ph="video-gallery">Video gallery: ${esc(id)}</div>`;
+    ctx.embeds.add("video");
+    return `<div data-amable-video-gallery="${esc(id)}" data-amable-tenant="${esc(ctx.tenantSlug)}"></div>`;
   },
 };
 

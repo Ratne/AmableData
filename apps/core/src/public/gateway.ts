@@ -38,6 +38,7 @@ import {
 import { reportError } from '../platform/telemetry';
 import { hostParams, SERVES_HOST } from '../domains/hosts';
 import { findShortlinkHost, shortlinksGatewayHandlers } from '../shortlinks/gateway';
+import { videosGatewayHandlers } from '../videos/gateway';
 import {
   createGatewayContext,
   GatewayError,
@@ -63,6 +64,7 @@ const handlers: GatewayHandlers = {
   ...checkoutGatewayHandlers,
   ...shortlinksGatewayHandlers,
   ...portalGatewayHandlers,
+  ...videosGatewayHandlers,
 };
 const rawHandlers: GatewayRawHandlers = {
   ...formsGatewayRawHandlers,

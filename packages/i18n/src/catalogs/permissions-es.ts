@@ -92,6 +92,14 @@ export const permissionsEs: Readonly<Record<keyof typeof permissionsEn, string>>
   'perm.courses:publish.label': 'Publicar cursos',
   'perm.courses:publish.desc':
     'Hacer visibles cursos y lecciones para los estudiantes en el portal.',
+  'perm.videos:read.label': 'Ver vídeos',
+  'perm.videos:read.desc': 'Consultar vídeos, galerías, ajustes del reproductor y estadísticas de visualización.',
+  'perm.videos:write.label': 'Gestionar vídeos',
+  'perm.videos:write.desc':
+    'Subir y sustituir vídeos, cambiar el reproductor y sus llamadas a la acción. Los cambios se publican al instante en todas las páginas con el vídeo.',
+  'perm.videos:html.label': 'Usar HTML personalizado en los vídeos',
+  'perm.videos:html.desc':
+    'Añadir llamadas a la acción con HTML personalizado, que se ejecuta en las páginas que muestran el vídeo.',
   'perm.emails:send_single.label': 'Enviar correos individuales',
   'perm.emails:send_single.desc': 'Enviar un correo directamente a un destinatario.',
   'perm.conversations:read.label': 'Ver conversaciones',
@@ -209,6 +217,7 @@ export const permissionsEs: Readonly<Record<keyof typeof permissionsEn, string>>
   'perm.group.booking': 'Reservas',
   'perm.group.esign': 'Firmas',
   'perm.group.courses': 'Cursos',
+  'perm.group.videos': 'Vídeos',
   'perm.group.email': 'Correo',
   'perm.group.commerce': 'Comercio',
   'perm.group.analytics': 'Analítica',

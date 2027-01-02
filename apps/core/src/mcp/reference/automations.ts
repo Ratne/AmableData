@@ -44,7 +44,12 @@ const pipelines = { route: 'GET /pipelines', permission: 'opportunities:read' } 
 const salesGroups = { route: 'GET /sales/groups', permission: 'sales:read' } as const;
 const courses = { route: 'GET /courses', permission: 'courses:read' } as const;
 const lessons = { route: 'GET /courses/{id}/outline', permission: 'courses:read' } as const;
+const videos = { route: 'GET /videos', permission: 'videos:read' } as const;
+const video = { route: 'GET /videos/{id}', permission: 'videos:read' } as const;
 const unknownCourse = 'An unknown course or lesson ID is an unknown_reference warning.';
+const identifiedViewer =
+  'Only viewers the CRM knows achieve it (from an email link, the page tracker or a form of the player), at most once a day per video. An email typed in the page address counts only when videoSettings trusts it.';
+const unknownVideo = 'An unknown video, moment or CTA ID is an unknown_reference warning.';
 
 export const automationTriggers = {
   tag_applied: {
@@ -215,6 +220,61 @@ export const automationTriggers = {
     ],
     ids_from: [courses],
     example: { type: 'lesson_published', course_ids: ['photography-course'] },
+  },
+  video_played: {
+    purpose: 'An identified viewer plays a video with sound (silent starts do not count).',
+    gotchas: [identifiedViewer, unknownVideo],
+    ids_from: [videos],
+    example: { type: 'video_played', video_ids: ['launch-video'] },
+  },
+  video_moment_reached: {
+    purpose: 'An identified viewer reaches a named moment of a video.',
+    gotchas: [
+      'The moments are in definition.moments of the video. Video and moment lists must both match when set.',
+      'Reached by position, once there is sound: jumping past the moment counts, the silent automatic start does not.',
+      identifiedViewer,
+      unknownVideo,
+    ],
+    ids_from: [videos, video],
+    example: {
+      type: 'video_moment_reached',
+      video_ids: ['launch-video'],
+      moment_ids: ['offer-moment'],
+    },
+  },
+  video_percent_reached: {
+    purpose: 'An identified viewer reaches 25, 50, 75 or 95 percent of a video.',
+    gotchas: [
+      'percent is required and each threshold is its own goal. It follows the position in the video with sound on: thresholds already behind when the sound starts are not achieved.',
+      identifiedViewer,
+      unknownVideo,
+    ],
+    ids_from: [videos],
+    example: { type: 'video_percent_reached', video_ids: ['launch-video'], percent: 50 },
+  },
+  video_completed: {
+    purpose: 'An identified viewer completes a video.',
+    gotchas: [
+      'Completed means the percent in playback.completion_percent of the video (95 by default).',
+      identifiedViewer,
+      unknownVideo,
+    ],
+    ids_from: [videos],
+    example: { type: 'video_completed', video_ids: ['launch-video'] },
+  },
+  video_cta_clicked: {
+    purpose: 'An identified viewer clicks a call to action of a video.',
+    gotchas: [
+      'The calls to action are in definition.ctas of the video. Video and CTA lists must both match when set.',
+      identifiedViewer,
+      unknownVideo,
+    ],
+    ids_from: [videos, video],
+    example: {
+      type: 'video_cta_clicked',
+      video_ids: ['launch-video'],
+      cta_ids: ['buy-button'],
+    },
   },
 } as const satisfies { [T in GoalTriggerType]: Entry<Extract<GoalTrigger, { type: T }>> };
 

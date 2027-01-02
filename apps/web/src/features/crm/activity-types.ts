@@ -25,6 +25,7 @@ import {
   MessageSquare,
   MessagesSquare,
   MousePointerClick,
+  Play,
   RefreshCw,
   ShoppingCart,
   Signature,
@@ -114,6 +115,11 @@ const ACTIVITY_LABELS: Readonly<Record<string, MessageKey>> = {
   'course.started': 'crm.activity.courseStarted',
   'course.lesson_completed': 'crm.activity.lessonCompleted',
   'course.completed': 'crm.activity.courseCompleted',
+  'video.play': 'crm.activity.videoPlayed',
+  'video.moment_reached': 'crm.activity.videoMomentReached',
+  'video.percent_reached': 'crm.activity.videoPercentReached',
+  'video.completed': 'crm.activity.videoCompleted',
+  'video.cta_clicked': 'crm.activity.videoCtaClicked',
   'web.linked': 'crm.activity.webLinked',
   'web.session': 'crm.activity.webSession',
   'web.goal': 'crm.activity.webGoal',
@@ -139,6 +145,7 @@ const EXACT_ICONS: Readonly<Record<string, LucideIcon>> = {
   'esign.request_declined': FileX,
   'course.lesson_completed': BookCheck,
   'course.completed': Award,
+  'video.cta_clicked': MousePointerClick,
 };
 
 const PREFIX_ICONS: Readonly<Record<string, LucideIcon>> = {
@@ -162,6 +169,7 @@ const PREFIX_ICONS: Readonly<Record<string, LucideIcon>> = {
   message: MessageSquare,
   web: Globe,
   course: GraduationCap,
+  video: Play,
 };
 
 /** Catalog key of a known activity type, or null for types this build does not know. */
@@ -222,6 +230,12 @@ export function activityDetail(activity: Activity, ctx: ActivityDetailContext): 
   }
   if (activity.type.startsWith('esign.')) {
     return [str(data['name']), str(data['party_name']), str(data['reason'])]
+      .filter((part) => part !== null)
+      .join(' · ');
+  }
+  if (activity.type.startsWith('video.')) {
+    const percent = typeof data['percent'] === 'number' ? `${String(data['percent'])}%` : null;
+    return [str(data['videoName']), str(data['momentName']), str(data['ctaLabel']), percent]
       .filter((part) => part !== null)
       .join(' · ');
   }

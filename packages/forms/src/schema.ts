@@ -320,6 +320,8 @@ export const submissionMetaSchema = z.object({
   fbp: z.string().max(512).default(''),
   fbc: z.string().max(512).default(''),
   ttp: z.string().max(512).default(''),
+  /** Form opened by a video player: its key of this browser, to know who was watching. */
+  video_viewer: z.string().regex(/^[A-Za-z0-9_-]{16,40}$/).optional(),
   /** Set by the server from the request, never trusted from the browser. */
   ip: z.string().max(64).default(''),
   user_agent: z.string().max(1024).default(''),

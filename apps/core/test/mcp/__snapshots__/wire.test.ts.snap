@@ -1330,7 +1330,7 @@ exports[`MCP wire contract > lists owner and read-only tools in wire order > own
       "readOnlyHint": true,
       "title": "Automation builder reference",
     },
-    "inputSchemaSha256": "15029b990128951098e7a55a87fc050c011ba088a19972817a0b872d6b3ece1d",
+    "inputSchemaSha256": "4532a64c504ce7b6343fd0ee8db012e0c6d3d6aea4a01fe0438678ae1a9d306f",
     "name": "describe_automation_builder",
   },
   {

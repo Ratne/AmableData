@@ -7,8 +7,9 @@ import { registerEsignRoutes } from '../esign/api';
 import { requireAuth, requireTenant, type AppEnv } from '../middleware';
 import { registerPagesRoutes } from '../pages/api';
 import { registerShortlinksRoutes } from '../shortlinks/api';
+import { registerVideosRoutes } from '../videos/api';
 
-/** Forms, calendars & bookings, landing pages, e-signatures, short links and courses REST v2, relative to `/api/v2/t/{slug}`. */
+/** Forms, calendars & bookings, landing pages, e-signatures, short links, courses and videos REST v2, relative to `/api/v2/t/{slug}`. */
 const publishingApi = createCrmRouter();
 registerFormsRoutes(publishingApi);
 registerBookingRoutes(publishingApi);
@@ -16,6 +17,7 @@ registerPagesRoutes(publishingApi);
 registerEsignRoutes(publishingApi);
 registerShortlinksRoutes(publishingApi);
 registerCoursesRoutes(publishingApi);
+registerVideosRoutes(publishingApi);
 
 publishingApi.openAPIRegistry.registerComponent('securitySchemes', 'apiKey', {
   type: 'http',
@@ -33,10 +35,10 @@ export function publishingOpenApiDocument(): ReturnType<typeof publishingApi.get
   return publishingApi.getOpenAPI31Document({
     openapi: '3.1.0',
     info: {
-      title: 'amabledata forms, bookings, landing pages, signatures, short links & courses API',
+      title: 'amabledata forms, bookings, landing pages, signatures, short links, courses & videos API',
       version: '2.0.0',
       description:
-        'Forms (submissions, connections), calendars and bookings, landing pages (versions, publish, saved sections, media), e-signature templates and requests, short links (folders, click statistics), courses (events, courses, modules, lessons, translations, access rules on tags, preview as a contact, student portal settings and sign-in identity of a contact, students, progress and per-lesson report). Same authentication, permissions (`x-amable-permission`), pagination and idempotency rules as the CRM API.',
+        'Forms (submissions, connections), calendars and bookings, landing pages (versions, publish, saved sections, media), e-signature templates and requests, short links (folders, click statistics), courses (events, courses, modules, lessons, translations, access rules on tags, preview as a contact, student portal settings and sign-in identity of a contact, students, progress and per-lesson report), videos (upload, import and replacement of the file, player settings, calls to action, captions, templates, galleries, embed codes, viewing statistics). Same authentication, permissions (`x-amable-permission`), pagination and idempotency rules as the CRM API.',
     },
     servers: [{ url: '/api/v2/t/{slug}', variables: { slug: { default: 'demo' } } }],
   });

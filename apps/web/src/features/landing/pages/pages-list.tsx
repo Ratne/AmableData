@@ -499,7 +499,7 @@ export function PagesListPage() {
 
 function hasImportWarnings(w: PageImportWarnings): boolean {
   return (
-    w.relink.forms + w.relink.bookings + w.relink.checkouts > 0 ||
+    w.relink.forms + w.relink.bookings + w.relink.checkouts + w.relink.videos > 0 ||
     w.media_missing.length > 0 ||
     w.media_skipped.length > 0 ||
     w.path_renamed !== null ||
@@ -522,6 +522,7 @@ function ImportReportDialog({
   if (w.relink.forms > 0) items.push(t('landing.transfer.relinkForms', { count: w.relink.forms }));
   if (w.relink.bookings > 0) items.push(t('landing.transfer.relinkBookings', { count: w.relink.bookings }));
   if (w.relink.checkouts > 0) items.push(t('landing.transfer.relinkCheckouts', { count: w.relink.checkouts }));
+  if (w.relink.videos > 0) items.push(t('landing.transfer.relinkVideos', { count: w.relink.videos }));
   if (w.media_missing.length > 0) items.push(t('landing.transfer.mediaMissing', { files: w.media_missing.join(', ') }));
   if (w.media_skipped.length > 0) items.push(t('landing.transfer.mediaSkipped', { files: w.media_skipped.join(', ') }));
   if (w.path_renamed !== null) items.push(t('landing.transfer.pathRenamed', { path: w.path_renamed }));

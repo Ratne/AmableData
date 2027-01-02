@@ -21,6 +21,7 @@ import { trashCutoff } from '../pages/media';
 import { variantKeys } from '../pages/variants';
 import type { ArchiveOpResult } from './store';
 import type { ExpiredCourseItems, StaleHlsVideo } from '../courses/purge';
+import { VIDEO_DOMAINS, videoFolder, type VideoDomain } from '../courses/transcode/domains';
 import { decodeTime } from 'ulid';
 
 /**
@@ -263,8 +264,8 @@ async function deletePrefix(bucket: R2Bucket, prefix: string, expired: Deadline)
 }
 
 /** Folder of the HLS files of a video, every job included. */
-const hlsFolder = (tenantId: string, videoId: string): string =>
-  `tenants/${tenantId}/courses/videos/${videoId}/hls/`;
+const hlsFolder = (domain: VideoDomain, tenantId: string, videoId: string): string =>
+  `${videoFolder(domain, tenantId, videoId)}hls/`;
 
 /**
  * Courses trash past its 30 days, leaves first (files, videos, lessons,
@@ -290,7 +291,7 @@ export async function purgeCourses(deps: ArchiveDeps, tenantId: string, now: num
       // Only the videos whose folder is empty are forgotten; the others resume on the next pass.
       const emptied: typeof items = [];
       for (const item of items) {
-        if (!(await deletePrefix(deps.bucket, hlsFolder(tenantId, item.id), expired))) {
+        if (!(await deletePrefix(deps.bucket, hlsFolder(VIDEO_DOMAINS.course, tenantId, item.id), expired))) {
           complete = false;
           break;
         }
@@ -315,7 +316,30 @@ export async function purgeCourses(deps: ArchiveDeps, tenantId: string, now: num
     // Nothing left that can go (restored meanwhile): stop rather than ask for the same batch again.
     if (deleted === 0) break;
   }
-  return purgeStaleHls(deps, tenantId, expired);
+  return purgeStaleHls(deps, VIDEO_DOMAINS.course, tenantId, expired);
+}
+
+/**
+ * Videos module: the files of the versions replaced or cancelled more than 48
+ * hours ago and of the videos past their 30 days in the trash, then the rows
+ * past their time, then the leftovers of earlier jobs.
+ */
+export async function purgeVideos(deps: ArchiveDeps, tenantId: string, now: number, expired: Deadline): Promise<boolean> {
+  const before = trashCutoff(now);
+  for (;;) {
+    if (expired()) return false;
+    const ids = await archiveCall<string[]>(deps, tenantId, 'tenant_db', 'videos.expired', { before });
+    if (ids.length === 0) break;
+    for (const id of ids) {
+      if (!(await deletePrefix(deps.bucket, videoFolder(VIDEO_DOMAINS.video, tenantId, id), expired))) return false;
+      await archiveCall(deps, tenantId, 'tenant_db', 'videos.forget', { ids: [id] });
+    }
+  }
+  for (;;) {
+    if (expired()) return false;
+    if (!(await archiveCall<{ more: boolean }>(deps, tenantId, 'tenant_db', 'videos.purge', { before })).more) break;
+  }
+  return purgeStaleHls(deps, VIDEO_DOMAINS.video, tenantId, expired);
 }
 
 /**
@@ -324,19 +348,20 @@ export async function purgeCourses(deps: ArchiveDeps, tenantId: string, now: num
  * this pass are touched, so a job claimed meanwhile keeps its files; such a
  * video stays flagged, and a later pass removes them once the job is over.
  */
-async function purgeStaleHls(deps: ArchiveDeps, tenantId: string, expired: Deadline): Promise<boolean> {
+async function purgeStaleHls(deps: ArchiveDeps, domain: VideoDomain, tenantId: string, expired: Deadline): Promise<boolean> {
   const startedBefore = deps.now();
-  const videos = await archiveCall<StaleHlsVideo[]>(deps, tenantId, 'tenant_db', 'courses.staleHls', { limit: 100 });
+  const prefix = domain.kind === 'course' ? 'courses' : 'videos';
+  const videos = await archiveCall<StaleHlsVideo[]>(deps, tenantId, 'tenant_db', `${prefix}.staleHls`, { limit: 100 });
   const cleaned: StaleHlsVideo[] = [];
   for (const video of videos) {
-    const folder = hlsFolder(tenantId, video.id);
+    const folder = hlsFolder(domain, tenantId, video.id);
     let cursor: string | undefined;
     let kept = false;
     do {
       if (expired()) return false;
       const page = await deps.bucket.list({ prefix: folder, delimiter: '/', ...(cursor === undefined ? {} : { cursor }) });
-      for (const prefix of page.delimitedPrefixes) {
-        const jobId = prefix.slice(folder.length, -1);
+      for (const jobFolder of page.delimitedPrefixes) {
+        const jobId = jobFolder.slice(folder.length, -1);
         if (`hls/${jobId}` === video.hls_prefix) continue;
         // Not a job folder: nothing the gateway writes, never deleted nor waited for.
         if (!/^[0-9A-HJKMNP-TV-Z]{26}$/.test(jobId)) continue;
@@ -344,14 +369,14 @@ async function purgeStaleHls(deps: ArchiveDeps, tenantId: string, expired: Deadl
           kept = true;
           continue;
         }
-        if (!(await deletePrefix(deps.bucket, prefix, expired))) return false;
+        if (!(await deletePrefix(deps.bucket, jobFolder, expired))) return false;
       }
       cursor = page.truncated ? page.cursor : undefined;
     } while (cursor !== undefined);
     if (!kept) cleaned.push(video);
   }
   if (cleaned.length > 0) {
-    await archiveCall(deps, tenantId, 'tenant_db', 'courses.staleHlsDone', {
+    await archiveCall(deps, tenantId, 'tenant_db', `${prefix}.staleHlsDone`, {
       items: cleaned.map(({ id, job_id }) => ({ id, job_id })),
     });
   }
@@ -398,6 +423,11 @@ export async function archiveTenant(deps: ArchiveDeps, tenantId: string, deadlin
     return true;
   });
   if (!coursesPurged) return report;
+  const videosPurged = await purgeVideos(deps, tenantId, now, expired).catch((error: unknown) => {
+    console.error(`[archive] videos trash of ${tenantId} failed:`, error instanceof Error ? error.message : error);
+    return true;
+  });
+  if (!videosPurged) return report;
   const portalPurged = await purgePortalRows(deps, tenantId, expired).catch((error: unknown) => {
     console.error(
       `[archive] portal retention of ${tenantId} failed:`,

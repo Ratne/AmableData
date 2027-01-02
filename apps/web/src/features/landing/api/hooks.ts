@@ -128,6 +128,17 @@ export function useCheckoutOptions() {
   });
 }
 
+/** Videos (or galleries) of the workspace, by embed id. */
+export function useVideoOptions(path: '/videos' | '/videoGalleries') {
+  const { slug, api } = useLanding();
+  return useQuery({
+    queryKey: landingKeys.lookup(slug, path),
+    queryFn: () => api.lookups.videos(path),
+    staleTime: REFERENCE_STALE_MS,
+    retry: false,
+  });
+}
+
 export function useCheckoutItemOptions(checkoutId: string) {
   const { slug, api } = useLanding();
   return useQuery({

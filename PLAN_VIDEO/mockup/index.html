@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Video con player a conversione</title>
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<a class="skip" href="#main">Salta al contenuto</a>
+
+<header class="topbar">
+  <span class="brand">AmableData</span>
+  <span class="crumb">Marketing <i>›</i> <b>Video</b></span>
+  <span class="account">
+    <select aria-label="Workspace"><option>Acme Srl · Produzione</option></select>
+    <button class="icon-only" id="tema" aria-label="Cambia tema" title="Tema chiaro/scuro">
+      <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9Z"/></svg>
+    </button>
+  </span>
+</header>
+
+<div class="mobile-nav">
+  <select id="nav-mobile" aria-label="Sezione">
+    <option value="lista">Video · Libreria</option>
+    <option value="dettaglio">Video · Presentazione Gennaio</option>
+  </select>
+  <a class="button" href="pagina-esterna.html">Demo pagina esterna</a>
+</div>
+
+<div class="workspace">
+  <nav id="nav" aria-label="Sezioni">
+    <span class="eyebrow">Marketing</span>
+    <button class="side-link" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 6h18M3 12h18M3 18h12"/></svg>Pagine</button>
+    <button class="side-link" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 9h18"/></svg>Moduli</button>
+    <button class="side-link active" aria-current="page"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg>Video</button>
+    <button class="side-link" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M4 19V5m0 14h16M8 15v-4m4 4V8m4 7v-6"/></svg>Statistiche</button>
+    <span class="eyebrow nav-heading">Automazioni</span>
+    <button class="side-link" disabled><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2.5"/><circle cx="18" cy="12" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8.5 6H14a2 2 0 0 1 2 2v1.5M8.5 18H14a2 2 0 0 0 2-2v-1.5"/></svg>Sequenze</button>
+    <span class="nav-note">Mockup con dati fittizi.<br>Le altre sezioni sono decorative.</span>
+  </nav>
+
+  <main id="main">
+
+    <!-- ══════════ LIBRERIA ══════════ -->
+    <section id="screen-lista">
+      <div class="heading">
+        <span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg></span>
+        <div><h1>Video</h1><p>Carica una volta, incorpora ovunque. HLS nel tuo account Cloudflare.</p></div>
+        <span class="end">
+          <button>Importa da URL</button>
+          <button class="primary">+ Nuovo video</button>
+        </span>
+      </div>
+
+      <div class="card">
+        <div class="toolbar">
+          <input type="search" placeholder="Cerca per nome…" aria-label="Cerca" style="max-width:240px">
+          <select aria-label="Cartella"><option>Tutte le cartelle</option><option>VSL</option><option>Testimonianze</option></select>
+          <select aria-label="Stato"><option>Tutti gli stati</option><option>Pronto</option><option>In elaborazione</option></select>
+          <span class="hint" style="margin-left:auto">1-4 di 23 · <a href="#">Esporta CSV</a></span>
+        </div>
+        <div style="overflow-x:auto">
+        <table class="table">
+          <thead><tr><th>Video</th><th>Stato</th><th>Durata</th><th>Play 7g</th><th>Play rate</th><th>CTR CTA</th><th>Aggiornato</th></tr></thead>
+          <tbody>
+            <tr class="row-click" data-goto="dettaglio" tabindex="0">
+              <td><span class="rowhead"><span class="thumb">VSL</span><span><b>Presentazione Gennaio</b><br><small class="muted">ve_M6MsP5rgC3o9USVh · VSL</small></span></span></td>
+              <td><span class="badge ok">Pronto</span></td><td>24:13</td><td>3.412</td><td>58%</td><td>6,4%</td><td>ieri</td>
+            </tr>
+            <tr class="row-click" data-goto="dettaglio" tabindex="0">
+              <td><span class="rowhead"><span class="thumb alt">WEB</span><span><b>Webinar · Replay</b><br><small class="muted">ve_Qr8PzLk22AbCdEfG · VSL</small></span></span></td>
+              <td><span class="badge ok">Pronto</span></td><td>58:02</td><td>921</td><td>44%</td><td>3,1%</td><td>3 gg fa</td>
+            </tr>
+            <tr>
+              <td><span class="rowhead"><span class="thumb alt2">NEW</span><span><b>Offerta Febbraio</b><br><small class="muted">ve_Zw31MnOpQr44StUv</small></span></span></td>
+              <td><span class="badge">In elaborazione · 62%</span></td><td>-</td><td>-</td><td>-</td><td>-</td><td>adesso</td>
+            </tr>
+            <tr>
+              <td><span class="rowhead"><span class="thumb">T01</span><span><b>Testimonianza Giulia</b><br><small class="muted">ve_Ab12Cd34Ef56Gh78 · Testimonianze</small></span></span></td>
+              <td><span class="badge bad">Scade il 15/01</span></td><td>02:41</td><td>207</td><td>71%</td><td>-</td><td>12 gg fa</td>
+            </tr>
+          </tbody>
+        </table>
+        </div>
+        <div class="card-foot">
+          <button disabled>‹ Precedente</button><button>Successiva ›</button>
+          <span class="hint">Spazio occupato: 41,2 GB · Transcodifica: 2 slot liberi</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══════════ DETTAGLIO ══════════ -->
+    <section id="screen-dettaglio" hidden>
+      <div class="heading">
+        <span class="tile"><svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2.5" y="5" width="19" height="14" rx="3"/><path d="m10 9.5 5 2.5-5 2.5z"/></svg></span>
+        <div>
+          <h1>Presentazione Gennaio</h1>
+          <p><span class="badge ok">Pronto</span> &nbsp;24:13 · 1080p/720p/480p · embed <code>ve_M6MsP5rgC3o9USVh</code></p>
+        </div>
+        <span class="end">
+          <button data-back>‹ Libreria</button>
+          <button>Sostituisci video</button>
+          <button class="primary" data-toast="Impostazioni salvate">Salva</button>
+        </span>
+      </div>
+
+      <div class="card">
+        <div class="tabs" role="tablist">
+          <button role="tab" data-tab="riproduzione" aria-pressed="true">Riproduzione</button>
+          <button role="tab" data-tab="aspetto" aria-pressed="false">Aspetto e controlli</button>
+          <button role="tab" data-tab="cta" aria-pressed="false">CTA e momenti</button>
+          <button role="tab" data-tab="incorpora" aria-pressed="false">Incorpora</button>
+          <button role="tab" data-tab="statistiche" aria-pressed="false">Statistiche</button>
+        </div>
+
+        <!-- ── TAB RIPRODUZIONE ── -->
+        <div class="pad" data-pane="riproduzione">
+          <div class="layout">
+            <div class="cards">
+              <div class="form">
+                <label class="field">Avvio automatico
+                  <select><option selected>Muto, con invito all'ascolto</option><option>Prova con l'audio, poi muto</option><option>Spento: pulsante play</option></select>
+                  <small>Se il browser blocca l'audio, il video parte muto con l'overlay qui a destra.</small>
+                </label>
+                <div class="pair">
+                  <label class="field">Titolo dell'overlay<input value="Il video è già iniziato"></label>
+                  <label class="field">Sottotitolo<input value="Clicca per ascoltare"></label>
+                </div>
+                <label class="field">Al clic sull'overlay
+                  <select><option selected>Riparti dall'inizio con l'audio</option><option>Continua da dov'è con l'audio</option></select>
+                </label>
+                <hr style="border:0;border-top:1px solid var(--line)">
+                <label class="field">Ripresa per chi torna
+                  <select><option selected>Chiedi: «Riprendi da dove eri» / «Ricomincia»</option><option>Riprendi in automatico</option><option>Ricomincia sempre</option></select>
+                </label>
+                <label class="check"><input type="checkbox" checked> Pausa quando si cambia scheda (Smart Pause)</label>
+                <label class="check"><input type="checkbox"> Alla fine mostra di nuovo la copertina</label>
+                <hr style="border:0;border-top:1px solid var(--line)">
+                <div class="pair">
+                  <label class="field">Barra di avanzamento
+                    <select><option>Reale</option><option selected>Accelerata · media</option><option>Accelerata · forte</option><option>Nascosta</option></select>
+                    <small>Accelerata: avanza più in fretta all'inizio, finisce col video.</small>
+                  </label>
+                  <label class="field">Ricerca nel video
+                    <select><option selected>Mai (consigliato per i VSL)</option><option>Solo per chi torna</option><option>Sempre</option></select>
+                  </label>
+                </div>
+                <label class="field">Scadenza del video
+                  <span class="pair"><input type="datetime-local" value="2027-02-28T23:59"><select><option selected>Mostra un messaggio</option><option>Reindirizza a un URL</option></select></span>
+                  <small>Applicata dal server: dopo la scadenza il video non viene più servito.</small>
+                </label>
+              </div>
+            </div>
+            <aside class="cards supplement">
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Anteprima</span><small>autoplay muto</small></div>
+                <div class="pad">
+                  <div class="player-box">
+                    <div class="player-poster"><b>Il metodo che<br>nessuno ti spiega</b></div>
+                    <button class="play-big" aria-label="Anteprima" style="background:#000c;color:#fff;width:auto;height:auto;border-radius:10px;padding:14px 18px;display:grid;gap:3px">
+                      <svg class="icon" viewBox="0 0 24 24" fill="currentColor" style="margin:0 auto"><path d="M4 9v6h4l5 4V5L8 9H4Zm12.5 3a3.5 3.5 0 0 0-2-3.15v6.3a3.5 3.5 0 0 0 2-3.15Z"/></svg>
+                      <b style="font-size:13px">Il video è già iniziato</b><span style="font-size:11px;opacity:.8">Clicca per ascoltare</span>
+                    </button>
+                    <div class="vbar"><i style="width:22%"></i></div>
+                  </div>
+                </div>
+              </div>
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Sorgente</span></div>
+                <dl class="kv">
+                  <dt>File</dt><dd>vsl-gennaio-v3.mp4 · 1,9 GB</dd>
+                  <dt>HLS</dt><dd>1,7 GB · 242 segmenti</dd>
+                  <dt>Transcodifica</dt><dd>9 min · $0,06</dd>
+                  <dt>Sostituito</dt><dd>mai</dd>
+                </dl>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ── TAB ASPETTO ── -->
+        <div class="pad" data-pane="aspetto" hidden>
+          <div class="layout">
+            <div class="cards">
+              <div class="form">
+                <label class="field">Preset controlli
+                  <select><option selected>VSL · solo play e volume</option><option>Completo</option><option>Personalizzato</option></select>
+                </label>
+                <div class="grid2">
+                  <label class="check"><input type="checkbox" checked> Play / pausa</label>
+                  <label class="check"><input type="checkbox" checked> Volume</label>
+                  <label class="check"><input type="checkbox"> Tempo</label>
+                  <label class="check"><input type="checkbox"> Velocità</label>
+                  <label class="check"><input type="checkbox"> Schermo intero (Focused Fullscreen)</label>
+                  <label class="check"><input type="checkbox"> Riavvolgi 10 s</label>
+                  <label class="check"><input type="checkbox"> Sottotitoli</label>
+                  <label class="check"><input type="checkbox"> Capitoli</label>
+                </div>
+                <hr style="border:0;border-top:1px solid var(--line)">
+                <label class="field">Tema del player
+                  <span class="swatches">
+                    <button class="swatch" style="background:#245fe2" aria-pressed="true" aria-label="Blu"></button>
+                    <button class="swatch" style="background:#e24f24" aria-pressed="false" aria-label="Arancio"></button>
+                    <button class="swatch" style="background:#11a36c" aria-pressed="false" aria-label="Verde"></button>
+                    <button class="swatch" style="background:#111" aria-pressed="false" aria-label="Nero"></button>
+                    <button class="swatch" style="background:conic-gradient(red,yellow,lime,cyan,blue,magenta,red)" aria-pressed="false" aria-label="Personalizzato"></button>
+                  </span>
+                  <small>Colore di barra, pulsanti e overlay. Salvabile come tema dell'installazione.</small>
+                </label>
+                <div class="pair">
+                  <label class="field">Angoli<select><option>Squadrati</option><option selected>Arrotondati</option></select></label>
+                  <label class="field">Template<select><option selected>Nessuno</option><option>VSL scuro (predefinito)</option><option>Webinar chiaro</option></select></label>
+                </div>
+                <hr style="border:0;border-top:1px solid var(--line)">
+                <label class="field">Copertina
+                  <span class="chips">
+                    <span class="chip"><input type="radio" name="poster" checked> Frame automatico</span>
+                    <span class="chip"><input type="radio" name="poster"> Scegli un frame</span>
+                    <span class="chip"><input type="radio" name="poster"> Carica immagine</span>
+                  </span>
+                </label>
+                <label class="field">Capitoli <small>il salto fra capitoli segue la regola della ricerca</small>
+                  <span class="chips">
+                    <span class="chip">00:00 · Hook <button aria-label="Rimuovi">×</button></span>
+                    <span class="chip">03:10 · La promessa <button aria-label="Rimuovi">×</button></span>
+                    <span class="chip">14:40 · L'offerta <button aria-label="Rimuovi">×</button></span>
+                    <button class="chip">+ Aggiungi</button>
+                  </span>
+                </label>
+              </div>
+            </div>
+            <aside class="cards supplement">
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Anteprima tema</span></div>
+                <div class="pad">
+                  <div class="player-box">
+                    <div class="player-poster"><b>Il metodo che<br>nessuno ti spiega</b></div>
+                    <div class="vctrl"><button>❚❚</button><button>🔊</button><span style="margin-left:auto;opacity:.75">senza marchio</span></div>
+                    <div class="vbar"><i style="width:63%"></i></div>
+                  </div>
+                  <p class="hint" style="margin-top:8px">White label sempre: il player non mostra alcun logo.</p>
+                </div>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ── TAB CTA ── -->
+        <div data-pane="cta" hidden>
+          <div class="timeline" aria-label="Linea temporale del video">
+            <span class="tl-moment" style="left:26%" data-n="M1"></span>
+            <span class="tl-cta" style="left:60.6%; width:38%">CTA · Compra ora</span>
+            <span class="tl-cta" style="left:35%; width:12%; top:29px">Modulo · Checklist</span>
+            <span class="tl-scale"><span>0:00</span><span>6:00</span><span>12:00</span><span>18:00</span><span>24:13</span></span>
+          </div>
+          <div class="pad">
+          <div class="layout">
+            <div class="cards">
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">Chiamate all'azione</span><button class="primary">+ Aggiungi CTA</button></div>
+                <ul class="section-list">
+                  <li class="sideline active">
+                    <span class="fill"><b>Compra ora · Pulsante</b><small>14:40 → fine · Sotto il video · resta visibile · pausa alla comparsa</small></span>
+                    <span class="badge ok">Countdown 15:00</span><button>Modifica</button>
+                  </li>
+                  <li class="sideline">
+                    <span class="fill"><b>Checklist gratuita · Modulo CRM</b><small>08:30 → 11:30 · Overlay basso · modulo «Lead checklist» · riprendi all'invio</small></span>
+                    <span class="badge">2 campi</span><button>Modifica</button>
+                  </li>
+                </ul>
+                <div class="card-foot"><span class="hint">Le finestre nella stessa posizione non possono sovrapporsi: l'editor lo impedisce.</span></div>
+              </div>
+
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">CTA selezionata · Compra ora</span><small>cta_id k7Jq2 · stabile per lo storico</small></div>
+                <div class="pad form">
+                  <div class="pair">
+                    <label class="field">Tipo<select><option selected>Pulsante</option><option>HTML personalizzato</option><option>Modulo del CRM</option><option>Prodotto (checkout)</option></select></label>
+                    <label class="field">Posizione<select><option selected>Sotto il video</option><option>Overlay basso</option><option>Overlay centrale</option></select></label>
+                  </div>
+                  <div class="pair">
+                    <label class="field">Compare a<input value="14:40"></label>
+                    <label class="field">Scompare a<input placeholder="mai (fino alla fine)"></label>
+                  </div>
+                  <div class="pair">
+                    <label class="field">Testo<input value="Sì! Voglio il metodo →"></label>
+                    <label class="field">URL<input value="https://acme.it/checkout?of=metodo"></label>
+                  </div>
+                  <label class="check"><input type="checkbox" checked> Metti in pausa alla comparsa</label>
+                  <label class="check"><input type="checkbox" checked> Una volta apparsa resta, anche tornando indietro</label>
+                  <label class="check"><input type="checkbox" checked> Visibile anche a video finito</label>
+                  <label class="check"><input type="checkbox" checked> Countdown: <input value="15" style="width:54px;min-height:30px"> minuti per spettatore, allo scadere <select style="min-height:30px"><option selected>nascondi la CTA</option><option>mostra un testo</option><option>reindirizza</option></select></label>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">Momenti chiave</span><button>+ Momento</button></div>
+                <ul class="section-list">
+                  <li><span class="fill"><b>M1 · anteprima_metodo</b> <small>06:20 · evento per le automazioni («ha guardato il minuto 6:20»)</small></span>
+                  <span class="badge">25/50/75/95% automatici</span></li>
+                </ul>
+                <div class="card-foot"><span class="hint">Un momento scatta una volta per spettatore e, se il contatto è noto, entra nelle automazioni («ha guardato il minuto X»).</span></div>
+              </div>
+            </div>
+
+            <aside class="cards supplement">
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Alla pausa (Exit thumbnail)</span></div>
+                <div class="pad form">
+                  <label class="check"><input type="checkbox" checked> Mostra un richiamo quando mette in pausa</label>
+                  <label class="field">Titolo<input value="Aspetta! Il meglio arriva al minuto 15"></label>
+                  <label class="field">Pulsante<input value="Riprendi il video"></label>
+                  <label class="field">Immagine<button>Carica…</button></label>
+                </div>
+              </div>
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">HTML personalizzato</span></div>
+                <div class="pad">
+                  <p class="hint">L'HTML di una CTA viene eseguito sulle pagine che ospitano il video. L'anteprima nell'editor è isolata (iframe sandbox). Serve il permesso «Video · scrittura».</p>
+                </div>
+              </div>
+            </aside>
+          </div>
+          </div>
+        </div>
+
+        <!-- ── TAB INCORPORA ── -->
+        <div class="pad" data-pane="incorpora" hidden>
+          <div class="layout">
+            <div class="cards">
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">Codice da incollare</span>
+                  <select aria-label="Dominio" style="max-width:240px"><option selected>video.acme.it (collegato)</option><option>acme.amable.app (di sistema)</option></select>
+                </div>
+                <div class="code-wrap"><pre>1
+2
+3</pre><textarea readonly rows="3">&lt;div data-amable-video="ve_M6MsP5rgC3o9USVh" data-amable-tenant="acme"&gt;&lt;/div&gt;
+&lt;script async src="https://video.acme.it/video.js"&gt;&lt;/script&gt;
+&lt;!-- Un solo script anche con più video nella stessa pagina --&gt;</textarea></div>
+                <div class="card-foot">
+                  <button class="primary" data-toast="Codice copiato">Copia</button>
+                  <button data-toast="Variante iframe copiata">Variante iframe</button>
+                  <span class="hint">«Sostituisci video» cambia il contenuto, mai questo codice.</span>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">Contenuti della pagina legati al video</span><small>Reveal Content</small></div>
+                <div class="pad form">
+                  <p class="hint">Aggiungi questo attributo a qualsiasi elemento della tua pagina: comparirà al momento giusto. Sulle pagine interne usa il blocco «Mostra al minuto».</p>
+                  <div class="code-wrap"><pre>1</pre><textarea readonly rows="1">&lt;div data-amable-show-at="ve_M6MsP5rgC3o9USVh:880" hidden&gt; …la tua sezione… &lt;/div&gt;</textarea></div>
+                  <div class="card-foot" style="padding-inline:0">
+                    <button data-toast="Attributo copiato">Copia</button>
+                    <span class="hint">880 = il secondo della CTA (14:40). Persiste per chi torna.</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="panel-head"><span class="pane-title">Script di pagina (avanzato)</span><small>window.amableVideo</small></div>
+                <div class="code-wrap"><pre>1
+2
+3
+4
+5
+6</pre><textarea readonly rows="6">&lt;script&gt;
+window.amableVideo = window.amableVideo || { q: [], ready: function (f) { this.q.push(f) } };
+amableVideo.ready(function (api) {
+  api.on('ve_M6MsP5rgC3o9USVh', 'moment', function (m) { /* m.name, m.time */ });
+});
+&lt;/script&gt;</textarea></div>
+                <div class="card-foot"><button data-toast="Script copiato">Copia</button><span class="hint">Eventi: ready, play, time, moment, ctashown, ctaclicked, formsubmitted, ended.</span></div>
+              </div>
+            </div>
+
+            <aside class="cards supplement">
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Protezione</span></div>
+                <div class="pad form">
+                  <label class="check"><input type="checkbox" checked> Limita ai domini autorizzati</label>
+                  <span class="chips">
+                    <span class="chip">acme.it <button aria-label="Rimuovi">×</button></span>
+                    <span class="chip">offerta.acme.it <button aria-label="Rimuovi">×</button></span>
+                    <button class="chip">+ dominio</button>
+                  </span>
+                  <p class="hint">Con il limite attivo gli URL del video sono firmati e scadono in 15 minuti. È un deterrente contro l'hotlinking, non un DRM.</p>
+                </div>
+              </div>
+              <div class="card soft">
+                <div class="panel-head"><span class="pane-title">Identificazione</span></div>
+                <div class="pad"><p class="hint">Se l'URL della pagina contiene <code>?em=</code> con l'email di un contatto, le visioni e i momenti finiscono sulla sua scheda e attivano le automazioni. Vale anche per i moduli inviati dal player.</p></div>
+              </div>
+            </aside>
+          </div>
+        </div>
+
+        <!-- ── TAB STATISTICHE ── -->
+        <div data-pane="statistiche" hidden>
+          <div class="toolbar">
+            <select aria-label="Periodo"><option>Ultimi 7 giorni</option><option selected>Ultimi 30 giorni</option><option>Ultimi 90 giorni</option></select>
+            <select aria-label="Dominio"><option selected>Tutti i domini</option><option>acme.it</option><option>offerta.acme.it</option></select>
+            <select aria-label="Dispositivo"><option selected>Tutti i dispositivi</option><option>Desktop</option><option>Mobile</option></select>
+            <span class="hint" style="margin-left:auto">Dati fino alle 17:05 · <a href="#">Esporta CSV</a></span>
+          </div>
+          <div class="stat-grid">
+            <div class="stat"><small>Caricamenti</small><b>21.480</b><span class="delta">+12% vs periodo prec.</span></div>
+            <div class="stat"><small>Play (con audio)</small><b>12.482</b><span class="delta">+9%</span></div>
+            <div class="stat"><small>Play rate</small><b>58%</b><span class="delta">+2 pt</span></div>
+            <div class="stat"><small>Tasso di ascolto</small><b>64%</b><small>da autoplay muto</small></div>
+            <div class="stat"><small>Tempo medio</small><b>11:32</b><span class="delta bad">-0:41</span></div>
+            <div class="stat"><small>Completamento</small><b>23%</b><small>soglia 95%</small></div>
+            <div class="stat"><small>Spettatori unici</small><b>9.871</b><small>14% di ritorno</small></div>
+          </div>
+          <div class="retention">
+            <svg viewBox="0 0 720 210" role="img" aria-label="Curva di retention con marker CTA">
+              <g stroke="var(--line)" stroke-width="1">
+                <line x1="40" y1="20" x2="40" y2="170"/><line x1="40" y1="170" x2="700" y2="170"/>
+                <line x1="40" y1="57.5" x2="700" y2="57.5" stroke-dasharray="3 5"/><line x1="40" y1="95" x2="700" y2="95" stroke-dasharray="3 5"/><line x1="40" y1="132.5" x2="700" y2="132.5" stroke-dasharray="3 5"/>
+              </g>
+              <g fill="var(--lite)" font-size="10">
+                <text x="10" y="24">100%</text><text x="16" y="99">50%</text><text x="24" y="174">0%</text>
+                <text x="36" y="188">0:00</text><text x="195" y="188">6:00</text><text x="360" y="188">12:00</text><text x="525" y="188">18:00</text><text x="672" y="188">24:13</text>
+              </g>
+              <path d="M40 22 C 90 30, 120 62, 180 78 C 240 94, 300 100, 360 106 C 400 110, 430 112, 448 114 L 452 114 C 470 118, 520 132, 580 146 C 620 155, 660 160, 700 163" fill="none" stroke="var(--primary)" stroke-width="2.5"/>
+              <path d="M40 22 C 90 26, 130 40, 190 52 C 260 66, 330 74, 400 80 C 480 88, 580 98, 700 112" fill="none" stroke="var(--lite)" stroke-width="1.5" stroke-dasharray="4 4"/>
+              <g>
+                <line x1="212" y1="20" x2="212" y2="170" stroke="var(--keyword)" stroke-width="1.5"/><text x="216" y="32" font-size="10" fill="var(--keyword)">M1 6:20</text>
+                <line x1="440" y1="20" x2="440" y2="170" stroke="var(--info)" stroke-width="1.5"/><text x="444" y="32" font-size="10" fill="var(--info)">CTA 14:40</text>
+              </g>
+              <g font-size="10" fill="var(--muted)"><text x="560" y="26">── spettatori</text><text x="560" y="40">- - serie muta</text></g>
+            </svg>
+          </div>
+          <div class="pad grid2">
+            <div class="card soft">
+              <div class="panel-head"><span class="pane-title">CTA</span></div>
+              <table class="table"><thead><tr><th>CTA</th><th>Viste</th><th>Click</th><th>CTR</th></tr></thead>
+              <tbody>
+                <tr><td>Compra ora</td><td>4.108</td><td>263</td><td><b>6,4%</b></td></tr>
+                <tr><td>Checklist gratuita (modulo)</td><td>6.902</td><td>511 invii</td><td><b>7,4%</b></td></tr>
+              </tbody></table>
+            </div>
+            <div class="card soft">
+              <div class="panel-head"><span class="pane-title">Domini</span></div>
+              <table class="table"><thead><tr><th>Pagina ospite</th><th>Play</th><th>Tempo medio</th></tr></thead>
+              <tbody>
+                <tr><td>acme.it</td><td>9.311</td><td>12:04</td></tr>
+                <tr><td>offerta.acme.it</td><td>3.002</td><td>10:18</td></tr>
+                <tr><td>partner-xyz.com</td><td>169</td><td>04:51</td></tr>
+              </tbody></table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="notice" role="status" aria-live="polite"></div>
+<script src="interfaccia.js"></script>
+</body>
+</html>
